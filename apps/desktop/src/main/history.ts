@@ -14,7 +14,7 @@ export interface PastConversationList {
 }
 
 export interface PastBodySearch {
-  matches: { file: string; snippet: string }[]
+  matches: import('../shared/api').HistoryMatch[]
   /** False when it stopped before the last conversation (a newer search, or the time limit). */
   complete: boolean
   /** Why it stopped early: enough conversations found, or the time limit (none for a newer search). */

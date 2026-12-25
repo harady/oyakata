@@ -1,22 +1,8 @@
-import { parseUnifiedDiff, type BranchFile, type RecordedPatch } from '@oyakata/core'
+import { diffPath, parseUnifiedDiff, type BranchFile, type RecordedPatch } from '@oyakata/core'
 
 const MAX_FILES = 200
 
 export type TurnDiffOperation = 'File added' | 'File deleted' | 'File renamed' | 'File copied' | 'File mode changed'
-
-/** A Git-quoted path, for display only. */
-function filePath(raw: string | undefined, prefixed = true): string | undefined {
-  if (!raw) return undefined
-  const path = raw.replace(/\r$/, '').split('\t', 1)[0]!
-  if (path === '/dev/null') return undefined
-  const unprefix = (name: string) => prefixed ? name.replace(/^[ab]\//, '') : name
-  if (!path.startsWith('"') || !path.endsWith('"')) return unprefix(path)
-  // Git quotes special characters and may encode UTF-8 bytes as octal escapes.
-  const quoted = path.slice(1, -1).replace(/\\["\\]|(?:\\[0-7]{3})+/g, (escaped) => escaped.length === 2
-    ? escaped[1]!
-    : new TextDecoder().decode(Uint8Array.from(escaped.slice(1).split('\\'), (byte) => Number.parseInt(byte, 8))))
-  return unprefix(quoted)
-}
 
 /** A one-path Git header repeats the same path. Spaces may be unquoted. */
 function unchangedPath(header: string | undefined): string | undefined {
@@ -24,8 +10,8 @@ function unchangedPath(header: string | undefined): string | undefined {
   const names = header.slice('diff --git '.length).replace(/\r$/, '')
   const middle = Math.floor(names.length / 2)
   if (names[middle] !== ' ') return undefined
-  const left = filePath(names.slice(0, middle))
-  const right = filePath(names.slice(middle + 1))
+  const left = diffPath(names.slice(0, middle))
+  const right = diffPath(names.slice(middle + 1))
   return left === right ? right : undefined
 }
 
@@ -34,8 +20,8 @@ function headerChange(headers: readonly string[]): { path: string; oldPath?: str
   for (const [prefix, operation] of [['rename', 'File renamed'], ['copy', 'File copied']] as const) {
     const from = prefix + ' from '
     const to = prefix + ' to '
-    const oldPath = filePath(headers.find(line => line.startsWith(from))?.slice(from.length), false)
-    const path = filePath(headers.find(line => line.startsWith(to))?.slice(to.length), false)
+    const oldPath = diffPath(headers.find(line => line.startsWith(from))?.slice(from.length), false)
+    const path = diffPath(headers.find(line => line.startsWith(to))?.slice(to.length), false)
     if (oldPath && path) return { path, oldPath, operation }
   }
   const path = unchangedPath(headers[0])
@@ -61,8 +47,8 @@ export function turnDiffFiles(diff: string): {
   for (const section of chunks.slice(0, MAX_FILES)) {
     const firstHunk = section.search(/^@@ /m)
     const headers = (firstHunk < 0 ? section : section.slice(0, firstHunk)).split('\n')
-    const before = filePath(headers.find((line) => line.startsWith('--- '))?.slice(4))
-    const after = filePath(headers.find((line) => line.startsWith('+++ '))?.slice(4))
+    const before = diffPath(headers.find((line) => line.startsWith('--- '))?.slice(4))
+    const after = diffPath(headers.find((line) => line.startsWith('+++ '))?.slice(4))
     const patch = parseUnifiedDiff(section)
     const metadata = patch ? undefined : headerChange(headers)
     const path = after || before || metadata?.path

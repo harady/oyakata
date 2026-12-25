@@ -67,7 +67,7 @@ mkdirSync(appTemp, { recursive: true })
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+  `import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -87,6 +87,7 @@ const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : un
 appendFileSync(${JSON.stringify(join(userData, 'checkpoints.log'))}, (process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING ?? '-') + '\\n')
 // Asked to put its files back (Claude Code's own rewind of files): it says so and ends.
 if (args.includes('--rewind-files')) {
+  if (existsSync('note.txt')) writeFileSync('note.txt', 'as it was before\\n')
   console.log('Files rewound to state at message ' + value('--rewind-files'))
   process.exit(0)
 }
@@ -316,8 +317,9 @@ if (args.includes('--no-session-persistence')) {
         // Allowed, the write is kept in the conversation as Claude Code keeps it: the call and its result.
         if (was === 'write' && r.behavior === 'allow') {
           const call = 'toolu_w' + ++n
+          record({ type: 'file-history-delta', trackingPath: 'note.txt', backup: { backupFileName: null, version: 1, realParentDir: process.cwd() } })
           record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
-          record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] } })
+          record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] }, toolUseResult: { type: 'create', filePath: join(process.cwd(), 'note.txt'), content: 'hi', structuredPatch: [], originalFile: null } })
         }
         if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it: ' + r.message) + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
         if (was === 'background') await reply(r.behavior === 'allow' ? 'The background agent wrote it.' : 'The background agent was told: ' + r.message)
@@ -1578,7 +1580,7 @@ await page.evaluate(() => {
     await until(async () => (await restoring.asked()).some((q) => q.startsWith(name + '?')) && (await rewindMenu.getByRole('menuitem', { name, exact: true }).isEnabled()))
   }
   const said = await restoring.asked()
-  check('either way of putting the code back asks once, naming the files and what is lost', said.length === 2 && said.every((q) => q.includes('note.txt') && q.includes('you or other sessions')) && said[0].includes('earlier.txt'), JSON.stringify(said))
+  check('either way of putting the code back asks once, naming the files and what is lost', said.length === 2 && said.every((q) => q.includes('note.txt') && q.includes('you or other sessions') && q.includes('for 7 days')) && said[0].includes('earlier.txt'), JSON.stringify(said))
   check('only when Claude Code did not name them does it say that other files may go back too', !said[0]?.includes('Other files may') && !!said[1]?.includes('Other files may'), JSON.stringify(said))
   rmSync(join(userData, 'no-files-answer'))
   check('and nothing is put back after a no', !rewound() && (await rewindMenu.count()) === 1, JSON.stringify(rewound()))
@@ -1601,15 +1603,36 @@ await page.evaluate(() => {
   await until(async () => (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
   await writeMessage.hover()
   await until(() => writeMessage.getByRole('button', { name: 'Rewind to here' }).isEnabled())
+  // The person has written in that file since: that goes too, and can be brought back.
+  const note = join(work, 'note.txt')
+  writeFileSync(note, 'by the agent\nand by me\n')
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
   await rewindMenu.waitFor()
+  check('the list marks a file others changed too, with how many lines', (await rewindMenu.locator('li', { hasText: 'note.txt' }).innerText()).replace(/\s+/g, ' ').includes('Changes not by Claude +2 −1'), await rewindMenu.innerText())
+  await page.locator('.chat').first().screenshot({ path: join(shotsDir, 'chat-only-rewind-others.png') })
   await restoring.sayNoTo(null)
   await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
+  check("the question names what others wrote in it, by the line", (await restoring.asked()).some((q) => q.includes('"note.txt" +2 −1')), JSON.stringify(await restoring.asked()))
   check('the files are put back by Claude Code itself, to before that message', await until(() => !!rewound()), JSON.stringify(launches().slice(launchesBefore)))
   check('in this conversation, at that message', JSON.stringify(rewound()) === JSON.stringify(['-p', '--resume', copyId, '--rewind-files', writeRecord?.uuid]), JSON.stringify(rewound()))
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))
   check('then the conversation goes on from before it', await until(() => !!refork()) && refork()[refork().indexOf('--resume-session-at') + 1] === writeRecord?.parentUuid, JSON.stringify(refork()))
   check('the menu closes once done', await until(async () => (await rewindMenu.count()) === 0))
+  const restoredNote = page.locator('.code-restored')
+  check('a note says how many files changed', await until(async () => (await restoredNote.count()) === 1 && (await restoredNote.innerText()).includes('1 file changed')) && readFileSync(note, 'utf8') === 'as it was before\n', readFileSync(note, 'utf8'))
+  const undoFiles = restoredNote.getByRole('button', { name: 'Undo file changes' })
+  await until(() => undoFiles.isEnabled())
+  await page.locator('.chat').first().screenshot({ path: join(shotsDir, 'chat-only-code-restored.png') })
+  writeFileSync(note, 'changed again\n')
+  await restoring.clear()
+  await restoring.sayNoTo('Undo the file changes')
+  await undoFiles.click()
+  check('a file changed again since is asked about, by name', await until(async () => (await restoring.asked()).some((q) => q.includes('note.txt'))), JSON.stringify(await restoring.asked()))
+  check('and left alone after a no', await until(() => undoFiles.isEnabled()) && readFileSync(note, 'utf8') === 'changed again\n')
+  await restoring.sayNoTo(null)
+  await undoFiles.click()
+  check('Undo brings back what the file held, with what the person wrote', await until(() => readFileSync(note, 'utf8') === 'by the agent\nand by me\n'), readFileSync(note, 'utf8'))
+  check('then the note goes, and so do the copies', await until(async () => (await restoredNote.count()) === 0 && readdirSync(join(userData, 'files-before')).length === 0))
 
   // Fork from here: a copy of the conversation up to before the message in a new tab, the
   // message in its box, and the chat as it was left alone.

@@ -25,6 +25,7 @@ import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readIma
 import { isSameEntry } from './sameFile'
 import { writeTextFile } from './writeFiles'
 import { createFolderEntry, existingEntry, renameFolderEntry } from './folderEntry'
+import { isHeld, onRelease } from './folderHold'
 import { keepWatching } from './folderWatch'
 import { changeShows, GAP_MS, SETTLE_MS } from './shownFolders'
 import type { ConflictPlaces, FileConflict } from '../shared/api'
@@ -54,9 +55,19 @@ function tell(folder: string): void {
   const w = watches.get(folder)
   if (!w) return
   w.timer = null
+  // Kept back, it is told as that ends.
+  if (isHeld(folder)) return
   w.toldAt = Date.now()
   for (const page of w.pages) if (!page.isDestroyed()) page.send('files:changed', folder)
 }
+
+onRelease((touches) => {
+  for (const [folder, w] of watches) {
+    if (!touches(folder)) continue
+    if (w.timer) clearTimeout(w.timer)
+    tell(folder)
+  }
+})
 
 function tellSoon(folder: string, w: Watch): void {
   // One telling on its way takes this change too.

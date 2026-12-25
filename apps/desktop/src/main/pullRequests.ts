@@ -79,7 +79,7 @@ import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { headOfOurs, type WatchRead } from './pullRequestWatches'
-import { GITHUB_REACTIONS, type FixChecksReply, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type PullRequestMade, type PullRequestNotMade, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type FixChecksReply, type FolderBranch, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type PullRequestMade, type PullRequestNotMade, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -285,6 +285,17 @@ export function pullRequestPage(root: unknown, branch: unknown): string | null {
   return found.get(root)?.[branch]?.url ?? null
 }
 
+/** Those the items' page has listed, by repository and number: found by a search over many, so in neither list of the repository's own. */
+const searched = new Map<string, Map<number, PullRequest>>()
+
+/**
+ * Lets the view of one the items' page lists be opened, with all that is done there. It is kept once it is
+ * no longer listed: one just approved asks for no review, and its view may still be open.
+ */
+export function keepSearched(root: string, pr: PullRequest): void {
+  searched.set(root, (searched.get(root) ?? new Map<number, PullRequest>()).set(pr.number, pr))
+}
+
 /**
  * A pull request the app has found in the repository, by its number: a session's branch's, or one
  * its project's list read. Only these are read or written by number, never one the page names.
@@ -294,7 +305,8 @@ export function knownPullRequest(root: string, number: number): PullRequest | un
   if (ofBranch) return ofBranch
   const listed = projectPullsRead.get(root)?.reply
   const pr = listed?.ok ? listed.pulls.find((p) => p.number === number) : undefined
-  return pr && { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) }
+  if (!pr) return searched.get(root)?.get(number)
+  return { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) }
 }
 
 /** What `gh pr view` says of a pull request, as JSON; or why it said nothing. */
@@ -1173,11 +1185,14 @@ const LISTED_FRESH_MS = 60_000
 /**
  * The open pull requests of these sessions, of their branches or linked to them, with what each stands at:
  * one for each however many sessions work on it; and the repositories GitHub told nothing of.
+ * `folders`: what the ordinary folders of sessions have checked out, for those to count as well.
  */
-export async function pullRequestsOfSessions(sessions: readonly Session[], statusOf: (sessionId: string) => SessionStatus | undefined, freshMs = LISTED_FRESH_MS): Promise<{ list: ListedPullRequest[]; unread: string[]; roots: string[]; unreadRoots: string[] }> {
+export async function pullRequestsOfSessions(sessions: readonly Session[], statusOf: (sessionId: string) => SessionStatus | undefined, freshMs = LISTED_FRESH_MS, folders: Record<string, FolderBranch> = {}): Promise<{ list: ListedPullRequest[]; unread: string[]; roots: string[]; unreadRoots: string[] }> {
   const trees = sessions.flatMap((session) => {
     const own = session.draft || session.archived ? undefined : session.worktree
-    return own?.branch ? [own, ...(own.others ?? [])].map(({ root, branch }) => ({ root, branch, session })) : []
+    if (own?.branch) return [own, ...(own.others ?? [])].map(({ root, branch }) => ({ root, branch, session }))
+    const at = session.draft || session.archived || session.worktree ? undefined : folders[session.cwd]
+    return at ? [{ ...at, session }] : []
   }).filter((t) => (isFullPath(t.root) || isFar(t.root)) && t.branch)
   const roots = [...new Set(trees.map((t) => t.root))]
   const linking = sessions.filter((s) => !s.draft && !s.archived && s.pullRequestLinks)
@@ -1190,6 +1205,8 @@ export async function pullRequestsOfSessions(sessions: readonly Session[], statu
   for (const { root, branch, session } of trees) {
     const pr = found.get(root)?.[branch]
     if (!pr || (pr.state !== 'open' && pr.state !== 'draft')) continue
+    // In an ordinary folder, only one known to be of the branch there: anyone may have a branch of that name.
+    if (!session.worktree && !pr.own) continue
     const listed = byKey.get(pr.url) ?? { root, at: { root, branch }, number: pr.number, url: pr.url, title: pr.title, draft: pr.state === 'draft', review: pr.review, sessions: [] }
     byKey.set(pr.url, listed)
     listed.sessions.push({ id: session.id, name: session.title, status: statusOf(session.id) })
