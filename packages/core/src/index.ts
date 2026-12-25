@@ -1225,6 +1225,7 @@ function readWorkbench(w: SavedWorkbench, layout: LayoutNode): Workbench {
 function parseArchivedWorkbenches(raw: unknown, sessions: readonly Session[]): ArchivedWorkbench[] {
   if (!Array.isArray(raw)) return []
   const ids = new Set<string>()
+  const sessionIds = new Set(sessions.map((s) => s.id))
   return raw.flatMap((x: unknown): ArchivedWorkbench[] => {
     const w = x as SavedWorkbench & { archivedAt?: unknown; pages?: unknown; pageNotes?: unknown }
     const layout = x && typeof x === 'object' && typeof w.id === 'string' && w.id && !ids.has(w.id) && typeof w.name === 'string' ? usableLayout(w.layout) : null
@@ -1238,7 +1239,7 @@ function parseArchivedWorkbenches(raw: unknown, sessions: readonly Session[]): A
       ...(pages.length ? { pages } : {}),
       ...(pageNotes.length ? { pageNotes } : {}),
     }
-    if (!archivedWorkbenchStands(read, sessions)) return []
+    if (!archivedWorkbenchStands(read, sessionIds)) return []
     ids.add(w.id)
     return [read]
   })
