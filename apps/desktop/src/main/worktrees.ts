@@ -1164,11 +1164,6 @@ export async function worktreeState(root: string, path: string, branch: string):
  * Throws when it cannot be found out.
  */
 export async function unseenWork(root: string, path: string): Promise<{ changes: string[]; detached?: string }> {
-  const read = async (args: string[]) => {
-    const out = await git(path, args, 30_000)
-    if (!out.ok) throw new Error(out.err.trim() || 'Git could not read the worktree.')
-    return out.out
-  }
   const changes: string[] = []
   const real = isNetworkPath(path) ? path : await realChosenPlace(path).catch(() => path)
   const listed = await registeredWorktrees(root)
@@ -1178,9 +1173,26 @@ export async function unseenWork(root: string, path: string): Promise<{ changes:
     const from = [path, real].find((folder) => isFolderIn(other, folder) && !sameFolder(other, folder))
     if (from && existsSync(other)) changes.push(`${relative(from, other).replaceAll('\\', '/')}/`)
   }
+  const index = await readForRemoval(path, ['ls-files', '-v', '-s', '-z'])
+  for (const file of await skippedChanges(path, index.split('\0'))) changes.push(file)
+  // On a branch, its commits stay with it (or are asked about with it).
+  const onBranch = (await git(path, ['symbolic-ref', '-q', 'HEAD'], 5_000)).ok
+  const detached = onBranch ? '' : (await readForRemoval(path, ['rev-list', '-n', '1', 'HEAD', '--not', '--branches', '--remotes', '--tags'])).trim()
+  return { changes, ...(detached ? { detached } : {}) }
+}
+
+async function readForRemoval(path: string, args: string[]): Promise<string> {
+  const out = await git(path, args, 30_000)
+  if (!out.ok) throw new Error(out.err.trim() || 'Git could not read the worktree.')
+  return out.out
+}
+
+/** Files changed despite assume-unchanged or skip-worktree, in this checkout's own index. */
+export async function skippedChanges(path: string, entries: readonly string[]): Promise<string[]> {
+  const changes: string[] = []
   // "S" or a small letter before the file: not looked at. One a sparse checkout left out is not there.
   const passed = new Map<string, string>()
-  for (const entry of (await read(['ls-files', '-v', '-s', '-z'])).split('\0')) {
+  for (const entry of entries) {
     const found = /^[a-zS] (\d+) ([0-9a-f]+) \d\t([^]+)$/.exec(entry)
     if (!found || found[1] === '160000') continue
     const there = await lstat(join(path, found[3]!)).catch(() => null)
@@ -1191,13 +1203,10 @@ export async function unseenWork(root: string, path: string): Promise<{ changes:
   const files = [...passed.keys()]
   for (let at = 0; at < files.length; at += 50) {
     const some = files.slice(at, at + 50)
-    const now = (await read(['hash-object', '--', ...some])).trim().split(/\r?\n/)
+    const now = (await readForRemoval(path, ['hash-object', '--', ...some])).trim().split(/\r?\n/)
     changes.push(...some.filter((file, i) => now[i] !== passed.get(file)))
   }
-  // On a branch, its commits stay with it (or are asked about with it).
-  const onBranch = (await git(path, ['symbolic-ref', '-q', 'HEAD'], 5_000)).ok
-  const detached = onBranch ? '' : (await read(['rev-list', '-n', '1', 'HEAD', '--not', '--branches', '--remotes', '--tags'])).trim()
-  return { changes, ...(detached ? { detached } : {}) }
+  return changes
 }
 
 /** The links in a worktree to folders outside it, from its own folder on. They go with it; what they lead to stays. */
