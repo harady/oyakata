@@ -32,6 +32,7 @@ import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type 
 import { commandWords } from './pipeCommand.ts'
 import { claudePermissionFromHook } from './agentInfo.ts'
 import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
+import { mcpAnswerResult, mcpAsk, type McpAnswer, type McpAsk } from './mcpAsk.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
 /** A settings file that Claude Code leaves out as a whole, and what it says is wrong: in the setting `path`, or with none in the file. */
@@ -96,6 +97,8 @@ export type ClaudeStreamEvent =
   /** Chat input held at the transport until a regular Codex turn can start. `stuck`: Codex does not answer for the conversation. */
   | { kind: 'send-queued'; pending: boolean; stuck?: true }
   | { kind: 'thinking-delta'; index: number; text: string }
+  /** An MCP server asks the person something; null: what the card cannot show. */
+  | { kind: 'mcp-ask'; requestId: string; ask: McpAsk | null }
   /**
    * A question the user has to answer, asked through `can_use_tool`. `agentId`, here and below:
    * the subagent that asks, when the session itself does not.
@@ -269,7 +272,9 @@ function streamEvent(e: unknown): ClaudeStreamEvent[] {
 function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const requestId = str(o.request_id)
   const r = o.request
-  if (!requestId || !isRecord(r) || r.subtype !== 'can_use_tool') return []
+  if (!requestId || !isRecord(r)) return []
+  if (r.subtype === 'elicitation') return [{ kind: 'mcp-ask', requestId, ask: mcpAsk({ server: str(r.display_name) ?? r.mcp_server_name, message: r.message, mode: r.mode, url: r.url, requestedSchema: r.requested_schema }) }]
+  if (r.subtype !== 'can_use_tool') return []
   const toolName = str(r.tool_name)
   const input = isRecord(r.input) ? r.input : {}
   if (!toolName) return []
@@ -345,7 +350,7 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (!requestId) return []
   // Its answer to a hello names what it asked and still waits for (checked with Claude Code
   // 2.1.351): a chat taken up as it runs, which says hello again, asks those again.
-  const open = Array.isArray(r.pending_permission_requests) ? r.pending_permission_requests.flatMap((o) => (isRecord(o) ? controlRequest(o) : [])) : []
+  const open = [r.pending_permission_requests, r.pending_elicitation_requests].flatMap((asked) => (Array.isArray(asked) ? asked : [])).flatMap((o) => (isRecord(o) ? controlRequest(o) : []))
   if (r.subtype === 'success') {
     const raw = isRecord(r.response) ? num(r.response.rawMaxTokens) : undefined
     const max = isRecord(r.response) ? num(r.response.maxTokens) : undefined
@@ -808,6 +813,11 @@ export function claudeAllowLine(requestId: string, input: Record<string, unknown
 /** Declines a question or a tool, with a message Claude Code passes on to the model. */
 export function claudeDenyLine(requestId: string, message: string): string {
   return controlAnswer(requestId, { behavior: 'deny', message })
+}
+
+/** The person's answer to an MCP server; none: set aside. */
+export function claudeMcpAnswerLine(requestId: string, ask: McpAsk | null, answer: McpAnswer | null): string {
+  return controlAnswer(requestId, ask ? mcpAnswerResult(ask, answer) : { action: 'cancel' })
 }
 
 // --- The reply as it is being written ---
