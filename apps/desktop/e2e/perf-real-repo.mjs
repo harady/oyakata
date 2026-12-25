@@ -67,7 +67,7 @@ const same = (() => {
 })()
 const few = same.slice(0, 3)
 const RARE = 'zq7needle'
-for (const f of few) appendFileSync(join(repo, f), `\n${RARE}\n`)
+for (const f of few) appendFileSync(join(repo, f), `\n${RARE}\nzq8other\n`)
 // One in the top folder, whose mark the file list shows at once.
 writeFileSync(join(repo, 'a-measure.txt'), 'one\n')
 const folders = [...new Set(files.filter((f) => f.includes('/')).map((f) => f.split('/')[0]))]
@@ -211,7 +211,7 @@ async function search(label, word) {
   await page.keyboard.press(command('Control+Shift+F'))
   const dialog = page.getByRole('dialog', { name: 'Find text in project files' })
   const box = dialog.getByRole('textbox').first()
-  // What was looked for last time is still there: with its results shown, Enter would open one.
+  // Each word is looked for once: one looked for before shows what was found, and Enter opens it.
   await box.fill('')
   await until(async () => (await dialog.getByRole('option').count()) === 0)
   await box.fill(word)
@@ -256,7 +256,8 @@ try {
   })
   await step('Open the changes, 3 files', async () => {
     await tab('Changes').click()
-    await until(async () => (await names.count()) >= 4)
+    await until(async () => (await side.locator('.changes-name', { hasText: 'a-measure.txt' }).count()) > 0)
+    return `${await names.count()} files drawn`
   })
   const written = (label, file) => step(label, async () => {
     writeFileSync(join(repo, file), 'one\n')
@@ -276,7 +277,7 @@ try {
   await quickOpen('', last)
   await quickOpen(', again', last)
   await search('Search every file, a rare word', RARE)
-  await search('Search every file, a rare word, again', RARE)
+  await search('Search every file, another rare word', 'zq8other')
   await search('Search every file, a common word', 'function')
   await switchTo('Switch to the other branch', older)
   await switchTo('Switch back', main)
