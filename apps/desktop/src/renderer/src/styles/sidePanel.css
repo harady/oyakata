@@ -125,7 +125,10 @@
 .changes-publish-actions .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
 /* As far from the panel's edge as the rows below them. */
 .changes-view > :is(.changes-branch, .changes-total, .changes-publish-actions, .changes-publish-status, .changes-publish-error, .changes-git-operation) { margin-inline: 10px; }
-.changes-publish-error.branch-blocked { display: grid; justify-items: start; gap: 6px; color: inherit; overflow-wrap: anywhere; }
+.changes-publish-error.branch-blocked {
+  display: grid; justify-items: start; gap: 6px; margin-block: 8px 12px; padding: 10px;
+  border: 1px solid var(--line); border-radius: 6px; color: inherit; overflow-wrap: anywhere;
+}
 .branch-blocked p { margin: 0; }
 .branch-blocked details { max-width: 100%; min-width: 0; }
 .branch-blocked summary { cursor: pointer; }

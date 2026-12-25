@@ -107,6 +107,7 @@ try {
   rmSync(hook)
   await pick('main')
   await save.click()
+  check('fully staged changes have no warning about partial staging', !await dialog.locator('strong').count())
   await submit.click()
   await frame.getByText(/Undo last commit/).waitFor()
   check('the local commit includes exactly the reviewed files and both edits', git(repo, 'branch', '--show-current') === 'main' &&
@@ -137,6 +138,9 @@ try {
   git(repo, 'merge', '--abort')
   writeFileSync(file, 'another edit\n')
   await pick('main')
+  await save.click()
+  check('unstaged changes have no warning about partial staging', !await dialog.locator('strong').count())
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
   await blocked.getByRole('button', { name: 'Open in a worktree' }).click()
   await dialog.getByRole('textbox').fill('other')
   await dialog.getByRole('button', { name: 'Open in a worktree' }).click()

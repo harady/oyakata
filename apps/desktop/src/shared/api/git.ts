@@ -117,7 +117,7 @@ export interface CheckoutBranches { current: string | undefined; local: string[]
 export interface BlockedSwitch {
   branch: string
   everything?: CommitEverything
-  staged: boolean
+  partial?: boolean
 }
 
 export interface SwitchCommit { revision: string; message: string }

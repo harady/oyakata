@@ -542,13 +542,18 @@ async function blockedSwitch(repo: Repo, name: string): Promise<BlockedSwitch | 
   const state = await snapshot(repo)
   if (!state) return
   const { head, index, occupied } = state
-  const blocked = { branch: head.branch, staged: !!index?.files.length }
+  const blocked = { branch: head.branch }
   if (!head.oid || occupied || !index || / U\0/.test(index.fingerprint)) return blocked
   const all = await everythingIn(repo, repo.top, hash('switch', name, state.revision, index.fingerprint))
   if (typeof all === 'string') return blocked
   const paths = new Set(pathsOf(all.files))
   if (index.files.some((file) => !paths.has(file))) return blocked
-  return { ...blocked, everything: all }
+  if (!index.files.length) return { ...blocked, everything: all }
+  const diff = await gitIn(repo, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', '--'])
+  if (!diff.ok || diff.partial) return blocked
+  const staged = new Set(index.files)
+  const partial = diff.out.split('\0').some((path) => staged.has(path))
+  return { ...blocked, everything: all, partial }
 }
 
 /**

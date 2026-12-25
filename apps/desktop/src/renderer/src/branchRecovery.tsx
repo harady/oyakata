@@ -103,7 +103,7 @@ export function BranchRecovery({ folder, name, review, tree, detail, busy, onCom
         </header>
         {save ? <>
           <p>{t('Commit all these files on {branch} without pushing. Files: {count}', { branch, count: String(save.files.length) })}</p>
-          {review.staged && <p><strong>{t('This stages every change, including unstaged edits to partially staged files. Even if a hook stops the commit, the staging split will be lost.')}</strong></p>}
+          {review.partial && <p><strong>{t('This stages every change, including unstaged edits to partially staged files. Even if a hook stops the commit, the staging split will be lost.')}</strong></p>}
           <ul className="changes-publish-files">{save.files.map(({ path, oldPath, isNew }) => (
             <li key={path}>{oldPath ? oldPath + ' → ' + path : path}{isNew && <> <span className="changes-tag">{t('New')}</span></>}</li>
           ))}</ul>
