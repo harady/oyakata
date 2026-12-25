@@ -5,7 +5,7 @@
 // usage limit stopped offers the same where it says so (LimitHandOff).
 
 import { useEffect, useRef, useState } from 'react'
-import { agentsFound, handoffBrief, handOffOffers, handOffTargets, hasChatView, isHere, machineKey, parsePlace, reduceChat, vendorById, type ChatAttachment, type ChatItem, type HandOffOffer, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
+import { agentsFound, handoffBrief, handOffTargets, hasChatView, isHere, machineKey, parsePlace, reduceChat, vendorById, type ChatAttachment, type ChatItem, type HandOffOffer, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList } from './agents'
 import { sentences, t } from './i18n'
 
@@ -78,7 +78,7 @@ export function useHandOffTargets(session: Session | null, commandFor: (vendor: 
 }
 
 /** In what a chat says of the limit that stopped it: another vendor's agent to go on with its work. None there, nothing is shown. */
-export function LimitHandOff(props: { session: Session; commandFor: (vendor: VendorId) => string; onHandOff: (vendor: VendorId) => Promise<void> }) {
+export function LimitHandOff(props: { session: Session; commandFor: (vendor: VendorId) => string; offersOf: (vendors: readonly VendorId[], usage: readonly VendorUsage[]) => HandOffOffer[]; onHandOff: (vendor: VendorId) => Promise<void> }) {
   const { session } = props
   const targets = useHandOffTargets(session, props.commandFor, true)
   const [busy, setBusy] = useState(false)
@@ -94,7 +94,7 @@ export function LimitHandOff(props: { session: Session; commandFor: (vendor: Ven
   if (!targets?.length) return null
   return (
     <HandOffMenu
-      offers={handOffOffers(targets, usage, isHere(session.cwd), Date.now())}
+      offers={props.offersOf(targets, usage)}
       goesOn={!!session.limitWait}
       disabled={busy}
       onOpen={readUsage}
@@ -115,7 +115,8 @@ export function HandOffMenu(props: {
   /** The list lies over the page from its foot, as on a phone. */
   sheet?: boolean
   onOpen: () => void
-  onPick: (vendor: VendorId) => void
+  /** `account`: the mark of the account shown beside it. */
+  onPick: (vendor: VendorId, account?: string) => void
 }) {
   return (
     <ChipMenu className="limit-hand-off" label={t('Hand off…')} title={t('Hand off to')} disabled={props.disabled} onOpen={props.onOpen} below minRoomBelow={260}>
@@ -125,15 +126,16 @@ export function HandOffMenu(props: {
           {props.sheet && <div className="menu-shade" onClick={() => close()} />}
           {props.sheet && <p className="menu-title">{t('Hand off to')}</p>}
           <MenuList>
-            {props.offers.map(({ vendor, used, full }) => (
+            {props.offers.map(({ vendor, account, used, full }) => (
               <MenuItem
                 key={vendor}
                 label={vendorById(vendor).label}
+                detail={account && (account.name ?? t('Default account'))}
                 hint={full ? t('At its limit') : used ? t('{label} · {percent}% used', { label: used.label.split(' · ').map((part) => t(part)).join(' · '), percent: used.percent }) : undefined}
                 unavailable={full}
                 onPick={() => {
                   close()
-                  props.onPick(vendor)
+                  props.onPick(vendor, account?.mark)
                 }}
               />
             ))}

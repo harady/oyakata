@@ -693,7 +693,8 @@ export function TabMenu(props: {
   /** Stops this conversation and starts a new one in the same folder; unset when there is none to leave. */
   onNewConversation?: () => void
   /** The agents the conversation can be handed to; unset when it cannot be. */
-  handOffTargets?: readonly { id: VendorId; label: string }[]
+  /** `account`: the name of the account it takes over with, where it has more than one. */
+  handOffTargets?: readonly { id: VendorId; label: string; account?: string }[]
   onHandOff?: (vendor: VendorId) => void
   onQuickCommands?: () => void
   /** Clears the input modes a program left on in this terminal and has it draw again; unset when it shows no terminal. */
@@ -844,7 +845,7 @@ export function TabMenu(props: {
         {props.onNewConversation && <MenuItem label={t('New conversation in this session')} onPick={pick(props.onNewConversation)} />}
         {props.handOffTargets && props.handOffTargets.length > 0 && (
           <MenuSub label={t('Hand off to')}>
-            {props.handOffTargets.map((v) => <MenuItem key={v.id} label={v.label} onPick={pick(() => props.onHandOff?.(v.id))} />)}
+            {props.handOffTargets.map((v) => <MenuItem key={v.id} label={v.label} detail={v.account} onPick={pick(() => props.onHandOff?.(v.id))} />)}
           </MenuSub>
         )}
         {props.onMoveToWindow && <MenuItem label={t('Move to new window')} onPick={pick(props.onMoveToWindow)} />}

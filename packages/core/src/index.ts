@@ -359,6 +359,7 @@ export * from './sessionCompact.ts'
 export * from './sessionArchive.ts'
 export * from './projectFolders.ts'
 import { cleanAccount, hasAccounts, offeredAccount, sameAccountFolder, type VendorAccount } from './accounts.ts'
+import { handOffAccount } from './handOffOffers.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { workbenchGroupNames } from './workbenchGroups.ts'
 import { isScratchFolder } from './projects.ts'
@@ -627,6 +628,8 @@ export function handOffSession(
   fromSessionId: string,
   toVendor: VendorId,
   id: string = newId('s'),
+  /** The account the person was shown (null: the usual one); without it, the one shown for now (see handOffAccount). */
+  account: VendorAccount | null = handOffAccount(state, { cwd: state.sessions.find((s) => s.id === fromSessionId)?.cwd ?? '' }, toVendor).account ?? null,
 ): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from || toVendor === 'shell' || !canHandOffFrom(from)) return null
@@ -639,6 +642,7 @@ export function handOffSession(
     title: `${from.title} → ${vendorById(toVendor).label}`,
     createdAt: Date.now(),
     ...newSessionViewFields(state.settings, toVendor),
+    ...(account && hasAccounts(toVendor) && isHere(from.cwd) ? { account } : {}),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
     // The work may be in the folders added to the source as well.

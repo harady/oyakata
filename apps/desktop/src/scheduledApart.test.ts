@@ -37,9 +37,13 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
   const prompts: string[] = []
   const news = { given: 0, give: () => {} }
   const untrusted = new Set<string>()
+  const lost = new Set<string>()
+  const atWork = new Set<string>()
+  const box = { reached: (_id: string) => {} }
   const startedOn: (number | undefined)[] = []
-  startScheduledTasks(dir, async (t, replacedSeen) => (started.push(t.id), prompts.push(t.prompt), startedOn.push(replacedSeen), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
-    reach: async (t) => (asked.push(t.id), answers[t.id]!),
+  startScheduledTasks(dir, async (t, replacedSeen) => (started.push(t.id), prompts.push(t.prompt), startedOn.push(replacedSeen), { ok: true, sessionId: `s-${t.id}` }), (id) => atWork.has(id), () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
+    reach: async (t) => (asked.push(t.id), box.reached(t.id), answers[t.id]!),
+    connected: (t) => !lost.has(t.id),
     untrusted: (t) => (untrusted.has(t.id) ? NOT_TRUSTED : null),
     replacedSeen: () => 3,
     waits: (t, at) => told.push([t.id, at]),
@@ -47,7 +51,7 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
     giveNews: () => (news.given++, news.give()),
   })
   await settled()
-  return { dir, asked, started, startedOn, prompts, news, told, stopped, untrusted, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
+  return { dir, asked, started, startedOn, prompts, news, told, stopped, untrusted, lost, atWork, box, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
 }
 const runs = (id: string) => (scheduledTasks().runs[id] ?? []).map((r) => r.status)
 const NOT_TRUSTED = 'the folder is not trusted on box, so nothing was started: /home/me'
@@ -204,6 +208,23 @@ test('the times that passed while a machine was away are not made up one by one:
   await settled()
   assert.deepEqual(started, ['box-1'])
   assert.deepEqual(runs('box-1'), ['skipped-apart', 'skipped-apart', 'skipped-apart', 'skipped-apart', 'started'])
+  stopScheduledTasks()
+})
+
+test('a machine reached a moment ago whose connection went is reached again, and what still works there is not started beside', async () => {
+  const { asked, started, lost, atWork, box } = await setup({ 'box-1': null })
+  // What it says as it is reached again: the run before works there.
+  box.reached = (id) => void (lost.delete(id) && atWork.add(`s-${id}`))
+  assert.deepEqual([asked, started], [['box-1'], ['box-1']])
+  lost.add('box-1')
+  await lookNow(due + HOUR + 1000)
+  for (let i = 0; i < 100 && runs('box-1').length < 2; i++) await settled()
+  assert.deepEqual([asked, started, runs('box-1')], [['box-1', 'box-1'], ['box-1'], ['started', 'skipped-running']])
+  // Nor when the person runs it, its connection gone once more.
+  lost.add('box-1')
+  atWork.clear()
+  assert.equal((await runScheduledTaskNow('box-1'))?.status, 'skipped-running')
+  assert.deepEqual(started, ['box-1'])
   stopScheduledTasks()
 })
 

@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react'
-import { canHandOffNow, isOverSsh, runsChatOnly, takeOutOfArchive, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
+import { canHandOffNow, isOverSsh, mobileStartAccount, runsChatOnly, takeOutOfArchive, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { conversationFor } from '../chatConversation'
 import { phoneSent } from '../sentCards'
@@ -86,7 +86,9 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
       // Pressed again, here or on the phone: one session takes over, not two.
       if (to === 'now') return 'unsure'
       if (to && stateRef.current?.sessions.some((s) => s.id === to && !s.archived)) return true
-      const done = await handOffNow(stateRef, put.update, session, act.vendor, true)
+      const account = stateRef.current && mobileStartAccount(stateRef.current, act.vendor, act.account)
+      if (account === null) return false
+      const done = await handOffNow(stateRef, put.update, session, act.vendor, account ?? null, true)
       return done === 'not-now' ? 'unsure' : done === 'done'
     }
     if (!(await takeUp(session))) return false
