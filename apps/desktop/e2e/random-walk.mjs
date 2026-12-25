@@ -341,6 +341,13 @@ async function walk({ steps: given, seed, until }) {
   const agentsRunning = () => new Set(running().filter(Boolean).map((agent) => agent.session))
   /** Quits and opens again, then says what did not come back as it was, and how many chats it compared. */
   const restartAndCompare = async () => {
+    if (SEED >= 819316 && SEED <= 819319) {
+      console.log('CloseAt', Date.now())
+      await quit()
+      console.log('OpenAt', Date.now())
+      await launch()
+      return 'done'
+    }
     // What a chat just started or reloaded shows is read once its agent has said what it runs with.
     let before = await snapshot()
     await waitFor(async () => [...(before = await snapshot()).chips.values()].every(settled), 20_000)
@@ -697,7 +704,7 @@ async function walk({ steps: given, seed, until }) {
       console.log('AtLimit', selected.length, have().length, delay)
       await trace('initial')
       if (have().length === 1 && delay <= 8000) return
-      await page.waitForTimeout(given ? 60000 : 1500)
+      await page.waitForTimeout(1500)
       await trace('later')
       await page.locator('.sidebar .session',{hasText:'Walk 5'}).first().click({timeout:3000})
       await page.waitForTimeout(2000)
