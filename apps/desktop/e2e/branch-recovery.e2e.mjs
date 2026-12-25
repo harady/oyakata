@@ -128,11 +128,13 @@ try {
   const refused = frame.locator('.changes-publish-error pre')
   await pick('main')
   await refused.waitFor()
+  await frame.getByText(/Resolve the conflicts and finish/).waitFor()
   check('conflicts never offer a work in progress commit', !await save.count() && !!git(repo, 'ls-files', '-u'))
   writeFileSync(file, 'resolved\n')
   git(repo, 'add', 'search.ts')
   await pick('main')
   await refused.waitFor()
+  await frame.getByText('Finish the current Git operation before switching branches.', { exact: true }).waitFor()
   check('even a resolved merge cannot become a work in progress commit', !await save.count() &&
     !git(repo, 'ls-files', '-u') && !!git(repo, 'rev-parse', 'MERGE_HEAD'))
   git(repo, 'merge', '--abort')

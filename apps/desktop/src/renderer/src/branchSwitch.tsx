@@ -9,7 +9,7 @@ import { MenuItem, MenuList, menuKeys } from './agents'
 import { HEAD_CHANGED_EVENT, headDetail, headLabel, useGitHead } from './gitHead'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
-import type { CheckoutBranches, SwitchBranchResult, SwitchCommit } from '../../shared/api'
+import type { CheckoutBranches, GitOperation, SwitchBranchResult, SwitchCommit } from '../../shared/api'
 
 export function BranchSwitch(props: {
   folder: string
@@ -17,7 +17,7 @@ export function BranchSwitch(props: {
   /** The folders of the agents at work now. */
   working: () => readonly string[]
   tree: BranchTree
-  inOperation: boolean
+  operation: GitOperation | null
   onSwitched: () => void
 }) {
   const { folder, busy } = props
@@ -76,10 +76,12 @@ export function BranchSwitch(props: {
       {notice && <div className="changes-publish-status" role="status">{notice}
         <button className="mini" type="button" onClick={() => setNotice('')}>{t('Close')}</button>
       </div>}
-      {failure?.blocked ? <BranchRecovery folder={folder} name={failure.name} tree={props.tree} review={props.inOperation ? { ...failure.blocked, everything: undefined } : failure.blocked}
+      {failure?.blocked ? <BranchRecovery folder={folder} name={failure.name} tree={props.tree} review={props.operation ? { ...failure.blocked, everything: undefined } : failure.blocked}
         detail={failure.detail} busy={pending} onClose={() => setFailure(undefined)}
         onCommit={(commit) => void pick(failure.name, false, commit)} /> : failure && <div className="changes-publish-error" role="alert">
-        <p>{t(failure.error)}</p>
+        <p>{t(failure.error !== 'Git could not switch the branch.' || !props.operation ? failure.error
+          : props.operation.conflicts.length ? 'Resolve the conflicts and finish the current Git operation before switching branches.'
+          : 'Finish the current Git operation before switching branches.')}</p>
         {failure.detail && <pre>{failure.detail}</pre>}
       </div>}
       {from && <BranchMenu folder={folder} from={from} onClose={close} onPick={(name, create, elsewhere) => void pick(name, create, undefined, elsewhere)} />}
