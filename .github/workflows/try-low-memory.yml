@@ -1,0 +1,19 @@
+name: Try low memory
+on:
+  push:
+    branches: [try/low-memory-line]
+permissions:
+  contents: read
+jobs:
+  line:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: node apps/desktop/e2e/low-memory-line.mjs
