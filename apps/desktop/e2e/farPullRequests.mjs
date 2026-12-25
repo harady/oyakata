@@ -53,7 +53,7 @@ export async function checkPullRequestsThere(page, check, until, { bin, place, u
   const foot = page.locator('.pane .pane-location')
   for (const [chip, item] of [['.loc-folder', 'Open repository on GitHub'], ['.loc-branch', 'Open on GitHub']]) {
     await foot.locator(chip).first().click()
-    check(`the foot of the pane offers "${item}"`, await until(() => page.getByRole('menuitem', { name: item, exact: true }).isVisible(), 20_000), await page.locator('[role="menu"]').allInnerTexts().catch(() => ''))
+    check(`the foot of the pane offers "${item}"`, await until(() => page.locator('.mi-label').filter({ hasText: new RegExp(`^${item}$`) }).isVisible(), 20_000), await page.locator('[role="menu"]').allInnerTexts().catch(() => ''))
     await page.keyboard.press('Escape')
   }
   const questions = questionsOf(page)
