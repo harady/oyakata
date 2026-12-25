@@ -609,7 +609,8 @@ test('a folder that is watched tells of its changes, by its place', async () => 
 
 test('what the page asks for is done there, once, and a cut says that it may have been', async () => {
   const handlers = new Map<string, (e: unknown, ...args: unknown[]) => Promise<unknown>>()
-  registerChangesIpc({ handle: (name: string, handler: never) => handlers.set(name, handler) } as never)
+  registerChangesIpc({ handle: (name: string, handler: never) => handlers.set(name, handler) } as never, async (path) => { trashed.push(path) })
+  const trashed: string[] = []
   const page = { once: () => {}, send: () => {} }
   const invoke = (name: string, ...args: unknown[]) => handlers.get(name)!({ sender: page }, ...args)
   const root = repository('acted')
@@ -631,6 +632,17 @@ test('what the page asks for is done there, once, and a cut says that it may hav
   assert.deepEqual(await invoke('changes:switch', place(root), 'two', true, [root, other], false), { ok: true })
   assert.deepEqual(await invoke('folder:head', place(root)), { branch: 'two' })
   assert.equal(git('symbolic-ref', '--short', 'HEAD'), 'two')
+
+  // All at once: a new file is deleted there, where there is no trash.
+  writeFileSync(join(root, 'a.txt'), 'edited there\n')
+  writeFileSync(join(root, 'fresh.txt'), 'new\n')
+  const [edited, fresh] = (await invoke('changes:stamps', place(root), ['a.txt', 'fresh.txt'])) as string[]
+  assert.deepEqual(await invoke('changes:discard-all', place(root), [{ path: 'a.txt', stamp: edited }, { path: 'fresh.txt', untracked: true, stamp: fresh }]), { done: 2, failed: [], filtered: [] })
+  assert.equal(git('status', '--porcelain', 'a.txt', 'fresh.txt'), '')
+  writeFileSync(join(root, 'fresh.txt'), 'new\n')
+  assert.deepEqual(await invoke('changes:stage-all', place(root), true, [{ path: 'fresh.txt' }]), { done: 1, failed: [], filtered: [] })
+  assert.equal(git('diff', '--cached', '--name-only'), 'fresh.txt')
+  assert.deepEqual(trashed, [])
 
   const cut = invoke('changes:push', place(root), 'x') as Promise<{ ok: boolean; error: string }>
   made.at(-1)!.cut()
