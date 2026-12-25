@@ -530,7 +530,13 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     await advanceMainTime(app, 61_000)
     const fifth = await ask(5)
     if (!fifth.ok) problems.push('a fifth letter was refused')
-    await waitFor(async () => received().some((m) => m.text.includes(letter(5))), 30_000)
+    // Two batches from the same sender can share a minute. The second
+    // batch's letters 2-4 take the next three slots, leaving 5 waiting
+    // for another minute. Wait for the original send, never repeat it.
+    const queued = fifth.ok && fifth.message.includes('no need to send it again')
+    const started = Date.now()
+    await waitFor(async () => received().some((m) => m.text.includes(letter(5))), queued ? 90_000 : 30_000)
+    if (queued) console.log('Fifth letter at step', step.n, 'waited', Date.now() - started, 'ms')
     batches.push({ n: step.n, to: to.id })
     checkBatches(received())
     return 'sent five letters from ' + from.title + ' to ' + to.title + ', fourth held'
