@@ -39,11 +39,13 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
   const [servers, setServers] = useState<McpServerInfo[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
+  const [added, setAdded] = useState(false)
   const [form, setForm] = useState({ name: '', scope: 'local' as McpScope, transport: 'stdio' as McpTransport, target: '', args: '', env: '' })
   const [shownFor, setShownFor] = useState(folder)
   if (shownFor !== folder) {
     setShownFor(folder)
     setServers(null)
+    setAdded(false)
     setMessage('')
   }
   const refresh = async () => {
@@ -53,6 +55,7 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
   }
   const run = async (key: string, act: () => Promise<McpResult>, again = true) => {
     setBusy(key)
+    setAdded(false)
     setMessage('')
     const result = await act().catch((): McpResult => ({ ok: false, error: '' }))
     if (!result.ok) setMessage(t(result.error || 'The change could not be made.'))
@@ -64,7 +67,10 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
     if (!env) return setMessage(t('Write each variable as NAME=value on its own line.'))
     void run('add', async () => {
       const result = await window.oyakata.mcpAdd(folder, { name: form.name.trim(), scope: form.scope, transport: form.transport, target: form.target.trim(), args: form.transport === 'stdio' ? words(form.args) : undefined, env })
-      if (result.ok) setForm({ ...form, name: '', target: '', args: '', env: '' })
+      if (result.ok) {
+        setForm({ ...form, name: '', target: '', args: '', env: '' })
+        setAdded(true)
+      }
       return result
     })
   }
@@ -142,6 +148,7 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
           </select>
         </SettingRow>
         <p><button type="button" className="mini" disabled={busy !== null || !form.name.trim() || !form.target.trim()} onClick={submit}>{t('Add server')}</button></p>
+        {added && <p className="hint" role="status">{t('Added. Use it in a new chat: one that is open keeps the servers it started with.')}</p>}
       </details>
     </div>
   )

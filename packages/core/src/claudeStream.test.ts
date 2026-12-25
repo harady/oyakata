@@ -12,6 +12,7 @@ import {
   claudeSideAnswer,
   claudeAddDirectoriesLine,
   claudeGetSettingsLine,
+  claudeReloadSkillsLine,
   claudeMcpReconnectLine,
   claudeMcpServers,
   claudeMcpStatusLine,
@@ -933,6 +934,13 @@ test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, 
   assert.equal(args[args.indexOf('--mcp-config') + 1], '/data/mcp.json')
   assert.ok(!args.includes('--strict-mcp-config'))
   assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
+})
+
+test('the skills and commands are heard again when they change', () => {
+  assert.deepEqual(JSON.parse(claudeReloadSkillsLine('k1')).request, { subtype: 'reload_skills' })
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'system', subtype: 'commands_changed', commands: [
+    { name: 'check-links', description: 'Finds dead links (project)', argumentHint: '', source: 'project', descriptionEnding: ' (project)' },
+  ] })), [{ kind: 'commands', commands: [{ name: 'check-links', description: 'Finds dead links', kind: 'skill' }] }])
 })
 
 test('a folder is added through the stream, and the folders it has are read first', () => {
