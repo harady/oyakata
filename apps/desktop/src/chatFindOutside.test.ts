@@ -63,7 +63,8 @@ test('History identifies the original line across blocks, and a stale excerpt ne
   const file = join(projects, `${session}.jsonl`)
   const line = (uuid: string, content: string) => JSON.stringify({ type: 'user', uuid, message: { role: 'user', content } }) + '\r\n'
   const prefix = line('intro', 'a'.repeat(65536) + '図').repeat(64)
-  const first = line('first', 'A winter map')
+  // The matching line ends in LF, unlike the CRLF prefix.
+  const first = line('first', 'A winter map').replace('\r\n', '\n')
   const text = prefix + first + line('second', 'Another winter map')
   writeFileSync(file, text)
   const [match] = (await searchBodies([file], 'winter map')).matches

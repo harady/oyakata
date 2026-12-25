@@ -95,7 +95,7 @@ export async function findInConversation(
       for (const start of linesWith(data, word)) {
         const end = data.indexOf(0x0a, start)
         const at = base + start
-        for (const e of entriesOfLine(vendor, data.subarray(start, end).toString('utf8'), at)) {
+        for (const e of entriesOfLine(vendor, data.subarray(start, end < 0 ? data.length : end).toString('utf8'), at)) {
           const item = findable(e)
           if (!item) continue
           const count = countMatches(findText(item), pattern)

@@ -91,14 +91,14 @@ for (const vendor of ['claude', 'codex']) {
       const line = matches[0]
       const selected = await window.oyakata.findInChat('history', agent, session, word, line)
       const all = await window.oyakata.findInChat('history', agent, session, word, [[0, null]])
-      return { line: Object.keys(line), at: line.at, length: line.length, size: line.size, selected, all }
+      return { selected, all }
     }, [query, vendor, id])
-    console.log('History line and chat matches', JSON.stringify(matched))
-    assert.equal(matched.selected?.hits[0]?.id, matched.all.hits[0].id)
+    assert.equal(matched.all.hits.length, 2)
+    assert.deepEqual(matched.selected.hits, [matched.all.hits[0]])
     if (claude) await excerpt.click()
     else await excerpt.press('Enter')
     await current.filter({ hasText: first }).waitFor()
-    await chat.locator('.ts-count').getByText('1 / 2', { exact: true }).waitFor()
+    await chat.locator('.ts-count').filter({ hasText: /^1 \/ 2$/ }).waitFor()
     assert.equal(await find.inputValue(), query)
     assert.equal(await draft.inputValue(), 'Keep this draft')
     await captureWindow(app, join(shots, 'history-match-' + language + '.png'))
