@@ -27,7 +27,7 @@ import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands } from '../composerSources'
 import { findFileContentsIn, folderFiles } from '../folderSearch'
-import { farImage, farNamed, isFar } from '../farFiles'
+import { farAll, farFindContents, farImage, farNamed, isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
 import { missingFarFolders } from '../farWorktrees'
 import { imagePreview } from '../imagePreview'
@@ -643,8 +643,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       : [],
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
-  ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
-  ipcMain.handle('files:find-contents', (e, folder: unknown, query: unknown, look: unknown) => findFileContentsIn(e.sender.id, folder, query, look))
+  ipcMain.handle('composer:files', (_e, cwd: unknown) => (isFar(cwd) ? farAll(cwd) : typeof cwd === 'string' ? folderFiles(cwd) : []))
+  ipcMain.handle('files:find-contents', (e, folder: unknown, query: unknown, look: unknown) => (isFar(folder) ? farFindContents(e.sender.id, folder, query, look) : findFileContentsIn(e.sender.id, folder, query, look)))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
