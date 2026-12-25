@@ -7,7 +7,7 @@ import { appState, sessionById } from '../appState'
 import { codexSkills } from '../codexAppServerSessions'
 import { discoveredCommands } from '../composerSources'
 import { acpCommandNames, acpCommands } from '../acpSessions'
-import { streamCommands } from '../claudeStreamSessions'
+import { streamCommandsNow } from '../claudeStreamSessions'
 import { previewProjectRoot } from '../pathChecks'
 import { projectPreviews } from '../projectPreviews'
 import { codexMcpChange, codexMcpList } from '../codexMcp'
@@ -61,11 +61,13 @@ export function registerAgentToolsIpc(ipcMain: IpcMain): void {
     typeof vendor === 'string' && typeof folder === 'string' ? terminalAsksAbout(vendor as VendorId, folder, worktree === true) : null)
   // The chat box's pickers: an agent's commands and skills (those a chat with no terminal said it
   // takes, then those on disk), and a folder's files.
-  ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown, sessionId: unknown) =>
-    typeof vendor === 'string' && typeof cwd === 'string'
-      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND, BTW_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined, typeof sessionId === 'string' ? codexSkills(sessionId) : null)]
-      : [],
-  )
+  ipcMain.handle('composer:commands', async (_e, vendor: unknown, cwd: unknown, sessionId: unknown) => {
+    if (typeof vendor !== 'string' || typeof cwd !== 'string') return []
+    if (typeof sessionId !== 'string') return discoveredCommands(vendor, cwd)
+    const session = sessionById(sessionId)
+    const onDisk = discoveredCommands(vendor, cwd, session?.account?.folder, codexSkills(sessionId))
+    return [...await streamCommandsNow(sessionId, onDisk), ...acpCommands(sessionId), ...(session && acpForksChat(session.vendor) ? [FORK_COMMAND, BTW_COMMAND] : []), ...onDisk]
+  })
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,

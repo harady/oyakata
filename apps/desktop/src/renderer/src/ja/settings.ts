@@ -227,6 +227,7 @@ export const settings: Readonly<Record<string, string>> = {
   'Everyone on this project (.mcp.json)': 'このプロジェクトの全員（.mcp.json）',
   'Me, in every folder': '自分・すべてのフォルダー',
   'Add server': 'サーバーを追加',
+  'Added. Use it in a new chat: one that is open keeps the servers it started with.': '追加しました。新しいチャットから使えます（開いているチャットには加わりません）。',
   'No servers found in .mcp.json.': '.mcp.json にサーバーが見つかりませんでした。',
   'No project skills found.': 'プロジェクトのスキルが見つかりませんでした。',
   Plugins: 'プラグイン',
