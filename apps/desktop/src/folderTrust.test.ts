@@ -10,7 +10,7 @@ import { after, beforeEach, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { farTaskAsksAbout, folderTrusted, noteTrustSettings, personTrusted, placeToKeep, repositoryTrusted, setPlaceKeeper, trustedHereNow } = await import('./main/folderTrust.ts')
+const { farTaskAsksAbout, folderTrusted, mayBringCodexSettings, noteTrustSettings, personTrusted, placeToKeep, repositoryTrusted, setPlaceKeeper, trustedFoldersAround, trustedHereNow } = await import('./main/folderTrust.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-trust-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -58,6 +58,30 @@ test('a worktree reached through a link is the same worktree', async () => {
   const link = join(base, 'link')
   symlinkSync(beside, link, process.platform === 'win32' ? 'junction' : 'dir')
   await each(here, link, true)
+})
+
+test('the folders trusted here that a folder is, is in, or is a worktree of', async () => {
+  const around = (settings: typeof nobody, path: string) => trustedFoldersAround(settings, path)
+  assert.deepEqual(await around(here, root), [root])
+  assert.deepEqual(await around(here, join(root, 'docs')), [root])
+  assert.deepEqual(await around(here, beside), [root])
+  assert.equal((await around(nobody, root)).length, 0)
+  assert.equal((await around(here, base)).length, 0)
+  assert.equal((await around({ commands: {}, trustedFolders: [join(root, 'docs')] } as typeof nobody, root)).length, 0)
+  const link = join(base, 'around-link')
+  leadTo(link, root)
+  const trusted = { commands: {}, trustedFolders: [link], trustedPlaces: { [link]: root } }
+  assert.deepEqual(await around(trusted, link), [link])
+  leadTo(link, folder('around-other'))
+  assert.equal((await around(trusted, link)).length, 0)
+})
+
+test('a folder may bring settings for Codex when it, or one it is in, has a .codex of its own', () => {
+  const app = folder('with-codex', 'app')
+  assert.equal(mayBringCodexSettings(app, codexHome), false)
+  folder('with-codex', '.codex')
+  assert.equal(mayBringCodexSettings(app, codexHome), true)
+  assert.equal(mayBringCodexSettings(app, join(base, 'with-codex', '.codex')), false)
 })
 
 /** Makes `link` lead to `to`, in place of the link or the empty folder that is there. */

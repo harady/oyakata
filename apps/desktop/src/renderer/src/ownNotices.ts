@@ -1,4 +1,4 @@
-import { builtInModels, modelNameFromId, permissionChoices, type ChatNotice, type ClaudeStreamEvent } from '@oyakata/core'
+import { builtInModels, modelNameFromId, permissionChoices, seenText, type ChatNotice, type ClaudeStreamEvent } from '@oyakata/core'
 import { useSyncExternalStore } from 'react'
 import { shownText } from '../../shared/shownText'
 import { t } from './i18n'
@@ -73,6 +73,27 @@ export function noteUnanswered(sessionId: string, agent: string, { what, server,
     : server
     ? t('The MCP server {server} asked for something that this chat cannot show, so it was not answered. If you need it, ask for the same in a terminal.', { server: short(server) })
     : t('{agent} asked for something that this chat cannot show ({what}), so it was not answered. If you need it, ask for the same in a terminal.', { agent, what: short(what) || '?' }))
+}
+
+/** How many settings a line names, and how much of each name: the folder chose them. */
+const SETTINGS_NAMED = 5
+const SETTING_NAME = 80
+
+/** What of its folder's own settings a Codex chat does not use. */
+export function noteFolderSettings(sessionId: string, { unused, none }: Extract<ClaudeStreamEvent, { kind: 'codex-folder-settings' }>): void {
+  note(sessionId, 'folder-settings', () => {
+    if (none === 'untrusted') return t('This chat does not use the Codex settings in this folder: the folder is not trusted.')
+    if (none === 'rules') return t('This chat does not use the Codex settings in this folder in “Read only”, as they have rules for commands that run without asking (.codex/rules).')
+    if (none === 'rules-custom') return t('This chat does not use the Codex settings in this folder with your own permission profile, as they have rules for commands that run without asking (.codex/rules).')
+    if (none === 'rules-stay') return t('In this chat, commands that the rules of this folder (.codex/rules) allow still run without asking in “Read only”. To stop that, start a new chat in “Read only”.')
+    if (none === 'rules-always') return t('In this chat, commands that the rules of this folder (.codex/rules) allow still run without asking in “Read only”.')
+    if (none === 'unread') return t('Codex did not say in time what settings this folder has, so this chat uses none of them.')
+    const named = unused.slice(0, SETTINGS_NAMED).map((name) => seenText(name.length > SETTING_NAME ? `${name.slice(0, SETTING_NAME)}…` : name)).join(', ')
+    const settings = unused.length > SETTINGS_NAMED ? t('{settings} and {n} more', { settings: named, n: unused.length - SETTINGS_NAMED }) : named
+    return none
+      ? t('This chat does not use the Codex settings in this folder, as some could widen what it may do: {settings}', { settings })
+      : t('This chat does not use the Codex settings in this folder that could widen what it may do: {settings}', { settings })
+  })
 }
 
 function refusedText({ vendor, option, asked, used, own }: Refused): string {

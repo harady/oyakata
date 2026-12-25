@@ -33,6 +33,7 @@ import { restartHostFromApp } from '../hostRestart'
 import { registerHtmlPreview } from '../htmlPreview'
 import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
+import { setSpellCheck } from '../spellCheck'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { agentInfoSaid, type AppWindow, appWindows, closesToTray, hiddenWindow, isDevBuild, mobilePort, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, statuses, windowOf } from '../mainContext'
 import { mobileChanged } from '../mobile'
@@ -170,6 +171,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (!entry.hasFileEdits && !entry.win.isVisible() && closesToTray) foldLater()
   })
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
+  ipcMain.on('spelling:check', (_e, on: unknown) => setSpellCheck(on !== false))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
   ipcMain.handle('login:open', () => openAtLogin())
   ipcMain.handle('login:set-open', (_e, on: unknown) => setOpenAtLogin(on === true))

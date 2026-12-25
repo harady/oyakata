@@ -6,11 +6,8 @@ import {
   moveTabBack,
   moveTabToWindow,
   shellBeside,
-  setupLine,
   signInCommand,
   windowsTerminalLine,
-  type AgentReadiness,
-  type SetupStep,
   setupLaunch,
   shellLaunch,
   windowsShellPreset,
@@ -24,7 +21,6 @@ import {
   isFolderIn,
   isHere,
   sameFolder,
-  placePlatform,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -78,25 +74,6 @@ import {
   webTabsIn,
   computerChatOpen,
   type BrowserPage,
-  addDiffNote,
-  canSendDiffNote,
-  diffNotesMessage,
-  setDiffNoteResolved,
-  pageNoteTargets,
-  pageNotesOf,
-  addPageNote,
-  editPageNote,
-  removePageNotes,
-  type PageNote,
-  diffNotesOf,
-  documentNotesMessage,
-  documentNotesOf,
-  addDocumentNote,
-  notesInFolder,
-  diffNoteTargets,
-  editDiffNote,
-  markDiffNotesSent,
-  removeDiffNotes,
   addWorkbench,
   projectKey,
   listedWorkbenches,
@@ -108,13 +85,10 @@ import {
   findPane,
   activateTab,
   htmlPreviewPath,
-  htmlPreviewTabId,
   isHtmlPreviewTab,
   fileTabId,
   fileTabPath,
   isFileTab,
-  isPdfFile,
-  replaceTab,
   closeEditorTabs,
   closeOtherTabs,
   closeTab,
@@ -141,7 +115,6 @@ import {
   newSessionDefaults,
   worktreeRemembered,
   worktreeOptions,
-  permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
   takeBackPermission,
@@ -184,7 +157,6 @@ import {
   splitPane,
   canSplit,
   updateLayout,
-  offeredAccount,
   projectAccount,
   openDraft,
   addFolderPage,
@@ -205,10 +177,8 @@ import {
   focusedPaneOf,
   noteFocusedPane,
   type AppState,
-  type DiffNote,
   type DropSide,
   type LayoutNode,
-  type ChatAttachment,
   type MergeMethod,
   type PullRequest,
   repositoryPreference,
@@ -221,9 +191,8 @@ import {
   yourTurnItems,
   botWorkShown,
   vendorAccounts,
-  type VendorAccount,
 } from '@oyakata/core'
-import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, isOverSsh, sessionRuns, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { forgetFarConversation, formatChatQuote, formatFileQuote, isOverSsh, sessionRuns, setCustomAgents } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, noteBotWork, watchLimitWaits } from './usageLimit'
@@ -240,7 +209,6 @@ import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
-import { doneSetups, noteSetup, sessionsInSight, settleSetup } from './setupTerminals'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -255,13 +223,12 @@ import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
 import { noteStartingPreview } from './previewRetry'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
-import { togglePagePick, type PageNotesActions } from './pageNotes'
+import { togglePagePick } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { farFile } from './farFile'
 import { notHereText } from './farFolder'
-import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
+import { OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
@@ -269,28 +236,27 @@ import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
 import { startAgentRenames } from './agentRename'
-import { forgetClosedOutside, forgetText } from './outsideFiles'
-import { closedSince, noteClosed } from './closedSince'
+import { forgetClosedOutside } from './outsideFiles'
+import { noteClosed } from './closedSince'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { ALL_FOLDERS, RightSidebar, toggleSide, toggleSideTab, useSide, useSideWidth, type SideFolder } from './rightSidebar'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits } from './editorDocument'
-import type { DocumentNotes } from './documentNotes'
 import { EditorJumpContext, type EditorJump } from './fileEditor'
-import { setOpenFileAt } from './codeNavigation'
 import type { DraftWorktreeAttempt } from './newSession'
 import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
-import { linkLaunch, openSessionLink } from './appHooks/openSessionLink'
+import { openSessionLink } from './appHooks/openSessionLink'
 import { keepOnlyCutReplies } from './cutReplies'
-import { hasNewSessionReference, keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
+import { keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { anyFirstMessageWaiting, waitingFirstMessage } from './firstMessages'
 import { readConversationEnd } from './chatConversation'
 import { hostSlow } from './hostSlow'
+import { isGoOnWords } from './goOnWords'
 import { lookAtKept } from './sentBefore'
 import { anyQueueGoing } from './heldMessages'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
@@ -321,8 +287,9 @@ import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { AppLinkDialog } from './appLinkDialog'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
-import { createDraftStart } from './appHooks/draftStart'
-import { createStartTogether } from './appHooks/startTogether'
+import { createOpenFiles } from './appHooks/openFiles'
+import { createNotes } from './appHooks/notesForAgents'
+import { createDraftPage } from './appHooks/draftPage'
 import { createRewind } from './appHooks/rewind'
 
 // The chat view talks to the terminals drawn in this window.
@@ -717,6 +684,7 @@ export function App() {
       sessions: () => stateRef.current?.sessions ?? [],
       running: async (id) => (await window.oyakata.adoptable(id)) || hostSlow(),
       read: (session) => readConversationEnd(session, 20_000),
+      own: isGoOnWords,
       waits: (id) => waitingFirstMessage(id) !== null,
       statusOf: terminals.statusOf,
       onStatus: terminals.onStatus,
@@ -1143,161 +1111,8 @@ export function App() {
     }),
   } : null
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
-  /**
-   * Sends notes for an agent (on a diff, on a page) to a session as one message, with any files.
-   * Running here: sent at once. Else taken up (unseen when not shown), and sent once its agent has
-   * drawn its prompt. Whether it went.
-   */
-  const deliverNotes = async (targetId: string, text: string, attachments: readonly ChatAttachment[] = []) => {
-    const session = stateRef.current?.sessions.find((s) => s.id === targetId)
-    if (!session) return false
-    const status = terminals.statusOf(targetId)
-    return terminals.drawsHere(targetId) && status !== 'not-started' && status !== 'exited'
-      ? terminals.sendMessage(targetId, text, session.vendor, attachments)
-      : await new Promise<boolean>((done) => {
-          if (!terminals.drawsHere(targetId)) terminals.startHidden(session)
-          terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments, source: 'composer' })
-        })
-  }
-  // Notes on parts of web pages, kept with the state; they go to an agent: the one in use first,
-  // then those shown here. A page let go takes its notes (forgetClosedPages).
-  const pageNotesSending: PageNotesActions = {
-    notesOf: (pageId: string) => pageNotesOf(state, pageId),
-    add: (note: PageNote) => update((s) => addPageNote(s, note)),
-    edit: (id: string, body: string) => update((s) => editPageNote(s, id, body)),
-    remove: (ids: readonly string[]) => update((s) => removePageNotes(s, ids)),
-    targets: pageNoteTargets(state, shownSession && !shownSession.draft ? shownSession.id : null, new Set(sessionsInLayout(wb.layout))).map((s) => ({
-      id: s.id,
-      title: s.title,
-      vendor: s.vendor,
-      status: statuses[s.id] ?? terminals.statusOf(s.id),
-    })),
-    send: deliverNotes,
-  }
-  // Notes on the folder's changes, for an agent: kept with the state, sent together as one message.
-  const notesIn = (folder: string) => ({
-    targets: diffNoteTargets(state, folder, shownSession?.id ?? null, (s) => otherProjectFolders(state.settings, s).includes(folder)).map((s) => ({
-      id: s.id,
-      title: s.title,
-      vendor: s.vendor,
-      status: statuses[s.id] ?? terminals.statusOf(s.id),
-    })),
-    edit: (id: string, body: string) => update((s) => editDiffNote(s, id, body)),
-    resolve: (id: string, resolved: boolean) => update((s) => setDiffNoteResolved(s, id, resolved)),
-    remove: (ids: readonly string[]) => update((s) => removeDiffNotes(s, ids)),
-    send: async (targetId: string, ids: readonly string[], message: (notes: readonly DiffNote[]) => string = diffNotesMessage) => {
-      const chosen = new Set(ids)
-      const notes = notesInFolder(stateRef.current ?? state, folder).filter((n) => chosen.has(n.id) && canSendDiffNote(n))
-      if (!notes.length) return false
-      const target = stateRef.current?.sessions.find((s) => s.id === targetId)
-      const said = message(notes)
-      const sent = await deliverNotes(targetId, target ? aboutFolder(target, folder, said) : said)
-      if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
-      return sent
-    },
-    copy: (ids: readonly string[], message: (notes: readonly DiffNote[]) => string = diffNotesMessage) => {
-      const chosen = new Set(ids)
-      window.oyakata.copyText(message(notesInFolder(state, folder).filter((n) => chosen.has(n.id))))
-    },
-  })
-  const sideNotes = sideFolder
-    ? {
-        ...notesIn(sideFolder),
-        notes: diffNotesOf(state, sideFolder),
-        add: (note: Omit<Parameters<typeof addDiffNote>[1], 'folder'>) => update((s) => addDiffNote(s, { ...note, folder: sideFolder })),
-      }
-    : undefined
-  /** Notes on a document in a session's folder (see documentNotes.tsx). */
-  const notesOnFile = (path: string): DocumentNotes | undefined => {
-    const folder = /\.(?:md|markdown|mdown|mkd)$/i.test(path) ? folderOfFile(path) : null
-    const file = folder ? pathsOf(path, folder).relative?.replaceAll('\\', '/') : null
-    if (!folder || !file) return undefined
-    const kept = notesIn(folder)
-    return {
-      ...kept,
-      notes: documentNotesOf(state, folder, file),
-      add: (note) => update((s) => addDocumentNote(s, { ...note, folder, file })),
-      send: (targetId, ids, lineOf) => kept.send(targetId, ids, (notes) => documentNotesMessage(notes, lineOf)),
-      copy: (ids, lineOf) => kept.copy(ids, (notes) => documentNotesMessage(notes, lineOf)),
-    }
-  }
-  const previewHtmlBeside = (path: string, sessionId?: string) => {
-    const tab = htmlPreviewTabId(path)
-    const holder = paneHolding(wb.layout, tab)
-    if (holder) {
-      changeLayout(layout => activateTab(layout, holder.id, tab))
-      setFocusedPaneId(holder.id)
-      return
-    }
-    const sourceId = (sessionId && paneHolding(wb.layout, sessionId)?.id) || focusedId
-    const placed = splitPane(wb.layout, sourceId, 'right', tab)
-    changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, sourceId, 'right', tab).layout)
-    setFocusedPaneId(placed.paneId)
-  }
-  /**
-   * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
-   * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
-   * it is edited.
-   */
-  const openEditorTab = (path: string, keep: boolean) => {
-    const id = fileTabId(path)
-    const holder = paneHolding(wb.layout, id)
-    const target = holder ?? findPane(wb.layout, focusedId)
-    if (!target) return
-    const shown = target.sessionId
-    if (holder) changeLayout((l) => activateTab(l, holder.id, id))
-    else if (shown && isFileTab(shown) && previewFiles.has(shown)) changeLayout((l) => replaceTab(l, target.id, shown, id))
-    else changeLayout((l) => setPaneSession(l, target.id, id))
-    setFocusedPaneId(target.id)
-    setPreviewFiles((was) => {
-      const next = new Set(was)
-      if (!holder && shown && isFileTab(shown) && was.has(shown)) next.delete(shown)
-      if (keep) next.delete(id)
-      else if (!holder) next.add(id)
-      return next
-    })
-    return target.id
-  }
-  const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
-    if (isHere(path) && showMedia(path)) return
-    if (isHere(path) && isPdfFile(path)) {
-      void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
-    } else {
-      const paneId = openEditorTab(path, keep)
-      if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
-    }
-  }
-  // Go to Definition in an editor, to another file.
-  setOpenFileAt((path, position) => openFileTab(path, true, position))
-  openChatEditorRef.current = ({ editorPath: path, asked, origin, position }) => {
-    // File checks can finish after the person has switched to another conversation or workbench.
-    if (origin && (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId)) return
-    const asPage = !position && isHere(path) && /\.html?$/i.test(path)
-    const tab = asPage ? htmlPreviewTabId(path) : fileTabId(path)
-    // And after they have closed the very tab it was to show.
-    if (closedSince(tab, asked) && !paneHolding(wb.layout, tab)) return forgetText(path)
-    if (asPage) previewHtmlBeside(path)
-    else {
-      const paneId = openEditorTab(path, false)
-      setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
-    }
-  }
-  // A terminal's HTML link, modifier-clicked: shown beside the session when it is in its folder,
-  // else opened as any file is.
-  previewTerminalHtmlRef.current = (link) => {
-    const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
-    const { relative } = pathsOf(absolute, link.cwd)
-    if (!farFile(link.target, link.cwd) && relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
-    else terminals.openTerminalLink(link)
-  }
-  /** A file only looked at becomes one kept open (edited, or pressed twice). */
-  const keepFile = (id: string) =>
-    setPreviewFiles((was) => {
-      if (!was.has(id)) return was
-      const next = new Set(was)
-      next.delete(id)
-      return next
-    })
+  const { pageNotesSending, sideNotes, notesOnFile } = createNotes({ state, stateRef, update, statuses, wb, shownSession, sideFolder, folderOfFile })
+  const { previewHtmlBeside, openEditorTab, openFileTab, keepFile } = createOpenFiles({ wb, focusedId, changeLayout, setFocusedPaneId, previewFiles, setPreviewFiles, setEditorJump, openChatEditorRef, previewTerminalHtmlRef })
   /** Shows a session's changes in the right sidebar (its pane in use), or hides them. */
   const toggleChangesOf = (sessionId: string) => {
     const holder = paneHolding(wb.layout, sessionId)
@@ -1500,86 +1315,10 @@ export function App() {
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
     otherFoldersOf: (folder: string) => otherProjectFolders(state.settings, { cwd: folder }),
-    onDraftVendor: (session: Session, vendor: VendorId) =>
-      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionLink(session.id) ? linkLaunch(s, vendor, session.cwd) : newSessionDefaults(s.settings, vendor, session.cwd) })),
-    onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
-    // A folder with a remembered permission mode replaces the page's; with none, a mode already
-    // picked on the page stays. The model and effort stay either way.
-    // The folder left is the draft's own current one, not the page's last render: two quick picks compare right.
-    // The worktree is on or off as the last session started in that folder had it.
-    onDraftFolder: (session: Session, cwd: string) =>
-      update((s) => {
-        const draft = s.sessions.find((x) => x.id === session.id)
-        const useWorktree = worktreeRemembered(s.settings, cwd)
-        // Neither the folder's agent nor its permission mode comes to a link's page.
-        if (newSessionLink(session.id)) return updateDraft(s, session.id, { cwd, useWorktree })
-        // Agent, model and effort still as the folder left set them (nothing picked on the page) follow the new folder's project.
-        const left = draft?.cwd
-        const same = (a?: string, b?: string) => (a ?? '') === (b ?? '')
-        if (left && draft && draft.vendor === defaultVendor(s.settings, left)) {
-          const was = newSessionDefaults(s.settings, draft.vendor, left)
-          const held = draft.launch
-          if (same(held?.model, was.model) && same(held?.effort, was.effort) && same(held?.permission, was.permission)) {
-            const vendor = defaultVendor(s.settings, cwd)
-            if (vendor === 'shell' && hasNewSessionReference(session.id)) return updateDraft(s, session.id, { cwd, useWorktree })
-            return updateDraft(s, session.id, { cwd, useWorktree, vendor, launch: newSessionDefaults(s.settings, vendor, cwd) })
-          }
-        }
-        const pick = permissionAfterFolderPick(s.settings, session.vendor, draft?.cwd, cwd, draft?.launch?.permission)
-        if (!pick) return updateDraft(s, session.id, { cwd, useWorktree })
-        return updateDraft(s, session.id, { cwd, useWorktree, launch: { ...draft?.launch, permission: pick.permission } })
-      }),
-    onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
-    onDraftAccount: (session: Session, account: VendorAccount | null) => update((s) => updateDraft(s, session.id, { account })),
-    accountsFor: (vendor: VendorId) => vendorAccounts(state.settings, vendor),
-    offeredAccountIn: (vendor: VendorId, cwd: string) => offeredAccount(state, vendor, cwd),
-    onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
-    onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
-    onDraftStartTogether: createStartTogether({ stateRef, update, worktreeAttempts, keepWorktreeAttempt, focusPane: setFocusedPaneId }),
-    onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
-    // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
-    onDraftSetup: async (session: Session, step: SetupStep) => {
-      // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
-      const there = session.cwd !== '' && !isHere(session.cwd)
-      const wanted = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
-      if (!wanted) return
-      const onWindows = !there && window.oyakata.platform === 'win32'
-      const { line, windowsShell: itsShell } = onWindows ? windowsTerminalLine(wanted) : { line: wanted }
-      const cwd = session.cwd || (await window.oyakata.homeFolder())
-      const id = newId('s')
-      const agent = vendorById(session.vendor).label
-      const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
-      const title = titles[step]
-      // The Windows installers are PowerShell commands, whatever shell is set.
-      const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell
-      terminals.startShellWithAccount(id, session)
-      if (step !== 'update') noteSetup(id, session, step)
-      update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true, setup: true })?.state ?? s)
-      terminals.typeWhenReady(id, line)
-      setTimeout(() => terminals.focusSession(id), 0)
-    },
-    // The step worked: its terminal is archived, once only, when it is out of sight and back at its prompt. Any other stays, with what it printed.
-    onDraftAgentFound: (session: Session, readiness: AgentReadiness) => {
-      const now = stateRef.current
-      if (!now) return
-      const shown = sessionsInSight(now, elsewhere)
-      const done = doneSetups(session, readiness).filter((id) => !shown.has(id) && !terminals.terminalInWindow(id) && terminals.backAtPrompt(id))
-      const sessions = now.sessions.filter((s) => done.includes(s.id) && !s.archived)
-      if (!sessions.length) return
-      for (const { id } of sessions) settleSetup(id)
-      archiveSessions(sessions)
-    },
+    ...createDraftPage({ state, stateRef, update, worktreeAttempts, keepWorktreeAttempt, focusPane: setFocusedPaneId, archiveSessions: (sessions) => archiveSessions(sessions), elsewhere }),
     onAgentSettings: (vendor: VendorId) => {
       setShowSettings(true)
       setSettingsAgent(vendor)
-    },
-    // A command to reach another machine, in a terminal tab beside the page: typed, never entered.
-    onDraftTerminal: async (session: Session, title: string, line: string) => {
-      const id = newId('s')
-      const cwd = await window.oyakata.homeFolder()
-      update((s) => shellBeside(s, session.id, { id, title, cwd, asTab: true, setup: true })?.state ?? s)
-      terminals.typeWhenReady(id, line)
-      setTimeout(() => terminals.focusSession(id), 0)
     },
     folderGone,
     onRemove: (session: Session) => {
@@ -1678,7 +1417,7 @@ export function App() {
       if (paneId) setFocusedPaneId(paneId)
     },
     onHandOff: async (session: Session, vendor: VendorId) => {
-      if (!(await handOffNow(stateRef, update, session, vendor))) window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
+      if ((await handOffNow(stateRef, update, session, vendor)) === 'unreadable') window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
     },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),

@@ -79,18 +79,11 @@ function askLine(ask: ChatAsk, from: string): string {
   return `User: [answering ${quoted(ask.question)}] ${typed(ask.answer)}`
 }
 
-/** Claude Code's words for it (2.1.357). */
-const ALSO_WROTE = /(?:^|[."] )They also wrote: "?([\s\S]+?)"?(?:\.? Read the answers carefully\b[\s\S]*|\.?)$/
-
 /** What a call has to say beyond that it was made: its questions, its plan, and the person's "no" with their reason. */
 function decisionLines(tool: ChatTool, from: string): string[] {
   const no = refusalOf(tool)
   const saidNo = (to: string) => (no && !no.stopped ? [`User: [said no to ${to}]${no.reason ? ` ${typed(no.reason)}` : ''}`] : [])
-  if (tool.asks) {
-    // Written beside the choices, to all of the questions.
-    const also = tool.isError || tool.asks.some((ask) => ask.secret || ASKS_SECRET.test(ask.question)) ? undefined : ALSO_WROTE.exec(tool.result ?? '')?.[1]
-    return [...tool.asks.map((ask) => askLine(ask, from)), ...(also ? [`User: [wrote beside that] ${typed(also)}`] : []), ...saidNo('answering that')]
-  }
+  if (tool.asks) return [...tool.asks.map((ask) => askLine(ask, from)), ...saidNo('answering that')]
   if (tool.plan) {
     // Handed to another agent to approve, its result is no error either.
     const approved = !tool.isError && /^User has approved\b/.test(tool.result ?? '')

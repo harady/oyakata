@@ -20,7 +20,8 @@ import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { closeSideChat } from './sideChats'
-import { personTrusted, previewTrusted, terminalTrusted, TRUST_FIRST } from './folderTrust'
+import { mayBringCodexSettings, personTrusted, previewTrusted, terminalTrusted, TRUST_FIRST, trustedFoldersAround } from './folderTrust'
+import { runStatus } from './finishedRuns'
 import { startsInMadeFolder } from './madeFolders'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
@@ -297,6 +298,8 @@ export function createSessionRuntime() {
     // `codex app-server` does not ask about a folder as Codex's terminal does, so the folder is asked
     // about first: it starts once Codex's own record (only read) or the user here knows it.
     if (!(await chatFolderTrusted(req, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    // Just trusted, it may not be among the settings yet.
+    const folderTrust = mayBringCodexSettings(req.cwd, env.CODEX_HOME) ? [...new Set([...(await trustedFoldersAround(savedSettings(), req.cwd)), ...(req.folderTrusted ? [req.cwd] : [])])] : undefined
     if (stop.stopped()) return STOPPED_FIRST
     try {
       const p = await spawnPipe(req.sessionId, {
@@ -323,6 +326,7 @@ export function createSessionRuntime() {
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
         ...(roots.length ? { writableRoots: roots } : {}),
+        ...(folderTrust ? { folderTrust } : {}),
       }, null, ready)
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
@@ -513,6 +517,7 @@ export function createSessionRuntime() {
         const end = endAsKept(req.sessionId, status.status, endWithLimit(req.sessionId, status.end))
         if (end !== status.end) status = { ...status, end }
         statuses.set(req.sessionId, status)
+        runStatus(req.sessionId, status.status)
         if (before !== status.status) noteMoved(req.sessionId)
         // The host reports idle before forwarding the stream result. Its flag covers both
         // failure and interruption: wait for the result to distinguish them.

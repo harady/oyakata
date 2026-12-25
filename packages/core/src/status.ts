@@ -117,6 +117,8 @@ export interface AgentHookEvent {
   limitResetsAt?: number
   /** Claude Code's `Stop` lists the work that goes on in the background; missing when it does not say. */
   background?: BackgroundTask[]
+  /** Claude Code's `Stop` says whether the agent has planned to go on later by itself; missing when it does not say. */
+  planned?: boolean
   /** Claude Code's hooks name the permission mode the session is in (`default`, `acceptEdits`, `plan`…). */
   permissionMode?: string
   /** Claude Code's `SubagentStart` and `SubagentStop` name the subagent and its kind. */

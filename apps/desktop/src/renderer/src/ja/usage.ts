@@ -8,6 +8,8 @@ export const usage: Readonly<Record<string, string>> = {
   'Continue when it resets': 'リセットされたら続行',
   'Do not continue automatically': '自動で続行しない',
   'Handed off to {agent}.': '{agent} に引き継ぎました。',
+  'Hands off to {agent} once this turn ends.': '返答が終わったら {agent} に引き継ぎます。',
+  'Hands off to {agent} once you have answered and this turn ends.': '確認に答えて、返答が終わったら {agent} に引き継ぎます。',
   'Open the new session': '引き継ぎ先を開く',
   'Hand off…': '引き継ぐ…',
   'The computer did not answer in time.': 'コンピューターから時間内に応答がありませんでした。',

@@ -49,6 +49,7 @@ const IN_FILE = {
   editorMinimap: true,
   editorFinalNewline: true,
   editorFormatOnSave: true,
+  spellCheck: true,
   defaultVendor: true,
   defaultSessionView: true,
   sessionViews: true,

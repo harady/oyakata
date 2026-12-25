@@ -129,8 +129,9 @@
 .changes-file.viewed .changes-file-row { opacity: 0.6; }
 .changes-viewed-count { margin-left: 6px; }
 .changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
-/* What is below waits for the buttons still to come, a second at most. */
-.changes-publish-actions.asking ~ * { visibility: hidden; animation: changes-shown 0s 1s forwards; }
+/* What is below waits for the buttons still to come, a second at most. The panel is named so that nothing
+   outside it is looked at for this: a rule for any element is otherwise tried on every one of the app. */
+.changes-view .changes-publish-actions.asking ~ * { visibility: hidden; animation: changes-shown 0s 1s forwards; }
 @keyframes changes-shown { to { visibility: visible; } }
 .changes-publish-actions .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
 /* As far from the panel's edge as the rows below them. */

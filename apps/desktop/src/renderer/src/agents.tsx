@@ -383,7 +383,10 @@ export function SessionOptionsChips(props: {
   }, [serverRunning, session.id, session.vendorSessionId])
   const active = info?.codexActivePermission ?? snapshot?.codexActivePermission ?? info?.permission ?? snapshot?.permission
   const activeMode = permissionChoices(session.vendor).find((p) => p.id === active)
-  const activeLabel = activeMode ? t(activeMode.label) : active === 'custom' ? t('Custom permissions') : t('Checking permissions…')
+  // A workspace whose commands reach the network, as Codex says its turns run.
+  const network = session.vendor === 'codex' && running && !session.draft && (info?.codexNetwork ?? snapshot?.codexNetwork) === true
+  const withNetwork = (label: string) => (network ? t('{mode}, network on', { mode: label }) : label)
+  const activeLabel = activeMode ? withNetwork(t(activeMode.label)) : active === 'custom' ? withNetwork(t('Custom permissions')) : t('Checking permissions…')
   // A Codex terminal whose turn Codex reviewed itself: the mode chosen for its start is not what it runs in.
   const terminalCustom = session.vendor === 'codex' && running && !session.draft && info?.permission === 'custom'
   const queuedPermission = info?.codexNextPermission === undefined ? snapshot?.codexNextPermission : info.codexNextPermission
@@ -447,7 +450,7 @@ export function SessionOptionsChips(props: {
           className="permission-chip"
           scrolls
           label={stoppedSkipping ? t('Stopped: bypass permissions not allowed') : serverRunning || claudeSays || terminalCustom ? activeLabel
-            : permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
+            : withNetwork(permission ? t(permission.label) : (permissionDefault ?? t('Default permissions')))}
           title={stoppedSkipping ? t('Claude Code would run in Bypass permissions, which Settings do not allow, so it was stopped. Check the command for Claude Code in Settings.') : t('Permission mode')}
           onOpen={reread}
           openRequest={request.which === 'permission' ? request.n : 0}

@@ -72,6 +72,7 @@ const api: OyakataApi = {
   setUpdateMode: (mode) => ipcRenderer.send('update:mode', mode),
   setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
   setInstallUpdatesOnQuit: (on) => ipcRenderer.send('update:installOnQuit', on),
+  setSpellCheck: (on) => ipcRenderer.send('spelling:check', on),
   setUpdateChannel: (channel) => ipcRenderer.send('update:channel', channel),
   setKeepAwake: (mode) => ipcRenderer.send('awake:mode', mode),
   keepAwakeStatus: () => ipcRenderer.invoke('awake:status'),

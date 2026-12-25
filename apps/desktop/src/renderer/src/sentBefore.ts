@@ -6,10 +6,10 @@
 //
 // Only sessions something was kept for are looked at, one after another.
 
-import { isHere, isOverSsh, undelivered, usesAcp, type ChatItem, type SentMessage, type Session, type SessionStatus } from '@oyakata/core'
+import { isHere, isOverSsh, sentBeforeRead, undelivered, usesAcp, type ChatItem, type SentMessage, type Session, type SessionStatus } from '@oyakata/core'
 import { useSyncExternalStore } from 'react'
 import { createListeners } from './listeners.ts'
-import { keepSentCards, keptSessions, restoredSentCards } from './sentCards.ts'
+import { keepSentCards, keptSessions, ofConversation, restoredSentCards } from './sentCards.ts'
 
 /** How long an agent that ran on must have been at rest, as in a chat (SENT_SETTLE_MS in chat.tsx). */
 const REST_MS = 8000
@@ -33,17 +33,19 @@ export function useEndedBefore(sessionId: string): boolean {
   return useSyncExternalStore(listeners.subscribe, () => ended.has(sessionId))
 }
 
-/** The messages with those kept from before the page opened settled: not delivered, or gone if the conversation has them. */
-export function settleKept(sent: readonly SentMessage[], items: readonly ChatItem[]): SentMessage[] {
-  return sent.flatMap((m) => (!m.kept || m.lost ? [m] : undelivered(m, items) ? [{ ...m, lost: true }] : []))
+/** The messages with those kept from before the page opened settled: not delivered, or gone if the conversation has them, or went on past them with `more` of it not read. */
+export function settleKept(sent: readonly SentMessage[], items: readonly ChatItem[], more = false, own?: (text: string) => boolean): SentMessage[] {
+  return sent.flatMap((m) => (!m.kept || m.lost ? [m] : undelivered(m, items) && !sentBeforeRead(m, items, more, own) ? [{ ...m, lost: true }] : []))
 }
 
 export interface KeptParts {
   sessions: () => readonly Session[]
   /** Whether its agent runs, from before the app or this page opened. */
   running: (sessionId: string) => Promise<boolean>
-  /** Its conversation; null when it could not be read. */
-  read: (session: Session) => Promise<readonly ChatItem[] | null>
+  /** The end of its conversation, and whether there is more before it; null when it could not be read. */
+  read: (session: Session) => Promise<{ items: readonly ChatItem[]; more: boolean } | null>
+  /** Whether a message is the app's own, asking an agent that ended to go on. */
+  own?: (text: string) => boolean
   /** Whether the app still has a message of its own to give it, shown in its place. */
   waits: (sessionId: string) => boolean
   statusOf: (sessionId: string) => SessionStatus
@@ -72,11 +74,12 @@ export async function lookAtKept(parts: KeptParts, mine: Promise<boolean>): Prom
     const s = session(id)
     const open = () => onPage.has(id) || parts.waits(id)
     if (!s || s.archived || open() || !kept.cards(id).some((m) => !m.lost)) return
-    const items = await parts.read(s).catch(() => null)
-    if (!items || open()) return
+    if (!ofConversation(kept.cards(id), s.vendorSessionId).some((m) => !m.lost)) return kept.keep(id, ofConversation(kept.cards(id), s.vendorSessionId))
+    const end = await parts.read(s).catch(() => null)
+    if (!end || open()) return
     // Read again: another window's chat may have settled them meanwhile.
     const cards = kept.cards(id)
-    const left = settleKept(cards, items)
+    const left = settleKept(ofConversation(cards, s.vendorSessionId), end.items, end.more, parts.own)
     kept.keep(id, left)
     if (left.some((m) => m.lost && !cards.some((c) => c.id === m.id && c.lost))) parts.markUnread(id)
   }

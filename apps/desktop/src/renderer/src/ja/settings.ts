@@ -141,6 +141,8 @@ export const settings: Readonly<Record<string, string>> = {
   'Editor minimap': 'エディターのミニマップ',
   'Insert final newline on save': '保存時に末尾の改行を補う',
   'Format on save': '保存時にフォーマット',
+  'Spell check': 'スペルチェック',
+  'Underlines misspelled words in what you write, here and in the built-in browser.': 'Oyakata と内蔵ブラウザーで入力した文章の、つづりの誤りに下線を引きます。',
   'For JSON, CSS, HTML, JavaScript and TypeScript, with the editor’s own formatters. It formats when you press Ctrl+S or Save; auto save leaves the text as it is.': 'JSON、CSS、HTML、JavaScript、TypeScript を、エディター内蔵のフォーマッターで整えます。Ctrl+S または「保存」を押したときに実行し、自動保存では変えません。',
   'GitHub API budget': 'GitHub API の利用枠',
   'Check budget': '残りの利用枠を確認',

@@ -9,3 +9,25 @@ import remarkGfm from 'remark-gfm'
  * words between them struck through.
  */
 export const githubMarkdown: [typeof remarkGfm, { singleTilde: boolean }] = [remarkGfm, { singleTilde: false }]
+
+/** A Markdown tree node, as far as `breakTags` reads it. */
+interface MdNode {
+  type: string
+  value?: string
+  children?: MdNode[]
+}
+
+/**
+ * `<br>` is a line break. Raw HTML is otherwise shown as text, but a cell of a table has no other
+ * way to hold two lines, and agents write it so.
+ */
+export function breakTags() {
+  const visit = (node: MdNode): void => {
+    if (node.type === 'html' && /^<br\s*\/?>$/i.test(node.value?.trim() ?? '')) {
+      node.type = 'break'
+      delete node.value
+    }
+    node.children?.forEach(visit)
+  }
+  return (tree: MdNode) => visit(tree)
+}

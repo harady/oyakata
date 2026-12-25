@@ -63,6 +63,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Stopped: bypass permissions not allowed': '停止：権限のバイパスは許可されていません',
   'Claude Code would run in Bypass permissions, which Settings do not allow, so it was stopped. Check the command for Claude Code in Settings.': 'Claude Code が「権限をバイパス」で動くところでした。設定で許可されていないため、停止しました。設定の Claude Code の起動コマンドを確認してください。',
   'Custom permissions': 'カスタム権限',
+  '{mode}, network on': '{mode}（通信つき）',
   'Next turn: {mode}': '次のターン：{mode}',
   'To use it now, stop this turn.': '今すぐ使うには、このターンを停止してください。',
   'Used from its next turn.': '次のターンから使います。',

@@ -76,6 +76,8 @@ export function parseClaudeHookPayload(
     if (resetsAt) event.limitResetsAt = resetsAt
   }
   if (name === 'Stop' && Array.isArray(b.background_tasks)) event.background = backgroundTasks(b.background_tasks)
+  // What CronCreate, ScheduleWakeup and /loop planned: kept in its process, it runs only while that does.
+  if (name === 'Stop' && Array.isArray(b.session_crons)) event.planned = b.session_crons.length > 0
   if (typeof b.permission_mode === 'string' && /^[A-Za-z]{1,40}$/.test(b.permission_mode)) event.permissionMode = b.permission_mode
   // A subagent's start and stop name it; its record is beside the conversation's.
   if (typeof b.agent_id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(b.agent_id)) event.agentId = b.agent_id

@@ -173,7 +173,7 @@ async function withApp({ sessions, workbenches, size, settings = {} }, take) {
     workbenches,
     activeWorkbenchId: workbenches[0].id,
     // A command that is not on any computer shows its agent as not installed.
-    settings: { ...settings, commands: { claude: command('fake-claude.mjs'), codex: command('fake-codex.mjs'), grok: 'sample-not-installed', antigravity: 'sample-not-installed' } },
+    settings: { ...settings, commands: { claude: command('fake-claude.mjs'), codex: command('fake-codex.mjs'), grok: 'sample-not-installed', antigravity: 'sample-not-installed', copilot: 'sample-not-installed' } },
   }))
 
   const app = await electron.launch({

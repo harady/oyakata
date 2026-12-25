@@ -1,7 +1,7 @@
 import { Children, cloneElement, isValidElement, useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { editor } from 'monaco-editor/editor/editor.api'
 import Markdown, { type Components } from 'react-markdown'
-import { githubMarkdown } from '../../shared/markdownFlavor'
+import { breakTags, githubMarkdown } from '../../shared/markdownFlavor'
 import { splitFrontMatter, type DocumentBlock } from '@oyakata/core'
 import { DocumentWithNotes, NOTED, NotedCode, readBlocks, wordsInRange, type DocumentNotes } from './documentNotes'
 import { NotebookPreview } from './notebookPreview'
@@ -85,7 +85,7 @@ function useDocumentMarkdown(text: string | null, path: string): { drawn: ReactN
     const { front, body } = splitFrontMatter(text)
     const linesBefore = front === null ? 0 : text.split('\n').length - body.split('\n').length
     // Called, not mounted: it uses no hooks, and the blocks are there once it returns.
-    const drawn = Markdown({ children: body, components, remarkPlugins: [githubMarkdown], rehypePlugins: [readBlocks(blocks, linesBefore)] })
+    const drawn = Markdown({ children: body, components, remarkPlugins: [githubMarkdown, breakTags], rehypePlugins: [readBlocks(blocks, linesBefore)] })
     return { drawn: <div className="md">{drawn}</div>, blocks }
   }, [text, components])
 }

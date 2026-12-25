@@ -69,6 +69,14 @@ test('when a limit resets is read from its line, only when that is sure', () => 
   for (const line of [hit, `${hit}resets 3pm (Nowhere/Else)`, `${hit}resets Nov 20 at 3pm`, `Claude AI usage limit reached|${now / 1000 - 60}`]) assert.equal(limitResetIn(line, now), undefined, line)
 })
 
+test('the end of a turn says whether the agent planned to go on later, when it lists that', () => {
+  const planned = (session_crons: unknown, name = 'Stop') => parseClaudeHookPayload(name, { hook_event_name: name, session_crons })?.planned
+  assert.equal(planned([{ id: 'c1', schedule: '3 9 * * *', recurring: false, prompt: 'Look again' }]), true)
+  assert.equal(planned([]), false)
+  assert.equal(planned(undefined), undefined)
+  assert.equal(planned([{ id: 'c1' }], 'SubagentStop'), undefined)
+})
+
 test('the end of a turn lists what goes on in the background, and what only watches', () => {
   const stop = (background_tasks: unknown, name = 'Stop') => parseClaudeHookPayload(name, { hook_event_name: name, background_tasks })?.background
   assert.deepEqual(stop([

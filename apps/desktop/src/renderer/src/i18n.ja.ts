@@ -9,15 +9,18 @@
 import { app } from './ja/app.ts'
 import { bots } from './ja/bots.ts'
 import { browser } from './ja/browser.ts'
+import { changes } from './ja/changes.ts'
 import { chat } from './ja/chat.ts'
 import { common } from './ja/common.ts'
 import { files } from './ja/files.ts'
-import { git } from './ja/git.ts'
 import { phone } from './ja/phone.ts'
+import { publish } from './ja/publish.ts'
+import { pullRequests } from './ja/pullRequests.ts'
 import { sessions } from './ja/sessions.ts'
 import { settings } from './ja/settings.ts'
 import { terminal } from './ja/terminal.ts'
 import { usage } from './ja/usage.ts'
+import { worktrees } from './ja/worktrees.ts'
 
 export const ja: Readonly<Record<string, string>> = {
   ...app,
@@ -25,7 +28,10 @@ export const ja: Readonly<Record<string, string>> = {
   ...chat,
   ...terminal,
   ...bots,
-  ...git,
+  ...changes,
+  ...publish,
+  ...pullRequests,
+  ...worktrees,
   ...files,
   ...browser,
   ...phone,

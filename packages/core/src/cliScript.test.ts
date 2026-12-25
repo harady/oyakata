@@ -126,6 +126,17 @@ test('waiting scripts receive the final answer on stdout and distinct exit codes
   }
 })
 
+test('in the process that terminals of Codex share, the command asks for a Codex of its own', async () => {
+  const server = await app()
+  try {
+    const { code, out, err } = await run({ OYAKATA_CLI_URL: server.url, CODEX_DAEMON_SHUTDOWN_SOCKET: '1' })
+    assert.deepEqual([code, out, server.asked.length], [1, '', 0])
+    assert.match(err, /start it in a session of Oyakata with: codex --no-daemon\n$/)
+  } finally {
+    server.close()
+  }
+})
+
 test('a session keeps the hashes of its latest tokens, the newest first, each once', () => {
   const hash = (n: number) => String(n).repeat(64).slice(0, 64)
   assert.equal(withCliTokenHash(null, hash(1)), `${hash(1)}\n`)
