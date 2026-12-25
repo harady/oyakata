@@ -215,7 +215,9 @@ test('a phone answers an approval only as the chat does', () => {
   assert.deepEqual(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] }), { behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] })
   assert.equal((parseMobileAnswer({ behavior: 'allow', suggestion: 'all' }) as { suggestion?: number } | null)?.suggestion, undefined)
   assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'default' }), { behavior: 'plan', approve: true, mode: 'default' })
-  for (const mode of ['bypassPermissions', 'plan', 'no mode!', 1]) assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode }), { behavior: 'plan', approve: true })
+  // The looser two count only where the plan's card offered them (see claudeStreamAnswerLine).
+  for (const mode of ['auto', 'bypassPermissions']) assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode }), { behavior: 'plan', approve: true, mode })
+  for (const mode of ['plan', 'no mode!', 1]) assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode }), { behavior: 'plan', approve: true })
   assert.equal(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: ['x'] }] }), null)
   assert.equal(parseMobileAnswer({ behavior: 'yes' }), null)
   assert.equal(parseMobileAnswer('allow'), null)

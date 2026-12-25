@@ -1184,6 +1184,19 @@ await page.evaluate(() => {
   check('the permission chip follows the mode the approval put it in', await until(async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
   const chatSaved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')
   check('its next start is still no looser than the one chosen', await until(() => chatSaved()?.launch?.permission === 'acceptEdits' && chatSaved()?.chosenPermission === 'manual'), JSON.stringify(chatSaved()))
+  // Planning begun from a mode that never asks: the plan's card offers that one, as Claude Code's own prompt does.
+  for (const [name, mode] of [[/Bypass permissions/, 'bypassPermissions'], [/Plan mode/, 'plan']]) {
+    await permissionChip.click()
+    await page.locator('.options-menu').getByRole('menuitemradio', { name }).click()
+    await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === mode))
+  }
+  await box.fill('plan')
+  await box.press('Enter')
+  await plan.waitFor()
+  check('a plan made from Bypass permissions offers to go back to it', (await plan.getByRole('button').allInnerTexts()).join('|') === 'Yes, and switch to Bypass permissions (no further prompts)|Yes, and manually approve edits|No, keep planning', (await plan.getByRole('button').allInnerTexts()).join('|'))
+  await captureWindow(app, join(shotsDir, 'chat-only-plan-back-to-bypass.png'))
+  await plan.getByRole('button', { name: 'Yes, and switch to Bypass permissions (no further prompts)' }).click()
+  check('and approving it does', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (bypassPermissions).')) && await until(async () => (await permissionChip.innerText()) === 'Bypass permissions'), await permissionChip.innerText())
   // Default chosen: the chip names the mode the agent then says it runs in, and the choice stays Default.
   await permissionChip.click()
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /^Default/ }).click()

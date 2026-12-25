@@ -13,7 +13,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, resolvedLanguage, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
+import { allowsSkippingPermissions, applyStatePatch, createInitialState, resolvedLanguage, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -85,7 +85,7 @@ import { startUpdater } from './updater'
 import { reconnecting, takenUpSoon } from './machineBack'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, setBrowserAsk, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
+import { isStreamSession, setBrowserAsk, setMayBypass, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
 import { chatKind } from './sessionKind'
 import {
   codexServerStartMail,
@@ -647,6 +647,7 @@ app.whenReady().then(async () => {
     },
   })
   setBrowserAsk(askForUse, givenOwnTools)
+  setMayBypass(() => allowsSkippingPermissions(savedSettings()))
   onApprovals({
     request: (request) => {
       send('approval:request', request)

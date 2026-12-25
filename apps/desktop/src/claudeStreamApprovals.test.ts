@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { answerApproval, describeApprovalAgent, forgetApprovalAgent, leaveAll, noteApprovalAgent, onApprovals, pendingApprovals, releaseAll } from './main/approvals.ts'
-import { setBrowserAsk, streamEnded, streamStarted, streamStillAsks } from './main/claudeStreamSessions.ts'
+import { setBrowserAsk, setMayBypass, streamEnded, streamStarted, streamStillAsks } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 function chat(id: string) {
@@ -58,6 +58,28 @@ test('late names update only the matching pending card, without changing its ID 
   assert.equal(c.open()[0]!.subagent, undefined)
   c.end()
   other.end()
+})
+
+test('a plan offers to go on in the mode the chat ran in before it', () => {
+  const offered = (modes: string[]) => {
+    const c = chat('mode-' + modes.join('-'))
+    for (const permissionMode of modes) c.say({ type: 'system', subtype: 'init', session_id: 'x', permissionMode })
+    c.ask('plan', 'ExitPlanMode', { plan: '1. Write a.txt' })
+    const { planMode } = c.open()[0]!
+    c.end()
+    return planMode
+  }
+  assert.equal(offered(['bypassPermissions', 'plan']), 'bypassPermissions')
+  assert.equal(offered(['bypassPermissions', 'plan', 'plan']), 'bypassPermissions')
+  assert.equal(offered(['auto', 'plan']), 'auto')
+  // Not after a stricter one was chosen, nor in a chat that began by planning.
+  assert.equal(offered(['bypassPermissions', 'default', 'plan']), undefined)
+  assert.equal(offered(['acceptEdits', 'plan']), undefined)
+  assert.equal(offered(['plan']), undefined)
+  // The settings allow no mode that never asks.
+  setMayBypass(() => false)
+  assert.equal(offered(['bypassPermissions', 'plan']), undefined)
+  setMayBypass(() => true)
 })
 
 test('a tool, a question and a plan asked in the stream wait for the person, however long', ({ mock }) => {

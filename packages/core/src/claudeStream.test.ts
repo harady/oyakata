@@ -738,6 +738,13 @@ test('an answer that puts the session in another permission mode says which', ()
   assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow', suggestion: auto }), 'acceptEdits')
   assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true, mode: 'acceptEdits' }), 'acceptEdits')
   assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true, mode: 'default' }), 'manual')
+  // The mode it ran in before planning, only where the card offered it.
+  for (const mode of ['auto', 'bypassPermissions'] as const) {
+    const answer = { behavior: 'plan', approve: true, mode } as const
+    const sent = (request: typeof p): string => JSON.parse(claudeStreamAnswerLine(plan, request, answer)).response.response.updatedPermissions[0].mode
+    assert.deepEqual([sent({ ...p, planMode: mode }), claudeStreamAnswerMode(plan, { ...p, planMode: mode }, answer)], [mode, mode])
+    assert.deepEqual([sent(p), claudeStreamAnswerMode(plan, p, answer)], ['default', 'manual'])
+  }
   // Answers that leave the mode as it is.
   assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow' }), undefined)
   assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow', suggestion: rule }), undefined)

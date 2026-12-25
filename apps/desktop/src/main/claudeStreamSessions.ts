@@ -92,6 +92,8 @@ interface StreamSession {
   refusedModel?: string
   /** The mode last told so. */
   permission?: string
+  /** The mode it ran in last, other than planning. */
+  beforePlan?: string
   /** A change of its mode not answered yet, and the mode it goes back to when refused. */
   changing?: { before: string | undefined } | undefined
   /** Who waits for the answer to a request of the app's own, by its id. */
@@ -112,6 +114,12 @@ let hasOwnTools: (sessionId: string) => boolean = () => false
 export function setBrowserAsk(ask: BrowserAsk, given: (sessionId: string) => boolean): void {
   browserAsk = ask
   hasOwnTools = given
+}
+
+let mayBypass: () => boolean = () => true
+/** `may`: whether a mode that never asks may be chosen now (see AppSettings.allowSkippingPermissions). */
+export function setMayBypass(may: () => boolean): void {
+  mayBypass = may
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -150,6 +158,7 @@ export function streamStarted(
   tasks.setVendorSession(vendorSessionId)
   const tellPermission = (permission: string) => {
     s.permission = permission
+    if (permission !== 'plan') s.beforePlan = permission
     page('agent:info', sessionId, { permission })
   }
   /** The mode it says it runs in. Said before it answered a change, it is the one before that change. */
@@ -263,6 +272,8 @@ export function streamStarted(
             p.write(claudeDenyLine(event.requestId, 'Oyakata could not show this.') + '\n')
             continue
           }
+          // A plan approved goes on in the mode it was made from, as in Claude Code's own prompt.
+          if (event.kind === 'plan' && (s.beforePlan === 'auto' || (s.beforePlan === 'bypassPermissions' && mayBypass()))) request.planMode = s.beforePlan
           // Its hook says nothing of the session's state for these (see index.ts), as the site's card may have been the answer.
           if (event.kind === 'permission' && isBrowserToolName(event.toolName)) p.statusHook({ name: 'PermissionRequest', sessionId: '', ...(event.agentId ? { agentId: event.agentId } : {}) })
           s.asked.set(event.requestId, { approvalId: request.id, ...(event.agentId ? { agentId: event.agentId } : {}) })

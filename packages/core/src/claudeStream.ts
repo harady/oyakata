@@ -978,6 +978,10 @@ export function claudeStreamApproval(id: string, sessionId: string, ask: ClaudeS
  */
 export const CLAUDE_NOT_ANSWERED = 'Nobody answered this in Oyakata before the turn or the session ended, so it did not go ahead. The user did not decline it. Ask again if it is still needed.'
 
+/** The mode a plan is approved in. The looser two only as offered for this one (see ApprovalRequest.planMode); without that, asking each time. */
+const planApprovedIn = (request: ApprovalRequest, mode: string | undefined): string | undefined =>
+  (mode === 'auto' || mode === 'bypassPermissions') && mode !== request.planMode ? 'default' : mode
+
 /** The line that gives the user's answer back to the stream. No answer allows nothing, and says that nobody answered. */
 export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string {
   if (!answer) return claudeDenyLine(ask.requestId, CLAUDE_NOT_ANSWERED)
@@ -987,7 +991,8 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
   }
   if (ask.kind === 'plan') {
     if (answer.behavior !== 'plan') return claudeDenyLine(ask.requestId, 'Keep planning.')
-    return claudePlanAnswerLine(ask, answer.approve ? { approve: true, ...(answer.mode ? { mode: answer.mode } : {}) } : { approve: false, feedback: answer.feedback })
+    const mode = answer.approve ? planApprovedIn(request, answer.mode) : undefined
+    return claudePlanAnswerLine(ask, answer.approve ? { approve: true, ...(mode ? { mode } : {}) } : { approve: false, feedback: answer.feedback })
   }
   if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, denialMessage())
   const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
@@ -1001,7 +1006,7 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
  */
 export function claudeStreamAnswerMode(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string | undefined {
   let mode: unknown
-  if (ask.kind === 'plan' && answer?.behavior === 'plan' && answer.approve) mode = answer.mode
+  if (ask.kind === 'plan' && answer?.behavior === 'plan' && answer.approve) mode = planApprovedIn(request, answer.mode)
   else if (ask.kind === 'permission' && answer?.behavior === 'allow' && answer.suggestion !== undefined) {
     const update = request.suggestions[answer.suggestion]?.update
     if (update?.type === 'setMode') mode = update.mode
