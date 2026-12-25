@@ -220,10 +220,10 @@ export function PullRequestMergeDialog({ root, branch, pr, seen, checkout, metho
         {newer ? <div role="alert">
           <p>{t('The pull request has new commits. Look at them before merging.')}</p>
           <button type="button" className="mini" onClick={() => { onClose(); seen.latest() }}>{t('Show the latest changes')}</button>
-        </div> : error && <>
-          <p role="alert">{t(error)}</p>
+        </div> : error && <div className="changes-publish-error" role="alert">
+          <p>{t(error)}</p>
           {detail && <pre>{detail}</pre>}
-        </>}
+        </div>}
         <div className="pr-land-actions">
           <button type="button" className="primary" disabled={!action || (needsMethod && !chosen) || newer || sending} onClick={() => void send()}>
             {action === 'ready' ? t('Ready for review') : action === 'auto-off' ? t('Turn off auto-merge') : action === 'auto-on' ? t('Enable auto-merge') : chosen ? t(METHOD_LABEL[chosen]) : t('Merge')}
