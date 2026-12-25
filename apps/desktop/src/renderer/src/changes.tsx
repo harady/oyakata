@@ -287,8 +287,9 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     return () => { live = false }
   }, [folder, comparison, comparisonRefresh])
   const title = t(scope === 'staged' ? 'Staged changes' : scope === 'unstaged' ? 'Unstaged changes' : 'Not committed')
-  const updateIndex = async (file: BranchFile, hunk?: SelectedHunk) => {
-    if (scope === 'all' || indexPending) return
+  /** True once it is done: what is shown of the file is over then. */
+  const updateIndex = async (file: BranchFile, hunk?: SelectedHunk): Promise<boolean> => {
+    if (scope === 'all' || indexPending) return false
     setIndexPending(true)
     setIndexError(undefined)
     try {
@@ -306,17 +307,18 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         setIndexError({ folder, scope, message })
       }
       refreshChanges(folder)
+      return result === 'ok'
     } finally {
       setIndexPending(false)
     }
   }
-  const discard = async (file: BranchFile, hunk?: SelectedHunk) => {
-    if (indexPending || scope !== 'unstaged') return
+  const discard = async (file: BranchFile, hunk?: SelectedHunk): Promise<boolean> => {
+    if (indexPending || scope !== 'unstaged') return false
     const question = file.untracked
       ? 'Permanently delete this untracked file?'
       : hunk ? 'Discard only this hunk (from line {line})? The other changes will be kept.'
       : 'Discard the unstaged changes in this file? Staged changes will be kept.'
-    if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), t('This cannot be undone.')].join('\n\n'))) return
+    if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), t('This cannot be undone.')].join('\n\n'))) return false
     setIndexPending(true)
     setIndexError(undefined)
     try {
@@ -330,6 +332,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         setIndexError({ folder, scope, message })
       }
       refreshChanges(folder)
+      return result === 'ok'
     } finally {
       setIndexPending(false)
     }
@@ -675,24 +678,26 @@ type SelectedHunk = { revision: string; index: number; line: number }
 type IndexAction = {
   stage: boolean
   pending: boolean
-  run: (file: BranchFile, hunk?: SelectedHunk) => void
-  discard?: (file: BranchFile, hunk?: SelectedHunk) => Promise<void>
+  run: (file: BranchFile, hunk?: SelectedHunk) => Promise<boolean>
+  discard?: (file: BranchFile, hunk?: SelectedHunk) => Promise<boolean>
 }
 
-function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction): ReadonlyMap<number, ReactNode> | undefined {
+/** `onDone`: told the revision of the diff once one of its hunks was staged, unstaged or discarded. */
+function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction, onDone: (revision: string) => void): ReadonlyMap<number, ReactNode> | undefined {
   const revision = diff.hunkRevision
   if (!revision) return undefined
   const controls = new Map<number, ReactNode>()
+  const act = (doing: Promise<boolean> | undefined) => void doing?.then((done) => { if (done) onDone(revision) })
   diff.lines.forEach((line, offset) => {
     if (line.kind === 'gap' || (offset && diff.lines[offset - 1]?.kind !== 'gap')) return
     const hunk = { revision, index: controls.size, line: line.newNo ?? line.oldNo ?? 1 }
     const label = t(action.stage ? 'Stage hunk from line {line}' : 'Unstage hunk from line {line}', { line: hunk.line })
     const discardLabel = t('Discard hunk from line {line}', { line: hunk.line })
     controls.set(offset, <span className="changes-hunk-control">
-      <button className="mini" aria-label={label} title={label} disabled={action.pending} onClick={() => action.run(file, hunk)}>
+      <button className="mini" aria-label={label} title={label} disabled={action.pending} onClick={() => act(action.run(file, hunk))}>
         {t(action.stage ? 'Stage hunk' : 'Unstage hunk')}
       </button>
-      {action.discard && <button className="mini" aria-label={discardLabel} title={discardLabel} disabled={action.pending} onClick={() => void action.discard?.(file, hunk)}>
+      {action.discard && <button className="mini" aria-label={discardLabel} title={discardLabel} disabled={action.pending} onClick={() => act(action.discard?.(file, hunk))}>
         {t('Discard hunk…')}
       </button>}
     </span>)
@@ -915,10 +920,13 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     )
     return () => { live = false }
   }, [shown, file, props.folder, props.group])
+  // A diff one of whose hunks was just staged or discarded: its other buttons wait for the one read anew.
+  const [spent, setSpent] = useState<string>()
   const [liveDiff, setDiff] = useState<{ requestKey: string; file: BranchFile; result: ChangePatch | null }>()
   const sameDiff = liveDiff?.requestKey === requestKey ? liveDiff : undefined
   const fresh = sameDiff?.file === file
-  // Keep the diff in place while a list refresh reads it again. Staging a hunk waits for the one read anew.
+  // Keep the diff in place while a list refresh reads it again. Its hunks can be pressed meanwhile: Git is given
+  // the revision they were shown in, and one that has changed since is refused.
   const diff = recorded === undefined ? sameDiff?.result ?? (fresh ? null : undefined) : recorded
   // One left unfinished before the app was opened again, or its file folded, is open again.
   const looked = useRef(false)
@@ -937,6 +945,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     if (!shown || image || recorded !== undefined || waits) return
     let live = true
     const settle = (result: ChangePatch | null) => {
+      if (live) setSpent(undefined)
       // Read the same again, it is the one there: nothing is drawn or searched anew.
       if (live) setDiff((was) => ({ requestKey, file, result: was?.requestKey === requestKey && JSON.stringify(was.result) === JSON.stringify(result) ? was.result : result }))
     }
@@ -990,7 +999,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       return { requestKey, revision: unchanged.revision, revealed: updated }
     })
   }
-  let controls = !hideTrim && action && diff ? hunkControls(file, diff, fresh ? action : { ...action, pending: true }) : undefined
+  let controls = !hideTrim && action && diff ? hunkControls(file, diff, spent && spent === sameDiff?.result?.hunkRevision ? { ...action, pending: true } : action, setSpent) : undefined
   if (rows) {
     const mapped = new Map<number, ReactNode>()
     for (const [row, control] of controls ?? []) {
@@ -1056,7 +1065,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           </span>
         </button>
         {action && <button className="mini changes-index-action" aria-label={actionLabel} title={actionLabel}
-          disabled={action.pending} onClick={() => action.run(file)}>{t(action.stage ? 'Stage' : 'Unstage')}</button>}
+          disabled={action.pending} onClick={() => void action.run(file)}>{t(action.stage ? 'Stage' : 'Unstage')}</button>}
         {canDiscard && <button type="button" className="mini changes-index-action"
           aria-label={t('Discard changes in {file}', { file: file.path })} disabled={action?.pending}
           onClick={() => void action?.discard?.(file)}>{t('Discard…')}</button>}

@@ -32,6 +32,7 @@ import { agoText } from '../usage'
 import { reconnectingWords, useReconnecting } from '../reconnecting'
 import { ReconnectingBadge } from '../reconnectingBadge'
 import { PhoneChanges } from './phoneChanges'
+import { forgetSidebarDrafts, useSidebarDraft } from './sidebarDraft'
 import { phoneChangesShown } from './phoneOver'
 import { PhoneFiles } from './phoneFolder'
 import { PhoneHistory } from './phoneHistory'
@@ -79,6 +80,7 @@ window.addEventListener('storage', (e) => {
 function forgetComputer(): void {
   forgetPhoneMessages()
   forgetChatDrafts()
+  forgetSidebarDrafts()
   forgetTurnAnswerDrafts()
   forgetCardDrafts()
   forgetTheComputers()
@@ -1100,8 +1102,8 @@ const TERMINAL_POLL_MS = 3_000
 
 /** The draft stays on the phone. Only the button sends it, never Enter, a poll or a reconnect. */
 function TerminalComposer({ id, disabled }: { id: string; disabled: boolean }) {
-  const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const [draft, setDraft] = useSidebarDraft('terminal:' + id, !sending)
   const [failed, setFailed] = useState(false)
   const valid = isMobileTerminalLine(draft)
   const send = async () => {

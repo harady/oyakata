@@ -71,7 +71,7 @@ export function linesUnder(hunk: string): string[] | undefined {
 
 /** Asks for whether each thread on lines is resolved, which GitHub tells only here: a thread is known by its first comment. */
 export const RESOLVED_THREADS_QUERY = 'query($owner:String!,$repo:String!,$number:Int!) { repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
-  ' reviewThreads(last:100) { nodes { isResolved comments(first:1) { nodes { databaseId } } } } } } }'
+  ' reviewThreads(last:100) { nodes { id isResolved comments(first:1) { nodes { databaseId } } } } } } }'
 
 /** The answer to it (its nodes), by first comment; null when it is not one. */
 export function parseResolvedThreads(raw: unknown): Map<number, boolean> | null {
@@ -93,6 +93,16 @@ export function commentThreads<T extends { id: number; replyTo?: number }>(comme
     else threads.set(id, [c])
   }
   return [...threads].map(([id, comments]) => ({ id, comments }))
+}
+
+/** GitHub's own name for the thread begun with this comment, and whether it is resolved, from the same answer; null when it is not there. */
+export function threadOf(raw: unknown, comment: number): { id: string; resolved: boolean } | null {
+  for (const node of Array.isArray(raw) ? raw : []) {
+    const thread = node as { id?: unknown } | null
+    const resolved = parseResolvedThreads([node])?.get(comment)
+    if (resolved !== undefined && typeof thread?.id === 'string' && /^[A-Za-z0-9_=-]{1,200}$/.test(thread.id)) return { id: thread.id, resolved }
+  }
+  return null
 }
 
 /** The comments on lines (newest first, as GitHub lists them) by thread, the one last written in first. */

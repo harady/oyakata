@@ -321,6 +321,83 @@ try {
   await rows.first().click()
   check('a row clicked opens its chat', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 10_000), (await text()).slice(0, 300))
 
+  // Moving to another session in the sidebar leaves both kinds of unfinished text on this page.
+  {
+    const switchTo = async (name) => {
+      await rows.filter({ hasText: name }).click()
+      if (!await until(() => inTab(`document.querySelector('.phone-chat-title')?.innerText === '${name}'`))) throw new Error('Chat did not open: ' + name)
+    }
+    const line = '.phone-terminal textarea'
+    const commit = '.phone-commit textarea'
+    const write = (selector, value) => inTab(`{
+      const field = document.querySelector('${selector}')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, '${value}')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }`)
+    const read = (selector) => inTab(`document.querySelector('${selector}')?.value`)
+    const openChanges = async () => {
+      await until(() => inTab("!!document.querySelector('.phone-changes')"))
+      await inTab("document.querySelector('.phone-changes').click()")
+      await until(() => inTab("!!document.querySelector('.phone-commit')"))
+    }
+    const openCommit = async () => {
+      await openChanges()
+      await inTab("document.querySelector('.phone-commit > button')?.click()")
+      await until(() => inTab("!!document.querySelector('.phone-commit textarea')"))
+    }
+    // Supply output and a changed file without running a shell or changing the home folder.
+    await inTab(`{
+      window.originalFetch = window.fetch
+      window.fetch = async (path, init) => {
+        if (String(path).startsWith('/api/terminal?')) return Response.json({ text: 'Ready' })
+        if (String(path).startsWith('/api/changes?')) return Response.json({ changes: {
+          total: { files: 1, added: 1, removed: 0 }, stamp: 'one',
+          uncommitted: [{ path: 'notes.txt', added: 1, removed: 0 }], committed: [],
+          unlisted: { committed: 0, uncommitted: 0 }
+        } })
+        return window.originalFetch(path, init)
+      }
+      void 0
+    }`)
+    await switchTo('Docs')
+    await until(() => inTab("document.querySelector('.phone-terminal textarea')?.disabled === false"))
+    await write(line, 'Unsent line')
+    await openCommit()
+    await write(commit, 'Docs draft')
+    await switchTo('Build')
+    await openCommit()
+    check('another session in the same folder has its own commit message', await read(commit) === '')
+    await write(commit, 'Build draft')
+    await switchTo('Docs')
+    check('the sidebar restores the terminal draft', await read(line) === 'Unsent line')
+    await openChanges()
+    check('opening Changes shows the commit draft without another click', await read(commit) === 'Docs draft')
+    await switchTo('Build')
+    await switchTo('Docs')
+    await openCommit()
+    check('the commit draft survives another switch after just viewing Changes', await read(commit) === 'Docs draft')
+    await inTab("document.querySelector('.phone-over .phone-back').click()")
+    await until(() => inTab("!document.querySelector('.phone-over')"))
+    await openCommit()
+    check('closing Changes still discards the message', await read(commit) === '')
+    await switchTo('Build')
+    await openCommit()
+    check('the other commit draft stays separate', await read(commit) === 'Build draft')
+    await inTab("document.querySelector('.phone-over .phone-back').click()")
+    await until(() => inTab("!document.querySelector('.phone-over')"))
+    await switchTo('Docs')
+    await write(line, 'A second line')
+    await switchTo('Build')
+    await switchTo('Docs')
+    check('a terminal draft also survives switching directly from the chat', await read(line) === 'A second line')
+    await inTab("document.querySelector('.phone-chat .phone-back').click()")
+    await until(() => inTab("!!document.querySelector('.phone-sessions')"))
+    await switchTo('Docs')
+    check('closing a terminal still discards its draft', await read(line) === '')
+    await switchTo('Build')
+    await inTab("window.fetch = window.originalFetch; delete window.originalFetch")
+  }
+
   // ---- What waits there is told here ----
   const tabCount = () => page.locator('.web-tab .wb-badge').allInnerTexts().then((all) => all.join())
   const benchCount = () => page.locator('.workbench').first().locator('.wb-badge').allInnerTexts().then((all) => all.join())

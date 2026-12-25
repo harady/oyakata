@@ -101,8 +101,10 @@ export interface PullRequestsApi {
   linkedPullRequests(urls: string[]): Promise<Record<string, LinkedPullRequest>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
-  /** The threads on lines that are resolved, each by its first comment; null when that cannot be read. */
-  resolvedPullRequestThreads(root: string, number: number): Promise<number[] | null>
+  /** Whether each thread on lines is resolved, by its first comment (none for one GitHub did not tell of); null when that cannot be read. */
+  resolvedPullRequestThreads(root: string, number: number): Promise<Record<number, boolean> | null>
+  /** Resolves the thread on lines begun with this comment, or takes that back, as the account shown (`login`). */
+  resolvePullRequestThread(root: string, number: number, url: string, comment: number, resolved: boolean, login: string): Promise<{ ok: true } | { ok: false; error: string }>
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
   reviewSuggestion(root: string, number: number, key: string, part: number, apply: boolean): Promise<{ folder: string; applied: boolean; file?: BranchFile } | { error: string }>
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>

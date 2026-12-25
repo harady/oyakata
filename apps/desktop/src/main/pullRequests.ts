@@ -70,7 +70,7 @@ import { githubNameAt } from './githubName'
 import { editablePullRequest } from './pullRequestEdit'
 import { LOOK_AGAIN_MS, pullRequestReviewActor, REVIEW_COMMENTS_LIMIT, reviewFixture, reviewResource, reviewRow } from './pullRequestComments'
 // What other parts of the app take from here, as before the comments on pull requests had a file of their own.
-export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
+export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, resolvePullRequestThread, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
 import { farRepositoryName, repositoryToAgree } from './farRepositories'
 import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
@@ -350,8 +350,12 @@ type GhResult = { out: string; failed: false } | { out: string; err: string; kin
 /** The commands of gh that find their repository by the folder they run in; the others name it, or need none. */
 const BY_FOLDER = ['pr', 'issue']
 
+/** Whether GitHub refused what was asked in GraphQL: it says so in the answer itself, with no HTTP status. A timeout of its own is told there too, and may be done all the same. */
+const refusedInWords = (sent: Extract<GhResult, { failed: true }>) =>
+  /"errors"\s*:/.test(sent.out) && !/something went wrong|timeout|timed out/i.test(sent.out)
+
 /** A write that ended with no answer from GitHub: neither refused by it nor never sent, so it may be done all the same. */
-export const noAnswer = (sent: Extract<GhResult, { failed: true }>) =>
+export const noAnswer = (sent: Extract<GhResult, { failed: true }>) => !refusedInWords(sent) &&
   !['rate-limited', 'missing-cli', 'authentication'].includes(sent.kind) && !/HTTP 4\d\d/.test(sent.err)
 
 const accounts = githubAccounts({
