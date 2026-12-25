@@ -880,11 +880,12 @@ export const SPLIT_PANES_MAX = 6
  * `split`: shown in an empty pane of that workbench, or one split off the caller's; a tab, as without it, where the
  * workbench has its fill of panes. `shown` says which came of it: undefined when no workbench shows the caller.
  * `account`: the one it starts with when it is of another agent than its caller.
+ * `scheduledTask`: the task whose run it is for, when it is.
  */
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean; account?: VendorAccount },
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean; account?: VendorAccount; scheduledTask?: string },
 ): { state: AppState; session: Session; shown?: 'pane' | 'tab' } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
@@ -899,6 +900,7 @@ export function addStartedSession(
     unread: true,
     ...newSessionViewFields(state.settings, input.vendor, input.view),
     ...(caller ? { startedBy: caller.title, startedById: caller.id } : {}),
+    ...(input.scheduledTask ? { scheduledTask: input.scheduledTask } : {}),
     // One of the same agent stays with its caller's account: work kept on one is not moved to another.
     // On another machine it runs on the account of that machine.
     ...(account && isHere(input.cwd) ? { account } : {}),

@@ -133,6 +133,7 @@ try {
   check('and given its prompt', await until(() => ran() === 1), String(ran()))
   check('in no pane: what is shown does not change', (await page.locator('.pane .xterm').count()) === 0)
   check('listed in the sidebar', await until(async () => (await page.locator('.sidebar .session', { hasText: 'Hourly check' }).count()) === 1))
+  check('with no day beside it, the only one of its name', (await page.locator('.sidebar .session .s-day').count()) === 0)
 
   // The page: opened from the sidebar as a tab, listing the task with when it runs and its runs.
   const sidebar = page.locator('.sidebar')
@@ -333,6 +334,11 @@ try {
   await until(() => runs().length === 4)
   check('after hours away, the times missed are recorded and only the latest runs', JSON.stringify(runs().slice(1).map((r) => r.status)) === JSON.stringify(['skipped-missed', 'skipped-missed', 'started']), JSON.stringify(runs().map((r) => r.status)))
   check('and it is given its prompt once', await until(() => ran() === 2), String(ran()))
+  // Two of the same name: each row says the day it ran, by the clock of this computer.
+  const today = new Date().toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })
+  const days = () => page.locator('.sidebar .session', { hasText: 'Hourly check' }).locator('.s-day').allInnerTexts()
+  check('the rows of two runs say which day each ran', await until(async () => (await days()).join() === `${today},${today}`), `${await days()}, today ${today}`)
+  await shot('scheduled-run-days.png')
 
   // A shell task kept in the background starts no session: its history says how it ended, with its last line.
   const backgroundRuns = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs['sched-bg'] ?? []

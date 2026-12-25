@@ -140,6 +140,8 @@ export const bots: Readonly<Record<string, string>> = {
   'The folder cannot be opened on {name}: {folder}': '{name} のフォルダーを開けません：{folder}',
   '{agent} was not found on {name}': '{name} に {agent} が見つかりません',
   'Oyakata’s parts are not on {name}. Connect to it once from the New session page.': '{name} に必要なファイルがまだインストールされていません。新規セッションの画面から一度接続してください。',
+  '1 run skipped since': 'このあと 1 回スキップ',
+  '{n} runs skipped since': 'このあと {n} 回スキップ',
   'Skipped: usage limit reached': 'スキップ：使用量の上限に達しています',
   'Skipped: canceled while it waited to be sent': 'スキップ：送信を待っている間にキャンセル',
   'There is unsent text in the input box, so the scheduled task “{name}” waits to be sent.': '入力欄に書きかけの文があるため、予定「{name}」の送信を待っています。',

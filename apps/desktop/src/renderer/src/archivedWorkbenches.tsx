@@ -8,8 +8,8 @@ import { dateLocale, t } from './i18n'
 import { PaneActionsMenu } from './menus'
 import { isMenuKey } from './popup'
 
-/** The day one was put away: the year too once it is not this one. */
-function dayOf(at: number): string {
+/** A day, by this computer's clock: the year too once it is not this one. */
+export function dayOf(at: number): string {
   const day = new Date(at)
   const year = day.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' as const }
   return day.toLocaleDateString(dateLocale(), { ...year, month: 'numeric', day: 'numeric' })

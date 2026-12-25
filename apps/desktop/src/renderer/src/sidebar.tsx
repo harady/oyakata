@@ -92,10 +92,10 @@ import { ComputerSessions } from './computerSessions'
 import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
-import { ArchivedWorkbenches } from './archivedWorkbenches'
+import { ArchivedWorkbenches, dayOf } from './archivedWorkbenches'
 import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { itemsOf, useItems } from './items'
 import { ShowSuggestionChange } from './reviewSuggestion'
 import { ChecksMark, PullRequestActivityDialog, type SeenCommit } from './checks'
@@ -684,6 +684,9 @@ function SidebarLists(props: {
     }
   }
   // Shift selects in the order shown, including children placed under their parents.
+  // The runs of scheduled tasks that share their name with another: only their day tells them apart.
+  const runs = props.state.sessions.filter((s) => s.scheduledTask && !s.archived)
+  const sameRunNames = new Set(runs.filter((s) => runs.some((o) => o.id !== s.id && o.title === s.title)).map((s) => s.id))
   const groupRows = groups.map((group) => {
     if (group.label && isFolded(group.key)) return []
     const { open, main, more, count, rest } = splitGroup(group)
@@ -1528,6 +1531,7 @@ function SidebarLists(props: {
                               <span className="s-line" ref={rowWidth}>
                                 <AgentMark vendor={s.vendor} size={14} />
                                 <span className="s-title">{s.title}</span>
+                                {sameRunNames.has(s.id) && <time className="s-day" dateTime={new Date(s.createdAt).toISOString()} title={new Date(s.createdAt).toLocaleString(dateLocale())}>{dayOf(s.createdAt)}</time>}
                                 {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
                                 {props.linkedPullRequestsOf(s).length ? (
                                   <RowPullRequests of={[

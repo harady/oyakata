@@ -146,6 +146,13 @@ export function lastRunGivenToBot(runs: readonly ScheduledRun[]): ScheduledRun |
   return runs.find((r) => (r.status === 'completed' || r.status === 'failed') && !r.sessionId && !!r.detail?.startsWith('Given to the bot'))
 }
 
+/** How many runs of a task were skipped as the session of its last one was still going, of `runs`, oldest first: undefined when `sessionId` is not that session. */
+export function runsSkippedFor(runs: readonly ScheduledRun[], sessionId: string): number | undefined {
+  const last = runs.findLastIndex((r) => r.status === 'started')
+  if (last < 0 || runs[last]!.sessionId !== sessionId) return undefined
+  return runs.slice(last + 1).filter((r) => r.status === 'skipped-running').length
+}
+
 /** Missed times older than this are not run, only recorded as skipped. */
 export const SCHEDULED_CATCH_UP_MS = 7 * 24 * 60 * 60 * 1000
 export const SCHEDULED_CATCH_UP_MAX_MINUTES = SCHEDULED_CATCH_UP_MS / 60_000

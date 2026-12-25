@@ -101,6 +101,18 @@ writeFileSync(
   }),
 )
 
+// The second was made for a scheduled task, whose next runs were skipped while it went on.
+const skippedRun = (n) => ({ taskId: 'sched-morning', dueAt: RECENT + n, at: RECENT + n, status: 'skipped-running' })
+writeFileSync(
+  join(userData, 'scheduled-tasks.json'),
+  JSON.stringify({
+    tasks: [{ id: 'sched-morning', name: 'Second to wait', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: repo, prompt: 'Look.', createdAt: 1 }],
+    runs: { 'sched-morning': [{ taskId: 'sched-morning', dueAt: RECENT, at: RECENT, status: 'started', sessionId: 's_second' }, skippedRun(1), skippedRun(2), skippedRun(3)] },
+    checkedAt: {},
+    waiting: {},
+  }),
+)
+
 let failed = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failed++
@@ -214,6 +226,8 @@ try {
   const box = page.getByRole('dialog', { name: 'Your turn' })
   const titles = () => box.locator('.turn-title').allInnerTexts()
   check('the longest waiting comes first', await until(page, async () => (await titles()).join() === 'First to wait,Second to wait'), (await titles()).join())
+  const metas = () => box.locator('.turn-meta').allInnerTexts()
+  check('the one that asks says how many runs of its task were skipped meanwhile', await until(page, async () => (await metas())[1]?.endsWith(' · 3 runs skipped since') && !(await metas())[0].includes('skipped')), (await metas()).join(' | '))
   check('the first is open with the end of its last answer', await until(page, async () => (await box.locator('.turn-last').innerText()).includes('Which one should I use?')))
   await shot('your-turn-1-reply.png')
   check('showing the reply adds no announcement or reply text and leaves the window title alone',
