@@ -1,7 +1,7 @@
 // Commit with nothing staged: every change is listed first, and only what was listed is committed.
 
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -164,4 +164,10 @@ test('a commit that a hook refuses leaves what was staged as it was', async () =
   const part = git('status', '--porcelain')
   assert.ok(!(await commitEverything(root, 'All of it', ['a.txt', 'gone.txt'])).ok)
   assert.deepEqual([git('status', '--porcelain'), git('show', ':a.txt')], [part, 'edited\n'])
+  // Another file staged while the hook ran is not taken out again.
+  write('theirs.txt', 'theirs\n')
+  writeFileSync(join(root, 'hooks', 'pre-commit'), '#!/bin/sh\ngit add theirs.txt\nexit 1\n', { mode: 0o755 })
+  assert.ok(!(await commitEverything(root, 'All of it', ['a.txt', 'gone.txt'])).ok)
+  assert.match(git('diff', '--cached', '--name-only'), /^theirs\.txt$/m)
+  assert.ok(!existsSync(join(root, '.git', 'index.lock')))
 })
