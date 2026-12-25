@@ -92,7 +92,9 @@ mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
 const alive = join(${JSON.stringify(pids)}, (process.env.OYAKATA_SESSION_ID ?? 'none') + '.' + process.pid)
 // What started it, said where two run at once for one session.
-writeFileSync(alive, JSON.stringify({ ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
+const birth = { session: process.env.OYAKATA_SESSION_ID, pid: process.pid, ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now(), token: randomUUID() }
+appendFileSync(${JSON.stringify(join(userData, 'starts.jsonl'))}, JSON.stringify(birth) + '\\n')
+writeFileSync(alive, JSON.stringify(birth))
 process.on('exit', () => rmSync(alive, { force: true }))
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => process.exit(0))
 let last = null
@@ -247,9 +249,16 @@ async function walk({ steps: given, seed, until }) {
   const stillRunning = (agents) => {
     const found = lookUp([...new Set(agents.flatMap((a) => [a.pid, a.ppid]).filter(Boolean))])
     if (!found) return agents
+    const starts = readFileSync(join(world.userData, 'starts.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
     return agents.filter((a) => {
       const p = found.get(a.pid)
       const same = p && p.line.includes('walk-agent') && Math.abs(p.began - a.started) < 5000
+      if (same) {
+        const last = starts.findLast((s) => s.pid === a.pid)
+        const current = a.token === last?.token && p.line.includes(world.userData) && (process.platform !== 'win32' || p.ppid === a.ppid)
+        console.log('Identity', JSON.stringify({ step: steps.length, session: a.session, pid: a.pid, parent: a.ppid, parentSeen: p.ppid, began: p.began, marker: a.started, current, latestSession: last?.session, latestStart: last?.started, latestParent: last?.ppid }))
+        if (!current) results.stale = true
+      }
       if (!same) rmSync(join(world.pids, `${a.session}.${a.pid}`), { force: true })
       return same
     }).map((a) => ({ ...a, parentLine: (found.get(a.ppid)?.line ?? 'gone').slice(0, 160) }))
@@ -497,7 +506,7 @@ async function walk({ steps: given, seed, until }) {
           twoSince.delete(session)
           continue
         }
-        const said = real.map((a) => `pid ${a.pid}, parent ${a.ppid} (${a.parentLine}), ${a.resumed ? 'resumed' : 'new'}, ${Math.round((Date.now() - a.started) / 1000)}s old`).join('; ')
+        const said = results.stale ? 'reused process number' : 'distinct live agents'
         problems.push(`${real.length} agents ran at once for ${session}, for 5 seconds or more (${said})`)
       }
     }
@@ -595,6 +604,35 @@ if (replayFile) {
   console.log(result.problems.length ? `FAIL ${result.problems.join('\nFAIL ')}` : 'Nothing broke.')
   process.exit(result.problems.length ? 1 : 0)
 }
+
+// Repeat the same failing prefix in fresh worlds, alternating with shorter candidates.
+const seedToCheck = 20261222
+const draw = randomFrom(seedToCheck)
+const prefix = Array.from({ length: 49 }, (_, i) => ({ action: ACTIONS[Math.floor(draw() * ACTIONS.length)], at: Math.floor(draw() * 1000), n: i + 1 }))
+const selections = [null, [1, 2, 6, 9, 17, 22, 23, 39, 40, 49], null, [9, 49]]
+let repeated = 0
+let stale = 0
+let live = 0
+do {
+  const selection = selections[repeated % selections.length]
+  const result = await walk({ seed: seedToCheck, steps: prefix.filter((s) => !selection || selection.includes(s.n)).map((s) => ({ ...s })) })
+  repeated++
+  const duplicate = result.problems.some((p) => p.includes('agents ran at once'))
+  if (duplicate && result.stale) stale++
+  if (duplicate && !result.stale) live++
+  console.log('Replay', repeated, seedToCheck, selection?.length ?? prefix.length, result.steps.length, did(result), JSON.stringify(result.problems))
+  writeFileSync(join(out, 'trace-' + repeated + '.txt'), say(result))
+  if (result.problems.length) {
+    console.log(say(result))
+    const starts = join(result.userData, 'starts.jsonl')
+    if (existsSync(starts)) console.log('Starts', readFileSync(starts, 'utf8').trim().split('\n').map((line) => { const s = JSON.parse(line); return [s.session, s.pid, s.ppid, s.started].join(':') }).join(' '))
+    writeFileSync(join(out, 'trace-' + repeated + '.json'), JSON.stringify({ seed: seedToCheck, problem: result.problems[0], steps: result.steps }, null, 2))
+  }
+  rmSync(result.userData, { recursive: true, force: true })
+  if (result.problems.some((p) => !p.includes('reused process number'))) process.exit(1)
+} while (Date.now() < ends && repeated < 12)
+console.log('Finished', { repeated, stale, live })
+process.exit(0)
 
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
