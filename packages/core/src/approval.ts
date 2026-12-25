@@ -40,6 +40,8 @@ export interface ApprovalRequest {
   inFolder?: string
   /** The full command, file or input the agent wants to use. */
   detail: string
+  /** No matching diff was available for this edit request. */
+  diffUnavailable?: true
   /** Consecutive pending approvals in the same chat, available for the person to review together. */
   followingApprovals?: ApprovalRequest[]
   /** Additional access, shown separately from the agent's reason. */

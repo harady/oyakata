@@ -13,16 +13,12 @@ export function standIn(text: string, t: Translate): string {
 }
 
 /** A request's detail. A request to change files may add a line of the app's own naming the folder asked for. */
-export function requestDetail(request: { toolName: string; summary: string; detail: string }, t: Translate): string {
-  if (request.toolName === 'Edit' && request.detail === 'Apply the changes it made') {
-    return standIn(request.detail, t) + '\n' + t('Diff') + ': ' + t('Unknown')
-  }
+export function requestDetail(request: { toolName: string; summary: string; detail: string; diffUnavailable?: true }, t: Translate): string {
   const grant = `Write access to ${request.summary}`
-  if (request.toolName !== 'Edit' || !request.detail.includes(grant)) return standIn(request.detail, t)
-  return request.detail
-    .split('\n')
-    .map((line) => (line === grant ? t('Write access to {path}', { path: request.summary }) : line))
-    .join('\n')
+  const detail = request.toolName === 'Edit' && request.detail.includes(grant)
+    ? request.detail.split('\n').map((line) => (line === grant ? t('Write access to {path}', { path: request.summary }) : line)).join('\n')
+    : standIn(request.detail, t)
+  return request.diffUnavailable ? detail + '\n' + t('Diff') + ': ' + t('Unknown') : detail
 }
 
 /**

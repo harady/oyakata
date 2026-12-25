@@ -218,12 +218,16 @@ test('file approval shows the matching change from this thread, turn and item on
     assert.ok(event?.kind === 'approval')
     return codexServerApproval('a', 's', event)
   }
+  for (const extra of [{}, { reason: 'Save' }, { grantRoot: '/work' }, { reason: 'Save', grantRoot: '/work' }]) {
+    assert.equal(ask(extra).diffUnavailable, true)
+  }
   read('item/started', { ...ids, item })
   for (const other of [{ threadId: 'other' }, { turnId: 'other' }, { itemId: 'other' }]) {
     assert.equal(ask(other).detail, 'Apply the changes it made')
   }
   const card = ask()
   assert.equal(card.summary, change.path)
+  assert.equal(card.diffUnavailable, undefined)
   assert.equal(card.file, change.path)
   assert.equal(card.detail, '- gray\n+ teal')
   assert.equal(ask({ reason: 'Change color', grantRoot: '/work' }).detail, 'Change color\nWrite access to /work\n/work/colors.js\n' + card.detail)
@@ -244,7 +248,10 @@ test('file approval shows the matching change from this thread, turn and item on
   read('item/fileChange/patchUpdated', { ...ids, changes: [null] })
   assert.equal(ask().file, undefined)
   read('item/started', { ...ids, item: { ...item, changes: [{ ...change, diff: 'x'.repeat(10000) }] } })
-  assert.ok(ask().detail.length < 4100 && ask().detail.includes('…'))
+  assert.equal(ask({ reason: 'Save' }).detail, 'Save\n' + 'x'.repeat(3995) + '\n… (6005 more characters)')
+  read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: 'x'.repeat(10000) }, { ...change, path: 'other.js' }] })
+  assert.equal(ask().summary, '/work/colors.js, other.js')
+  assert.match(ask({ grantRoot: '/work' }).detail, /^\/work\/colors\.js, other\.js\n/)
   parseCodexServerLine(CODEX_OVERLONG_LINE, edits)
   assert.equal(ask().file, undefined)
 })

@@ -20,7 +20,7 @@ import type { AgentHookEvent } from './status.ts'
 import type { LaunchOptions } from './launch.ts'
 import type { CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
-import type { CodexEditPreviews } from './codexEditPreview.ts'
+import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
 export { CodexEditPreviews } from './codexEditPreview.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
@@ -65,7 +65,7 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; choices?: CommandChoice[] }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; choices?: CommandChoice[] }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; threadId?: string; itemId: string; questions: CodexQuestion[] }
@@ -99,7 +99,6 @@ const MAX_LINE = 4_000_000
 export const CODEX_OVERLONG_LINE = '\u0000codex-overlong-line'
 // Keep at most one small snapshot of the turn, even when a large rewrite is reported.
 const MAX_TURN_DIFF = 512 * 1024
-const DETAIL_LIMIT = 4000
 const rpcId = (v: unknown): RpcId | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.length <= 200 ? v : undefined)
 
 const APPROVALS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'execCommandApproval', 'applyPatchApproval'])
@@ -355,8 +354,9 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
     const reason = str(p.reason)
     const root = str(p.grantRoot)
     const preview = method === 'item/fileChange/requestApproval' ? edits?.read(method, p) : undefined
-    const detail = [reason, root ? `Write access to ${root}` : undefined, root && preview?.file, preview?.detail].filter(Boolean).join('\n') || 'Apply the changes it made'
-    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: root || preview?.summary || 'File changes', detail: clip(detail),
+    const detail = [root && preview && !preview.file && preview.summary, reason, root ? `Write access to ${root}` : undefined, root && preview?.file, preview?.detail].filter(Boolean).join('\n') || 'Apply the changes it made'
+    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: root || preview?.summary || 'File changes', detail: clip(detail, preview?.omitted),
+      ...(!preview ? { diffUnavailable: true as const } : {}),
       ...(!root && preview?.file ? { file: preview.file } : {}) }]
   }
   const raw = p.command
@@ -391,7 +391,10 @@ function commandChoices(decisions: unknown[], proposed: unknown): CommandChoice[
   return choices
 }
 
-const clip = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
+const clip = (text: string, omitted = 0) => {
+  const more = text.length + omitted - DETAIL_LIMIT
+  return more > 0 ? `${text.slice(0, DETAIL_LIMIT)}\n… (${more} more characters)` : text
+}
 
 type PermissionPath = { access: 'read' | 'write'; path: { type: 'path'; path: string } }
 type CodexPermissionGrant = {
@@ -507,7 +510,8 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
   }
   const suggestions = choicesFor(ask).map(commandSuggestion)
-  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}), suggestions, answerInTerminal: false, viaStream: true }
+  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}),
+    ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}), suggestions, answerInTerminal: false, viaStream: true }
 }
 
 /** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */
