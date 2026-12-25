@@ -1,6 +1,6 @@
 // End-to-end check of a chat a usage limit stopped, on the phone's page: it says so above the chat, and
 // from there the person has it continue when the limit resets, or another agent take over, as on the
-// computer. The agents are offered with their usage; the new session opens on the phone, also from a
+// computer. The agents are offered with their usage, and the account where they have more than one; the new session opens on the phone, also from a
 // chat no window shows; one that cannot be handed off says so there, not on the computer; and one whose
 // reset is long past goes on once, though Continue is pressed twice before the computer answers.
 // Drives a build of the app with Playwright.
@@ -28,8 +28,12 @@ mkdirSync(conversations, { recursive: true })
 mkdirSync(shotsDir, { recursive: true })
 const got = join(userData, 'codex.txt')
 const usage = join(userData, 'usage.json')
+// Codex has a second account, chosen last in one of the projects.
+const second = join(userData, 'codex-second')
+const home = join(userData, 'home.txt')
 writeFileSync(usage, JSON.stringify([
   { vendor: 'codex', state: 'ok', readAt: -60_000, windows: [{ label: '5h', usedPercent: 34, resetsAt: 7_200_000 }, { label: 'Week', usedPercent: 12, resetsAt: 400_000_000 }] },
+  { vendor: 'codex', account: second, state: 'ok', readAt: -60_000, windows: [{ label: '5h', usedPercent: 61, resetsAt: 7_200_000 }] },
   { vendor: 'grok', state: 'ok', readAt: -60_000, windows: [{ label: 'Week', usedPercent: 100, resetsAt: 400_000_000 }] },
 ]))
 
@@ -67,7 +71,7 @@ else if (args.includes('stream-json')) {
 `)
 // Codex writes down what it is sent.
 const codex = join(userData, 'codex.mjs')
-writeFileSync(codex, `import { appendFileSync } from 'node:fs'
+writeFileSync(codex, `import { appendFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const threadId = '12345678-1111-4222-8333-0123456789ab'
 const out = (o) => console.log(JSON.stringify(o))
@@ -77,6 +81,7 @@ else createInterface({ input: process.stdin }).on('line', (line) => {
   if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
   else if (m.method === 'thread/start') out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd } } })
   else if (m.method === 'turn/start') {
+    writeFileSync(${JSON.stringify(home)}, process.env.CODEX_HOME ?? '')
     appendFileSync(${JSON.stringify(got)}, m.params.input.map((i) => i.text ?? '').join(''))
     out({ id: m.id, result: { turn: { id: 'turn', status: 'inProgress' } } })
     out({ method: 'turn/completed', params: { threadId, turn: { id: 'turn', status: 'completed' } } })
@@ -107,7 +112,8 @@ writeFileSync(stateFile, JSON.stringify({
     { id: 'wb_aside', name: 'Aside', layout: pane('aside') },
   ],
   activeWorkbenchId: 'wb',
-  settings: { mobile: true, commands: { claude: `node "${claude}"`, codex: `node "${codex}"`, grok: `node "${grok}"`, antigravity: 'no-such-agent' } },
+  settings: { mobile: true, accounts: { codex: [{ name: 'Second', folder: second }] },
+    rememberedAccounts: { [process.platform === 'win32' ? join(userData, 'aside').replaceAll('\\', '/').toLowerCase() : join(userData, 'aside')]: { codex: second } }, commands: { claude: `node "${claude}"`, codex: `node "${codex}"`, grok: `node "${grok}"`, antigravity: 'no-such-agent' } },
 }))
 
 let failed = 0
@@ -231,7 +237,17 @@ try {
   await say('Tidy the docs')
   await until(async () => (await band.locator('.limit-hand-off').count()) === 1, 40_000)
   await band.locator('.limit-hand-off').click()
+  check('the account it takes over with is named, with its usage', await until(async () => /^Codex Second .*61% used$/.test((await items.first().innerText()).replace(/\s+/g, ' '))), await menu.innerText())
+  await shot('mobile-usage-limit-4-account.png')
+  // Another one is remembered by the time it is pressed: nothing starts with one that was not shown.
+  await phone.route('**/api/act', (route) => route.continue({ postData: route.request().postData().replace(/,"account":"[^"]*"/, '') }))
   await items.nth(0).click()
+  check('one other than was shown is not used', await until(async () => (await says()).includes('It was not handed off.')) && codexIn('aside') === 0, await says())
+  await phone.unroute('**/api/act')
+  await band.locator('.limit-hand-off').click()
+  await items.nth(0).click()
+  await until(() => brief().includes('User: Tidy the docs'), 40_000)
+  check('the account it was shown is the one used', readFileSync(home, 'utf8') === second && await until(() => state().sessions.some((s) => s.vendor === 'codex' && s.account?.folder === second)), readFileSync(home, 'utf8'))
   check('a chat in a workbench not shown is handed off as well', await until(() => brief().includes('User: Tidy the docs') && codexIn('aside') === 1, 40_000), JSON.stringify([codexIn('aside'), brief().slice(-200)]))
   check('and its new session opens on the phone', await until(async () => (await title()) === 'aside → Codex'), await title())
   await back()

@@ -47,6 +47,9 @@ import {
   type SetupStep,
   type VendorAccount,
   isHere,
+  type handOffAccount,
+  type HandOffOffer,
+  type VendorUsage,
   handOffTargets,
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
@@ -189,6 +192,9 @@ type PaneProps = {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
+  /** The account an agent takes over a session with, and those that can, each with its usage (see handOffOffers in core). */
+  handOffAccountFor: (session: Session, vendor: VendorId) => ReturnType<typeof handOffAccount>
+  handOffOffersOf: (session: Session, vendors: readonly VendorId[], usage: readonly VendorUsage[]) => HandOffOffer[]
   onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
@@ -330,6 +336,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onSetupAllow={props.onSetupAllow}
           onQuickCommands={props.onQuickCommands}
           onContinueIn={props.onContinueIn}
+          handOffAccountFor={props.handOffAccountFor}
+          handOffOffersOf={props.handOffOffersOf}
           onHandOff={props.onHandOff}
           commandFor={props.commandFor}
           shownFor={props.shownFor}
@@ -537,6 +545,9 @@ export function Pane(props: {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
+  /** The account an agent takes over a session with, and those that can, each with its usage (see handOffOffers in core). */
+  handOffAccountFor: (session: Session, vendor: VendorId) => ReturnType<typeof handOffAccount>
+  handOffOffersOf: (session: Session, vendors: readonly VendorId[], usage: readonly VendorUsage[]) => HandOffOffer[]
   onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
@@ -1083,7 +1094,10 @@ export function Pane(props: {
           onNewConversation={!menuSession.draft && menuSession.vendorSessionId && canResume(menuSession.vendor) && ['running', 'waiting', 'exited'].includes(props.statusOf(menuSession.id)) ? () => {
             if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
           } : undefined}
-          handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor).filter((v) => !handOffTo || handOffTo.includes(v.id)) : undefined}
+          handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor).filter((v) => !handOffTo || handOffTo.includes(v.id)).map((v) => {
+            const { account, several } = props.handOffAccountFor(menuSession, v.id)
+            return { id: v.id, label: v.label, ...(several ? { account: account?.name ?? t('Default account') } : {}) }
+          }) : undefined}
           onHandOff={(vendor) => {
             // It waits for the turn to end: shown, so the line that says so is seen.
             if (menuSession.id !== shownTab && turnUnderWay(props.statusOf(menuSession.id))) props.onActivate(menuSession.id)
@@ -1235,7 +1249,7 @@ export function Pane(props: {
               session={session}
               hasSession={props.scheduled.hasSession}
               onOpenSession={props.scheduled.onOpenSession}
-              handOff={canHandOffNow(session) && <LimitHandOff session={session} commandFor={props.commandFor} onHandOff={(vendor) => props.onHandOff(session, vendor)} />}
+              handOff={canHandOffNow(session) && <LimitHandOff session={session} commandFor={props.commandFor} offersOf={(vendors, usage) => props.handOffOffersOf(session, vendors, usage)} onHandOff={(vendor) => props.onHandOff(session, vendor)} />}
             />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}

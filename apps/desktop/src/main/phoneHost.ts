@@ -150,7 +150,9 @@ async function lookedThere(state: AppState, cwd: string, start: MobileStart): Pr
 async function phoneHandOffs(sessionId: string): Promise<HandOffOffer[]> {
   const session = sessionById(sessionId)
   if (!session || session.archived || !canHandOffNow(session)) return []
-  const settings = savedSettings()
+  const state = parseState(appState())
+  if (!state) return []
+  const settings = state.settings
   const vendors = handOffTargets(session.vendor).map((v) => v.id)
   const here = isHere(session.cwd)
   let there: VendorId[] = []
@@ -166,7 +168,7 @@ async function phoneHandOffs(sessionId: string): Promise<HandOffOffer[]> {
     }
   }
   const usage = here && there.length ? await readUsage({}, false, () => false, false).catch(() => []) : []
-  return handOffOffers(there, usage, here, Date.now())
+  return handOffOffers(there, usage, parseState(appState()) ?? state, session, Date.now())
 }
 
 /** What a phone is shown: the sessions as the state has them, with their status here. */
@@ -287,8 +289,8 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         if (act.kind === 'limit-wait' || act.kind === 'hand-off') {
           const limit = limitSeen(sessionId) ?? sessionById(sessionId)?.limitWait
           if (!limit || (act.kind === 'limit-wait' && act.on && !limit.resetsAt)) return false
-          // Only one the phone is offered, looked at again now: it may have reached its limit since.
-          if (act.kind === 'hand-off' && !(await phoneHandOffs(sessionId)).some((o) => o.vendor === act.vendor && !o.full)) return false
+          // Only one the phone is offered, with the account it was shown, looked at again now: it may have reached its limit since.
+          if (act.kind === 'hand-off' && !(await phoneHandOffs(sessionId)).some((o) => o.vendor === act.vendor && !o.full && o.account?.mark === act.account)) return false
           return actInWindow(sessionId, { ...act, limit }, PHONE_ACT_MS, undefined, stillPaired)
         }
         const status = statuses.get(sessionId)?.status ?? 'not-started'
