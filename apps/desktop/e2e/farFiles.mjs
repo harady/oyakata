@@ -26,6 +26,8 @@ export async function nameFileInChat(page, check, until, app, place) {
   await fileLinks(page).last().click({ button: 'right' })
   await page.locator('.link-menu .menu-item').filter({ hasText: /^Attach to chat/ }).click()
   check('attached from its menu, the message names the file by where it is there', await until(async () => (await box.inputValue()).trim() === '@a.txt'), await box.inputValue())
+  await page.waitForTimeout(1000)
+  check('and no list of files is left open over it', (await page.locator('.picker').count()) === 0)
   await box.fill('')
   const { opened, forget } = openedBy(app)
   await forget()

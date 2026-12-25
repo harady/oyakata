@@ -164,8 +164,9 @@ export function TerminalLinkMenu(props: {
   const withPlace = (then: (place: string) => void) => void farPlace(link.target, link.cwd).then((place) => (place ? then(place) : sayWhy(NOT_FOUND_THERE)))
   const attach = (sessionId: string, full: string) => {
     if (!far) return window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId, paths: [full] } }))
-    // It is there already: the agent is told where, as by one picked after an @.
-    withPlace((place) => insertChatReference(sessionId, `@${pathsOf(place, props.chatFolder).relative?.replaceAll('\\', '/') ?? parsePlace(place)?.path ?? place}`))
+    // It is there already: the agent is told where, as by one picked after an @. The space ends it, so
+    // that the files after the @ are not offered, and Enter sends.
+    withPlace((place) => insertChatReference(sessionId, `@${pathsOf(place, props.chatFolder).relative?.replaceAll('\\', '/') ?? parsePlace(place)?.path ?? place} `))
   }
   const openIn = (how: string) => {
     if (!far) return void openFileWith(link.target, link.cwd, how, link.position).then(sayWhy)
