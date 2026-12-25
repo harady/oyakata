@@ -65,6 +65,7 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
     elsewhere(folder) && Array.isArray(working) ? working.flatMap((at) => (typeof at === 'string' && machineKey(at) === machineKey(folder) ? parsePlace(at)?.path ?? [] : [])) : working, confirmed))
   ipcMain.handle('changes:publish-state', read('changes:publish-state', null))
   ipcMain.handle('changes:confirm-history', act('changes:confirm-history', CUT_OFF))
+  ipcMain.handle('changes:undo-commit', act('changes:undo-commit', CUT_OFF))
   ipcMain.handle('changes:preview-repository', (_e, folder, revision) => previewChangesRepository(folder, revision))
   ipcMain.handle('changes:publish-repository', (_e, folder, revision, draft) => publishChangesRepository(folder, revision, draft))
   ipcMain.handle('changes:github-repository', (_e, folder) => githubRepositoryOf(folder))

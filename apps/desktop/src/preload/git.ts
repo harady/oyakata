@@ -29,6 +29,7 @@ export const gitApi: GitApi = {
   comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
   changesPublishState: (folder, dialog) => ipcRenderer.invoke('changes:publish-state', folder, dialog),
   confirmHistoryChange: (folder, change, message) => ipcRenderer.invoke('changes:confirm-history', folder, change, message),
+  undoLastCommit: (folder, revision) => ipcRenderer.invoke('changes:undo-commit', folder, revision),
   previewChangesRepository: (folder, revision) => ipcRenderer.invoke('changes:preview-repository', folder, revision),
   publishChangesRepository: (folder, revision, draft) => ipcRenderer.invoke('changes:publish-repository', folder, revision, draft),
   githubRepositoryOf: (folder) => ipcRenderer.invoke('changes:github-repository', folder),

@@ -3,7 +3,8 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { HistoryFind } from '../../shared/api'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   beginCompaction,
   usesAcp,
@@ -116,6 +117,7 @@ export function ChatView(props: {
   commandPreviews?: ReactNode
   onShowTerminal: () => void
   searchRequest?: number
+  historyFind?: HistoryFind & { request: number }
   onCloseSearch?: () => void
   /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
   onRewind?: (req: RewindRequest) => Promise<string | null>
@@ -412,6 +414,11 @@ export function ChatView(props: {
     observer.observe(list)
     return () => observer.disconnect()
   }, [listRef])
+  useLayoutEffect(() => {
+    if (!props.historyFind) return
+    matchShown.current = null
+    if (!props.historyFind.itemId) followLatest()
+  }, [props.historyFind])
   const onSent = (text: string, files: number, paths?: readonly string[]) => {
     // A freshly opened chat can accept its first prompt before it reports being at rest.
     if (!showWorking) previousPromptId.current = latestTurnPrompt(items)?.id
@@ -507,7 +514,7 @@ export function ChatView(props: {
       {...dropHandlers}
     >
       {props.searchRequest && props.onCloseSearch ? (
-        <ChatFind blocks={blocks} focusRequest={props.searchRequest} onMatch={setFound} outside={findOutside} onClose={() => {
+        <ChatFind key={props.historyFind?.request} initial={props.historyFind} blocks={blocks} focusRequest={props.searchRequest} onMatch={setFound} outside={findOutside} onClose={() => {
           setFound(null)
           matchShown.current = null
           props.onCloseSearch?.()

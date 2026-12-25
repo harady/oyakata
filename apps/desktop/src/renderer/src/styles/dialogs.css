@@ -110,7 +110,9 @@ section.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 
 .pr-commit-headline { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pr-commit-by { color: var(--muted); font-size: 12px; }
 .pr-files li { border-top: 1px solid var(--line); }
-.pr-file-row { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
+.pr-file-row { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
+.pr-file-heading { display: flex; align-items: center; }
+.pr-files li.viewed .pr-file-row { opacity: 0.6; }
 .pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pr-file-status { color: var(--muted); font-size: 12px; }
 .pr-file-added { color: var(--diff-add); font-variant-numeric: tabular-nums; }
