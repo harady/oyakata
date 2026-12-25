@@ -1737,7 +1737,7 @@ await page.evaluate(() => {
   await page.locator('.chat').first().screenshot({ path: join(shotsDir, 'chat-only-rewind-others.png') })
   await restoring.sayNoTo(null)
   await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
-  check("the question names what others wrote in it, by the line", (await restoring.asked()).some((q) => q.includes('"note.txt" +2 −1')), JSON.stringify(await restoring.asked()))
+  check("the question names what others wrote in it, by the line", await until(async () => (await restoring.asked()).some((q) => q.includes('"note.txt" +2 −1'))), JSON.stringify(await restoring.asked()))
   check('the files are put back by Claude Code itself, to before that message', await until(() => !!rewound()), JSON.stringify(launches().slice(launchesBefore)))
   check('in this conversation, at that message', JSON.stringify(rewound()) === JSON.stringify(['-p', '--resume', copyId, '--rewind-files', writeRecord?.uuid]), JSON.stringify(rewound()))
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))
