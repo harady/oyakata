@@ -14,3 +14,12 @@ test('a removed session put back with Undo keeps its marks', () => {
   noteState({ sessions: [kept, back] })
   assert.deepEqual(attentionMarks(), before)
 })
+
+test('undoing an archive keeps an unread mark with no recipient out of the personal replies', () => {
+  const unread = { id: 'unknown', vendor: 'claude', unread: true }
+  noteState({ sessions: [{ ...unread, archived: true }] })
+  noteState({ sessions: [unread] })
+  assert.deepEqual(attentionMarks().unread, [unread.id])
+  assert.deepEqual(attentionMarks().personReplies, [])
+  assert.deepEqual(attentionMarks().forAgent, [])
+})

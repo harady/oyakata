@@ -149,13 +149,15 @@ test('a session that runs commands unasked sends only to one that may do no more
   assert.equal(sessionSendPermission(as('claude'), asking, false, { caller: { runs: 'bypassPermissions' } }), null)
 })
 
-test('a session sends at most 3 messages a minute, and all of them together 5', () => {
+test('a session sends at most 3 messages a minute, and all of them together 20', () => {
   const now = 100_000
   const at = (by: string, ago: number) => ({ by, at: now - ago })
   assert.equal(sessionSendRateRefusal([at('a', 1), at('a', 2)], 'a', now), null)
   assert.match(sessionSendRateRefusal([at('a', 1), at('a', 2), at('a', 3)], 'a', now)!, /this session has sent 3/)
   assert.equal(sessionSendRateRefusal([at('a', 1), at('a', 2), at('a', 61_000)], 'a', now), null)
-  assert.match(sessionSendRateRefusal([at('a', 1), at('b', 2), at('c', 3), at('d', 4), at('e', 5)], 'f', now)!, /5 messages were sent/)
+  const many = Array.from({ length: 20 }, (_, i) => at(`s${i}`, 1000 * (i + 1)))
+  assert.equal(sessionSendRateRefusal(many.slice(1), 'f', now), null)
+  assert.match(sessionSendRateRefusal(many, 'f', now)!, /20 messages were sent in the last minute .*20 from all together.*try again in about 40 seconds$/)
 })
 
 test('what is typed says who it came from, how to answer, and never reads as a command', () => {

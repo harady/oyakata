@@ -12,6 +12,16 @@ The installer is not code-signed yet, so Windows SmartScreen may say **Windows p
 2. Open the system's own monitor: on Windows, Task Manager with **Ctrl+Shift+Esc**; on macOS, Activity Monitor (in Applications → Utilities); on Linux, your desktop's system monitor, or `top` in a terminal. Sort the processes by CPU or Memory. Check what stays busy while you wait and whether an agent, build, or browser tab is responsible.
 3. Close built-in browser tabs you have finished with. Closing a session tab leaves its agent running. When an agent is no longer needed, save any work and archive the session (right-click it in the sidebar, then **Archive**), which stops its process.
 
+## A line says the computer is running out of memory
+
+On Windows and Linux, the line shows once less than 10% of the memory is free, or less than 8 GB on a computer with more than 80 GB, for about two seconds. It goes when half as much again has been free for 30 seconds. It shows only while a session is running on this computer. After **Dismiss**, it stays away for an hour.
+
+1. Select **Resource manager**. It lists the sessions by the memory each takes with everything it started.
+2. **Stop** one you do not need now. Its conversation can be resumed later.
+3. If the sessions take little, look for another program in the system's own monitor, and close it.
+
+The line cannot always come in time: when a program takes all the memory within seconds, the computer may stop responding first. On macOS there is no such line, because macOS moves what does not fit to its disk, and the free memory does not show that it is running out.
+
 ## On Windows, free memory keeps shrinking but no program uses it
 
 This is not Oyakata's own memory, and **Measure memory usage** shows nothing large. Some graphics drivers for AMD processors with built-in graphics were reported by users to keep a reference to every program that has exited, so the memory is never given back. Oyakata and its agents start many short-lived programs, such as `git`, so such a driver may fill up sooner. This is the reports of other users, not a statement of AMD or of Oyakata, and you cannot fix it from inside the app.
