@@ -103,6 +103,8 @@ try {
   }
   const panel = page.locator('.web-sign-in')
   const named = (host) => until(async () => (await panel.count()) === 1 && (await panel.locator('.web-sign-in-site').innerText()) === host)
+  // The panel goes as the key is pressed, and the page, on its way to another, may never say that it was let go of.
+  const escape = () => Promise.race([page.keyboard.press('Escape').catch(() => {}), rest(1000)])
   const gone = () => until(async () => (await panel.count()) === 0)
   const sendIn = async (name, password) => {
     await panel.getByLabel('User name').fill(name)
@@ -131,7 +133,7 @@ try {
   check('another site is asked for apart', await named(elsewhere))
   check('and was not given what was typed for the first', heard.filter((h) => h.name === 'second').every((h) => !h.authorization))
   await rest(150)
-  await page.keyboard.press('Escape')
+  await escape()
   check('cancelled, the page says what it says without', await until(async () => (await text()).includes('Refused by second')) && await gone())
 
   let answered = 0
@@ -139,7 +141,7 @@ try {
     await go(`http://${elsewhere}/locked?${i}`)
     if (!(await named(elsewhere))) break
     await rest(150)
-    await page.keyboard.press('Escape')
+    await escape()
     if (await gone()) answered++
   }
   check('each time an address is typed, the keyboard is in the panel', answered === 5, String(answered))
