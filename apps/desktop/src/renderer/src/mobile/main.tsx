@@ -453,7 +453,7 @@ function App() {
   )
   const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
   const form = starting && phase.kind === 'live' && phase.snapshot && (
-    <NewSession key={startingItem?.n ?? 'new'} off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
+    <NewSession hidden={starting === 'behind' || !!chat || !!preferences} key={startingItem?.n ?? 'new'} off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
   )
   const list = !chat && !preferences && (!form || starting === 'behind') && (
     <div className={`phone ${off ? 'off' : ''}`}>
@@ -971,7 +971,7 @@ async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boole
  * and the first message. The rest (model, permission, branch) is what a new session has on the
  * computer by default, unless chosen under Options: the app starts it as it starts a scheduled run.
  */
-function NewSession(props: { off: boolean; connected: boolean; choices: MobileStartChoices; from?: MobileItemNext; link: React.ReactNode; lost: React.ReactNode; onBack: () => void; onStarted: (id: string) => void; onResumed: (id: string) => void }) {
+function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; choices: MobileStartChoices; from?: MobileItemNext; link: React.ReactNode; lost: React.ReactNode; onBack: () => void; onStarted: (id: string) => void; onResumed: (id: string) => void }) {
   const { agents, elsewhere = [] } = props.choices
   const folders = [...props.choices.folders, ...elsewhere.map((f) => ({ path: f.path, name: `${f.name} · ${f.machine}`, git: undefined }))]
   const [vendor, setVendor] = useState(agents[0]?.id ?? '')
@@ -1009,10 +1009,26 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
   // Taken off the list on the computer since: still said, and refused by it.
   const listed = account && !accounts.some((a) => a.mark === account.mark) ? [...accounts, account] : accounts
   const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
+  // A reply belongs to this draft only while it stays in front and unchanged. A notification
+  // can cover the form without unmounting it, and coming back must not revive a pending retry.
+  const pending = useRef<AbortController | null>(null)
+  useLayoutEffect(() => {
+    setBusy(false)
+    setError('')
+    return () => {
+      pending.current?.abort()
+      pending.current = null
+    }
+  }, [props.hidden, past, vendor, folder, prompt, fresh, options, account?.mark, item])
   const start = async () => {
+    if (pending.current) return
+    const request = new AbortController()
+    pending.current = request
     setBusy(true)
     setError('')
-    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(account ? { account: account.mark } : {}), ...(item ? { item: item.n } : {}) })
+    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(account ? { account: account.mark } : {}), ...(item ? { item: item.n } : {}) }, request.signal)
+    if (request.signal.aborted) return
+    pending.current = null
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
     else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
