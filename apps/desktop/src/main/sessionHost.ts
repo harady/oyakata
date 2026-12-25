@@ -347,7 +347,7 @@ function foundProcess(pid: number): HostProcess {
 class HostConnection {
   private readonly reader = new MessageReader()
   private nextRid = 1
-  private readonly asked = new Map<number, { id: string; agent: boolean; source: StatusSource; done: (t: HostedTerminal | Error) => void; stopWaiting: () => void }>()
+  private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; stopWaiting: () => void }>()
   /** Starts given up on (see SPAWN_MS): which session each was for, and when, to end it if the host answers after all. */
   private readonly givenUp = new Map<number, { id: string; at: number }>()
   /** Each terminal by its session and process. */
@@ -480,11 +480,14 @@ class HostConnection {
         console.warn(`The session host did not start ${id} within ${SPAWN_MS / 1000} s`)
         reject(new Error('The session host did not start the terminal'))
       }, SPAWN_MS)
-      // An agent, not a plain shell: a pipe's, one whose shell comes after it, and one run in a shell.
-      const agent = this.machine === null && (kind === 'pipe' || spawn.then !== undefined || spawn.agent === true)
-      this.asked.set(rid, { id, agent, source: spawn.statusSource ?? 'none', done: (t) => (t instanceof Error ? reject(t) : resolve(t)), stopWaiting })
+      this.asked.set(rid, { id, source: spawn.statusSource ?? 'none', done: (t) => (t instanceof Error ? reject(t) : resolve(t)), stopWaiting })
       this.send({ t: 'spawn', rid, id, kind, spawn })
     })
+  }
+
+  /** Tells of an agent's program that runs here: only a plain shell has no status to read. */
+  private agentRuns(pid: number, source: StatusSource): void {
+    if (this.machine === null && source !== 'none') agentRunsListener?.(pid, true)
   }
 
   /**
@@ -497,7 +500,9 @@ class HostConnection {
     this.found.delete(id)
     const terminal = new HostedTerminal(this, id, t.pid, t.status && t.source ? { status: t.status, source: t.source, ...(t.end ? { end: t.end } : {}), ...(t.resetsAt ? { resetsAt: t.resetsAt } : {}) } : null, source)
     this.running.set(`${id}\n${t.pid}`, terminal)
-    if (this.machine === null && !t.agentEnded && (t.source ?? source) !== 'none') agentRunsListener?.(t.pid, true)
+    // Of one that has ended with its shell left open the host still gives the process ID, which may be
+    // another program's by now: only one the host says still runs.
+    if (!t.agentEnded && t.status && t.status !== 'exited') this.agentRuns(t.pid, t.source ?? source)
     // Before anything is written to it: the host keeps what it prints till this comes, and tells it then as
     // output of before, the answer to what was written among it. The reply comes no sooner than the next turn.
     this.send({ t: 'attach', id, pid: t.pid })
@@ -526,7 +531,7 @@ class HostConnection {
         }
         const terminal = new HostedTerminal(this, asked.id, m.pid, null, asked.source)
         this.running.set(`${asked.id}\n${m.pid}`, terminal)
-        if (asked.agent) agentRunsListener?.(m.pid, true)
+        this.agentRuns(m.pid, asked.source)
         asked.done(terminal)
         return
       }

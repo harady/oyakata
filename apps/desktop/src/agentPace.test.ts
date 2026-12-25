@@ -2,35 +2,54 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AgentPace } from './main/agentPace.ts'
+import { AgentPace, ON_BATTERY_MS, PLUGGED_IN_MS, type PacedAgent } from './main/agentPace.ts'
 
-function trial(set?: (pids: number[]) => Promise<void>) {
+function trial(set?: () => Promise<void>) {
   const asked: string[] = []
+  const last: { agents: PacedAgent[] } = { agents: [] }
   const later: (() => void)[] = []
-  const ticks = new Set<() => void>()
+  const ticks = new Map<() => void, number>()
+  const clock = { now: 1000 }
   const pace = new AgentPace(
-    async (pids) => {
-      asked.push(pids.join(','))
-      await set?.(pids)
+    async (agents) => {
+      asked.push(agents.map(({ pid }) => pid).join(','))
+      last.agents = agents
+      await set?.()
     },
     {
       later: (then) => void later.push(then),
-      every: (then) => {
-        ticks.add(then)
+      every: (then, ms) => {
+        ticks.set(then, ms)
         return () => void ticks.delete(then)
       },
+      now: () => clock.now,
     },
   )
-  return { asked, later, ticks, pace }
+  return { asked, last, later, ticks, clock, pace }
 }
 
 test('an agent is set once as it starts', async () => {
   const { asked, pace } = trial()
   pace.started(10)
-  pace.started(10)
   pace.started(0)
   await pace.settled()
   assert.deepEqual(asked, ['10'])
+})
+
+test('each is asked for with when it was told to run, so that a later program of its ID is not it', async () => {
+  const { last, clock, pace } = trial()
+  pace.started(10)
+  clock.now = 2000
+  pace.started(11)
+  await pace.settled()
+  clock.now = 9000
+  pace.lookAtAll()
+  await pace.settled()
+  assert.deepEqual(last.agents, [{ pid: 10, toldAt: 1000 }, { pid: 11, toldAt: 2000 }])
+  // Its ID is an agent's again, without a word of its end.
+  pace.started(10)
+  await pace.settled()
+  assert.deepEqual(last.agents, [{ pid: 10, toldAt: 9000 }])
 })
 
 test('agents that start together are set together, after the first', async () => {
@@ -54,7 +73,7 @@ test('one just started is looked at again, for an agent that comes after what st
   assert.equal(asked.length, 2)
 })
 
-test('on battery all are looked at again and again, plugged in no more', async () => {
+test('all are looked at again and again, more often on battery', async () => {
   const { asked, ticks, pace } = trial()
   pace.started(10)
   pace.started(11)
@@ -62,20 +81,20 @@ test('on battery all are looked at again and again, plugged in no more', async (
   pace.power(true)
   pace.power(true)
   await pace.settled()
-  assert.equal(ticks.size, 1)
-  for (const tick of ticks) tick()
+  assert.deepEqual([...ticks.values()], [ON_BATTERY_MS])
+  for (const tick of ticks.keys()) tick()
   await pace.settled()
   pace.ended(10)
   pace.power(false)
   await pace.settled()
-  assert.equal(ticks.size, 0)
+  assert.deepEqual([...ticks.values()], [PLUGGED_IN_MS])
   assert.deepEqual(asked, ['10', '11', '10,11', '10,11', '10,11', '11'])
 })
 
 test('with no agent running nothing is started', async () => {
   const { asked, ticks, pace } = trial()
   pace.power(true)
-  for (const tick of ticks) tick()
+  for (const tick of ticks.keys()) tick()
   await pace.settled()
   assert.equal(asked.length, 0)
 })

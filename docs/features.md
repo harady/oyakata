@@ -416,7 +416,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - After a restart, Claude Code and Codex can resume their conversations. An agent interrupted mid-turn is asked to carry on.
 - If Claude Code or Codex has no record of a conversation, its pane says so and offers **New conversation** in the same tab.
 - Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
-- On Windows, agents also run on the fast cores of a processor that has fast and slow ones, except while Windows' battery saver is on. The builds and tests they start run where Windows puts them.
+- On Windows, agents also run on the fast cores of a processor that has fast and slow ones, except while Windows says that its battery saver is on (looked at every few minutes while Oyakata is open). The builds and tests they start run where Windows puts them.
 - The **Resource manager** in the View menu lists the running sessions by the memory each takes with everything it started, and its share of the processors. **Stop** in a row ends that session alone; its conversation can be resumed.
 - On Windows and Linux, while the computer is about to run out of memory, a line under the top bar says so and opens the Resource manager. Oyakata stops nothing by itself.
 - If a session's program is still running a while after it was stopped or removed, a notice says so and offers **Stop again**. The Resource manager lists it until it ends, also after Oyakata was closed and opened again.
