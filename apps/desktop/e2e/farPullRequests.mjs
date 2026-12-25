@@ -6,16 +6,17 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { questionsOf } from './dialogs.mjs'
 
-/** A stand-in for gh in the folder `bin`: the branch `fix` has pull request #7 of whatever repository is asked about, with a failing check. */
+/** A stand-in for gh in the folder `bin`: the branch `fix` has pull request #7 of whatever repository is asked about, with a failing check. It is open until `state.txt` says otherwise. */
 export function ghStandIn(bin) {
   const script = join(bin, 'gh.mjs')
+  writeFileSync(join(bin, 'state.txt'), 'OPEN')
   writeFileSync(script, `import { appendFileSync, readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(join(bin, 'gh.log'))}, JSON.stringify({ args, repository: process.env.GH_REPO, cwd: process.cwd() }) + '\\n')
 const say = (value, code = 0) => { console.log(typeof value === 'string' ? value : JSON.stringify(value)); process.exitCode = code }
 const flag = args.indexOf('--repo')
 const repository = (flag < 0 ? process.env.GH_REPO ?? '' : args[flag + 1]).replace('github.com/', '')
-const pr = (repository) => ({ headRefName: 'fix', number: 7, state: 'OPEN', isDraft: false, url: 'https://github.com/' + repository + '/pull/7', updatedAt: '2026-11-30T00:00:00Z', title: 'Fix the loader' })
+const pr = (repository) => ({ headRefName: 'fix', number: 7, state: readFileSync(${JSON.stringify(join(bin, 'state.txt'))}, 'utf8'), isDraft: false, url: 'https://github.com/' + repository + '/pull/7', updatedAt: '2026-11-30T00:00:00Z', title: 'Fix the loader' })
 const job = 'https://github.com/example/app/actions/runs/11/job/2'
 const [what, how] = args
 if (what === 'pr' && how === 'list') say(repository ? [pr(repository)] : [])
@@ -148,6 +149,12 @@ export async function checkPullRequestMadeFromThere(page, check, until, { bin, g
     return false
   }, 30_000)
   const open = side.locator('[data-publish-action="pr"]')
+  const says = (words) => until(async () => (await open.innerText({ timeout: 1000 }).catch(() => '')).trim() === words, 30_000)
+  check('while its branch has an open one, that is opened instead', await says('Open the pull request'), await open.innerText())
+  // Merged since: the panel asks again when the window is come back to, and offers another.
+  writeFileSync(join(bin, 'state.txt'), 'MERGED')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('once that one is merged, another can be made', await says('Create pull request…'), await open.innerText())
   const dialog = page.locator('.changes-publish-dialog')
   const title = dialog.getByRole('textbox', { name: 'Pull request title' })
   const start = async () => {
