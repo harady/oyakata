@@ -96,13 +96,13 @@ function Invoke-Trial([string]$phase) {
   if ($phase -in 'expanded','between','swapped' -and !$killed) { throw "Marker not reached: $phase" }
 }
 
-foreach ($phase in 'normal','incomplete','expanded','between','swapped','rollback','held') {
+foreach ($phase in 'control','normal','incomplete','expanded','between','swapped','rollback','held') {
   Invoke-Installer $old @('/S')
   if (!(Test-Path -LiteralPath $exe)) { throw 'Missing baseline' }
   $baseline = Read-Tree $folder
   Write-Output "Baseline $phase, files $($baseline.Count), defender $(Read-Detections), registration $(Read-Registration | ConvertTo-Json -Compress)"
   Invoke-Trial $phase
-  if ($phase -ne 'normal') { Invoke-Trial "retry-$phase" }
+  if ($phase -notin 'control','normal') { Invoke-Trial "retry-$phase" }
   if ((Compare-Tree $folder $payload) -ne "0/$($payload.Count)") { throw 'Incomplete new installation' }
   if ((Read-Registration).version -ne '98.0.1') { throw 'Wrong registered version' }
   Invoke-Installer "$folder\Uninstall Oyakata.exe" @('/S')

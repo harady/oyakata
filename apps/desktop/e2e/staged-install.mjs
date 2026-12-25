@@ -33,9 +33,25 @@ function patch(name, pattern, value) {
   const path = join(templates, name)
   const source = readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
   if (!pattern.test(source)) throw Error('Unknown template: ' + name)
-  writeFileSync(path, source.replace(pattern, () => value))
+  writeFileSync(path, source.replace(pattern, original => {
+    if (name === 'installSection.nsh' && value === swap) {
+      return [
+        'ReadEnvStr $R8 "RUNNER_ENVIRONMENT"', 'StrCmp $R8 "github-hosted" +2', '  Abort',
+        'ReadEnvStr $R8 "TRIAL_POINT"', 'StrCmp $R8 "control" 0 stagedRun',
+        original, 'Goto registration', 'stagedRun:', swap, 'registration:',
+      ].join('\n')
+    }
+    if (name === 'include/extractAppPackage.nsh') {
+      return original.replace('  Push $OUTDIR', [
+        '  ReadEnvStr $R8 "TRIAL_POINT"', '  StrCmp $R8 "control" 0 extractBeside', '  Push $OUTDIR',
+      ].join('\n')).replace('  DoneExtract7za:', [
+        '  Goto DoneExtract7za', '  extractBeside:', '  Nsis7z::Extract "${FILE}"', '  DoneExtract7za:',
+      ].join('\n'))
+    }
+    return value
+  }))
 }
 patch('installSection.nsh', /!insertmacro uninstallOldVersion SHELL_CONTEXT[\s\S]*?!insertmacro installApplicationFiles/, swap)
 patch('installSection.nsh', /!macro doStartApp/, 'RMDir /r "$INSTDIR.previous"\n!macro doStartApp')
-patch('include/extractAppPackage.nsh', /!macro extractUsing7za FILE[\s\S]*?!macroend/, '!macro extractUsing7za FILE\n  Nsis7z::Extract "${FILE}"\n!macroend')
+patch('include/extractAppPackage.nsh', /!macro extractUsing7za FILE[\s\S]*?!macroend/, null)
 console.log('Files checked before switching:', files.length)
