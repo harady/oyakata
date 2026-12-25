@@ -574,7 +574,7 @@ export function codexServerStarted(
     let compacting = false
     for (const line of new JsonLineSplitter(CODEX_OVERLONG_LINE).push(data)) {
       for (const event of parseCodexServerLine(line, edits)) {
-        if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'mcp-approval' || event.kind === 'question') asks.set(event.rpcId, line)
+        if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'mcp-approval' || event.kind === 'question' || event.kind === 'mcp-unanswered' || event.kind === 'unsupported-request') asks.set(event.rpcId, line)
         else if (event.kind === 'request-resolved') asks.delete(event.rpcId)
         else if (event.kind === 'turn-start' && !event.subagent) turn = line
         else if (event.kind === 'turn-end' && !event.subagent) {

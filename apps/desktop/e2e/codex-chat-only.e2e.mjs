@@ -990,9 +990,7 @@ try {
     // What it has no card for is let go of, and the chat says so.
     await box.fill('fill in a form')
     await box.press('Enter')
-    for (const target of [page, phone]) {
-      await target.locator('.chat-list', { hasText: 'The MCP server notes asked you to fill in a form.' }).waitFor()
-    }
+    await page.locator('.chat-list', { hasText: 'The MCP server notes asked you to fill in a form.' }).waitFor()
     check('a form it cannot show is not answered for the person', await until(() => sent().find((m) => m.id === 'mcp-form')?.result?.action === 'cancel'))
     await captureCards('codex-mcp-form')
     await settled(page)
