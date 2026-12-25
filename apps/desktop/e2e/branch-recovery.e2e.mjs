@@ -114,7 +114,18 @@ try {
     git(repo, 'diff', '--name-only', before, 'feature/search') === 'search.ts\ntest.ts' &&
     git(repo, 'show', 'feature/search:search.ts').includes('second edit') && !git(repo, 'status', '--porcelain'))
   await pick('feature/search')
-  await until(page, async () => (await branchName.textContent()).includes('feature/search'))
+  await branchName.filter({ hasText: 'feature/search' }).waitFor()
+  const work = git(repo, 'rev-parse', 'HEAD')
+  await frame.getByRole('button', { name: 'Commit…', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Undo last commit' }).click()
+  await dialog.getByText('The last commit was undone. Its changes are staged.').waitFor()
+  check('returning and undoing restores the original tip, the full edits in the index and the message',
+    git(repo, 'branch', '--show-current') === 'feature/search' && git(repo, 'rev-parse', 'HEAD') === before &&
+    !git(repo, 'diff', '--cached', '--name-only', work, '--') && !git(repo, 'diff', '--name-only') &&
+    await dialog.getByRole('textbox', { name: 'Commit message' }).inputValue() === 'WIP: feature/search')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await dialog.waitFor({ state: 'detached' })
+  git(repo, 'commit', '-qm', 'Finish search')
   // A merge that still has conflicts, then one whose resolutions are staged.
   git(repo, 'switch', '-qc', 'other-edit', 'main')
   writeFileSync(file, 'from the other side\n')
