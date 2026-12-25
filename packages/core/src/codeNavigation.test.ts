@@ -320,6 +320,14 @@ test('the lines that define a name in C#', () => {
     ['        x = count;', 'count'],
     ['        throw new Error(Name);', 'Name'],
     ['using App.Data;', 'Data'],
+    // A query's clauses and a pattern's words before a call.
+    ['            select Open(x);', 'Open'],
+    ['            where IsOk(x)', 'IsOk'],
+    ['            orderby Rank(x)', 'Rank'],
+    ['            join b in all on Key(a) equals Key(b)', 'Key'],
+    ['            case Shape s when Check(s):', 'Check'],
+    ['        return p is Point(0) or Point(1);', 'Point'],
+    ['        if (p is not Point(1) and not Point(2)) { }', 'Point'],
   ])) assert.ok(!defines(line, word), line)
   // A field or a property is one only in a type: not a variable in a method.
   const file = [

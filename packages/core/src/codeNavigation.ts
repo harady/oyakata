@@ -109,8 +109,8 @@ const CS_KEYWORDS = new Set('switch when with and or not is as in out ref return
 const CS_MODIFIERS = '(?:\\[[^\\]]*\\]\\s*)*(?:(?:public|private|protected|internal|static|readonly|const|volatile|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|required|file|event|fixed)\\s+)*'
 /** A type, as a result or a field's: int, List<T>, string[], int?, (int, string), List<(string Name, int N)>, Outer.Inner. */
 const CS_TYPE = '(?:\\([^)]*\\)|[\\w.]+(?:<(?:[^;=()]|\\([^()]*\\))*>)?)(?:\\[[,\\s]*\\])*\\??'
-/** Words that start a statement, not a type: return x; await F(…); new F(…). */
-const CS_STATEMENT = '(?!(?:return|await|new|throw|else|yield|case|goto|using|in|is|as|out|ref|await|typeof|nameof|default|var\\s+\\w+\\s*\\()\\b)'
+/** Words that start a statement or a clause, not a type: return x; await F(…); new F(…); select F(x); or Point(1). */
+const CS_STATEMENT = '(?!(?:return|await|new|throw|else|yield|case|goto|using|in|is|as|out|ref|await|typeof|nameof|default|from|select|where|orderby|group|by|join|on|equals|let|into|ascending|descending|when|and|or|not|var\\s+\\w+\\s*\\()\\b)'
 
 /** The shapes of a line that defines `word` in C#. */
 function csDefinitions(word: string): RegExp[] {
