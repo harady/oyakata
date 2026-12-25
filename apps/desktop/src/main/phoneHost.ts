@@ -16,7 +16,7 @@ import { forgetLimits, limitSeen } from './sessionLimits'
 import { quietNow } from './quietSessions'
 import { readUsage } from './usage'
 import { agentEndedHere } from './sessionRuntime'
-import { notifyItemAsk, sendPhoneLine, setUnread, turnEndedAt } from './attention'
+import { notifyItemAsk, replyRead, replyShown, sendPhoneLine, setUnread, turnEndedAt } from './attention'
 import { shownLines } from './terminalRead'
 import { allItems, answerKeptItem, itemAnswerSent, itemAnswerStarting, seeKeptItem } from './items'
 import { itemActFromPhone, itemsMergedNow, ownerGone } from './ipc/itemsIpc'
@@ -291,7 +291,13 @@ export function startPhone({ phoneTerminal, recentOutput }: {
           return actInWindow(sessionId, { ...act, limit }, PHONE_ACT_MS, undefined, stillPaired)
         }
         const status = statuses.get(sessionId)?.status ?? 'not-started'
-        return actInWindow(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act, PHONE_ACT_MS, undefined, stillPaired)
+        if (act.kind !== 'message') return actInWindow(sessionId, act, PHONE_ACT_MS, undefined, stillPaired)
+        const { read, ...message } = act
+        // Looked at before it goes: an answer that came since the phone showed one is news.
+        const shown = read !== undefined && phoneMayMarkRead(phoneSnapshot().sessions, sessionId, read) ? replyShown(sessionId) : null
+        const sent = await actInWindow(sessionId, status === 'not-started' || status === 'exited' ? { ...message, start: true } : message, PHONE_ACT_MS, undefined, stillPaired)
+        if (shown !== null && sent === true) replyRead(sessionId, shown)
+        return sent
       },
       asksPerson: (sessionId) => statuses.get(sessionId)?.status === 'needs-approval' || waitingForTrust.has(sessionId),
       itemSeen: (n, at) => seeKeptItem(n, at),

@@ -749,7 +749,7 @@ function PhoneTurns(props: {
             {marks.get(turnKey(s)) === 'failed' && <p className="warn" role="status">{t('It could not be marked as read.')}</p>}
             {s === open && (
               <fieldset className="phone-answer" disabled={props.off}>
-                <TurnAnswer key={s.id} session={s} status={s.status} since={s.since} send={(text) => sendPhoneMessage(s.id, text)} onSent={() => props.onSent(s)} />
+                <TurnAnswer key={s.id} session={s} status={s.status} since={s.since} send={(text) => sendPhoneMessage(s.id, text, s.since)} onSent={() => props.onSent(s)} />
               </fieldset>
             )}
           </li>
