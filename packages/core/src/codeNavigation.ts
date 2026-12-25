@@ -70,6 +70,10 @@ function pyDefinitions(word: string): RegExp[] {
 }
 
 /** The shapes of a line that defines `word` in Go. */
+/** Go's keywords: never a name that is defined. */
+const GO_KEYWORDS = new Set('break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var'.split(' '))
+
+/** The shapes of a line that defines `word` in Go, at the top of a file (not indented). */
 function goDefinitions(word: string): RegExp[] {
   const w = escape(word)
   return [
@@ -77,12 +81,48 @@ function goDefinitions(word: string): RegExp[] {
     new RegExp(`^\\s*func\\s+(?:\\([^)]*\\)\\s*)?${w}\\s*[(\\[]`),
     // type T …, var v …, const c … (also var a, v = …).
     new RegExp(`^\\s*(?:type|var|const)\\s+(?:[\\w]+\\s*,\\s*)*${w}(?!\\w)`),
-    // In a type ( … ), var ( … ) or const ( … ) group, and a struct's field: an indented name and its
-    // type or value (Name string, A, Name int, Name = 1).
-    new RegExp(`^\\s+(?:\\w+\\s*,\\s*)*${w}(?:\\s*,\\s*\\w+)*\\s*(?:=(?!=)|\\s[\\w*\\[\\]{.]+)`),
-    // An interface's method, told from a call by its parameters' types or its result: Read(p []byte) (int, error), Close() error.
-    new RegExp(`^\\s+${w}\\s*\\((?:\\s*\\w+\\s+[\\w*\\[.]|\\)\\s*[\\w*\\[(])`),
   ]
+}
+
+/**
+ * The shapes of an indented line that defines `word` in Go, which it does only in a block that the
+ * line above it at the top opens (see definesSymbolAt): in a type ( … ), var ( … ) or const ( … )
+ * group, or in a struct or an interface.
+ */
+function goIndentedDefinitions(word: string): RegExp[] {
+  const w = escape(word)
+  // A type: a name, a pointer (*T, not a product n * t), a slice, a map, a func.
+  const type = '(?:[\\w.\\[\\]{]|\\*(?=[\\w(\\[.]))'
+  return [
+    // A name and its type or value: Name string, A, B int, Limit = iota.
+    new RegExp(`^\\s+(?:\\w+\\s*,\\s*)*${w}(?:\\s*,\\s*\\w+)*\\s*(?:=(?!=)|\\s+${type})`),
+    // An interface's method: Read(p []byte) (int, error), Close() error.
+    new RegExp(`^\\s+${w}\\s*\\((?:\\s*\\w+\\s+${type}|\\)\\s*(?:[\\w(\\[]|\\*(?=\\w)))`),
+  ]
+}
+
+/** Whether a line at the top of a Go file opens a block whose lines may define names. */
+const opensGoBlock = (line: string) => /^(?:var|const|type)\s*\(/.test(line) || /^(?:type|var)\s+\w+[^=]*?(?:=\s*[^=]*?)?\b(?:struct|interface)\s*\{/.test(line)
+
+/**
+ * Whether line `index` of a file's lines defines `word`: as definesSymbol, and for an indented line
+ * of Go, only in a block opened by the nearest line above it at the top (in a function, x = 1 is not).
+ */
+export function definesSymbolAt(lines: readonly string[], index: number, word: string, language: SymbolLanguage): boolean {
+  const line = lines[index] ?? ''
+  if (definesSymbol(line, word, language)) return true
+  if (language !== 'go' || GO_KEYWORDS.has(word) || /^\s*\/[/*]/.test(line) || !goIndentedDefinitions(word).some((shape) => shape.test(line))) return false
+  for (let l = index - 1; l >= 0; l--) {
+    const above = lines[l] ?? ''
+    if (above === '' || /^\s/.test(above)) continue
+    return opensGoBlock(above)
+  }
+  return false
+}
+
+/** Whether a Go line might define `word` once the lines above it are known (an indented one). */
+export function mayDefineInBlock(line: string, word: string, language: SymbolLanguage): boolean {
+  return language === 'go' && !GO_KEYWORDS.has(word) && !/^\s*\/[/*]/.test(line) && goIndentedDefinitions(word).some((shape) => shape.test(line))
 }
 
 /** Whether a line defines `word`. */
@@ -90,6 +130,7 @@ export function definesSymbol(line: string, word: string, language: SymbolLangua
   // A comment is not a definition.
   const code = language === 'py' ? line.replace(/^\s*#.*$/, '') : line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
   const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : jsDefinitions(word)
+  if (language === 'go' && GO_KEYWORDS.has(word)) return false
   return code !== '' && shapes.some((shape) => shape.test(code))
 }
 
