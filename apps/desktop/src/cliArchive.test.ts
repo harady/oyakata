@@ -18,7 +18,7 @@ test('archive passes only the checked child ID to the window, and only while fin
     ],
   }
   let status: SessionStatus | undefined = 'waiting'
-  let block: 'asking' | 'pending' | null = null
+  let block: 'asking' | 'pending' | 'stopped' | null = null
   let background = false
   startSessionMail({
     state: () => state, type: async () => false, delegated: () => {}, agentEnded: () => false,
@@ -49,4 +49,13 @@ test('archive passes only the checked child ID to the window, and only while fin
   assert.deepEqual(sent, [])
   assert.equal((await archive()).ok, true)
   assert.deepEqual(sent, [{ kind: 'archive-started', target: 's_worker' }])
+  status = undefined
+  block = 'stopped'
+  assert.equal((await archive()).ok, false, 'no conversation yet')
+  state.sessions[2]!.vendorSessionId = 'thread'
+  block = null
+  assert.equal((await archive()).ok, false, 'the host has not confirmed it stopped')
+  block = 'stopped'
+  assert.equal((await archive()).ok, true)
+  assert.deepEqual(sent.at(-1), { kind: 'archive-started', target: 's_worker', stoppedConversation: 'thread' })
 })

@@ -10,7 +10,7 @@ import { access } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { isHere, type ChatAttachment } from '@oyakata/core'
 import type { LeftQueue, QueuedMessage, QueuePause } from '../shared/api'
-import { isUnread, readJsonKeepingUnreadable, writeWholeSync } from './fileInPlace.ts'
+import { isUnread, readAsSaved, readJsonKeepingUnreadable, writeWholeSync } from './fileInPlace.ts'
 
 interface Queue {
   /** The page that has `messages`, by its ID. */
@@ -60,6 +60,12 @@ export function startQueuedMessages(at: string, pageGone: typeof gone): void {
     else if (left.length) queues.set(id, { messages: [], left, pause: failed === true ? 'failed' : 'closed' })
   }
   saved = asSaved()
+}
+
+/** Includes messages saved at shutdown that no page has taken up yet. */
+export function hasQueuedMessages(sessionId: string): boolean {
+  const q = queues.get(sessionId)
+  return !!((file && !readAsSaved(file)) || q?.left.length || q?.messages.length || codexQueues.get(sessionId)?.messages.length)
 }
 
 /** Whether a queued message is to go with this file. Where they could not be read, any may be. */

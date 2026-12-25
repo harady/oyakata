@@ -202,7 +202,7 @@ export function handleCli(
   }
   if (read.kind === 'session-archive') {
     return sessions(sessionId, read).then((checked) =>
-      checked.ok && checked.target ? askWindow({ kind: 'archive-started', target: checked.target }, sessionId, ask) : checked,
+      checked.ok && checked.archive ? askWindow(checked.archive, sessionId, ask) : checked,
     )
   }
   // Another session's name: checked by the main process, then changed by the window.

@@ -288,6 +288,7 @@ export const backgroundNow = new Set<string>()
  */
 interface CutOff { background: boolean; waits: boolean }
 let cutOff: Map<string, CutOff> | undefined
+let cutOffUnknown = false
 const workingFile = () => join(app.getPath('userData'), 'working-sessions.json')
 function cutOffSessions(): Map<string, CutOff> {
   if (cutOff) return cutOff
@@ -295,15 +296,20 @@ function cutOffSessions(): Map<string, CutOff> {
   try {
     // Any but one cut off mid-turn is an object: an earlier version reads the names alone.
     const list: unknown = JSON.parse(readInTime(workingFile()))
+    cutOffUnknown = !Array.isArray(list)
     for (const one of Array.isArray(list) ? list : []) {
       if (typeof one === 'string') cutOff.set(one, { background: false, waits: false })
       else if (one && typeof one.waits === 'string') cutOff.set(one.waits, { background: false, waits: true })
       else if (one && typeof one.background === 'string') cutOff.set(one.background, { background: true, waits: one.waits === true })
     }
-  } catch {
-    // None: nothing was cut off.
+  } catch (error) {
+    cutOffUnknown = (error as NodeJS.ErrnoException).code !== 'ENOENT'
   }
   return cutOff
+}
+/** Include a turn that ended with its process, before it has been asked to continue. */
+export function hasUnfinishedWork(id: string): boolean {
+  return workingNow.has(id) || backgroundNow.has(id) || cutOffSessions().has(id) || cutOffUnknown
 }
 /** The sessions to ask to go on as they are resumed, and those of them to tell only of their work in the background. */
 export function cutOffNow(): { sessionId: string; background: boolean }[] {

@@ -253,6 +253,8 @@ export interface CliReply {
   started?: string
   /** The session a command named, once the app has checked it may be acted on (not printed). */
   target?: string
+  /** The archive action checked by the app, for the window only. */
+  archive?: ArchiveStartedRequest
   /** What `workbench new` and `workbench add` ask the window to do, once the app has checked it may (not printed). */
   place?: WorkbenchPlaceRequest
 }

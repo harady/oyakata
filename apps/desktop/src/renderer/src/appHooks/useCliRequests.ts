@@ -11,6 +11,7 @@ import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 import { createSessionRemoval, type SessionUndo } from './sessionRemoval'
 import { heldOf } from '../heldMessages'
+import { archiveReply } from '../archiveWorktree'
 
 export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>, openFolder: RefObject<(folder: string, callerId: string) => CliReply>, setArchiveUndo: Dispatch<SetStateAction<SessionUndo | null>>) {
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
@@ -32,10 +33,11 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
             return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the session is no longer in the app' })
           }
           const pending = heldOf(target.id).length > 0 || terminals.messagePending(target.id) || terminals.composingIn(target.id) || terminals.mayBeWorking(target.id)
-          const refusal = sessionArchiveRefusal(sessionId, target, terminals.statusOf(target.id), pending)
+          const refusal = sessionArchiveRefusal(sessionId, target, terminals.statusOf(target.id), pending, request.stoppedConversation)
           if (refusal) return window.oyakata.answerCli(id, { ok: false, message: refusal })
           createSessionRemoval({ stateRef, state: current, update, setArchiveUndo }).archiveSessions([target])
-          return window.oyakata.answerCli(id, { ok: true, message: `Archived "${target.title}"` })
+          void archiveReply(target, window.oyakata.worktreeHasChanges).then((message) => window.oyakata.answerCli(id, { ok: true, message }))
+          return
         }
         if (request.kind === 'file-list') {
           const reply = listFileTabs(current, sessionId, request.json, (path) => EditorDocument.find(path)?.dirty ?? false)

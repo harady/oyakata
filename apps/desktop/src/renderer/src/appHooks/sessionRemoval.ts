@@ -4,6 +4,7 @@ import {
   withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type ArchivedWorkbench, type Session, type SessionBefore, type SessionWorktree, type WorkbenchBefore,
 } from '@oyakata/core'
 import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
+import { archiveHasChanges } from '../archiveWorktree'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { fileList, linksNote, sayStayed } from '../appHelpers'
@@ -88,7 +89,7 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const session = stateRef.current?.sessions.find((s) => s.id === id)
     if (!session || session.archived) return
     const tree = session.worktree
-    const dirty = tree && (await Promise.all([tree, ...(tree.others ?? [])].map((o) => window.oyakata.worktreeHasChanges(o.root, o.path).catch(() => false)))).includes(true)
+    const dirty = tree && await archiveHasChanges(tree, window.oyakata.worktreeHasChanges)
     const current = stateRef.current?.sessions.find((s) => s.id === id)
     if (!current || current.archived || current.worktree?.path !== tree?.path || current.worktree?.root !== tree?.root) return
     const working = terminals.mayBeWorking(id)

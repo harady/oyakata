@@ -39,6 +39,20 @@ test('working, background, pending and uncertain sessions stay put', () => {
   assert.ok(sessionArchiveRefusal(lead.id, { ...child, personPending: true }, 'waiting'))
 })
 
+test('an unopened conversation needs confirmation that this exact conversation stopped', () => {
+  const saved: Session = { ...child, vendorSessionId: 'thread' }
+  assert.ok(sessionArchiveRefusal(lead.id, saved, 'not-started', false, 'thread'), 'new children start unread')
+  delete saved.unread
+  assert.ok(sessionArchiveRefusal(lead.id, saved, 'not-started'))
+  assert.ok(sessionArchiveRefusal(lead.id, saved, 'not-started', false, 'another'))
+  assert.ok(sessionArchiveRefusal(lead.id, child, 'not-started', false, 'thread'))
+  assert.ok(sessionArchiveRefusal(lead.id, saved, 'running', false, 'thread'))
+  assert.ok(sessionArchiveRefusal(lead.id, saved, 'waiting', false, 'thread'))
+  assert.ok(sessionArchiveRefusal(lead.id, { ...saved, unread: true, unreadForAgent: true }, 'not-started', false, 'thread'))
+  assert.ok(sessionArchiveRefusal(lead.id, saved, 'not-started', true, 'thread'))
+  assert.equal(sessionArchiveRefusal(lead.id, saved, 'not-started', false, 'thread'), null)
+})
+
 test('archive keeps a scheduled continuation after a usage limit', () => {
   const limitWait = { stoppedAt: 100, resetsAt: 500 }
   assert.match(sessionArchiveRefusal(lead.id, { ...child, limitWait }, 'waiting')!, /has work pending/)

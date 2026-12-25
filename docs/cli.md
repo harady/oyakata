@@ -102,12 +102,13 @@ even after a rename, restart or conversation compaction. A session cannot archiv
 
 The target must have finished its turn or exited. Work in progress, unanswered questions,
 pending messages, automatic continuation after a usage limit and unread replies for a person
-all prevent archiving. The app also refuses if it cannot confirm the session has finished,
-for example before you reopen it after restarting the app.
+all prevent archiving. After a restart, an unopened session needs a saved conversation ID,
+no unread replies or interrupted work, and confirmation from the local session host that it
+has stopped.
 
 The session stops and leaves the workbenches. Its conversation and worktree are kept.
-Use **Undo**, restore it from
-**Archived**, or resume the conversation from [History](history.md).
+The command reports uncommitted changes it finds in the worktree. Use **Undo**, restore
+the session from **Archived**, or resume the conversation from [History](history.md).
 
 ### `oyakata session rename <name>`
 

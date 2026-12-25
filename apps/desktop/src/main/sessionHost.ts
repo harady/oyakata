@@ -422,7 +422,7 @@ class HostConnection {
     return !this.machine || (typeof sessionId === 'string' && this.sessions().includes(sessionId))
   }
 
-  private askedOrRunning(id: string): boolean {
+  askedOrRunning(id: string): boolean {
     return [...this.asked.values()].some((asked) => asked.id === id) || this.sessions().includes(id)
   }
 
@@ -1429,6 +1429,11 @@ export const hostReads = (): boolean => !connection || connection.closed || conn
 export function foundTerminal(id: string): { agentEnded: boolean } | undefined {
   const t = connection && !connection.closed ? connection.found.get(id) : undefined
   return t && { agentEnded: t.agentEnded === true }
+}
+
+/** Absence is conclusive only after the local host has reported its terminals. */
+export function hostConfirmsStopped(id: string): boolean {
+  return !connecting && !!connection && !connection.closed && !connection.askedOrRunning(id)
 }
 
 /** Processes still running in the host that this app has not taken up yet. */

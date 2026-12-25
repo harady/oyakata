@@ -144,7 +144,7 @@ export interface MailParts {
   /** Whether a subagent of the session is working now (a subagent's work in the background is not a break). */
   subagentsRunning?(sessionId: string): boolean
   /** A card or queued work that the last reported status may not show. */
-  archiveBlock(sessionId: string): 'asking' | 'pending' | null
+  archiveBlock(sessionId: string): 'asking' | 'pending' | 'stopped' | null
   /** The scheduled tasks' prompts held, or what holds them, changed. */
   taskPromptsChanged?(): void
   /** One has waited a while for its session (see TASK_TOLD_AFTER_MS). */
@@ -565,10 +565,12 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     const id = target.id
     const block = p.archiveBlock(id)
     const status = block === 'asking' ? 'needs-approval'
-      : p.status(id) ?? (p.exited?.(id) ? 'exited' : undefined)
+      : p.status(id) ?? (p.exited?.(id) ? 'exited' : 'not-started')
+    const stoppedConversation = block === 'stopped' && status === 'not-started' ? target.vendorSessionId : undefined
     const pending = block === 'pending' || mailOnItsWay(id) || compactions.has(id) || compactingNow.has(id) || p.subagentsRunning?.(id)
-    const refusal = sessionArchiveRefusal(callerId, target, status, pending)
-    return refusal ? { ok: false, message: refusal } : { ok: true, message: '', target: id }
+    const refusal = sessionArchiveRefusal(callerId, target, status, pending, stoppedConversation)
+    if (refusal) return { ok: false, message: refusal }
+    return { ok: true, message: '', archive: { kind: 'archive-started', target: id, ...(stoppedConversation ? { stoppedConversation } : {}) } }
   }
   if (request.kind === 'workbench-write') {
     // Checked here, which knows each agent's permissions; the window then makes the change (see cli.ts).

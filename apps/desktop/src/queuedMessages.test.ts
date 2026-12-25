@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import type { SessionStatus } from '@oyakata/core'
 import { cleanAttachments, saveAttachment } from './main/attachments.ts'
-import { keepQueued, queuedFile, queuedSessionsListed, startQueuedMessages, takeQueued, takeQueuedWithFiles } from './main/queuedMessages.ts'
+import { hasQueuedMessages, keepCodexQueue, keepQueued, queuedFile, queuedSessionsListed, startQueuedMessages, takeQueued, takeQueuedWithFiles } from './main/queuedMessages.ts'
 
 type Page = typeof import('./renderer/src/heldMessages.ts')
 const folder = mkdtempSync(join(tmpdir(), 'oyakata-queued-'))
@@ -57,6 +57,16 @@ beforeEach(() => {
   queuedSessionsListed(['a', 'b'])
   rmSync(file, { force: true })
   startApp()
+})
+
+test('archive sees messages that are still waiting before a window takes them up', async () => {
+  const page = await openPage()
+  page.holdMessage('a', 'later', 'claude')
+  keepCodexQueue('b', [{ text: 'next', vendor: 'codex' }], true)
+  startApp()
+  assert.equal(hasQueuedMessages('a'), true)
+  assert.equal(hasQueuedMessages('b'), true)
+  assert.equal(hasQueuedMessages('c'), false)
 })
 
 test('after the app was closed with its sessions, the messages are there and wait for the person', async () => {
@@ -350,10 +360,11 @@ test('a queued message whose file is gone waits for the person, who is told whic
   assert.equal(sent.at(-1), 'the rest')
 })
 
-test('a damaged file stops nothing', () => {
+test('a damaged file leaves the chat usable but cannot confirm that the queue is empty', () => {
   for (const damaged of ['{"a":', '[]', '{"a":7,"b":{"messages":[{"text":"no agent"},null,{"text":" ","vendor":"claude"}]}}']) {
     writeFileSync(file, damaged)
     startApp()
     assert.deepEqual(takeQueued(['a', 'b'], 99, true), {})
+    assert.equal(hasQueuedMessages('a'), true)
   }
 })
