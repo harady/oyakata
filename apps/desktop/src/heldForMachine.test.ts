@@ -3,7 +3,8 @@
 // that one, and not to another that answers to its name.
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -11,10 +12,11 @@ import type { AppState } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-held-there-'))
-after(() => {
-  // As the app goes: a write of what is held still on its way is let go. The last step of one may come yet.
+after(async () => {
+  // As the app goes: a write of what is held still on its way is let go. The last step of one may come yet:
+  // not waited for in one go, which would keep that step from coming.
   mail.keepMailForNextStart()
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 loadAsBuilt({ electron: `export const app = { getVersion: () => '0', getPath: () => ${JSON.stringify(dir)} }`, './telemetry': 'export const countUsage = () => {}' })
 const mail = await import('./main/sessionMail.ts')
