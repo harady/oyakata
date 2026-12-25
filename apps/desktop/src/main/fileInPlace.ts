@@ -11,7 +11,7 @@
 // tried again a little later, for as long as something waits, and the window says so meanwhile.
 
 import { randomUUID } from 'node:crypto'
-import { access, chmod, chown, constants, open, readFile, rename, stat, unlink, type FileHandle } from 'node:fs/promises'
+import { access, chmod, chown, constants, copyFile, link, open, readFile, rename, stat, unlink, type FileHandle } from 'node:fs/promises'
 import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { SavedFileProblem } from '@oyakata/core'
@@ -266,7 +266,7 @@ export async function replaceFile(file: string, data: Uint8Array, expected: Uint
   }
 }
 
-const backupOf = (file: string): string => `${file}.bak`
+export const backupOf = (file: string): string => `${file}.bak`
 
 /**
  * Keeps the file as it is now as its backup, just before another is renamed onto it. A second name
@@ -284,6 +284,24 @@ export function keepBackup(file: string): void {
       // No backup this time; the write goes on.
     }
   }
+}
+
+/**
+ * As keepBackup, without holding up the thread, made as `part` for the caller to
+ * put in place, so the backup there is stays until another is whole. False when there is nothing to keep
+ * (no file), or no way to.
+ */
+export async function prepareBackup(file: string, part: string, doLink: (from: string, to: string) => Promise<void> = link): Promise<boolean> {
+  // Left by a run that was cut off.
+  await unlink(part).catch(() => {})
+  try {
+    await doLink(file, part)
+    return true
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false
+  }
+  // No second names on this disk.
+  return copyFile(file, part).then(() => true, () => false)
 }
 
 /** Files that are there but could not be read in this run: never written over. */
