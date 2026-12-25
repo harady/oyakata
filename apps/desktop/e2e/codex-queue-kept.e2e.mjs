@@ -62,7 +62,7 @@ const data = tempFolder()
 for (const dir of ['work', 'codex-home']) mkdirSync(join(data, dir))
 const model = (slug, name, priority) => ({ slug, display_name: name, visibility: 'list', priority, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }], default_reasoning_level: 'medium', service_tiers: [] })
 const models = [model('plain-model', 'Plain Model', 0), model('quick-model', 'Quick Model', 1)]
-// A turn "slow" goes on until the file finish is there.
+// A turn "slow" goes on until the file finish is there. The conversation has "sent elsewhere" only once the file write is.
 writeFileSync(join(data, 'codex-stand-in.mjs'), `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -102,16 +102,21 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
-      record('event_msg', { type: 'task_started', turn_id: turn })
-      record('response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
-      if (!text.startsWith('slow')) setTimeout(finish, 50)
-      else {
+      const once = (name, then) => {
         const waits = setInterval(() => {
-          if (!existsSync(join(data, 'finish'))) return
+          if (!existsSync(join(data, name))) return
           clearInterval(waits)
-          finish()
+          then()
         }, 50)
       }
+      const taken = () => {
+        record('event_msg', { type: 'task_started', turn_id: turn })
+        record('response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
+        if (text.startsWith('slow')) once('finish', finish)
+        else setTimeout(finish, 50)
+      }
+      if (text === 'sent elsewhere') once('write', taken)
+      else taken()
     } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
   }
 })
@@ -156,6 +161,16 @@ const open = async (keeps) => {
 try {
   // ---- The chat runs on while the app restarts ----
   let app = await open('1')
+  // The first message, sent from a phone or another window: this page learns of it from the conversation only.
+  const nothingYet = app.page.locator('.chat-empty', { hasText: 'No messages yet' })
+  check('a new chat says it has no messages yet', await until(() => nothingYet.isVisible()))
+  await until(() => app.page.locator('.composer textarea').isEnabled())
+  await app.page.evaluate(() => void window.oyakata.streamSend('s_codex', 'sent elsewhere', [], 'composer'))
+  check('a message sent elsewhere is worked on', await until(() => app.page.locator('.composer .stop').isVisible()))
+  check('and the chat, which does not have it yet, does not say there are none', (await nothingYet.count()) === 0, await app.page.locator('.chat-empty').innerText().catch(() => ''))
+  writeFileSync(join(data, 'write'), '')
+  check('it shows once the conversation has it', await until(async () => (await app.page.locator('.chat-list').innerText()).includes('sent elsewhere')))
+  await idle(app.page)
   await queueTwo(app.page, 'slow one')
   hostNow()
   await quit(app)
@@ -166,7 +181,7 @@ try {
   writeFileSync(join(data, 'finish'), '')
   check('they go as the turn ends, in order', await until(() => last(3) === 'slow one,then this,and this'), turns().join(' | '))
   await sleep(1500)
-  check('once each', turns().length === 3 && (await queued(app.page)) === '', turns().join(' | '))
+  check('once each', turns().length === 4 && (await queued(app.page)) === '', turns().join(' | '))
   await idle(app.page)
   await quit(app)
 
