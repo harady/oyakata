@@ -130,7 +130,7 @@ export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: 
     const head = startsTurn(turn[0]) ? 1 : 0
     const last = turn[turn.length - 1]
     const work = turn.slice(head, -1)
-    if (view === 'verbose' || active || (keepLastOpen && isLast) || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
+    if (view === 'verbose' || active || (keepLastOpen && isLast) || last?.kind !== 'text' || last.update || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
     else out.push(...turn.slice(0, head), ...foldWork(work, last, view === 'thinking'), last)
     // A finished turn that changed files says which, after its answer. Failed edits changed nothing.
     const editing = active ? [] : toolsIn(turn).filter((t) => t.edits && t.result !== undefined && !t.isError)
@@ -155,7 +155,8 @@ function staysInView(step: ChatItem, next: ChatItem): boolean {
   // What it thought on the way folds with the work it led to.
   if (step.kind === 'thinking') return false
   if (step.kind !== 'text') return true
-  if (next.kind === 'text' || next.kind === 'notice') return true
+  // How the work goes, told on the way, folds with that work.
+  if ((next.kind === 'text' && !step.update) || next.kind === 'notice') return true
   return next.kind === 'tool' && (next.name === 'AskUserQuestion' || next.name === 'ExitPlanMode')
 }
 
@@ -168,8 +169,14 @@ function foldWork(work: readonly ChatBlock[], answer: ChatItem, showThinking: bo
     if (folded.length) out.push({ kind: 'turn-steps', id: folded[0]!.id, blocks: groupToolRuns(folded) })
     folded = []
   }
+  // What follows a step, past what was told of the work between them.
+  const afterUpdates = (i: number): ChatItem => {
+    let step = steps[i]
+    while (step?.kind === 'text' && step.update) step = steps[++i]
+    return step ?? answer
+  }
   steps.forEach((step, i) => {
-    if ((showThinking && step.kind === 'thinking') || staysInView(step, steps[i + 1] ?? answer)) {
+    if ((showThinking && step.kind === 'thinking') || staysInView(step, afterUpdates(i + 1))) {
       flush()
       out.push(step)
     } else folded.push(step)

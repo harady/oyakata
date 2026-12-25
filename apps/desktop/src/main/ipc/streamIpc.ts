@@ -6,7 +6,7 @@ import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
 import { appState, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
@@ -117,6 +117,9 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const model = c.model === null ? null : isValidOptionValue(c.model) ? c.model : undefined
     const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
+  })
+  ipcMain.on('stream:show-thoughts', (_e, sessionId: unknown, show: unknown) => {
+    if (typeof sessionId === 'string' && typeof show === 'boolean') streamShowThoughts(sessionId, show)
   })
   // A running ACP chat's new model, effort or mode (see acpLiveChange): only the option IDs and modes
   // its agent takes as it runs.
