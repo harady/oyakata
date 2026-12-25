@@ -34,7 +34,7 @@ import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewStart } from './previewStart'
 import { previewAddress, projectPreviewLaunch } from './projectPreviews'
 import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
-import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostAwaited, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, agentInTerminalEnded, endFound, foundTerminal, hostAwaited, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { endReturnsOf } from './signInReturns'
 import { machinePlace } from './machineSessions'
 import { mailSessionStopped, mailStatusChanged, mailTakenUp } from './sessionMail'
@@ -490,6 +490,7 @@ export function createSessionRuntime() {
         if (!again && req.vendor !== 'shell' && ptys.get(req.sessionId) === p && !endedAgents.has(req.sessionId)) {
           const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
           if (read.seen) {
+            agentInTerminalEnded(p)
             if (firstWords !== null && saysSideloadRefused(firstWords)) return startWithoutExtras(req)
             endedAgents.add(req.sessionId)
             mailSessionStopped(req.sessionId)

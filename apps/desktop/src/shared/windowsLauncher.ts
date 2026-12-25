@@ -23,7 +23,19 @@ export const LAUNCHER_MISSING_SCRIPT = [
  */
 export function installWindowsLauncher(dir: string, built: string): boolean {
   rmSync(join(dir, 'oyakata.cmd'), { force: true })
-  const path = join(dir, 'oyakata.exe')
+  const there = putProgram(join(dir, 'oyakata.exe'), built)
+  // PowerShell runs a script before a program of the same name: only where there is no program.
+  const script = join(dir, 'oyakata.ps1')
+  if (there) rmSync(script, { force: true })
+  else writeFileSync(script, LAUNCHER_MISSING_SCRIPT, 'utf8')
+  return there
+}
+
+/**
+ * Puts a program built with the app (`built`, in the app's archive, where Windows cannot start it) at
+ * `path`, whole or not at all. One in use cannot be written over, and stays. Returns whether one is there.
+ */
+export function putProgram(path: string, built: string): boolean {
   const written = `${path}.new`
   try {
     const program = readFileSync(built)
@@ -39,10 +51,5 @@ export function installWindowsLauncher(dir: string, built: string): boolean {
       // Left there, it is never run.
     }
   }
-  const there = existsSync(path)
-  // PowerShell runs a script before a program of the same name: only where there is no program.
-  const script = join(dir, 'oyakata.ps1')
-  if (there) rmSync(script, { force: true })
-  else writeFileSync(script, LAUNCHER_MISSING_SCRIPT, 'utf8')
-  return there
+  return existsSync(path)
 }
