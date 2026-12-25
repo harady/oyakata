@@ -268,7 +268,7 @@ const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(file
 /** The submodules with changes to files of theirs that are not committed in them, whichever commit they are at; null when Git cannot tell. */
 async function changedInside(repo: Repo): Promise<string[] | null> {
   if (!await lstat(join(repo.top, '.gitmodules')).catch(() => null)) return []
-  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=no', '--ignore-submodules=untracked'])
+  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=no'])
   if (!out.ok || out.partial) return null
   // "1 .M SCM. <three modes> <two ids> <path>": M in the third place of the submodule's field is a file changed in it.
   return out.out.split('\0').flatMap((entry) => /^1 \S\S S.M. (?:\S+ ){5}([^]+)$/.exec(entry)?.[1] ?? [])
@@ -342,15 +342,16 @@ export async function aheadOf(repo: Repo, head: { branch: string; oid: string })
 /** Whether anything is uncommitted, how far this branch is from origin's copy of it, and whether it is the default branch. */
 export async function positionOf(repo: Repo, head: { branch: string; oid: string }) {
   const [status, distance, base] = await Promise.all([
-    // What changed inside a submodule is not for a commit here: only another commit of it is.
-    gitIn(repo, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=dirty']),
+    // No --ignore-submodules: it would replace what the repository's own settings say of its submodules.
+    gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=normal']),
     aheadOf(repo, head),
     gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
   ])
   if (!status.ok || (status.partial && !status.out)) return null
   const defaultName = base.ok ? base.out.trim().replace(/^origin\//, '') : ''
   return {
-    dirty: status.out.trim() !== '',
+    // What changed inside a submodule is not for a commit here: only another commit of it is ("SC..").
+    dirty: status.out.split('\0').some((entry) => entry && !/^1 \.M S\./.test(entry)),
     ...distance,
     isDefault: defaultName ? defaultName === head.branch : head.branch === 'main' || head.branch === 'master',
   }
@@ -413,7 +414,10 @@ async function stageAndCommit(repo: Repo, message: unknown, paths: readonly stri
   if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
   const index = join(repo.gitDir, 'index')
   const [head, before] = await Promise.all([headOf(repo), readFile(index).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : undefined))])
-  const done = await stageShownAndCommit(repo, message, paths, timeout)
+  // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
+  const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
+  if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
+  const done = await commitShown(repo, message, paths, timeout)
   // What was staged is as it was again after a commit that was not made: a stopped one may have been.
   if (!done.ok && before !== undefined && head && (await headOf(repo))?.oid === head.oid) await putIndexBack(index, before)
   return done
@@ -431,10 +435,7 @@ async function putIndexBack(index: string, before: Buffer | null): Promise<void>
   await rm(index, { force: true }).finally(() => rm(lock, { force: true }))
 }
 
-async function stageShownAndCommit(repo: Repo, message: string, paths: readonly string[], timeout: number): Promise<PublishResult> {
-  // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
-  const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
-  if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
+async function commitShown(repo: Repo, message: string, paths: readonly string[], timeout: number): Promise<PublishResult> {
   const index = await readStaged(repo)
   if ('failure' in index) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(index.failure) }
   if (index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
