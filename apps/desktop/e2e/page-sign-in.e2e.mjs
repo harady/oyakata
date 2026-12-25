@@ -59,6 +59,7 @@ const serve = async (name) => {
     if (pathname === '/away') return res.writeHead(302, { location: `http://127.0.0.1:${other}/locked` }).end()
     if (pathname === '/borrow') return res.end(`<title>Borrow</title><h1>Borrow</h1><img src="http://127.0.0.1:${other}/locked.png"><iframe src="http://127.0.0.1:${other}/locked-frame"></iframe>`)
     if (pathname === '/parts') return res.end('<title>Parts</title><h1>Parts</h1><script>const get = (n) => fetch("/locked-part" + n).then((r) => r.status); window.got = Promise.all([get(1), get(2)])</script>')
+    if (pathname === '/slow') return void setTimeout(() => res.end('<title>Slow</title><h1>Slow</h1>'), 4000)
     res.end(`<title>${pathname}</title><h1>Page ${pathname} of ${name}</h1>`)
   }).listen(0, '127.0.0.1')
   await new Promise((r) => server.once('listening', r))
@@ -157,6 +158,16 @@ try {
   check('a page shows with parts of another site', await until(async () => (await text()).includes('Borrow') && heard.slice(before).filter((h) => h.name === 'second').length >= 2))
   await rest(1000)
   check('which cannot have a password asked for', (await panel.count()) === 0)
+
+  // Nor while the page is on its way elsewhere.
+  await go(`http://${site}/start`)
+  await until(async () => (await text()).includes('Page /start'))
+  const then = heard.length
+  await app.evaluate(({ webContents }, address) => void webContents.getAllWebContents().find((w) => w.getType() === 'webview').executeJavaScript(`location.href = '/slow'; setTimeout(() => { document.body.appendChild(document.createElement('iframe')).src = '${address}' }, 500)`).catch(() => {}), `http://${elsewhere}/locked-frame`)
+  check('a page on its way elsewhere loads a part of another site', await until(() => heard.slice(then).some((h) => h.name === 'second')) && heard.slice(then).some((h) => h.pathname === '/slow'))
+  await rest(1500)
+  check('which cannot have a password asked for either', (await panel.count()) === 0)
+  check('and gets where it was going', await until(async () => (await text()).includes('Slow')))
 
   // As cookies are cleared, so is what a site was given.
   check('the cookies are cleared', (await page.evaluate(() => window.oyakata.clearBrowserStorage('all', ['cookies']))) === 'cleared')
