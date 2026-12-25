@@ -68,6 +68,16 @@ export const terminal: Readonly<Record<string, string>> = {
   'Oyakata restarted, so the work you had left running in the background stopped, and will not report back. Check how far it got, then start again what you still need.': 'Oyakata が再起動したため、バックグラウンドで動いていた作業も止まりました。終わったという知らせは届きません。どこまで進んだかを確かめて、まだ必要なものを始め直してください。',
   "Oyakata's session host was restarted, so the work you had left running in the background stopped, and will not report back. Check how far it got, then start again what you still need.": 'Oyakata のセッションホストを再起動したため、バックグラウンドで動いていた作業も止まりました。終わったという知らせは届きません。どこまで進んだかを確かめて、まだ必要なものを始め直してください。',
   'This agent runs as a chat on this computer only. Start it in a terminal there instead.': 'このエージェントのチャットは、このコンピューターでしか使えません。接続先では、ターミナルで開始してください。',
+  'Stopped before it started.': '開始する前に停止しました。',
+  'The conversation is not running.': 'この会話は動いていません。',
+  'Restart the conversation from its original tab.': '元のタブから、この会話を再起動してください。',
+  'Codex did not open the conversation': 'Codex が会話を開けませんでした。',
+  'Codex exited before reopening the conversation.': 'Codex が、会話を開き直す前に終了しました。',
+  'Codex did not reopen the conversation.': 'Codex が、時間内に会話を開き直しませんでした。',
+  'The agent did not open a conversation within {seconds} seconds. Check that its command runs in a terminal, then start it again.':
+    'エージェントが {seconds} 秒以内に会話を開きませんでした。ターミナルでコマンドが動くことを確認してから、もう一度開始してください。',
+  'OpenCode 1.19.6 can stop responding in chat. Update to OpenCode 2.6.1 or later, or start a session in the terminal.':
+    'OpenCode 1.19.6 は、チャットで応答しなくなることがあります。OpenCode 2.6.1 以降にアップデートするか、ターミナルでセッションを開始してください。',
   'Its last run has not ended yet. Try again in a moment.': '前の実行がまだ終わっていません。少し待ってから、もう一度お試しください。',
   '{machine}: another machine answers to this name now, so the setup command was not run.': '{machine}：この名前で別のコンピューターが応答しているため、準備のコマンドは実行していません。',
   '{machine}: another machine answers to this name now, so nothing was started.': '{machine}：この名前で別のコンピューターが応答しているため、何も開始していません。',

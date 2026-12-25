@@ -13,6 +13,15 @@ const { PullRequestWatches, taskOfWatcher, taskWatcher } = await import('./main/
 const HOUR = 3_600_000
 /** The last full hour: an hourly task was due then. */
 const due = Math.floor(Date.now() / HOUR) * HOUR
+// The clock starts 20 minutes past it and runs on: with the real one, another run could come due while a test runs.
+const RealDate = Date
+const ahead = due + HOUR / 3 - RealDate.now()
+globalThis.Date = class extends RealDate {
+  constructor(...args: [] | [number]) {
+    super(...(args.length ? args : [RealDate.now() + ahead] as [number]))
+  }
+  static override now() { return RealDate.now() + ahead }
+} as DateConstructor
 const settled = () => new Promise((r) => setTimeout(r, 30))
 
 type No = { why: string; apart: boolean } | null

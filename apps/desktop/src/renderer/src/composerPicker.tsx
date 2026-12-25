@@ -42,7 +42,8 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   // Whether a candidate was chosen with the arrows or the mouse since the query last changed.
   const [chosen, setChosen] = useState(false)
   const [dismissed, setDismissed] = useState<string | null>(null)
-  const [commands, setCommands] = useState<CommandItem[] | null>(null)
+  const [commands, setCommands] = useState<CommandItem[]>([])
+  const [commandsRead, setCommandsRead] = useState(0)
   const [quick, setQuick] = useState<MobileQuickCommand[]>([])
   const [files, setFiles] = useState<string[] | null>(null)
   // The folder's pull requests and issues, for the folder they were read for.
@@ -70,15 +71,23 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   }, [offerQuick, session.id])
 
   const listsCommands = trigger?.kind === 'command' || trigger?.kind === 'skill'
+  // Read at each opening, so that one just written is there; what was read before shows until then.
   useEffect(() => {
-    if (listsCommands && commands === null) {
-      void window.oyakata.composerCommands(session.vendor, session.cwd, session.id).then(setCommands, () => setCommands(null)) // Asked again at the next "/".
+    if (!listsCommands) return
+    let current = true
+    void window.oyakata.composerCommands(session.vendor, session.cwd, session.id).then((list) => {
+      if (current) setCommands(list)
+    }, () => {}) // Asked again at the next "/".
+    return () => {
+      current = false
     }
+  }, [listsCommands, commandsRead, session.vendor, session.cwd, session.id])
+  useEffect(() => {
     if (trigger?.kind === 'file' && (files === null || Date.now() - filesAt.current > (chatTerminal().remote ? PHONE_FILES_FRESH_MS : FILES_FRESH_MS))) {
       filesAt.current = Date.now()
       void window.oyakata.composerFiles(session.cwd, session.id).then(setFiles, () => setFiles(null)) // Asked again at the next "@".
     }
-  }, [trigger?.kind, listsCommands, commands, files, session.vendor, session.cwd, session.id])
+  }, [trigger?.kind, files, session.cwd, session.id])
   // The main process reads GitHub at most once a minute for a repository, whatever is typed; a
   // folder not on GitHub (or without gh) has none, and the picker then never opens. Not on a phone.
   const wantsReferences = trigger?.kind === 'reference' && !chatTerminal().remote
@@ -92,11 +101,11 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       current = false
     }
   }, [wantsReferences, session.cwd])
-  // A chat with no terminal says which skills and commands it takes once it has started: the list
-  // is read again, at once if it is open.
+  // A chat with no terminal says which skills and commands it takes once it has started, and when
+  // they change: an open list is read again.
   useEffect(
     () => mode === 'chat' ? window.oyakata.onStreamEvent((id, event) => {
-      if (id === session.id && event.kind === 'commands') setCommands(null)
+      if (id === session.id && event.kind === 'commands') setCommandsRead((n) => n + 1)
     }) : undefined,
     [session.id, mode],
   )
@@ -121,7 +130,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     const save: CommandItem[] = onExport
       ? [{ name: 'export', description: t('Save messages and commands as Markdown, without tool output'), kind: 'command' }]
       : []
-    const all = [...side, ...save, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.token ?? c.name) && seen.add(c.token ?? c.name) && !(chatOnly && c.opensInTerminal) &&
+    const all = [...side, ...save, ...builtIn, ...commands].filter((c) => !seen.has(c.token ?? c.name) && seen.add(c.token ?? c.name) && !(chatOnly && c.opensInTerminal) &&
       // Codex's own /new is done by the window of the computer.
       !(chatOnly && chatTerminal().remote && session.vendor === 'codex' && c.name === 'new'))
     // After a space, `/` is for a skill; a command only works at the start of a message.
