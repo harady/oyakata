@@ -215,6 +215,7 @@ function closeFileTabs(
 }
 
 export type CommandPreview = {
+  startedAt: number
   sessionId: string
   shellId: string
   workbenchId: string

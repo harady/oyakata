@@ -121,15 +121,17 @@ const asked = new Map()
 const waitForSignal = async (file) => {
   while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
 }
-const reply = async (text, waitAfterOpening) => {
+const reply = async (text, waitAfterOpening, plan = false) => {
   const item = 'msg_' + process.pid + '_' + ++n
   for (const [index, w] of text.split(/(?<= )/).entries()) {
-    out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
+    out({ method: plan ? 'item/plan/delta' : 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     // Keep the opening words on screen until the streaming check has seen them.
     if (waitAfterOpening && index === 1) await waitForSignal(waitAfterOpening)
     else await new Promise((r) => setImmediate(r))
   }
-  record({ type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
+  record({ type: 'message', role: 'assistant', id: plan ? null : item, content: [
+    { type: 'output_text', text: plan ? '<proposed_plan>\\n' + text + '\\n</proposed_plan>' : text },
+  ] })
   recordEvent({ type: 'token_count', info: { last_token_usage: { total_tokens: 24000 }, model_context_window: 100000 } })
   out({ method: 'account/rateLimits/updated', params: { rateLimits: rateLimits(35) } })
   const done = turn
@@ -252,6 +254,14 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'item/completed', params: { threadId, turnId: turn, item: { type: 'agentMessage', text: 'Side answer only', phase: 'final_answer' } } })
         out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'completed' } } })
         continue
+      }
+      if (text === 'hello') {
+        out({ method: 'configWarning', params: { summary: 'Machine settings' } })
+        out({ method: 'warning', params: { threadId, message: 'Machine settings' } })
+        out({ method: 'warning', params: { threadId: 'other', message: 'Another chat' } })
+        out({ method: 'warning', params: { message: 'Machine warning' } })
+        for (let i = 0; i < 2; i++) out({ method: 'warning', params: { threadId, message: 'The catalog is using cached data.' } })
+        out({ method: 'configWarning', params: { summary: 'The project configuration includes an unknown catalog option. Check the spelling of the option in the project settings before refreshing the index.', path: join(process.cwd(), '.codex', 'config.toml') } })
       }
       if (text === 'hello') appendFileSync(file, JSON.stringify({ type: 'turn_context', payload: { model: 'stand-in' } }) + '\\n')
       recordEvent({ type: 'task_started', turn_id: turn })
@@ -413,6 +423,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await waitForSignal(${JSON.stringify(finishRest)})
         out({ method: 'item/completed', params: { threadId, turnId: turn, item: rest } })
         await reply('Rested and went on.')
+      } else if (text === 'Map the steps for a new search filter') {
+        await reply('Index the filters and test the results.', undefined, true)
       } else if (text === 'write at length') {
         // Told by a clock a little behind the one its message was recorded by: it still stands below that message.
         out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'agentMessage', id: 'msg_cut', text: '', startedAtMs: Date.now() - 20 } } })
@@ -720,6 +732,12 @@ try {
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  const warnings = page.locator('.chat-warning')
+  check('only this chat and project appear, each warning once', await until(async () =>
+    await warnings.count() === 2 && await warnings.filter({ hasText: 'using cached data' }).count() === 1 && await warnings.filter({ hasText: 'project configuration' }).count() === 1))
+  check('the full warning fits without horizontal scrolling', await warnings.last().evaluate((el) => el.scrollWidth <= el.clientWidth && el.innerText.includes('refreshing the index.')))
+  const warningArea = await page.locator('.chat-list').boundingBox()
+  if (warningArea) await captureWindow(app, join(shotsDir, 'codex-chat-warnings.png'), Object.fromEntries(Object.entries(warningArea).map(([key, n]) => [key, Math.round(n)])))
   const turnsBeforeRecall = sent().filter((m) => m.method === 'turn/start' || m.method === 'turn/steer').length
   await box.press('ArrowUp')
   check('Up recalls the previous prompt into an empty composer', await box.inputValue() === 'hello')
@@ -1302,6 +1320,8 @@ try {
     m.params.input.some((x) => x.text === 'Map the steps for a new search filter'))))
   await settled(page)
   await planMode.waitFor()
+  const planText = await page.locator('.chat[data-session-id="s_codex"]').innerText()
+  check('the saved plan appears once without its markers', planText.split('Index the filters and test the results.').length === 2 && !planText.includes('proposed_plan'))
   check('no cancelled or edited planning request went through', !sent().some((m) =>
     m.method === 'turn/start' && m.params.input.some((x) => x.text?.includes('Keep this request'))))
   await page.locator('.chat[data-session-id="s_codex"]').screenshot({ path: join(shotsDir, 'codex-plan-request.png') })

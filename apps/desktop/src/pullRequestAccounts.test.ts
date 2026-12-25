@@ -13,6 +13,8 @@ const head = 'a'.repeat(40)
 /** Who sees what; `personal` is the one gh has active. */
 const sees: Record<string, string[]> = { personal: ['me/site'], work: ['acme/app'] }
 const repositories: Record<string, string> = { '/site': 'me/site', '/app': 'acme/app' }
+/** What GitHub answers a change asked in GraphQL with, when it refuses it. */
+let refusal = ''
 const log: { who: string; args: string[] }[] = []
 const stands = globalThis as { gh?: unknown; nameOf?: unknown }
 stands.nameOf = (root: string) => repositories[root] ?? null
@@ -25,6 +27,8 @@ stands.gh = (args: string[], options: Options, done: Done) => {
     assert.ok(!at.includes('auth switch'))
     log.push({ who, args })
     if (at.includes(' user')) return done(null, args.includes('--jq') ? who : JSON.stringify({ login: who }), '')
+    if (at.includes('reviewThreads')) return done(null, JSON.stringify([{ id: 'T_1', isResolved: false, comments: { nodes: [{ databaseId: 90 }] } }]), '')
+    if (args.includes('graphql') && args.includes('--input')) return refusal ? done({ code: 1 }, refusal, 'gh: work does not have the correct permissions') : done(null, '{}', '')
     if (args.includes('graphql')) {
       const names = [...at.matchAll(/owner: ?"([^"]+)", ?name: ?"([^"]+)"/g)].map((m) => `${m[1]}/${m[2]}`)
       return done(null, JSON.stringify({ data: Object.fromEntries(names.map((name, i) => [`p${i}`, sees[who]!.includes(name) ? { pullRequest: { number: 7, state: 'OPEN', title: name, url: `https://github.com/${name}/pull/7`, statusCheckRollup: null } } : null])) }), '')
@@ -51,7 +55,7 @@ loadAsBuilt({
   './pathChecks': 'export const isFullPath = () => true, isLocalPath = () => true',
   './worktrees': 'export const git = 0, skippedChanges = 0, repositoryRoot = (root) => root, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
 })
-const { changePullRequestState, linkedPullRequests, prepareGitHubPullRequest, projectPullRequests, pullRequestsOf } = await import('./main/pullRequests.ts')
+const { changePullRequestState, linkedPullRequests, prepareGitHubPullRequest, projectPullRequests, pullRequestsOf, resolvePullRequestThread } = await import('./main/pullRequests.ts')
 const { mergePullRequest, pullRequestMergeView, requestPullRequestReviewers } = await import('./main/pullRequestMerge.ts')
 const url = 'https://github.com/acme/app/pull/7'
 
@@ -94,4 +98,28 @@ test('a write goes as the account it was shown with', async () => {
   assert.ok((await mergePullRequest('/app', 'fix', url, 'merge', head, 'work')).ok)
   const writes = log.filter((l) => l.args.includes('--method'))
   assert.ok(writes.length === 4 && writes.every((l) => l.who === 'work'))
+})
+
+test('a conversation is resolved as the account it was shown with, from the look to the write', async () => {
+  log.length = 0
+  const refused = await resolvePullRequestThread('/app', 7, url, 90, true, 'personal')
+  assert.equal(!refused.ok && refused.error, 'The GitHub account changed. Reopen this action and try again.')
+  assert.ok(!log.some((l) => l.args.includes('graphql')), 'nothing more is asked')
+  assert.deepEqual(await resolvePullRequestThread('/app', 7, url, 90, true, 'work'), { ok: true })
+  const asked = log.filter((l) => l.args.includes('graphql'))
+  assert.ok(asked.length === 2 && asked.every((l) => l.who === 'work'), JSON.stringify(asked))
+})
+
+test('a refusal is told as one, not as an answer that was lost', async () => {
+  const resolve = () => resolvePullRequestThread('/app', 7, url, 90, true, 'work')
+  refusal = JSON.stringify({ data: { x: null }, errors: [{ type: 'FORBIDDEN', message: 'work does not have the correct permissions' }] })
+  log.length = 0
+  const refused = await resolve()
+  assert.equal(!refused.ok && refused.error, 'GitHub did not change this conversation. You may not have permission in this repository.')
+  assert.equal(log.filter((l) => l.args.includes('graphql')).length, 2, 'it is not looked at again')
+  // A time limit of GitHub's own says nothing of whether it was done.
+  refusal = JSON.stringify({ errors: [{ message: 'Something went wrong while executing your query. This may be the result of a timeout.' }] })
+  const lost = await resolve()
+  assert.equal(!lost.ok && lost.error, 'GitHub did not answer. Try again.')
+  refusal = ''
 })

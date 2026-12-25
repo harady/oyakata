@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -430,6 +430,14 @@ try {
   await settled.locator('summary').click()
   check('and opens when pressed', await settled.getByText('Settled.').isVisible())
   await shot('pr-conversation.png')
+  check('it is said before that which account resolves', await page.getByText('Conversations are resolved on GitHub as @first-user using gh.').isVisible())
+  await settled.getByRole('button', { name: 'Unresolve conversation' }).click()
+  check('a resolved thread is opened again', await until(page, async () => await settled.locator('summary').count() === 0) &&
+    JSON.stringify(writes().at(-1)) === JSON.stringify({ thread: 90, resolved: false }))
+  await settled.getByRole('button', { name: 'Resolve conversation' }).click()
+  check('and resolved from here', await until(page, async () => await settled.locator('summary').count() === 1) &&
+    JSON.stringify(writes().at(-1)) === JSON.stringify({ thread: 90, resolved: true }))
+  rmSync(reviewWrites)
   await thread.getByRole('button', { name: 'Reply…' }).click()
   const sendReply = thread.getByRole('button', { name: 'Send reply' })
   const reply = thread.getByRole('textbox', { name: 'Reply' })
@@ -479,11 +487,11 @@ try {
   check('checks list each one with its state', await activity.getByRole('tabpanel').getByText('1 passed', { exact: true }).isVisible() &&
     await activity.getByRole('tabpanel').getByText('Passed', { exact: true }).isVisible())
   await tab('Files changed').click()
-  const loader = activity.getByRole('button', { name: /src\/loader\.ts/ })
-  await loader.waitFor()
+  const loaderFile = activity.getByRole('button', { name: /src\/loader\.ts/ })
+  await loaderFile.waitFor()
   check('files show their status and counts, diffs folded', await activity.getByText('2 files').isVisible() &&
-    await loader.getAttribute('aria-expanded') === 'false' && await activity.locator('.diff-box').count() === 0)
-  await loader.click()
+    await loaderFile.getAttribute('aria-expanded') === 'false' && await activity.locator('.diff-box').count() === 0)
+  await loaderFile.click()
   await activity.locator('.diff-box').getByText('const c = 4').waitFor()
   check('a file opens its diff in place', await activity.locator('.diff-box').count() === 1)
   await activity.getByRole('button', { name: /assets\/logo\.png/ }).click()
@@ -492,6 +500,74 @@ try {
   await tab('Conversation').click()
   check('going back keeps what was read', await activity.getByText('Keep the fallback.').first().isVisible())
   await activity.getByRole('button', { name: 'Close' }).click()
+
+  // A review suggestion changes only the local worktree. The branch and file can
+  // change while the person has the conversation open.
+  const readme = join(loader, 'README.md')
+  const original = '\uFEFF# app\r\nold\r\nline\r\nend'
+  writeFileSync(readme, original)
+  const offer = (branch, replacement = 'next') => {
+    writeFileSync(reviewView, JSON.stringify({ 7: { ...pr(7, branch, 'Fix the loader'), isCrossRepository: false, comments: [], reviews: [] } }))
+    writeFileSync(reviewComments, JSON.stringify({ login: 'first-user', resolved: [], comments: [{
+      ...comment, path: 'README.md', side: 'RIGHT', start_line: 2, line: 3,
+      diff_hunk: '@@ -1 +1,4 @@\n # app\n+old\n+line', body: 'Try this.\n```suggestion\n' + replacement + '\n```',
+    }] }))
+  }
+  const showOffer = async () => {
+    await openRowMenu()
+    await sessionMenu.getByText('Show pull request', { exact: true }).click()
+    await activity.getByText('Suggested change', { exact: true }).waitFor()
+  }
+  const apply = activity.getByRole('button', { name: 'Apply suggestion' })
+  const again = activity.getByRole('button', { name: 'Check again' })
+  offer('not-here')
+  await showOffer()
+  check('a different branch has a reason and no apply button',
+    await activity.getByText(/Open this pull request’s branch/).isVisible() && !(await apply.count()))
+  offer('feature/loader')
+  await again.click()
+  await apply.waitFor()
+  check('checking again does not write', readFileSync(readme, 'utf8') === original)
+  check('the suggested change shows both sides', (await activity.locator('.review-suggestion .diff-line').allInnerTexts()).join('|') === '-old|-line|+next')
+  await shot('pr-suggestion.png')
+  await page.evaluate((path) => window.oyakata.setFileEdits(true, false, [path]), readme)
+  await apply.click()
+  await activity.getByText(/Save or discard your edits/).waitFor()
+  check('an unsaved edit leaves the file alone', readFileSync(readme, 'utf8') === original)
+  await page.evaluate(() => window.oyakata.setFileEdits(false, false, []))
+  await again.click()
+  await apply.waitFor()
+  writeFileSync(readme, original.replace('old', 'changed'))
+  await apply.click()
+  await activity.getByText(/These lines have changed/).waitFor()
+  check('a concurrent edit remains', readFileSync(readme, 'utf8') === original.replace('old', 'changed'))
+  writeFileSync(readme, original)
+  await again.click()
+  await apply.waitFor()
+  offer('feature/loader', 'a different suggestion')
+  await apply.click()
+  await activity.getByText(/This suggestion has changed/).waitFor()
+  check('an edited suggestion cannot write unseen text', readFileSync(readme, 'utf8') === original)
+  offer('feature/loader')
+  await again.click()
+  const head = git(loader, 'rev-parse', 'HEAD')
+  const posted = writes().length
+  await apply.click()
+  const openChanges = activity.getByRole('button', { name: 'Open Changes' })
+  await openChanges.waitFor()
+  check('applies once and preserves the BOM, CRLF and last line', !await apply.count() &&
+    readFileSync(readme, 'utf8') === '\uFEFF# app\r\nnext\r\nend')
+  check('no staging, commit or GitHub write', !git(loader, 'diff', '--cached', '--name-only') &&
+    head === git(loader, 'rev-parse', 'HEAD') && writes().length === posted)
+  await openChanges.click()
+  check('opens the local change', await until(page, () => page.locator('.right-side .diff-line.add').filter({ hasText: 'next' }).first().isVisible()))
+  await showOffer()
+  check('reopening cannot apply it again', await activity.getByText('Already applied.').isVisible() && !await apply.count())
+  await activity.getByRole('button', { name: 'Close' }).click()
+
+  // Leave the sidebar as it was before opening the change.
+  await page.keyboard.press(command('Control+Shift+D'))
+  await page.locator('.right-side').waitFor({ state: 'hidden' })
 
   // A long discussion: as many comments on lines as are read at once, in 50 threads.
   const words = 'Some **words** with `code`, a [link](https://example.com/page) and a list:\n\n- one\n- two\n\n```js\nconst a = 1\n```'

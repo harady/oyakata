@@ -11,8 +11,8 @@ test('what a chat shows as waiting comes back after a restart, to be looked for 
   const s = store()
   keepSentCards('s_a', [{ id: 4, text: 'then add tests', before: ['u1'], files: 2 }, { id: 5, text: 'and docs', before: [], lost: true }], s.read, s.write)
   assert.deepEqual(restoredSentCards('s_a', s.read), [
-    { id: 1, text: 'then add tests', files: 2, before: ['u1'] },
-    { id: 2, text: 'and docs', before: [], lost: true },
+    { id: 1, text: 'then add tests', files: 2, before: ['u1'], kept: true },
+    { id: 2, text: 'and docs', before: [], kept: true, lost: true },
   ])
   assert.deepEqual(restoredSentCards('s_other', s.read), [])
 })

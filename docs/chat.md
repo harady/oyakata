@@ -10,6 +10,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
 - The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code or Codex session it also adds a working folder (for Claude Code in a terminal, while the box is empty), as it does for another agent that says it takes more folders. [Features](features.md#while-the-agent-works) says when the agent gets it.
+- To have the agent plan first, type `/plan` and your request, in a Claude Code, Codex, Antigravity or Grok Build chat with no terminal on this computer. The request goes once the agent is in plan mode; if the switch fails, it stays in the box.
 - To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). A copy of the conversation answers, and goes on answering: ask a follow-up, and it knows what was said in the side chat before.
   - For Codex, and for Claude Code in a session started as a chat, the copy is temporary. Antigravity answers in plan mode and keeps the copy in its conversation history. For a session on [another machine](another-machine.md), the copy is made and answers there.
   - In these chats, **Ctrl+;** (**Cmd+;** on a Mac) opens the side chat in the **Side chat** tab at the right (over the message box when the window is too narrow for that), and **Ask in side chat** beside text selected in a reply opens it with that text quoted.
@@ -38,7 +39,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 - Select **×** to cancel a queued message before it is sent. Its text and files go back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy message** puts a message's text on the clipboard.
 - Select **Steer** (or press **Ctrl+Shift+Enter**) to hand queued messages to Claude Code without stopping it. It reads them after its current step. To stop the step yourself, press **Esc** or select **■**. For an agent that takes one turn at a time, such as Grok Build or Antigravity, the queued action is **Interrupt & send**. It stops the current step and sends the queued messages.
 - Hover over the message box to see what **Enter** and **Ctrl+Enter** do with a draft while the agent works. With **Send messages with** turned on, the two shortcuts are **Ctrl+Enter** and **Ctrl+Alt+Enter**. The actions follow your **Settings → Agents** choice and the agent's capabilities. On Mac, use **Cmd** in place of **Ctrl** and **Option** in place of **Alt**.
-- A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to return the text to your draft, then send it again when ready. Select **×** to drop it.
+- A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to return the text to your draft, then send it again when ready. Select **×** to drop it. If Oyakata closed before the agent read it, the session is marked unread as Oyakata opens again, even if its tab was closed. Oyakata does not send it again by itself.
 
 ![A queued message above the box, with actions to copy, cancel or send it](images/chat-queued.png)
 
@@ -108,6 +109,10 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 
 A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
+
+## Have Codex review your changes
+
+In a Codex chat on this computer, open the **Changes** panel and choose **Review with Codex**. Under **Review scope**, choose what it looks at: the changes not committed yet, the difference from a branch, one of the latest 50 commits, or **Write instructions** to say it in your own words. **Start review** gives the result in the same chat.
 
 ## Resolve a merge conflict
 

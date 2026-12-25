@@ -23,6 +23,7 @@ import {
   aboutFolder,
   isFolderIn,
   isHere,
+  sameFolder,
   placePlatform,
   viewableFolders,
   type WindowsShellPreset,
@@ -252,6 +253,7 @@ import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsMerged, tellMergedFound, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
+import { keepRunningPreviews, noteStartingPreview } from './previewRetry'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
@@ -287,7 +289,10 @@ import { keepOnlyCutReplies } from './cutReplies'
 import { hasNewSessionReference, keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
-import { anyFirstMessageWaiting } from './firstMessages'
+import { anyFirstMessageWaiting, waitingFirstMessage } from './firstMessages'
+import { readConversationEnd } from './chatConversation'
+import { hostSlow } from './hostSlow'
+import { lookAtKept } from './sentBefore'
 import { anyQueueGoing } from './heldMessages'
 import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
@@ -453,6 +458,7 @@ export function App() {
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   // A preview belongs to the conversation that launched the shell, in this window only.
   const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
+  useEffect(() => keepRunningPreviews(commandPreviews), [commandPreviews])
   const previewSessions = state?.sessions
   useEffect(() => window.oyakata.onExit((id) => {
     setCommandPreviews((was) => was.some((preview) => preview.shellId === id) ? was.filter((preview) => preview.shellId !== id) : was)
@@ -736,11 +742,23 @@ export function App() {
   // order) those of the workbenches no window shows, so no two windows start the same one.
   useEffect(() => {
     if (!loaded) return
-    void window.oyakata.workbenchesElsewhere().then((elsewhere) => {
+    const elsewhere = window.oyakata.workbenchesElsewhere()
+    const isFirst = (s: AppState, shown: ReadonlySet<string>) => s.workbenches.find((w) => shown.has(w.id))?.id === s.activeWorkbenchId
+    // What was sent and not read as the app went (see sentBefore.ts).
+    void lookAtKept({
+      sessions: () => stateRef.current?.sessions ?? [],
+      running: async (id) => (await window.oyakata.adoptable(id)) || hostSlow(),
+      read: (session) => readConversationEnd(session, 20_000),
+      waits: (id) => waitingFirstMessage(id) !== null,
+      statusOf: terminals.statusOf,
+      onStatus: terminals.onStatus,
+      markUnread: (id) => window.oyakata.setUnread(id, true, true),
+    }, elsewhere.then((others) => !!stateRef.current && isFirst(stateRef.current, new Set([stateRef.current.activeWorkbenchId, ...others]))))
+    void elsewhere.then((others) => {
       const s = stateRef.current
       if (!s) return
-      const shown = new Set([s.activeWorkbenchId, ...elsewhere])
-      const first = s.workbenches.find((w) => shown.has(w.id))?.id === s.activeWorkbenchId
+      const shown = new Set([s.activeWorkbenchId, ...others])
+      const first = isFirst(s, shown)
       const mine = s.workbenches.filter((w) => w.id === s.activeWorkbenchId || (first && !shown.has(w.id)))
       const byId = new Map(s.sessions.map((x) => [x.id, x]))
       const ids = [...new Set(mine.filter(wakesOnOpen).flatMap((w) => sessionsInLayout(w.layout)))]
@@ -1433,7 +1451,7 @@ export function App() {
                 {preview.stop === 'failed' && <span role="status">{t('Could not stop this preview. Try again.')}</span>}
               </span>
               <span className="chat-command-preview-actions">
-                <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
+                <button className="mini" onClick={() => noteStartingPreview(openPage(preview.url, true, paneId), preview)}>{t('Open in browser')}</button>
                 <button className="mini" disabled={!canStopCommandPreview(preview)} aria-label={t('Stop preview {name}', { name: preview.name })}
                   title={t('Stop the preview and close its terminal')}
                   onClick={() => void stopCommandPreview(preview)}>
@@ -2333,6 +2351,15 @@ export function App() {
             statuses={shownOtherwise.length ? { ...statuses, ...Object.fromEntries(shownOtherwise.map((id) => [id, listedStatusOf(id)])) } : statuses}
             worktreeAttempts={worktreeAttempts}
             onShowDraft={(id) => showSessionRef.current(id)}
+            onSuggestionChange={(folder, file) => {
+              const target = state.sessions.find((s) => !s.archived && !s.draft && sameFolder(s.cwd, folder, window.oyakata.platform))
+              if (!target) return
+              showSessionRef.current(target.id)
+              if (!changesShown) toggleSideTab('changes')
+              if (file) setCliChanges((pending) => new Map(pending).set(target.id, {
+                kind: 'open-change', folder: target.cwd, file, scope: 'unstaged', json: false,
+              }))
+            }}
             elsewhere={elsewhere}
             onGoTo={goTo}
             onOpenComputerChat={(pageId, sessionId) => {
@@ -2555,9 +2582,10 @@ export function App() {
             terminals.prepareCommandShell(id, {
               preview: preview.id,
               ...(trust ? { trusted: true } : {}),
-              onStarted: (url) => setCommandPreviews((was) => [
-                ...was, { sessionId, shellId: id, workbenchId: wb.id, name: preview.name, url },
-              ]),
+              onStarted: (url) => {
+                const startedAt = Date.now()
+                setCommandPreviews((was) => [...was, { sessionId, shellId: id, workbenchId: wb.id, name: preview.name, url, startedAt }])
+              },
             })
             update((s) => shellBeside(s, sessionId, { title: preview.name, id, asTab: true })?.state ?? s)
             setFocusedPaneId(pane.id)
@@ -2572,7 +2600,7 @@ export function App() {
             terminals.prepareCommandShell(id, setupLaunch(command.command, window.oyakata.platform, shellLaunch(state.settings)))
             update((s) => shellBeside(s, sessionId, { title: command.name, id, asTab: true })?.state ?? s)
             if (command.previewUrl && showsChat(quickCommandsSession)) {
-              const preview = { sessionId, shellId: id, workbenchId: wb.id, name: command.name, url: command.previewUrl }
+              const preview = { sessionId, shellId: id, workbenchId: wb.id, name: command.name, url: command.previewUrl, startedAt: Date.now() }
               setCommandPreviews((was) => [...was, preview])
             }
             setFocusedPaneId(pane.id)
