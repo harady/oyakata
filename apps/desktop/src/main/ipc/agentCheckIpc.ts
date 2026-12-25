@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { homedir } from 'node:os'
-import { cleanCommand, hasAccounts, hasLaunchOptions, isHere, offersUpdate, vendorCommand, type VendorId } from '@oyakata/core'
+import { builtInModels, cleanCommand, hasAccounts, hasLaunchOptions, isHere, offersUpdate, vendorCommand, type VendorId } from '@oyakata/core'
 import { agentUpdate } from '../cliUpdate'
 import { savedSettings } from '../appState'
 import { checkAgent, defaultPermission, findCommands } from '../agentCheck'
@@ -44,8 +44,11 @@ export function registerAgentCheckIpc(ipcMain: IpcMain): void {
   ipcMain.handle('agent:check', async (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown, account: unknown) => {
     // Asked again: it may have been installed since the app started.
     if (force === true) await readPathAgain()
-    // Nor for a folder of another machine: this computer's program says nothing of the one there.
-    if (!hasLaunchOptions(vendor) || (typeof cwd === 'string' && !isHere(cwd))) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
+    const unknown = { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
+    if (!hasLaunchOptions(vendor)) return unknown
+    // Nor for a folder of another machine: this computer's program says nothing of the one there. But
+    // the names every Claude Code takes for the newest of each family are its own there too.
+    if (typeof cwd === 'string' && !isHere(cwd)) return { ...unknown, models: builtInModels(vendor) }
     const folder = isFullPath(cwd) ? cwd : undefined
     const checked = await checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true, accountFolder(vendor, account))
     if (checked.installed) noteUsage('setup_step', 'agent_found')
