@@ -12,7 +12,7 @@ extraMetadata:
   # (its properties, its entry in Task Manager) and as the shortcuts' tooltip: the app's name there.
   description: Oyakata
   # The Linux packages' home page (left out, it would be taken from the git remote).
-  homepage: https://github.com/harady/oyakata
+  homepage: https://getoyakata.com/
 directories:
   output: dist
 # Links that open the New session page with a message (packages/core/src/sessionLink.ts). This is for
