@@ -31,7 +31,7 @@ function useRead<T>(folder: string, key: string, of: BranchFile, read: () => Pro
 /** `children`: shown in its place when what is inside cannot be read, or no file in it changed. */
 export function SubmoduleFiles({ children, ...at }: In & { children: ReactNode }) {
   const { folder, group, scope, comparison, file } = at
-  const inside = useRead<SubmoduleChanges>(folder, JSON.stringify([folder, group, file.path, scope, comparison]), file, () => window.oyakata.submoduleChanges(folder, group, file.path, scope, comparison))
+  const inside = useRead<SubmoduleChanges>(folder, JSON.stringify([folder, group, file.oldPath, file.path, scope, comparison]), file, () => window.oyakata.submoduleChanges(folder, group, file.path, scope, comparison, file.oldPath))
   if (inside === undefined) return <p className="changes-note">{t('Loading…')}</p>
   if (!inside?.files.length) return children
   return <>
@@ -67,8 +67,8 @@ function SubmoduleFile({ inner, ...at }: In & { inner: BranchFile }) {
 }
 
 function SubmoduleLines({ folder, group, scope, comparison, file, inner }: In & { inner: BranchFile }) {
-  const patch = useRead<RecordedPatch>(folder, JSON.stringify([folder, group, file.path, inner.oldPath, inner.path, scope, comparison]), inner,
-    () => window.oyakata.submoduleDiff(folder, group, file.path, inner.path, inner.oldPath, scope, comparison))
+  const patch = useRead<RecordedPatch>(folder, JSON.stringify([folder, group, file.oldPath, file.path, inner.oldPath, inner.path, scope, comparison]), inner,
+    () => window.oyakata.submoduleDiff(folder, group, file.path, inner.path, inner.oldPath, scope, comparison, file.oldPath))
   if (patch === undefined) return <p className="changes-note">{t('Loading…')}</p>
   return patch?.lines.length ? <DiffView lines={patch.lines} /> : <p className="changes-note">{t('This change cannot be shown line by line')}</p>
 }

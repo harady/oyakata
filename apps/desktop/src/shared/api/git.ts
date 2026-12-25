@@ -252,10 +252,10 @@ export interface GitApi {
     comparison: ChangesComparison | undefined, known: string | undefined): Promise<ChangePreviews | 'unchanged' | null>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
   changeFilePath(folder: string, path: string): Promise<string | null>
-  /** The files changed inside a submodule; null when they cannot be read. */
-  submoduleChanges(folder: string, group: ChangeGroup, path: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<SubmoduleChanges | null>
+  /** The files changed inside a submodule; null when they cannot be read. `oldPath`: where the submodule was, if it moved. */
+  submoduleChanges(folder: string, group: ChangeGroup, path: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, oldPath?: string): Promise<SubmoduleChanges | null>
   /** The lines changed in one of them; null when it cannot be shown line by line. */
-  submoduleDiff(folder: string, group: ChangeGroup, path: string, file: string, oldFile?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<import('@oyakata/core').RecordedPatch | null>
+  submoduleDiff(folder: string, group: ChangeGroup, path: string, file: string, oldFile?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, oldPath?: string): Promise<import('@oyakata/core').RecordedPatch | null>
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   changeConflict(folder: string, path: string): Promise<ChangeConflict | null>

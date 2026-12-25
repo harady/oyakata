@@ -101,6 +101,24 @@ test('moved to another commit with more not committed in it: both are in the one
   }
 })
 
+test('moved to another folder: only what changed in it is listed, not all it has', async () => {
+  const w = opened()
+  const at = join(w.path, 'v', 'one')
+  mkdirSync(join(w.path, 'v'))
+  git(w.path, 'mv', NAME, 'v/one')
+  const read = async (scope?: string, group = 'uncommitted') => {
+    const row = (await branchChanges(w.path, scope))[group as 'uncommitted' | 'committed'].find((f) => f.path === 'v/one')
+    assert.equal(row?.oldPath, NAME)
+    return (await submoduleChanges(w.path, group, 'v/one', scope, undefined, row?.oldPath))?.files.map((f) => f.path)
+  }
+  assert.deepEqual([await read(), await read('staged')], [[], []])
+  writeFileSync(join(at, 'file.txt'), 'two\n')
+  assert.deepEqual([await read(), await read('staged')], [['file.txt'], []])
+  assert.deepEqual(lines(await submoduleDiff(w.path, 'uncommitted', 'v/one', 'file.txt', undefined, undefined, undefined, NAME)), ['del one', 'add two'])
+  git(w.path, 'commit', '-qm', 'Move it')
+  assert.deepEqual(await read(undefined, 'committed'), [])
+})
+
 test('one it does not have checked out, a link in its place or a path that is no submodule has nothing to list', async () => {
   const w = opened()
   assert.equal(await submoduleChanges(w.path, 'uncommitted', 'file.txt'), null)
