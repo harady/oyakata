@@ -4,7 +4,7 @@ import { PullRequestFields } from './pullRequestFields'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
 import { FollowedWrite, useFollowedWrite } from './followedWrite'
-import { t } from './i18n'
+import { sentences, t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
 import { PULL_REQUEST_MADE_EVENT } from './gitHead'
@@ -120,7 +120,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     setDone((result) => result?.merged ? undefined : result)
   }, [branch])
   const merged = (base: string, conflicts: number) => {
-    setDone({ action: 'pull', merged: mergeNotice(base, conflicts) + (conflicts ? ' ' + t('Resolve the conflicts in Changes, then commit and push.') : '') })
+    setDone({ action: 'pull', merged: sentences(mergeNotice(base, conflicts), conflicts > 0 && t('Resolve the conflicts in Changes, then commit and push.')) })
     setPullError(undefined)
     setAgain((n) => n + 1)
     onChanged()

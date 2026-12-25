@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { parsePlace } from '@oyakata/core'
 import type { FolderTextMatch, FolderTextSearch } from '../../shared/api'
-import { t } from './i18n'
+import { sentences, t } from './i18n'
 
 export type FileTreeAction = 'file' | 'folder' | 'search' | 'rename' | 'delete'
 const TITLES = { file: 'New file', folder: 'New folder', search: 'Find in folder', rename: 'Rename', delete: 'Move to trash' } as const
@@ -123,7 +123,7 @@ export function FileTreeDialog(props: {
     <p className="hint" title={props.folder}>{props.sub || props.folder}</p>
     <form className="file-tree-form" onSubmit={(event) => void submit(event)}>
       {trashing ? <>
-        {forGood ? <p>{t(props.target?.folder ? 'Delete the folder “{name}” and everything in it from {machine}?' : 'Delete “{name}” from {machine}?', { name: props.target?.name ?? '', machine })} {t('This cannot be undone.')}</p>
+        {forGood ? <p>{sentences(t(props.target?.folder ? 'Delete the folder “{name}” and everything in it from {machine}?' : 'Delete “{name}” from {machine}?', { name: props.target?.name ?? '', machine }), t('This cannot be undone.'))}</p>
           : <p>{t(props.target?.folder ? 'Move the folder “{name}” and everything in it to the trash?' : 'Move “{name}” to the trash?', { name: props.target?.name ?? '' })}</p>}
         <button type="submit" className="primary" autoFocus={!forGood} disabled={busy}>{t(forGood ? 'Delete permanently' : 'Move to trash')}</button>
       </> : <>

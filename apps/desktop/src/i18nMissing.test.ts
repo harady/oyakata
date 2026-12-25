@@ -79,6 +79,11 @@ test('the words core and the main process hand to a screen have a Japanese trans
     ...said('./main/mobile.ts', /error: (?:r\.err\.trim\(\) \|\| )?'((?:The phone page|Tailscale|tailscale) [^'\n]+)'/g),
     ...said('./main/lookAround.ts', /error: (?:tooLong \? )?'([^'\n]+)'/g),
     ...said('./main/hostRestart.ts', /error: '([^'\n]+)'/g),
+    ...said('./main/acpSessions.ts', /onFailed\('([^'\n]+)'\)/g),
+    ...said('./main/codexAppServerSessions.ts', /onFailed\(error \?\? '([^'\n]+)'\)/g),
+    ...said('./main/sessionRuntime.ts', /codexReady\?\.\(error \?\? '([^'\n]+)'\)/g),
+    ...said('./main/ipc/sessionStartIpc.ts', /error: '([^'\n]+)'/g),
+    ...said('./main/workLocation.ts', /(?:error: |finish\()'([^'\n]+)'/g),
     ...said('./main/changePublish.ts', /failed\('([^'\n]+)'\)/g),
   ]
   assert.deepEqual([...new Set(texts.filter((text) => !(text in ja)))].sort(), [])

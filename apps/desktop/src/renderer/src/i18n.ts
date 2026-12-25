@@ -49,6 +49,16 @@ export function t(text: string, values?: Record<string, string | number>): strin
   return values ? out.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all)) : out
 }
 
+/** Several named in one line, with the comma of the language. */
+export function inOneLine(said: readonly string[]): string {
+  return said.join(language === 'ja' ? '、' : ', ')
+}
+
+/** Sentences one after another, without those that are empty: Japanese has no space between them. */
+export function sentences(...said: readonly (string | false | undefined)[]): string {
+  return said.filter(Boolean).join(language === 'ja' ? '' : ' ')
+}
+
 /** As t(), for an English text that needs other words in one place: its translation is under 'place: text'. */
 export function tAt(place: string, text: string): string {
   return DICTIONARIES[language][`${place}: ${text}`] ?? t(text)

@@ -331,6 +331,7 @@ try {
   await claude.getByLabel('Arguments', { exact: true }).fill('server.js "two words"')
   await claude.getByRole('button', { name: 'Add server', exact: true }).click()
   await row('added-one').waitFor()
+  check('once added, it says that a new chat has it', await claude.getByText('Added. Use it in a new chat').isVisible())
   const added = JSON.parse(readFileSync(fakeServers, 'utf8')).find((s) => s.name === 'added-one')
   check('adding a server runs the CLI with the command kept apart from the options', added?.args.join('|') === '--scope|local|--transport|stdio|added-one|--|node|server.js|two words')
   // A hidden window keeps its questions for the check to read, and says yes unless told not to (see main.tsx).

@@ -609,6 +609,17 @@ try {
     return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage[1].txt')
   }))
   await shot('changes-stage-file.png')
+  // In a narrow window the row's buttons leave the name its room.
+  const sizeOfWindow = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(800, 900))
+  await until(page, () => page.evaluate(() => innerWidth <= 800))
+  const named = await unstaged.locator('.changes-name', { hasText: 'README.md' }).evaluate((el) => {
+    const heading = el.closest('.changes-file-heading')
+    return { side: Math.round(el.closest('.right-side').clientWidth), all: el.scrollWidth, shown: el.clientWidth, past: [...heading.children].some((c) => c.getBoundingClientRect().right > heading.getBoundingClientRect().right + 1), beside: heading.querySelector('.changes-viewed').getBoundingClientRect().right <= el.getBoundingClientRect().left }
+  })
+  check("in a narrow panel a file's name is shown whole, beside its box and with its buttons inside the panel", named.shown > 0 && named.all <= named.shown && named.beside && !named.past, JSON.stringify(named))
+  await shot('changes-stage-file-narrow.png')
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]), sizeOfWindow)
   const discard = (name) => unstaged.getByRole('button', { name: `Discard changes in ${name}`, exact: true })
   const latestQuestion = () => page.evaluate(() => globalThis.oyakataTestDialogs.at(-1) ?? '')
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Discard the unstaged changes in this file?' })
