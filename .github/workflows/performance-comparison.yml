@@ -48,7 +48,7 @@ jobs:
           $recorded = 0
           pnpm.cmd perf:compare --previous "refs/tags/$env:PREVIOUS" --candidate $env:CANDIDATE --runs 5 2>&1 | ForEach-Object {
             $line = "$_"
-            if ($line -match '^(Preparing |(?:Previous|Candidate) [1-5]/5: )') { Write-Output $line }
+            if ($line -match '^(STARTS |Preparing |(?:Previous|Candidate) [1-5]/5: )') { Write-Output $line }
             if ($line.StartsWith('| Metric |')) { $metrics = $true }
             if ($line.StartsWith('| Run |')) { $metrics = $false }
             if ($metrics -and $line.StartsWith('|')) {

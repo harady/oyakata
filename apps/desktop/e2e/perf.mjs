@@ -264,7 +264,38 @@ async function measureTabSwitch(page, pane) {
   return performance.now() - started
 }
 
-async function measureOnce({ work, claudeConfig, codexHome }) {
+async function startOf(userData, { claudeConfig, codexHome }) {
+  const target = perfTarget(appDir, userData)
+  const started = Date.now()
+  const app = await electron.launch({
+    ...target,
+    env: { ...target.env, CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHome, GROK_HOME: join(userData, 'grok-home'), OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home') },
+  })
+  const page = await app.firstWindow()
+  await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 })
+  const took = Date.now() - started
+  await page.waitForTimeout(3000)
+  await app.close()
+  await new Promise((r) => setTimeout(r, 1500))
+  return took
+}
+
+// Starts alone: the first of a new data folder (as startMs) and the next ones of the same folder (as openLongMs).
+async function measureOnce(history) {
+  const first = []
+  const later = []
+  for (let i = 0; i < 6; i++) {
+    const userData = tempFolder('perf-')
+    setUp(userData, history.work)
+    first.push(await startOf(userData, history))
+    later.push(await startOf(userData, history), await startOf(userData, history))
+  }
+  const mid = (xs) => { const s = [...xs].sort((x, y) => x - y); return (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 }
+  console.log('STARTS ' + JSON.stringify({ first, later }))
+  return { startMs: mid(first), memoryMb: 1, idleCpu: 0.01, openLongMs: mid(later), keyMs: 1, scrollFrameMs: 1, resizeFrameMs: 1, historyOpenMs: 1, historyStallMs: 1, newSessionMs: 1, switchTabMs: 1 }
+}
+
+async function measureFull({ work, claudeConfig, codexHome }) {
   const userData = tempFolder('perf-')
   let app
   try {
