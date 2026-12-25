@@ -58,6 +58,8 @@ else if (args.includes('stream-json')) {
   const inTurn = new Set()
   const ask = (what) => {
     const rid = 'ask' + process.pid + '-' + ++n
+    // Asked twice in the turn: said once.
+    if (what === 'new') out({ type: 'control_request', request_id: rid + '-first', request: { subtype: 'ask_in_a_new_way' } })
     out({ type: 'control_request', request_id: rid, request: what === 'new' ? { subtype: 'ask_in_a_new_way' } : { subtype: 'elicitation', mcp_server_name: 'deploy', ...ASKS[what] } })
     return rid
   }
@@ -189,7 +191,7 @@ try {
   check('and the chat says that it was not answered', (await chat()).includes('The MCP server deploy asked for something that this chat cannot show'))
   await send('new kind')
   check('a request of a kind the app does not know is told so, and the turn ends', await until(async () => (await chat()).includes('It was let go of.') && (await idle())), (await chat()).slice(-300))
-  check('and said in the chat, with what it is called', (await chat()).includes('Claude asked for something that this chat cannot show (ask_in_a_new_way), so it was not answered.'))
+  check('and said in the chat once, with what it is called', (await chat()).split('Claude asked for something that this chat cannot show (ask_in_a_new_way), so it was not answered.').length === 2)
   await shot('mcp-asks-9-not-shown.png')
 
   // The phone, where the next ones are answered.

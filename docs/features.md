@@ -44,6 +44,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - See what changed in a session's folder on another machine in the **Changes** panel (beta), and stage, commit and push it there with that machine's git; see [See what changed there](another-machine.md#see-what-changed-there).
 - See the pull request of a session's branch on another machine, with its checks and comments (beta), read with the `gh` of this computer. Before any of it goes to the agent there, Oyakata asks whether it may; see [See its pull requests](another-machine.md#see-its-pull-requests).
 - Read the files of a session's folder on another machine in the **Files** panel and the editor (beta). A file that its chat or terminal names opens there too, and **Download…** saves one on this computer; see [See the files there](another-machine.md#see-the-files-there).
+- Open a session's folder on another machine, or one file of it, in VS Code or Cursor on this computer (beta). The editor connects there by itself; see [See the files there](another-machine.md#see-the-files-there).
 - Use a few `oyakata` commands in a session on another machine (beta): rename it, say what it is doing, and list and send to the sessions on that machine only; see [The `oyakata` command there](another-machine.md#the-oyakata-command-there).
 - Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - Sign in from a command on a machine over SSH that waits for your browser, as `codex login` does. Open the link it prints, and the browser gets back to the command there; see [Open a page served there](another-machine.md#open-a-page-served-there).
@@ -121,6 +122,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Drag the scrollbar to jump to a different part of a long conversation. Ctrl+F searches the chat.
 - Read tables, diagrams and formulas in replies. Expand a group of tool calls to see the steps behind an answer.
 - In a Codex [chat](chat.md), an MCP tool that reports progress shows its latest update while it runs.
+- An MCP tool that needs your permission asks in a Codex chat too, with the server, the tool and what it is given. Allow it once, or for the rest of the session.
 - Inspect each turn's changed files and diffs, including edits an ACP agent reports with a diff. Press F7 or Shift+F7 to move between changes.
 - Hover over a local PNG or JPEG path in a reply for a preview when the file is small enough and inside the session folder.
 - Open an image to zoom in or step through several images. In a chat, choose **Annotate** to mark points or boxes and **Add to message** to include the marked copy and notes.

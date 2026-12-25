@@ -2554,6 +2554,7 @@ export function App() {
         keepUrlMenuOnCopy={!!linkTerminalId}
         onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, true, focusedId, true) : undefined}
         chatSession={linkMenu.link.sessionId || shownHere}
+        chatFolder={sessionsById.get(linkMenu.link.sessionId || shownHere || '')?.cwd}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
         onClose={closeLinkMenu}
       />}

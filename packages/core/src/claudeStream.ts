@@ -24,6 +24,7 @@ import { TURN_GOES_ON, type AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem, ChatText } from './chat.ts'
 import type { CodexHookToReview } from './codexHooks.ts'
+import type { McpAsked } from './codexAppServer.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -73,6 +74,8 @@ export type ClaudeStreamEvent =
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
   /** The app allowed what Codex asked in the turn under way, as full access was chosen in it; off as the next turn starts. */
   | { kind: 'codex-allowed'; on: boolean }
+  /** An MCP server asked for something the chat has no card for, and nobody answered it. */
+  | { kind: 'mcp-unanswered'; server: string; asked: McpAsked }
   /** No message clears this call's progress. */
   | { kind: 'codex-progress'; threadId: string; itemId: string; message?: string }
   /**

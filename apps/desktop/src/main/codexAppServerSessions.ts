@@ -41,6 +41,7 @@ import {
   codexGoal,
   codexLimitReset,
   codexHooksReview,
+  codexMcpLetGoLine,
   codexTrustHooksParams,
   isCodexCompactCommand,
   parseCodexServerLine,
@@ -573,7 +574,7 @@ export function codexServerStarted(
     let compacting = false
     for (const line of new JsonLineSplitter(CODEX_OVERLONG_LINE).push(data)) {
       for (const event of parseCodexServerLine(line, edits)) {
-        if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'question') asks.set(event.rpcId, line)
+        if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'mcp-approval' || event.kind === 'question' || event.kind === 'mcp-unanswered' || event.kind === 'unsupported-request') asks.set(event.rpcId, line)
         else if (event.kind === 'request-resolved') asks.delete(event.rpcId)
         else if (event.kind === 'turn-start' && !event.subagent) turn = line
         else if (event.kind === 'turn-end' && !event.subagent) {
@@ -711,6 +712,7 @@ export function codexServerStarted(
             break
           case 'approval':
           case 'permissions':
+          case 'mcp-approval':
           case 'question': {
             const ask = event
             if (ask.kind === 'permissions' && (ask.threadId !== s.threadId || ask.turnId !== s.turnId)) {
@@ -755,6 +757,10 @@ export function codexServerStarted(
             approvalIds.delete(event.rpcId)
             break
           }
+          case 'mcp-unanswered':
+            write(codexMcpLetGoLine(event.rpcId))
+            page('stream:event', sessionId, { kind: 'mcp-unanswered', server: event.server, asked: event.asked } satisfies ClaudeStreamEvent)
+            break
           case 'unsupported-request':
             write(codexServerDeclineLine(event.rpcId, event.method))
             break
