@@ -112,9 +112,9 @@ export function forgetArchivedWorkbench(state: AppState, id: string): AppState {
 }
 
 /** What of its tabs is still there: a session removed since is not, nor a page that was not kept. */
-function layoutLeft(w: ArchivedWorkbench, sessions: readonly Session[], pages: readonly BrowserPage[]): LayoutNode {
-  const there = new Set([...sessions.map((s) => s.id), ...pages.map((p) => webTabId(p.id))])
-  return tabsIn(w.layout).filter((tab) => !there.has(tab) && (isWebTab(tab) || !isOtherTab(tab))).reduce(clearSession, w.layout)
+function layoutLeft(w: ArchivedWorkbench, sessionIds: ReadonlySet<string>, pages: readonly BrowserPage[]): LayoutNode {
+  const pageTabs = new Set(pages.map((p) => webTabId(p.id)))
+  return tabsIn(w.layout).filter((tab) => !sessionIds.has(tab) && !pageTabs.has(tab) && (isWebTab(tab) || !isOtherTab(tab))).reduce(clearSession, w.layout)
 }
 
 /**
@@ -129,7 +129,7 @@ export function restoreWorkbench(state: AppState, id: string, now = Date.now()):
   // The page of another computer taken off the list meanwhile stays closed.
   const known = (p: BrowserPage) => !p.computer || (state.settings?.otherComputers ?? []).some((c) => c.id === p.computer)
   const browserPages = [...open, ...pages.filter((p) => known(p) && !open.some((o) => o.id === p.id))]
-  const layout = layoutLeft(put, state.sessions, browserPages)
+  const layout = layoutLeft(put, new Set(state.sessions.map((s) => s.id)), browserPages)
   const notes = [...(state.pageNotes ?? []), ...pageNotes.filter((n) => !(state.pageNotes ?? []).some((o) => o.id === n.id))]
   // An ID in use again (a save put back by hand) would make two of one.
   const w: Workbench = { ...kept, layout, id: state.workbenches.some((x) => x.id === id) ? newId('wb') : id }
@@ -215,7 +215,9 @@ export interface ArchivedJob {
  */
 export function archivedJobs(state: Pick<AppState, 'sessions' | 'archivedWorkbenches'>): { jobs: ArchivedJob[]; alone: Session[] } {
   const left = new Map(state.sessions.filter((s) => s.archived && !s.draft).map((s) => [s.id, s]))
-  const jobs = (state.archivedWorkbenches ?? []).filter((w) => archivedWorkbenchStands(w, state.sessions)).sort((a, b) => b.archivedAt - a.archivedAt).map((workbench) => ({
+  // Gathered once for them all: the sidebar asks for this list each time it is drawn.
+  const sessionIds = new Set(state.sessions.map((s) => s.id))
+  const jobs = (state.archivedWorkbenches ?? []).filter((w) => archivedWorkbenchStands(w, sessionIds)).sort((a, b) => b.archivedAt - a.archivedAt).map((workbench) => ({
     workbench,
     sessions: tabsIn(workbench.layout).flatMap((id) => {
       const session = left.get(id)
@@ -226,6 +228,6 @@ export function archivedJobs(state: Pick<AppState, 'sessions' | 'archivedWorkben
 }
 
 /** Whether anything of an archived workbench is left to go back to: one with nothing left is let go as the state is read. */
-export function archivedWorkbenchStands(w: ArchivedWorkbench, sessions: readonly Session[]): boolean {
-  return tabsIn(layoutLeft(w, sessions, w.pages ?? [])).length > 0
+export function archivedWorkbenchStands(w: ArchivedWorkbench, sessionIds: ReadonlySet<string>): boolean {
+  return tabsIn(layoutLeft(w, sessionIds, w.pages ?? [])).length > 0
 }

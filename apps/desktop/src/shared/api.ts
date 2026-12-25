@@ -518,8 +518,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   updateKeepsSessions(): Promise<boolean>
   /** The app is about to quit (Quit completely): the page says whether it may. */
   onQuitAsked(listener: () => void): () => void
-  /** The page is about to ask the user: the app waits, and the window (closed, maybe) is shown first. */
-  quitAsking(): Promise<void>
+  /** The page is about to ask the user: the app waits, and the window (closed, maybe) is shown first. False when it took too long to say so: the app asks itself. */
+  quitAsking(): Promise<boolean>
   /** Linux: the sessions quitting cuts off besides those whose hooks say they work (a shell running a command, an agent read by its activity that prints). None elsewhere. */
   runningOnQuit(): Promise<string[]>
   /** Whether to quit. */

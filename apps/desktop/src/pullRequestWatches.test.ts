@@ -457,3 +457,47 @@ test('the watches of tasks an earlier version kept begin anew; those of bots go 
     watches.stop()
   }
 })
+
+test('news told is kept as told at once: the app gone before the round is over does not tell it again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-prw-'))
+  const file = join(dir, 'pr-watches.json')
+  let now = 1_000_000
+  let checks: ReturnType<typeof fail> = []
+  let hold: Promise<void> | undefined
+  const told: string[] = []
+  const make = () => {
+    const watches = new PullRequestWatches({
+      now: () => now,
+      read: async (root, numbers) => { if (root === '/slow') await hold; return new Map(numbers.map((n) => [n, read({ checks: root === '/slow' ? [] : checks })])) },
+      wake: (by) => { told.push(by); return true },
+      autoFix: { alive: () => true, say: async (id) => { told.push(id); return true } },
+    })
+    watches.restore(file, () => true)
+    return watches
+  }
+  const one = make()
+  one.add({ root: '/r', number: 7, by: taskWatcher('t1') })
+  one.watchSession('s1', '/r', 8)
+  one.add({ root: '/slow', number: 1, by: 'bot_b1' })
+  await one.look()
+  now += WATCH_LOOK_MS
+  checks = fail('2')
+  // The next repository does not answer, and the app goes meanwhile.
+  let answer = () => {}
+  hold = new Promise((done) => { answer = done })
+  const round = one.look()
+  await new Promise((r) => setTimeout(r, 20))
+  assert.deepEqual(told, [taskWatcher('t1'), 's1'])
+  one.stop()
+  hold = undefined
+  const copy = join(dir, 'after.json')
+  writeFileSync(copy, readFileSync(file))
+  answer()
+  await round
+  writeFileSync(file, readFileSync(copy))
+  now += WATCH_LOOK_MS
+  const two = make()
+  await two.look()
+  assert.deepEqual(told, [taskWatcher('t1'), 's1'])
+  two.stop()
+})

@@ -18,8 +18,9 @@ function chat(startedIn?: string) {
       else modes.push(permission)
     }
   }, () => {}, undefined, startedIn)
-  const answer = (subtype: string, response: object) => {
-    const id = wrote.findLast((w) => w.request.subtype === subtype)!.request_id
+  /** `nth`: which of such requests it answers, the last one unless said. */
+  const answer = (subtype: string, response: object, nth = -1) => {
+    const id = wrote.filter((w) => w.request.subtype === subtype).at(nth)!.request_id
     feed(JSON.stringify({ type: 'control_response', response: { request_id: id, ...response } }) + '\n')
   }
   return { feed, refused, modes, models, answer, end: () => streamEnded('s', terminal) }
@@ -50,6 +51,29 @@ test('a mode refused as it runs is said, and the mode before it is shown again',
   await settle()
   assert.equal(refused.length, 1)
   assert.deepEqual(modes, ['acceptEdits', 'auto', 'acceptEdits'])
+  end()
+})
+
+test('two modes chosen in a row and both refused go back to the one it runs in', async () => {
+  const { answer, refused, modes, end } = chat()
+  const error = { subtype: 'error', error: 'Cannot set permission mode: disabled by settings' }
+  answer('initialize', { subtype: 'success', response: { current_permission_mode: 'acceptEdits' } })
+  await streamSetOptions('s', { permission: 'auto' })
+  await streamSetOptions('s', { permission: 'bypassPermissions' })
+  answer('set_permission_mode', error, 0)
+  await settle()
+  assert.deepEqual(modes, ['acceptEdits', 'auto', 'bypassPermissions'])
+  answer('set_permission_mode', error, 1)
+  await settle()
+  assert.deepEqual(modes, ['acceptEdits', 'auto', 'bypassPermissions', 'acceptEdits'])
+  assert.equal(refused.length, 2)
+  // The first of the two taken up is the one the second goes back to.
+  await streamSetOptions('s', { permission: 'plan' })
+  await streamSetOptions('s', { permission: 'auto' })
+  answer('set_permission_mode', { subtype: 'success', response: {} }, 2)
+  answer('set_permission_mode', error, 3)
+  await settle()
+  assert.equal(modes.at(-1), 'plan')
   end()
 })
 
