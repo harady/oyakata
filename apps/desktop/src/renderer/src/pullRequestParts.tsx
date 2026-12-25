@@ -84,11 +84,11 @@ export function PullRequestFiles({ root, reply, pr, notes, sent }: { root: strin
   const newer = since && from && whole?.head ? { from, to: whole.head } : undefined
   const part = useParts(root, pr.number, 'files', !!newer, 0, newer)
   const between = part?.ok && part.part === 'files' ? part : undefined
-  // What another branch brought in is not the author's answer to the review.
+  // A file only another branch changed is not the author's answer to the review; one they put back as it was is.
   const shown = useMemo(() => {
-    if (!between?.merged || !whole || whole.more) return part
-    const own = new Set(whole.files.map((f) => f.path))
-    return { ...between, files: between.files.filter((f) => own.has(f.path)) }
+    if (!between?.merged || !between.before || !whole || whole.more) return part
+    const own = new Set([...between.before, ...whole.files.flatMap((f) => [f.path, f.oldPath])])
+    return { ...between, files: between.files.filter((f) => own.has(f.path) || own.has(f.oldPath)) }
   }, [part, between, whole])
   // GitHub takes a comment only on a line of the whole diff.
   const lines = useMemo(() => new Map(!newer ? [] : whole?.files.map((f) => [f.path, new Set(f.patch ? parseUnifiedDiff(f.patch)?.lines.map((l) => l.newNo) : [])])), [!newer, whole])
@@ -99,23 +99,28 @@ export function PullRequestFiles({ root, reply, pr, notes, sent }: { root: strin
       <button type="button" className="mini" aria-pressed={since} onClick={() => setSince(true)}>{t('Since your last review')}</button>
     </div>}
     {rewritten && <p className="hint" role="status">{t('The commit you reviewed is no longer in this branch, so all changes are shown.')}</p>}
-    {newer && !rewritten
-      ? <FileList key="since" reply={shown} whole={whole} pr={pr} notes={notes && ((path) => ({ ...notes(path), takes: (l) => !!lines.get(path)?.has(l.newNo) }))} />
-      : <FileList key="all" reply={reply} whole={whole} pr={pr} notes={notes} />}
+    {newer && between?.merged && !rewritten && <p className="hint" role="status">{t('Some of these changes may come from another branch merged after your review.')}</p>}
+    {newer && from && !rewritten
+      ? <FileList key="since" reply={shown} since={{ from, whole }} pr={pr} notes={notes && ((path) => ({ ...notes(path), takes: (l) => !!lines.get(path)?.has(l.newNo) }))} />
+      : <FileList key="all" reply={reply} pr={pr} notes={notes} />}
   </>
 }
 
-/** `whole`: all the pull request changes in its files, by which they are marked as viewed; `notes`: the comments of the person's review on a file's lines, when one can be written. */
-function FileList({ reply, whole, pr, notes }: { reply: PullRequestPartsReply | undefined; whole: { files: PullRequestFile[] } | undefined; pr: PullRequest; notes?: Notes }) {
+/** A file as it is marked in a list: with what it changes there. Known from the diff (of a file without one, from its content), so a mark goes as soon as that is not what it was. */
+const markOf = (pr: PullRequest, group: string, f: PullRequestFile) =>
+  ({ file: f, key: viewedKey(pr.url, group, f), sig: viewedSignature(f), lines: f.patch === undefined ? f.blob : viewedPatchHash(f.patch) })
+
+/** `since`: the files are what changed after that commit. Viewed there says nothing of the rest of a file, so those marks are its own; viewed as a whole, it is viewed there too. `notes`: the comments of the person's review on a file's lines, when one can be written. */
+function FileList({ reply, since, pr, notes }: { reply: PullRequestPartsReply | undefined; since?: { from: string; whole: { files: PullRequestFile[] } | undefined }; pr: PullRequest; notes?: Notes }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const marks = viewedFiles.use()
   const files = reply?.ok && reply.part === 'files' ? reply.files : undefined
-  // Known from the diffs (of a file without one, from its content), so a mark goes as soon as what a file changes is not what it was.
-  const seen = useMemo(() => new Map(whole?.files.map((f) => [f.path, { file: f, key: viewedKey(pr.url, 'pull-request', f), sig: viewedSignature(f), lines: f.patch === undefined ? f.blob : viewedPatchHash(f.patch) }])), [whole, pr.url])
-  const viewed = new Set(files?.map((f) => f.path).filter((path) => {
-    const s = seen.get(path)
-    return s && stillViewed(marks[s.key], s.file, s.lines)
-  }))
+  const group = since ? `since ${since.from}` : 'pull-request'
+  const whole = since?.whole?.files
+  const own = useMemo(() => new Map(files?.map((f) => [f.path, markOf(pr, group, f)])), [files, pr.url, group])
+  const inWhole = useMemo(() => new Map(whole?.map((f) => [f.path, markOf(pr, 'pull-request', f)])), [whole, pr.url])
+  const marksOf = (path: string) => [own.get(path), inWhole.get(path)].filter((m) => m !== undefined && stillViewed(marks[m.key], m.file, m.lines)) as ReturnType<typeof markOf>[]
+  const viewed = new Set(files?.map((f) => f.path).filter((path) => marksOf(path).length > 0))
   const list = useRef<HTMLUListElement>(null)
   const goTo = useRef<string | null>(null)
   useEffect(() => {
@@ -139,11 +144,11 @@ function FileList({ reply, whole, pr, notes }: { reply: PullRequestPartsReply | 
   })
   /** Marked while it is open, it folds, and the next one not viewed yet opens in its place. */
   const mark = (f: PullRequestFile) => {
-    const { key, sig, lines } = seen.get(f.path)!
-    if (viewed.has(f.path)) return viewedFiles.set(key, null)
+    if (viewed.has(f.path)) return marksOf(f.path).forEach((m) => viewedFiles.set(m.key, null))
+    const { key, sig, lines } = own.get(f.path)!
     viewedFiles.set(key, lines === undefined ? { sig } : { sig, lines })
     if (!open.has(f.path)) return
-    const next = reply.files.slice(reply.files.indexOf(f) + 1).find((x) => seen.has(x.path) && !viewed.has(x.path))
+    const next = reply.files.slice(reply.files.indexOf(f) + 1).find((x) => !viewed.has(x.path))
     setOpen((had) => new Set([...[...had].filter((path) => path !== f.path), ...(next ? [next.path] : [])]))
     goTo.current = next?.path ?? f.path
   }
@@ -166,10 +171,9 @@ function FileList({ reply, whole, pr, notes }: { reply: PullRequestPartsReply | 
               <span className="pr-file-added">+{f.added}</span>
               <span className="pr-file-removed">−{f.removed}</span>
             </button>
-            {/* One the pull request no longer changes has no mark: there is nothing of it to view. */}
-            {seen.has(f.path) && <input type="checkbox" className="changes-viewed" checked={isViewed} onChange={() => mark(f)}
+            <input type="checkbox" className="changes-viewed" checked={isViewed} onChange={() => mark(f)}
               title={t(isViewed ? 'Remove the viewed mark' : 'Mark as viewed')}
-              aria-label={t(isViewed ? 'Remove the viewed mark from {file}' : 'Mark {file} as viewed', { file: f.path })} />}
+              aria-label={t(isViewed ? 'Remove the viewed mark from {file}' : 'Mark {file} as viewed', { file: f.path })} />
           </div>
           {shown && (patch ? <>
             <DiffView lines={patch.lines} notes={notes?.(f.path)} />

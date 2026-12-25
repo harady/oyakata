@@ -573,6 +573,7 @@ export const git: Readonly<Record<string, string>> = {
   'Which changes': '表示する変更',
   'All changes': 'すべての変更',
   'Since your last review': '前回のレビュー以降',
+  'Some of these changes may come from another branch merged after your review.': 'レビューのあとに取り込まれた別のブランチの変更が、混ざっていることがあります。',
   'The commit you reviewed is no longer in this branch, so all changes are shown.': 'レビューしたコミットがこのブランチに残っていないため、すべての変更を表示しています。',
   'Mark as viewed': '閲覧済みとしてマークする',
   'Remove the viewed mark': '閲覧済みのマークを外す',

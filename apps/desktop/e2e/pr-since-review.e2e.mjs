@@ -3,7 +3,7 @@
 // the pull request, and with all of it when the branch was written anew.
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,9 +31,11 @@ const [OLD, HEAD] = ['b'.repeat(40), 'a'.repeat(40)]
 const source = (name, patch) => ({ filename: name, status: 'modified', additions: 1, deletions: 1, sha: '1'.repeat(40), contents_url: `https://api.github.com/repos/example/app/contents/x?ref=${HEAD}`, patch })
 const files = [1, 2, 3].map((n) => source(`src/part${n}.ts`, `@@ -1,3 +1,3 @@\n const a = 1\n-const b = ${n}\n+const b = ${n}0\n export { a, b }`))
 // The second hunk is of lines the merge brought in: the pull request does not show them.
-const newer = [source('src/part2.ts', '@@ -1,3 +1,3 @@\n const a = 1\n-const b = 15\n+const b = 20\n export { a, b }\n@@ -40,2 +40,2 @@\n const y = 1\n-const z = 1\n+const z = 2'), source('from-main.ts', '@@ -1 +1 @@\n-a\n+b')]
+const newer = [source('src/part2.ts', '@@ -1,2 +1,3 @@\n+const a = 1\n-const b = 15\n+const b = 20\n export { a, b }\n@@ -39,2 +40,2 @@\n const y = 1\n-const z = 1\n+const z = 2'), source('from-main.ts', '@@ -1 +1 @@\n-a\n+b'), source('put-back.ts', '@@ -1 +1 @@\n-tried\n+as it was')]
+// As the pull request stood when it was reviewed: it changed one more file, put back since.
+const before = { files: ['src/part1.ts', 'src/part2.ts', 'put-back.ts'].map((name) => source(name, '@@ -1 +1 @@\n-a\n+b')) }
 const between = (o = {}) => ({ status: 'ahead', total_commits: 2, commits: [{ parents: [{}] }, { parents: [{}, {}] }], files: newer, ...o })
-const setParts = (compare) => file('parts.json', { commits: [], files, compare: { [`${OLD}...${HEAD}`]: compare } })
+const setParts = (compare) => file('parts.json', { commits: [], files, compare: { [`base...${OLD}`]: before, [`${OLD}...${HEAD}`]: compare } })
 const parts = setParts(between())
 const reviewed = (oid, login = 'me') => ({ databaseId: 1, state: 'COMMENTED', body: 'Nearly', author: { login }, commit: { oid }, comments: { totalCount: 0, nodes: [] } })
 const setReviews = (...nodes) => file('review.json', { answer: { data: { viewer: { login: 'me' }, repository: { pullRequest: { headRefOid: HEAD, state: 'OPEN', author: { login: 'bea' }, reviews: { nodes } } } } } })
@@ -89,9 +91,10 @@ try {
   await since.waitFor()
   check('all changes show first', (await all.getAttribute('aria-pressed')) === 'true' && (await names()) === EVERY, await names())
   await since.click()
-  check('only the files changed since the review show, without those a merge brought in', await until(async () => (await names()) === 'src/part2.ts'), await names())
-  await dialog.locator('.pr-file-row').click()
-  const words = await dialog.locator('.pr-files li').innerText()
+  check('only the files changed since the review show, without those a merge brought in', await until(async () => (await names()) === 'src/part2.ts,put-back.ts'), await names())
+  check('and it is said that a merge may show in the ones left', (await dialog.innerText()).includes('may come from another branch merged after your review'))
+  await dialog.locator('.pr-file-row').first().click()
+  const words = await dialog.locator('.pr-files li').first().innerText()
   check('with what changed in them since', words.includes('const b = 15') && words.includes('const z = 2'), words.replace(/\s+/g, ' '))
   const can = await dialog.locator('.diff-note-add').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
   check('a comment can be left only on lines the pull request shows', can.join() === 'Comment on line 1,Comment on line 2,Comment on line 3', can.join())
@@ -101,15 +104,27 @@ try {
   await dialog.locator('.diff-note.editing').getByRole('button', { name: 'Add to the review' }).click()
   await dialog.getByRole('checkbox', { name: 'Mark src/part2.ts as viewed' }).click()
   await all.click()
-  check('a mark made there counts for the whole', (await dialog.locator('.pr-files li.viewed .pr-file-path').allInnerTexts()).join() === 'src/part2.ts' && (await names()) === EVERY)
+  const viewed = async () => (await dialog.locator('.pr-files li.viewed .pr-file-path').allInnerTexts()).join()
+  check('viewed there, the rest of the file is not said to be viewed', (await viewed()) === '' && (await names()) === EVERY, await viewed())
+  await since.click()
+  await dialog.locator('.pr-files').waitFor()
+  check('and there it still is', await until(async () => (await viewed()) === 'src/part2.ts'), await viewed())
+  await dialog.getByRole('checkbox', { name: 'Remove the viewed mark from src/part2.ts' }).click()
+  await all.click()
+  await dialog.getByRole('checkbox', { name: 'Mark src/part2.ts as viewed' }).click()
+  await since.click()
+  check('viewed as a whole, it is viewed there too', await until(async () => (await viewed()) === 'src/part2.ts'), await viewed())
+  await all.click()
   await dialog.locator('.pr-file-row', { hasText: 'part2.ts' }).click()
-  check('so does a comment', (await dialog.locator('.diff-line .diff-note').innerText()).includes('Why twenty?'))
+  check('a comment left there shows in the whole', (await dialog.locator('.diff-line .diff-note').innerText()).includes('Why twenty?'))
 
   await dialog.getByRole('button', { name: /^Write a review/ }).click()
   const submit = dialog.locator('.pr-review').getByRole('button', { name: 'Submit review' })
   await until(() => submit.isEnabled())
   await submit.click()
   await dialog.locator('.pr-review-sent').waitFor()
+  const [note] = JSON.parse(readFileSync(review + '.writes', 'utf8').trim().split('\n').at(-1)).comments
+  check('the comment goes to its line in the latest commit', note.path === 'src/part2.ts' && note.line === 2 && note.side === 'RIGHT' && JSON.parse(readFileSync(review + '.writes', 'utf8').trim().split('\n').at(-1)).commit_id === HEAD, JSON.stringify(note))
   check('with a new review sent, there is nothing to choose any more', await until(async () => (await since.count()) === 0))
   await close()
 

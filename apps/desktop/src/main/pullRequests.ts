@@ -505,6 +505,26 @@ export async function pullRequestParts(root: unknown, number: unknown, part: unk
   }
 }
 
+/** The names of the files a pull request changed as it stood at one of its commits; undefined when not all are known. */
+async function filesAt(target: NonNullable<ReturnType<typeof reviewResource>>, commit: string, stand?: Record<string, unknown>): Promise<string[] | undefined> {
+  const read = async (path: string) => {
+    const result = await gh(target.root, ['api', '--hostname', 'github.com', path], 16 * 1024 * 1024)
+    return result.failed ? undefined : JSON.parse(result.out) as unknown
+  }
+  try {
+    const base = stand ? 'base' : ((await read(target.pull)) as { base?: { sha?: unknown } } | undefined)?.base?.sha
+    if (typeof base !== 'string') return undefined
+    const answer = stand ? stand[`${base}...${commit}`] : await read(`${target.repository}/compare/${base}...${commit}?per_page=1`)
+    const files = (answer as { files?: unknown } | undefined)?.files
+    if (!Array.isArray(files) || files.length >= COMPARED_FILES_MOST) return undefined
+    return parsePullRequestFiles(files).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))
+  } catch {
+    return undefined
+  }
+}
+/** GitHub names no more files than this in a comparison, and does not say when there are more. */
+const COMPARED_FILES_MOST = 300
+
 /** The files changed after one commit of a pull request up to another: what is new since the person last looked. */
 async function filesBetween(target: NonNullable<ReturnType<typeof reviewResource>>, since: unknown): Promise<PullRequestPartsReply> {
   const { from, to } = (typeof since === 'object' ? since : {}) as Partial<Record<keyof CommitsBetween, unknown>>
@@ -512,9 +532,10 @@ async function filesBetween(target: NonNullable<ReturnType<typeof reviewResource
   if (!commit(from) || !commit(to)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   try {
     const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_PULL_REQUEST_PARTS : undefined
+    const compare = stand ? (JSON.parse(readFileSync(stand, 'utf8')) as { compare?: Record<string, unknown> }).compare ?? {} : undefined
     let answer: unknown
-    if (stand) {
-      answer = (JSON.parse(readFileSync(stand, 'utf8')) as { compare?: Record<string, unknown> }).compare?.[`${from}...${to}`]
+    if (compare) {
+      answer = compare[`${from}...${to}`]
     } else {
       const result = await gh(target.root, ['api', '--hostname', 'github.com', `${target.repository}/compare/${from}...${to}?per_page=${PARTS_LIMIT}`], 16 * 1024 * 1024)
       // A commit of a branch written anew may be gone altogether.
@@ -523,8 +544,9 @@ async function filesBetween(target: NonNullable<ReturnType<typeof reviewResource
     }
     const between = parseCommitsBetween(answer)
     if (!between) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const before = between.merged ? await filesAt(target, from, compare) : undefined
     return { ok: true, part: 'files', files: between.files.slice(0, PARTS_LIMIT), more: between.files.length > PARTS_LIMIT, head: to,
-      ...(between.rewritten ? { rewritten: true } : {}), ...(between.merged ? { merged: true } : {}) }
+      ...(between.rewritten ? { rewritten: true } : {}), ...(between.merged ? { merged: true } : {}), ...(before ? { before } : {}) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }

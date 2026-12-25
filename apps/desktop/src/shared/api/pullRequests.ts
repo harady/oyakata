@@ -14,10 +14,10 @@ export type PullRequestStateReply = { ok: true; pullRequest: PullRequest; branch
 /** With 'files': only what changed after one commit of the pull request, up to another. */
 export interface CommitsBetween { from: string; to: string }
 
-/** A pull request's commits or files, as read for its view; `more` when there are more than were read. `head`: the commit the files' diffs are of. `rewritten`: what was asked about is no longer part of the branch, so nothing is said of what came after it. `merged`: other branches were merged in between, so files the pull request itself does not change may be among them. */
+/** A pull request's commits or files, as read for its view; `more` when there are more than were read. `head`: the commit the files' diffs are of. `rewritten`: what was asked about is no longer part of the branch, so nothing is said of what came after it. `merged`: other branches were merged in between, so changes that are not the author's may be among them; `before`: the files the pull request changed at the first commit, to tell which are. */
 export type PullRequestPartsReply =
   | { ok: true; part: 'commits'; commits: PullRequestCommit[]; more: boolean }
-  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean; head?: string; rewritten?: true; merged?: true }
+  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean; head?: string; rewritten?: true; merged?: true; before?: string[] }
   | { ok: false; error: string }
 
 /** A pull request as it stands for merging, and the account the merge would be made as. */
