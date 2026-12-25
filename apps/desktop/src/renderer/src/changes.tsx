@@ -9,7 +9,7 @@ import { DiffView } from './chatDiff'
 import { watchFolder } from './files'
 import { newNoteKey, NoteCard, NoteEditor, NotesBar, unfinishedNoteLines, type ChangesNotes } from './diffNotes'
 import { useMissingGitHint } from './gitHead'
-import { dateLocale, t } from './i18n'
+import { dateLocale, sentences, t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { someNames } from './someNames'
@@ -367,8 +367,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     const left = result === 'failed' ? [] : [...result.failed, ...result.filtered]
     if (result === 'failed' || left.length) setIndexError({ folder, scope, message: result === 'failed'
       ? t(stage ? 'Could not change the staging. Try again.' : 'Could not discard the changes. Try again.')
-      : [t(stage ? 'Files done: {done}. Left as they were: {files}.' : 'Files discarded: {done}. Left as they were: {files}.', { done: result.done, files: someNames(left, 5, ', ') }),
-        ...(result.filtered.length ? [t('Use the terminal for files that have a Git filter.')] : [])].join(' ') })
+      : sentences(t(stage ? 'Files done: {done}. Left as they were: {files}.' : 'Files discarded: {done}. Left as they were: {files}.', { done: result.done, files: someNames(left, 5, ', ') }),
+        result.filtered.length > 0 && t('Use the terminal for files that have a Git filter.')) })
     refreshChanges(folder)
   }
   const updateAll = async (files: readonly BranchFile[]) => {
