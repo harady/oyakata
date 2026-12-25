@@ -286,6 +286,7 @@ try {
   await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await push.getByRole('alert').getByText(/Origin has different commits/).waitFor()
+  await push.getByRole('button', { name: 'Merge from origin' }).waitFor()
   check('an older branch cannot overwrite the new remote commit', git(origin, ['rev-parse', headRef]) === remoteHead)
   const askAgent = 'Ask the agent to fix this'
   check('a plain terminal, with no agent to ask, offers no such button', await push.getByRole('button', { name: askAgent }).count() === 0)
@@ -296,6 +297,18 @@ try {
   await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await push.getByRole('alert').getByText(/Origin has different commits/).waitFor()
+  const checkBoth = async (parent, action) => {
+    const merge = parent.getByRole('button', { name: 'Merge from origin' })
+    const ask = parent.getByRole('button', { name: askAgent })
+    await merge.waitFor()
+    await ask.waitFor()
+    check(action + ' keeps the merge primary and offers asking the agent separately',
+      await merge.evaluate((button) => button.classList.contains('primary')) && !await ask.evaluate((button) => button.classList.contains('primary')))
+    check(action + ' keeps the error color on the message and off the agent button', await ask.evaluate((button) =>
+      getComputedStyle(button).color !== getComputedStyle(button.closest('[role=alert]').querySelector('p')).color))
+    await capture(action + '-both')
+  }
+  await checkBoth(push, 'push')
   await push.getByRole('button', { name: askAgent }).click()
   await push.waitFor({ state: 'hidden' })
   await until('the request to bring in the commits of origin', async () => (await asked.inputValue()).includes('Origin has commits on the branch ' + branch))
@@ -394,8 +407,11 @@ try {
   await sidebar.getByRole('alert').getByText(/Origin has different commits/).waitFor()
   check('Pull refuses diverged commits and leaves the branch as it was, with no merge', commits(repo) === diverged &&
     git(repo, ['rev-list', '--merges', '-n', '1', 'HEAD']) === '')
+  await next.getByText('Merge from origin', { exact: true }).waitFor()
+  await checkBoth(sidebar, 'pull')
   git(repo, ['switch', '-qc', 'feature/looked-at'])
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await next.getByText('Push', { exact: true }).waitFor()
   await sidebar.getByRole('alert').waitFor({ state: 'detached' })
   git(repo, ['switch', '-q', branch])
   git(repo, ['branch', '-q', '-D', 'feature/looked-at'])
@@ -408,6 +424,38 @@ try {
   check('Pull asks the agent the same, and its message is gone from the panel', await sidebar.getByRole('alert').count() === 0 && commits(repo) === diverged)
   await asked.fill('')
   await page.locator('.pane .tab-title', { hasText: /^Work checkout$/ }).click()
+  await next.getByText('Pull', { exact: true }).waitFor()
+  await next.click()
+  await next.getByText('Merge from origin', { exact: true }).waitFor()
+  await next.click()
+  await sidebar.getByText(/Nothing has been pushed yet/).waitFor()
+  const incoming = commits(other)
+  check('merging after Pull keeps both commits and leaves origin alone',
+    git(repo, ['rev-parse', 'HEAD^1']) === diverged && git(repo, ['rev-parse', 'HEAD^2']) === incoming && git(origin, ['rev-parse', headRef]) === incoming)
+  await next.getByText('Push', { exact: true }).waitFor()
+  await capture('integrated')
+
+  // A rejected push offers the same explicit merge. Conflicts stay in Changes.
+  for (const [cwd, text] of [[other, 'theirs'], [repo, 'ours']]) {
+    writeFileSync(join(cwd, 'both.txt'), text)
+    git(cwd, ['add', 'both.txt'])
+    git(cwd, ['commit', '-qm', 'Edit on ' + text])
+  }
+  git(other, ['push', '-q', 'origin', branch])
+  const theirs = commits(other)
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  const mergeButton = push.getByRole('button', { name: 'Merge from origin' })
+  await mergeButton.waitFor()
+  await capture('push-diverged')
+  await mergeButton.click()
+  await sidebar.getByText(/caused a conflict in one file/).waitFor()
+  await sidebar.getByRole('button', { name: 'Compare and resolve both.txt' }).waitFor()
+  await sidebar.getByRole('button', { name: 'Abort merge…' }).waitFor()
+  check('merging after a rejected push leaves conflicts for review without pushing',
+    git(repo, ['ls-files', '--unmerged']).includes('both.txt') && git(origin, ['rev-parse', headRef]) === theirs)
+  await capture('integrate-conflict')
+  git(repo, ['merge', '--abort'])
   git(repo, ['reset', '-q', '--hard', remoteHead])
 
   // Pull is always there, and checks origin itself: nothing has fetched here yet.
@@ -605,6 +653,11 @@ try {
   const beforeRewrite = remoteTip()
   check('a matching branch offers neither rewrite', !await history('commit') && !await history('push'))
   git(repo, ['commit', '--amend', '-qm', 'Rewritten outside the panel'])
+  await settle()
+  await next.getByText('Pull', { exact: true }).waitFor()
+  await pullButton.click()
+  await sidebar.getByRole('alert').getByText(/rewritten locally/).waitFor()
+  check('a refused pull after rewriting does not offer to merge the old tip', await sidebar.getByRole('button', { name: 'Merge from origin' }).count() === 0)
   const openLease = async () => {
     await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
     await push.getByRole('button', { name: 'Force push with lease…' }).click()
@@ -616,6 +669,10 @@ try {
   const leaseOption = push.getByRole('button', { name: 'Force push with lease…' })
   await leaseOption.waitFor()
   await capture('push-options')
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  await push.getByRole('alert').getByText(/rewritten locally/).waitFor()
+  check('a refused push after rewriting keeps the merge out and the lease available',
+    await push.getByRole('button', { name: 'Merge from origin' }).count() === 0 && await leaseOption.isEnabled())
   await leaseOption.click()
   await capture('lease')
   const preview = await lease.textContent()
