@@ -212,15 +212,24 @@ export function referenceToken(item: GithubReference): string {
   return title ? `${item.url} (${title})` : item.url
 }
 
+/** In small letters, each in its own place: a letter that would become two (U+0130) is left as it is. */
+function smallLetters(text: string): string {
+  const small = text.toLowerCase()
+  if (small.length === text.length) return small
+  return text.split('').map((c) => (c.toLowerCase().length === 1 ? c.toLowerCase() : c)).join('')
+}
+
 /**
  * How much of the text after the caret is the rest of a file's name whose beginning is `typed`: the
  * longest of the paths, or of their ends (`main.ts` of `src/main.ts`), that is written there.
+ * Nothing after a lone `@`: a name there may as well be the sentence's.
  */
 function restOfName(typed: string, after: string, paths: readonly string[]): number {
-  const written = (typed + after).toLowerCase().replace(/\\/g, '/')
+  if (!typed) return 0
+  const written = smallLetters(typed + after).replace(/\\/g, '/')
   let longest = typed.length
   for (const path of paths) {
-    const name = (path.endsWith('/') ? path.slice(0, -1) : path).toLowerCase()
+    const name = smallLetters(path.endsWith('/') ? path.slice(0, -1) : path)
     for (let at = 0; name.length - at > longest;) {
       if (name[at] === written[0] && written.startsWith(name.slice(at))) longest = name.length - at
       const slash = name.indexOf('/', at)

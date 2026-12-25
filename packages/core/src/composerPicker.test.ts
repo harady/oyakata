@@ -84,6 +84,11 @@ test('a mention picked again from inside its name goes whole, whatever its scrip
   assert.equal(pick('これを @docs/設', '計メモ.md を直して'), 'これを @src/main.ts を直して')
   assert.equal(pick('これを@設計', 'メモ.mdを直して'), 'これを @src/main.ts を直して')
   assert.equal(pick('see @Src/m', 'ain.ts, then'), 'see @src/main.ts , then')
+  // With nothing typed yet, a name after the @ is the sentence's.
+  assert.equal(pick('see @', 'src/main.ts'), 'see @src/main.ts src/main.ts')
+  // A capital that is two characters as a small letter (U+0130) takes nothing more with it.
+  const dotted = 'see @\u0130'
+  assert.equal(applyPick(dotted + 'X.mdz', dotted.length, pickerTrigger(dotted)!, '@\u0130x.md', ['\u0130x.md']).text, 'see @\u0130x.md z')
 })
 
 test('commands rank by how the name matches; files by the file name, then the path', () => {
