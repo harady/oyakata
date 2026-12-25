@@ -39,6 +39,7 @@ import { acpCommandNames, acpCommands } from '../acpSessions'
 import { streamCommands, streamStillAsks } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
+import { openFolderThere } from '../openFolderThere'
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { bringFilesBack, claudeTrackedFiles, dropFilesBefore, filesBeforeOf, keepFilesBefore, settleFilesBefore } from '../filesBefore'
@@ -621,6 +622,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
   ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => (isFar(path) || isFar(cwd) ? farNamed(path, cwd) : chatEditorPath(sessionPath(path, cwd), cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown, at: unknown) => {
+    if (isFar(path)) return openFolderThere(path, how)
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
     let found: Stats
