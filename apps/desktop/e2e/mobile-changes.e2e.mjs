@@ -192,7 +192,7 @@ try {
   check('the changes and the files share one line', short.same && short.filled && !short.cut && !short.across, JSON.stringify(short))
   const large = await phone.addStyleTag({ content: '.phone-lines > button, .phone-lines .phone-counts { font-size: 26px !important; }' })
   const big = await lines()
-  check('with large text they stand one below the other, each the whole width', big.below && big.wide && !big.cut && !big.across, JSON.stringify(big))
+  check('with large text they stand one below the other, each the whole width', big.below && big.wide && big.filled && !big.cut && !big.across, JSON.stringify(big))
   await shot('mobile-changes-1-large-text.png')
   await large.evaluate((e) => e.remove())
   // The line stays one line when the phone loses its connection and gets it back.

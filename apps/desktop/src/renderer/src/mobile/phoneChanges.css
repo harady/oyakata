@@ -6,7 +6,7 @@
 .phone-lines > :is(.phone-changes, .phone-files-line) { flex: 1 1 auto; box-sizing: border-box; max-width: 100%; }
 .phone-lines > .phone-changes { flex-grow: 1000; }
 /* The line between the two; with Files first in its row it falls outside the page. */
-.phone-lines > .phone-files-line { border-inline-start: 1px solid var(--line); margin-inline-start: -1px; }
+.phone-lines > .phone-files-line { border-inline-start: 1px solid var(--line); margin-inline-start: -1px; max-width: calc(100% + 1px); }
 .phone-elsewhere { flex: none; margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .phone-changes-open { margin-left: auto; color: var(--muted); font-size: 18px; line-height: 1; }
 .phone-counts { flex: none; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
