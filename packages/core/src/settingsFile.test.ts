@@ -28,6 +28,7 @@ const PRIVATE = {
   worktreeArchives: { 'C:/secret-archive': { command: 'secret-archive-command' } },
   accounts: { claude: [{ name: 'secret-account', folder: 'C:/secret-account' }] },
   lastAccounts: { claude: 'C:/secret-last' },
+  rememberedAccounts: { 'c:/secret-project': { claude: 'C:/secret-remembered-account' } },
   trustedFolders: ['C:/secret-trusted'],
   worktreeFolder: 'C:/secret-worktrees',
   updateFolder: 'C:/secret-update',

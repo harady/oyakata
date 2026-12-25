@@ -108,6 +108,8 @@ type PaneProps = {
   /** Those on other machines. */
   scheduledFoldersThere: string[]
   toldThere: (vendor: VendorId, folder: string) => string | undefined
+  /** For a task: an agent's accounts, and the one last chosen for it in the folder's project. */
+  scheduledAccounts: (vendor: VendorId, folder: string) => { accounts: readonly VendorAccount[]; chosen?: VendorAccount }
   /** Opens a terminal in a pane with a command typed, which the person enters. */
   onPageTerminal: (paneId: string, title: string, line: string) => void
   onNewHere: (paneId: string) => void
@@ -129,6 +131,7 @@ type PaneProps = {
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
   onDraftAccount: (session: Session, account: VendorAccount | null) => void
   accountsFor: (vendor: VendorId) => readonly VendorAccount[]
+  offeredAccountIn: (vendor: VendorId, cwd: string) => VendorAccount | undefined
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
   onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   /** Starts it as a chat, and one for each of `others` with the same message, each in a new worktree. */
@@ -233,7 +236,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftAgentFound' | 'onAgentSettings' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'offeredAccountIn' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftAgentFound' | 'onAgentSettings' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -258,7 +261,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
           shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
           items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, onStartSession: props.onStartItemSession, pullRequests: props.itemsPullRequests }}
-          scheduled={{ folders: props.scheduledFolders, foldersThere: props.scheduledFoldersThere, toldThere: props.toldThere, onTerminal: (title, line) => props.onPageTerminal(node.id, title, line), chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, hasSession: (id) => props.sessionsById.has(id), commandFor: props.commandFor }}
+          scheduled={{ folders: props.scheduledFolders, foldersThere: props.scheduledFoldersThere, toldThere: props.toldThere, accountsOf: props.scheduledAccounts, onTerminal: (title, line) => props.onPageTerminal(node.id, title, line), chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, hasSession: (id) => props.sessionsById.has(id), commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}
           browserProfiles={props.browserProfiles}
@@ -651,7 +654,7 @@ export function Pane(props: {
 
   const isSource = props.drag?.fromPaneId === props.paneId
   // A pane with other tabs can take its own dragged tab on an edge (to split).
-  const acceptsDrop = props.drag !== null && (!isSource || tabbed)
+  const acceptsDrop = props.drag !== null && (!isSource || (tabbed && !props.drag.wholePane))
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
   const chat = showsChat(session)
   // Back from the chat, or in sight again: the terminal was hidden, so fit and redraw it.
@@ -684,6 +687,7 @@ export function Pane(props: {
       e.preventDefault()
       e.stopPropagation()
       e.dataTransfer.dropEffect = 'move'
+      if (props.drag.wholePane) return
       const at = dropIndex(e)
       if (at !== tabDropAt) setTabDropAt(at)
     },
@@ -898,7 +902,7 @@ export function Pane(props: {
         role="tab"
         aria-selected={on}
         tabIndex={on ? 0 : -1}
-        className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
+        className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${!props.drag?.wholePane && props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
         data-vendor={tab.vendor}
         title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(reconnectingTo(tab.id) ? 'Reconnecting…' : STATUS_LABEL[terminals.shownStatusOf(tab.id, st)])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
         onContextMenu={(e) => {
@@ -989,11 +993,23 @@ export function Pane(props: {
   }
 
   const tabStrip = <PaneTabStrip ids={props.tabIds} selected={shownTab} renderTab={renderTab}
-    end={<div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>} />
+    end={<div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}${tabbed ? ' move-pane' : ''}`}>
+      {newButton}
+      {tabbed && shownTab && (
+        <span className="pane-grip" draggable title={t('Drag to move this pane')}
+          onDragStart={(e) => {
+            e.stopPropagation()
+            e.dataTransfer.setData('application/x-oyakata-pane', props.paneId)
+            e.dataTransfer.effectAllowed = 'move'
+            props.onDragStart({ sessionId: shownTab, fromPaneId: props.paneId, wholePane: true })
+          }}
+          onDragEnd={props.onDragEnd} />
+      )}
+    </div>} />
 
   return (
     <section
-      className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}${props.collapsed ? ' collapsed' : ''}`}
+      className={`pane ${props.focused ? 'focused' : ''} ${isSource && (!tabbed || props.drag?.wholePane) ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}${props.collapsed ? ' collapsed' : ''}`}
       data-vendor={session?.vendor}
       data-pane-id={props.paneId}
       onMouseDown={() => {
@@ -1149,6 +1165,7 @@ export function Pane(props: {
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
               accounts={props.draft.accountsFor(session.vendor)}
               onPickAccount={(account) => props.draft.onDraftAccount(session, account)}
+              accountsOf={(vendor) => ({ accounts: props.draft.accountsFor(vendor), offered: props.draft.offeredAccountIn(vendor, session.cwd) })}
               onStart={(message, view, attachments, useWorktree, choice, trusted) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice, trusted)}
               onStartTogether={(others, message, attachments, choice, trusted) => props.draft.onDraftStartTogether(session, others, message, attachments, choice, trusted)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
@@ -1321,7 +1338,7 @@ export function Pane(props: {
         // It starts below the header, which takes drops as tabs.
         <div
           className="drop-target"
-          style={{ top: shownTab ? (headRef.current?.offsetHeight ?? 0) : 0 }}
+          style={{ top: shownTab && !props.drag?.wholePane ? (headRef.current?.offsetHeight ?? 0) : 0 }}
           onDragOver={(e) => {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'move'
