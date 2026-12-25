@@ -188,6 +188,7 @@
 .chat-tool summary:hover { background: var(--off-soft); }
 .chat-tool .tool-name { font-weight: 700; color: var(--ink); flex-shrink: 0; }
 .chat-tool .tool-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Cascadia Mono', Consolas, monospace; }
+.chat-tool .tool-progress { color: var(--ink); font-family: var(--app-font, var(--default-app-font)); }
 .chat-tool.done > summary .tool-icon { color: var(--done); }
 .chat-tool.error > summary .tool-icon { color: var(--ask); }
 .chat-tool.running > summary .tool-icon { color: var(--work); }

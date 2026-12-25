@@ -29,6 +29,7 @@ import {
   claudeAllowLine,
   claudeInterruptLine,
   claudePermissionFromHook,
+  claudeSetPermissionModeLine,
   claudeStreamAnswerLine,
   claudeStreamAnswerMode,
   claudeStreamApproval,
@@ -408,6 +409,20 @@ export function streamAtRest(sessionId: string): boolean {
 
 /** How long the answer to a change of its mode is waited for: one still starting can take long to answer. */
 const MODE_WAIT_MS = 120_000
+
+/** A prompt following /plan must wait for confirmation of the permission change. */
+export async function streamEnterPlan(sessionId: string): Promise<boolean | 'busy' | 'command'> {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  if (s.commands.some((c) => c.name === 'plan' && c.kind === 'skill')) return 'command'
+  if (!s.input.atRest()) return 'busy'
+  if (s.changing) return false
+  if (s.permission === 'plan') return true
+  const reply = await askStream(s, 'options', (id) => claudeSetPermissionModeLine(id, 'plan'), 15_000)
+  if (!reply?.ok || (reply.permissionMode && reply.permissionMode !== 'plan') || sessions.get(sessionId) !== s || s.changing) return false
+  s.tellPermission('plan')
+  return s.input.atRest() ? true : 'busy'
+}
 
 /**
  * Changes its model or permission mode as it runs (see claudeStreamLiveChange). `ok` is false when it

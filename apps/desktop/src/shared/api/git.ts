@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about repositories, their branches and changes.
 
-import type { BranchChanges, ChangeGroup } from '@oyakata/core'
+import type { BranchChanges, ChangeGroup, PullRequest } from '@oyakata/core'
 import type { ChangePatch } from '../api'
 
 /**
@@ -116,7 +116,8 @@ export interface CheckoutBranches { current: string | undefined; local: string[]
 export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string }
 
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
-export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
+/** `pullRequest`: the one made, to show in the app. */
+export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
 
 /** Why a pull request was not made, where more is known than the sentence says. `open`: the branch has this one already, as GitHub gave it. `unknown`: it may have been made. */
 export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }

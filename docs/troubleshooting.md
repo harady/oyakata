@@ -114,14 +114,17 @@ On Windows, a port can be taken with no program using it: `netsh int ipv4 show e
 
 ## A new worktree has empty submodules
 
-Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself, run `git submodule update --init --recursive` in the worktree's folder. On somebody else's branch, look at `.gitmodules` first: the command also fetches submodules the branch adds, from the addresses it names.
+Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself:
+
+1. On somebody else's branch, look at `.gitmodules` first. The next command also fetches submodules the branch adds, from the addresses it names: do not run it if you do not know them.
+2. Run `git submodule update --init --recursive` in the worktree's folder.
 
 ## Git says a worktree is "not a valid repository"
 
-Up to version 0.3.3, deleting one worktree in Oyakata also made git forget worktrees whose folder was not there at that moment: on a drive or a network folder that was not connected, or in a repository that had been moved. Git then says `gitfile does not point to a valid repository` in them, and `git worktree repair` does not help. The files, those not committed too, and the branch are still there. To have git know the folder again, with the files left as they are:
+Up to version 0.3.3, deleting one worktree in Oyakata also made git forget worktrees whose folder was not there at that moment: on a drive or a network folder that was not connected, or in a repository that had been moved. Git then says `gitfile does not point to a valid repository` in them, and `git worktree repair` does not help. The files, those not committed too, and the branch are still there. To have git know the folder again, with the files left as they are, you make a folder for a moment and delete it again. It is called `oyakata-repair-tmp` here: if there is one of that name beside the repository, use another name.
 
-1. In the repository, run `git worktree add --no-checkout ../back <branch>`, with the branch the worktree was on.
-2. Replace the file `.git` in the worktree's folder with the file `.git` in `../back` (on Windows, both are hidden files). Delete the folder `back`.
+1. In the repository, run `git worktree add --no-checkout ../oyakata-repair-tmp <branch>`, with the branch the worktree was on. If it fails, stop here.
+2. Replace the file `.git` in the worktree's folder with the file `.git` in `../oyakata-repair-tmp` (on Windows, both are hidden files). Then delete the folder `oyakata-repair-tmp` you made in step 1, and nothing else.
 3. In the repository, run `git worktree repair <path of the worktree>`.
 4. In the worktree, run `git reset`. `git status` then shows what you had changed.
 
@@ -174,7 +177,7 @@ Whether or not they arrive, a session that needs you turns bold, shows in **Your
 
 1. Open **Settings → General → Updates** and select **Check for updates**. The line beside the version says what happened.
 2. **Could not reach the update server.** means the computer could not connect to GitHub: check the network, then try again.
-3. If it keeps failing, download the latest installer from [Releases](https://github.com/harady/oyakata/releases/latest) and run it over the installed app. Your sessions and settings are kept.
+3. If it keeps failing, download the latest installer from [Releases](https://github.com/harady/oyakata/releases/latest) and run it over the installed app. Your sessions and settings are kept, but what is running stops: let your agents finish first.
 
 ## On a Mac, Restart opens the version from before, or nothing
 
