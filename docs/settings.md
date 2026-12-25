@@ -116,6 +116,8 @@ scripts:
 
 The command is used only when no command is set here for the project. Because it comes from the repository, not from you, the first time it would run, and whenever its text changes, the session shows the command and waits: **Run it** allows exactly that text (kept in the app's data folder), **Don't run it** starts the agent without it. The agent waits for an allowed command to finish. It receives the same variables as above.
 
+Claude Code's `WorktreeCreate` and `WorktreeRemove` hooks do not run for the worktrees Oyakata makes: put what they do in `scripts: setup:` and `scripts: archive:` instead.
+
 ### Archive command
 
 For each project that has a session, a command that runs in a worktree the app made before that worktree is deleted: when its session is removed, and when archived worktrees are cleaned up. Use it to stop a database or a container started for the worktree, or to keep a copy of something in it. It receives the same variables as the setup command. It does not run when a session is only archived (its files stay), nor in a worktree that was there before its session.
