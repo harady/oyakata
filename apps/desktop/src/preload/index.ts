@@ -350,6 +350,11 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },
+  onKeysNotSent: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string) => listener(id)
+    ipcRenderer.on('pty:keys-not-sent', handler)
+    return () => ipcRenderer.removeListener('pty:keys-not-sent', handler)
+  },
   onTerminalSize: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, size: TerminalSize) => listener(id, size)
     ipcRenderer.on('pty:size', handler)

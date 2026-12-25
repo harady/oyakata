@@ -5,6 +5,7 @@ import { streamEnded, streamStarted, streamStillAsks } from './main/claudeStream
 import type { Terminal } from './main/sessionHost.ts'
 
 function chat(id: string) {
+  const told: Record<string, unknown>[] = []
   const wrote: { type: string; response: { request_id: string; response: Record<string, unknown> } }[] = []
   const status: string[] = []
   const terminal = {
@@ -14,10 +15,12 @@ function chat(id: string) {
     approvalAnswered: () => void status.push('answered'),
   } as unknown as Terminal
   onApprovals({ request: () => {}, cleared: () => {} })
-  const feed = streamStarted(id, terminal, () => {}, () => {})
+  const feed = streamStarted(id, terminal, (channel: string, _session: unknown, event: unknown) => void (channel === 'stream:event' && told.push(event as Record<string, unknown>)), () => {})
   const say = (o: object) => feed(JSON.stringify(o) + '\n')
   return {
     say,
+    unanswered: () => told.filter((e) => e.kind === 'ask-unanswered').map(({ what, server }) => [what, server]),
+    errors: () => (wrote as unknown as { response?: { subtype?: string; request_id: string } }[]).filter((o) => o.response?.subtype === 'error').map((o) => o.response!.request_id),
     status,
     ask: (requestId: string, more: object = {}) => say({ type: 'control_request', request_id: requestId, request: { subtype: 'elicitation', mcp_server_name: 'deploy', message: 'Go on?', mode: 'form', ...more } }),
     answers: () => wrote.filter((o) => o.type === 'control_response').map((o) => [o.response.request_id, o.response.response]),
@@ -44,6 +47,20 @@ test('what cannot be shown is set aside at once, so its tool does not wait for e
   const c = chat('mcp-unknown')
   c.ask('q', { requested_schema: { type: 'object', properties: { a: { type: 'object' } } } })
   assert.deepEqual([c.open(), c.answers(), c.status], [[], [['q', { action: 'cancel' }]], []])
+  assert.deepEqual(c.unanswered(), [['elicitation', 'deploy']])
+  c.end()
+})
+
+test('a request of a kind the app does not know is let go of, and the chat says so', () => {
+  const c = chat('mcp-new-kind')
+  const request = (request_id: string, subtype: string) => c.say({ type: 'control_request', request_id, request: { subtype } })
+  request('a', 'ask_in_a_new_way')
+  // Work for the app itself is no question to the person.
+  request('b', 'hook_callback')
+  assert.deepEqual([c.errors(), c.unanswered()], [['a', 'b'], [['ask_in_a_new_way', undefined]]])
+  // Claude Code ends a dialog by itself, and asks that nobody answers one they did not offer to show.
+  request('c', 'request_user_dialog')
+  assert.deepEqual([c.errors(), c.unanswered().length], [['a', 'b'], 2])
   c.end()
 })
 
