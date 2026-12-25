@@ -105,8 +105,8 @@ function rsDefinitions(word: string): RegExp[] {
 /** C#'s keywords that may stand where a name does (x switch { … }): never a name that is defined. */
 const CS_KEYWORDS = new Set('switch when with and or not is as in out ref return new await throw yield case default var'.split(' '))
 
-/** The modifiers, a type and the words that start a statement, for C#'s shapes. */
-const CS_MODIFIERS = '(?:(?:public|private|protected|internal|static|readonly|const|volatile|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|required|file|event|fixed)\\s+)*'
+/** The modifiers (after attributes on the same line: [Fact] public), a type and the words that start a statement, for C#'s shapes. */
+const CS_MODIFIERS = '(?:\\[[^\\]]*\\]\\s*)*(?:(?:public|private|protected|internal|static|readonly|const|volatile|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|required|file|event|fixed)\\s+)*'
 /** A type, as a result or a field's: int, List<T>, string[], int?, (int, string), List<(string Name, int N)>, Outer.Inner. */
 const CS_TYPE = '(?:\\([^)]*\\)|[\\w.]+(?:<(?:[^;=()]|\\([^()]*\\))*>)?)(?:\\[[,\\s]*\\])*\\??'
 /** Words that start a statement, not a type: return x; await F(…); new F(…). */

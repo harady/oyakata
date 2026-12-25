@@ -358,4 +358,30 @@ test('the lines that define a name in C#', () => {
   ]
   const atMore = (word: string) => more.flatMap((line, i) => definesSymbolAt(more, i, word, 'cs') ? [i + 1] : [])
   for (const [word, lines] of [['map', [4]], ['Pair', [5]], ['plain', [6]], ['rows', [7]], ['local', []], ['T', []]] as const) assert.deepEqual(atMore(word), lines, word)
+  // Attributes, constraints on a record and a method, auto-properties, an event and a property in a block.
+  const shapes = [
+    '[Serializable]',
+    'public sealed record Entry<TKey, TValue>(TKey Key, TValue Value)',
+    '    where TKey : notnull',
+    '    where TValue : class, new()',
+    '{',
+    '    [JsonPropertyName("name")] public string Name { get; init; } = "";',
+    '    [Obsolete("x, y")]',
+    '    public required int Count { get; set; }',
+    '    public IReadOnlyDictionary<string, List<int>> Index { get; private set; } = new Dictionary<string, List<int>>();',
+    '    public event EventHandler<(int A, int B)>? Changed;',
+    '    private static readonly int[,] grid = new int[2, 2]; // cells',
+    '    public T Find<T>(string key) where T : class, IDisposable',
+    '    {',
+    '        int[,] local = new int[1, 1];',
+    '        return default!;',
+    '    }',
+    '    public string Label',
+    '    {',
+    '        get => Name;',
+    '    }',
+    '}',
+  ]
+  const atShapes = (word: string) => shapes.flatMap((line, i) => definesSymbolAt(shapes, i, word, 'cs') ? [i + 1] : [])
+  for (const [word, lines] of [['Entry', [2]], ['Name', [6]], ['Count', [8]], ['Index', [9]], ['Changed', [10]], ['grid', [11]], ['Find', [12]], ['Label', [17]], ['local', []], ['TKey', []], ['IDisposable', []], ['Serializable', []]] as const) assert.deepEqual(atShapes(word), lines, word)
 })
