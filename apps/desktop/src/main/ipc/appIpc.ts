@@ -207,10 +207,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
   registerPageStorage()
-  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
+  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean, paths: unknown) => {
     const entry = appWindows.get(e.sender.id)
     if (!entry) return
     entry.hasFileEdits = dirty === true
+    entry.editedPaths = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : undefined
     if (saving === true) {
       if (!entry.fileSaves) {
         let finish!: () => void

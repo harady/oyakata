@@ -59,6 +59,7 @@ import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
 import { blockKey, useChatWindow } from './chatWindow'
+import { chatOnPage, settleKept, useEndedBefore } from './sentBefore'
 import { keepSentCards, restoredSentCards } from './sentCards'
 import { useCutReplies } from './cutReplies'
 import { connectionEnded, markPassed, nextDue, settleDue } from './sentSettling'
@@ -199,6 +200,27 @@ export function ChatView(props: {
     if (first && sent.some((m) => m.text === first.text)) keepFirstMessage(session.id, null)
   }, [session.id, sent])
   const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
+  // One taken just as the chat is left (its tab closed) is kept as the others are.
+  const onScreen = useRef(false)
+  useEffect(() => {
+    onScreen.current = true
+    const off = chatOnPage(session.id)
+    return () => {
+      onScreen.current = false
+      off()
+    }
+  }, [session.id])
+  const addSent = (m: SentMessage) => {
+    if (onScreen.current) return setSent((list) => [...list, m])
+    const list = [...(sentCards.get(session.id) ?? []), m]
+    sentCards.set(session.id, list)
+    keepSentCards(session.id, list)
+  }
+  // Those kept from before, of an agent that ended meanwhile, wait for nothing any more, whatever it does since.
+  const endedBefore = useEndedBefore(session.id)
+  useEffect(() => {
+    if (endedBefore && loaded && sent.some((m) => m.kept && !m.lost)) setSent((list) => settleKept(list, items))
+  }, [endedBefore, loaded, sent, items])
   // Messages typed while the agent works, kept back by the app (heldMessages.ts) until its turn ends.
   const held = useHeld(session.id)
   const waiting = useMemo(() => unshownMessages(sent, items), [sent, items])
@@ -388,14 +410,14 @@ export function ChatView(props: {
     // Its place taken now, before any key goes to the agent: before what the agent then says of it.
     const order = nextNoted()
     const id = nextSent.current++
-    setSent((list) => [...list, { id, text, files, ...(paths?.length ? { paths } : {}), before, order }])
+    addSent({ id, text, files, ...(paths?.length ? { paths } : {}), before, order })
   }
   const showReleased = (m: HeldMessage) => {
     const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
     const order = nextNoted()
     const id = nextSent.current++
     const paths = m.attachments?.map((a) => a.path)
-    setSent((list) => [...list, { id, text: m.text, files: paths?.length ?? 0, ...(paths?.length ? { paths } : {}), before, order }])
+    addSent({ id, text: m.text, files: paths?.length ?? 0, ...(paths?.length ? { paths } : {}), before, order })
   }
   // One that waited on the phone for its computer went: shown as sent, wherever the person is reading.
   useEffect(() => chatTerminal().waiting?.onWent(session.id, (text) => {

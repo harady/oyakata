@@ -10,6 +10,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { addedFile, insidePath, isHere, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
 import { replaceFile } from './fileInPlace'
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch, withoutHunk } from './indexedHunk'
+import { selectedCommit } from './selectedCommit'
 import { LeadsElsewhere, realInside, realPlace } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { TRUST_FIRST } from './folderTrust'
@@ -70,7 +71,7 @@ const NEW_FILES_MAX = 500
 const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
 
 const toSlash = (p: string) => p.replace(/\\/g, '/')
-const sameFolder = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b))
+export const sameFolder = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b))
 
 /** The folders of the app's own sessions, the only ones looked at (set from the app's state). */
 let sessionFolders: string[] = []
@@ -429,7 +430,7 @@ async function mergeBaseOf(repo: Repo, base: string): Promise<string | null> {
   return found.ok && OBJECT_ID.test(sha) ? sha : null
 }
 
-interface CommittedRange { label: string; before: string | null; after: string }
+interface CommittedRange { label: string; before: string | null; after: string; selectedCommit?: BranchChanges['selectedCommit'] }
 
 /** A named comparison uses an exact local branch, resolved to an object ID before comparing. */
 async function comparisonBase(repo: Repo, branch?: unknown): Promise<CommittedRange | null> {
@@ -457,7 +458,7 @@ async function committedRange(repo: Repo, comparison: unknown): Promise<Committe
   if (!object.ok || !header?.startsWith(`${commit} commit `)) return null
   if ('since' in comparison && comparison.since === true) return { label: commit, before: commit, after: 'HEAD' }
   const firstParent = /^parent ([0-9a-f]{40}|[0-9a-f]{64})$/m.exec(header)?.[1] ?? null
-  return { label: commit, before: firstParent, after: commit }
+  return { label: commit, before: firstParent, after: commit, selectedCommit: selectedCommit(object.out) }
 }
 
 function committedDiff(range: CommittedRange, options: string[], paths: string[] = []): string[] {
@@ -466,11 +467,12 @@ function committedDiff(range: CommittedRange, options: string[], paths: string[]
   return [...diff, ...options, '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...refs, '--', ...paths]
 }
 
-async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base' | 'unread'>> {
+async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base' | 'unread' | 'selectedCommit'>> {
   const range = await committedRange(repo, comparison)
   if (!range) return { committed: [], base: null }
   const out = await gitIn(repo, committedDiff(range, ['--raw', '--numstat', '-z']))
-  return out.ok ? { committed: parseNumstat(out.out), base: range.label } : { committed: [], base: null, unread: true }
+  if (!out.ok) return { committed: [], base: null, unread: true }
+  return { committed: parseNumstat(out.out), base: range.label, ...(range.selectedCommit && { selectedCommit: range.selectedCommit }) }
 }
 
 /**
