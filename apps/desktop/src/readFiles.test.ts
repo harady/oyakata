@@ -295,6 +295,40 @@ test('in a repository git finds the files: new ones too, ignored ones not, whate
   assert.equal((await filesWithText(realpathSync(repo), 'common word')).files.length, 3000)
 })
 
+test('upper and lower case, whole words and regular expressions are told apart, with git and without', async (t) => {
+  const plain = join(root, 'plain')
+  const repo = join(root, 'looked')
+  t.after(() => setSessionFolders([root]))
+  setSessionFolders([root, plain, repo])
+  for (const folder of [plain, repo]) {
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'a.ts'), 'const total = 1;\r\nconst Total = 2;\r\nsubtotal(3) // x\r\n')
+    writeFileSync(join(folder, 'b.ts'), `${'a'.repeat(40)}!\n`)
+  }
+  execFileSync('git', ['-C', repo, 'init', '-q'], { stdio: 'pipe' })
+  for (const folder of [plain, repo]) {
+    const at = async (words: string, look = {}) => (await findFileContents(folder, words, look)).matches.map((m) => `${m.line}:${m.column}:${m.text}`)
+    assert.deepEqual(await at('total'), ['1:7:total', '2:7:Total', '3:4:total'])
+    assert.deepEqual(await at('total', { matchCase: true }), ['1:7:total', '3:4:total'])
+    assert.deepEqual(await at('total', { wholeWord: true }), ['1:7:total', '2:7:Total'])
+    assert.deepEqual(await at('total', { wholeWord: true, matchCase: true }), ['1:7:total'])
+    assert.deepEqual(await at('\\d;$', { regex: true }), ['1:15:1;', '2:15:2;'])
+    assert.deepEqual(await at('t|total\\(', { regex: true, wholeWord: true }), [])
+    assert.deepEqual(await at('Total(?= =)', { regex: true, matchCase: true }), ['2:7:Total'])
+    assert.deepEqual(await at('z*', { regex: true }), [])
+    assert.deepEqual(await findFileContents(folder, 'total(', { regex: true }), { matches: [], partial: false, badPattern: true })
+    assert.deepEqual(await at('total(3)'), ['3:4:total(3)'])
+  }
+  // One that would take for ever is given up, and the app goes on meanwhile.
+  let beats = 0
+  const beat = setInterval(() => beats++, 20)
+  const from = Date.now()
+  const slow = await findFileContents(plain, '(a+)+$', { regex: true })
+  clearInterval(beat)
+  assert.equal(slow.partial, true)
+  assert.ok(Date.now() - from < 8000 && beats > 50, `${Date.now() - from} ms, ${beats} beats`)
+})
+
 test('git is not sent into a folder that leads to another computer', { skip: process.platform !== 'win32' }, async (t) => {
   const repo = join(root, 'far-repo')
   mkdirSync(join(repo, 'a', 'b'), { recursive: true })

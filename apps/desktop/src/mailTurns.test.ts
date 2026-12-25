@@ -2,7 +2,8 @@
 // they were sent, once each, also across a restart; never more in a minute than may go.
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
@@ -10,7 +11,7 @@ import type { AppState, SessionStatus } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-mail-turns-'))
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
 loadAsBuilt({ electron: `export const app = { getVersion: () => '0', getPath: () => ${JSON.stringify(dir)} }`, './telemetry': 'export const countUsage = () => {}' })
 
 type Mail = typeof import('./main/sessionMail.ts')
