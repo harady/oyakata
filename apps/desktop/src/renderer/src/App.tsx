@@ -151,6 +151,7 @@ import {
   vendorCommand,
   findModel,
   agentShown,
+  allVendors,
   type LaunchOptions,
   panesOf,
   removeSession,
@@ -1300,7 +1301,9 @@ export function App() {
     const fallbackCwd = recentFolders(state.sessions)[0]
     // The project's own default agent, when it has one, before the general one.
     const wanted = opts.vendor ?? defaultVendor(state.settings, opts.cwd ?? (paneCwd || fallbackCwd))
-    const vendor = opts.issue && wanted === 'shell' ? 'claude' : wanted
+    const vendor = opts.issue && wanted === 'shell'
+      ? allVendors().find((v) => v.id !== 'shell' && !v.extra && agentShown(state.settings, v.id))?.id ?? 'claude'
+      : wanted
     // For an item or a pull request: its own page, never one open for something else. The page already open for it is shown again as it was left.
     const { item, pullRequest } = opts
     const itsOwn = item ? (id: string) => newSessionItem(id) === item.n : pullRequest ? (id: string) => newSessionPullRequest(id)?.url === pullRequest.url : null

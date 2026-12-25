@@ -204,6 +204,21 @@ try {
   check('Markdown shows formatting and links without loading images or interpreting HTML',
     await dialog.locator('.md strong').innerText() === 'Sign in' && await dialog.locator('a').getAttribute('href') === 'https://example.invalid/info' &&
     await dialog.locator('img').count() === 0 && (await dialog.innerText()).includes('<img src='))
+  // Observe the page's handling without sending the link to the operating system.
+  const link = dialog.locator('a')
+  await link.evaluate((el) => {
+    for (const type of ['click', 'contextmenu']) {
+      document.addEventListener(type, (event) => {
+        el.dataset[type] = event.defaultPrevented ? 'handled' : 'native'
+        event.preventDefault()
+      }, { once: true })
+    }
+  })
+  await link.click({ button: 'right' })
+  await link.click()
+  check('the issue dialog leaves links and right clicks to the browser',
+    await link.getAttribute('target') === '_blank' && await link.getAttribute('data-click') === 'native' &&
+    await link.getAttribute('data-contextmenu') === 'native')
   const start = dialog.getByText('Start session', { exact: true })
   const top = (await start.boundingBox()).y
   const scrolls = await dialog.locator('section').evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0 })

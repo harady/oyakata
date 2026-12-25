@@ -382,7 +382,8 @@ const MARKDOWN: Components = {
 const ISSUE_MARKDOWN: Components = {
   ...MARKDOWN,
   img: ({ alt }) => <>{alt}</>,
-  a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <WebLink href={href}>{children}</WebLink> : <>{children}</>,
+  // A chat's browser and link menu would open behind the modal dialog.
+  a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <>{children}</>,
 }
 
 export const IssueText = memo(function IssueText({ text }: { text: string }) {
