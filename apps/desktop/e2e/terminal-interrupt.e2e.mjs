@@ -72,7 +72,7 @@ const shells = windows ? [
 
 for (const { name, shell, ping, sum } of shells) {
   if (name === 'WSL' && !distribution) {
-    console.log('skipped: WSL (no distribution set up)')
+    console.log('skipped in part: WSL (no distribution set up)')
     continue
   }
   const userData = tempFolder()

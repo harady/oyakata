@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isHere, isOverSsh, isPlaceIn, machineKey, parsePlace, placePlatform, placeText, usableMachineName, wslFolderOf } from './place.ts'
+import { isHere, isOverSsh, isPlaceIn, machineKey, parsePlace, placePlatform, placeText, usableMachineName, wslFolderOf, wslPathOnWindows } from './place.ts'
 import { isFolderIn } from './worktrees.ts'
 import { folderTrustedHere } from './settings.ts'
 import { usableProjectFolder } from './repositoryPreferences.ts'
@@ -15,6 +15,8 @@ test('a folder in WSL is known by its path as Windows writes it', () => {
   assert.equal(at('\\\\wsl.localhost\\Ubuntu'), 'wsl://Ubuntu/')
   assert.equal(at('\\\\wsl.localhost\\Ubuntu\\mnt\\c\\work'), 'wsl://Ubuntu/mnt/c/work')
   for (const other of ['C:\\work', '/home/me', 'wsl://Ubuntu/home', '\\\\host\\share', '\\\\wsl.localhost', '\\\\wsl.localhost.example.com\\Ubuntu\\x', '\\\\wsl.localhost\\-d\\x', '\\\\wsl.localhost\\Ubuntu\\..\\x']) assert.equal(at(other), null, other)
+  for (const path of ['\\\\wsl.localhost\\Ubuntu\\home\\me\\my app', '\\\\wsl.localhost\\Ubuntu-24.04\\srv']) assert.equal(wslPathOnWindows(at(path)!), path)
+  for (const other of ['C:\\work', '/home/me', 'ssh://box/home/me', 'ftp://box/x']) assert.equal(wslPathOnWindows(other), null, other)
 })
 
 test('a plain path is this computer, as it always was', () => {

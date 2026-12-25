@@ -469,6 +469,7 @@ try {
       branches: () => onWindows(`git -C '${work}' branch '--format=%(refname:short)'`).split(/\r?\n/),
     })
   } else if (wsl) {
+    console.log('skipped in part: of a folder on another machine only its worktrees were looked at; the rest needs Linux, macOS or a Windows machine that has an SSH server')
     const { name } = wsl.machine
     const base = wsl.bash('mktemp -d "$HOME/oyakata-folder-XXXXXX"')
     const work = `${base}/my app`
@@ -511,7 +512,7 @@ try {
       branches: () => wsl.bash(`git -C "$1" branch '--format=%(refname:short)'`, work).split('\n'),
     })
   } else {
-    console.log('The rest is checked on Linux, or with a Windows machine that has an SSH server.')
+    console.log('skipped in part: nothing on another machine was looked at, which needs Linux, macOS or a Windows machine that has an SSH server')
   }
 
   // Which distributions of WSL there are is made up here: no machine of the checks has any.

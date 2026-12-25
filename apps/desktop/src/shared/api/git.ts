@@ -2,6 +2,7 @@
 
 import type { BranchChanges, ChangeGroup, PullRequest } from '@oyakata/core'
 import type { ChangePatch, UpdateBranchResult } from '../api'
+import type { Unkept } from '../filesBefore'
 
 /**
  * What a folder has checked out: a branch, or no branch (a detached HEAD) at a commit, with
@@ -212,12 +213,13 @@ export interface GitApi {
   /** Ask the session's agent (Claude Code) to draft a commit message or a pull request's text from the changes. */
   draftChangesText(folder: string, revision: string, kind: 'commit' | 'pr', sessionId: string, base?: string): Promise<ChangesTextDraftResult>
   /** Discard a file's uncommitted changes. A new file goes to the trash; on another machine it is deleted for good.
-   * `stamp`: that of the file as the person was asked (see changeStamps); 'stale' once it was saved again. */
-  discardChangeFile(folder: string, path: string, untracked: boolean, stamp: string): Promise<OperationResult>
+   * `stamp`: that of the file as the person was asked (see changeStamps); 'stale' once it was saved again.
+   * On this computer what an edited file holds is kept first (see filesBefore.ts); 'unkept' when it could not be, `unkeptToo` to go on all the same. */
+  discardChangeFile(folder: string, path: string, untracked: boolean, stamp: string, unkeptToo?: boolean): Promise<OperationResult | Unkept>
   /** Which writing of each file is there now, asked for before the person is asked whether to discard them. */
   changeStamps(folder: string, paths: string[]): Promise<string[]>
   /** The same for the files shown, at once. */
-  discardChangeFiles(folder: string, files: { path: string; untracked?: true; stamp: string }[]): Promise<AtOnceResult | 'failed'>
+  discardChangeFiles(folder: string, files: { path: string; untracked?: true; stamp: string }[], unkeptToo?: boolean): Promise<AtOnceResult | Unkept | 'failed'>
   /** Stage the files shown, or take them out of what is staged, at once. */
   stageChangeFiles(folder: string, stage: boolean, files: { path: string; oldPath?: string }[]): Promise<AtOnceResult | 'failed'>
   gitOperation(folder: string): Promise<GitOperation | null>
@@ -227,7 +229,7 @@ export interface GitApi {
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
   stageDiffHunk(folder: string, scope: 'staged' | 'unstaged', path: string, revision: string, hunk: number): Promise<StageHunkResult>
   /** Take one unstaged hunk of the displayed revision out of the file; what is staged stays. */
-  discardDiffHunk(folder: string, path: string, revision: string, hunk: number): Promise<StageHunkResult>
+  discardDiffHunk(folder: string, path: string, revision: string, hunk: number, unkeptToo?: boolean): Promise<StageHunkResult | Unkept>
   /** The pages before and after a changed HTML file, or 'unchanged' when they are still `known`. */
   openChangePreviews(folder: string, group: ChangeGroup, path: string, oldPath: string | undefined, scope: import('@oyakata/core').UncommittedScope | undefined,
     comparison: ChangesComparison | undefined, known: string | undefined): Promise<ChangePreviews | 'unchanged' | null>

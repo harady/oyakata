@@ -95,6 +95,12 @@ export function wslFolderOf(path: string): Place & { machine: Machine } | null {
   return place?.machine ? { machine: place.machine, path: place.path } : null
 }
 
+/** The path Windows gives a folder of WSL named by its place (the way back of wslFolderOf); null for any other place. */
+export function wslPathOnWindows(place: string): string | null {
+  const parsed = parsePlace(place)
+  return parsed?.machine?.kind === 'wsl' ? `\\\\wsl.localhost\\${parsed.machine.name}${parsed.path.replaceAll('/', '\\')}` : null
+}
+
 /**
  * The system a place's machine runs, as Node names it: `here` for this computer. Another machine's
  * is told by its paths: a drive letter, or a network folder's two slashes, is Windows.

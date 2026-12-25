@@ -126,7 +126,7 @@ export interface FilesApi {
   /** One image outside the sessions' folders, once the person asked to see it. */
   readOutsideImage(path: string): Promise<ImageFile>
   /** One text file outside the sessions' folders, to read only, once the person asked to see it (see OutsideText). */
-  readOutsideText(path: string, cwd?: string, known?: string): Promise<OutsideText>
+  readOutsideText(path: string, cwd?: string, known?: string, seen?: string): Promise<OutsideText>
   /** What the two sides are of a file Git still calls unmerged; null for any other file. */
   fileConflict(path: string): Promise<FileConflict | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
@@ -156,6 +156,10 @@ export interface FilesApi {
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean, anew?: boolean): Promise<SavedFile>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
+  /** The app the system opens this link with ('' for none), or null when it is not one the app offers to open (see shared/appLinks.ts). */
+  appOfLink(url: string): Promise<string | null>
+  /** Opens it, once the person said so; false when it could not be. */
+  openAppLink(url: string): Promise<boolean>
   /** Whether a full path is a folder of this computer. */
   isFolder(path: string): Promise<boolean>
   findFileContents(folder: string, query: string, look?: WordsLook): Promise<FileContentSearch>
