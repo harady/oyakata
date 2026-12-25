@@ -39,7 +39,7 @@ function ActivityRows(props: { title: string; empty: string; rows: readonly Pull
   </section>
 }
 
-function InlineReviewComments({ root, number, url }: { root: string; number: number; url: string }) {
+function InlineReviewComments({ root, number, url, sentReviews }: { root: string; number: number; url: string; sentReviews: number }) {
   const [load, setLoad] = useState(0)
   const [result, setResult] = useState<Awaited<ReturnType<typeof readThreads>>>()
   const [action, setAction] = useState<{ id: number; kind: 'reply' | 'reaction'; above: number }>()
@@ -56,7 +56,7 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
       () => { if (live) setResult({ ok: false, error: 'The GitHub request failed.' }) },
     )
     return () => { live = false }
-  }, [load, root, number])
+  }, [load, root, number, sentReviews])
   useEffect(() => {
     if (!action) return
     let live = true
@@ -177,10 +177,11 @@ const REACTION_LABEL: Record<ReviewCommentReaction, string> = {
   heart: '❤️ Heart', hooray: '🎉 Hooray', rocket: '🚀 Rocket', eyes: '👀 Eyes',
 }
 
-/** The reviews and comments of a pull request, and its comments on lines: its Conversation tab. */
-export function PullRequestConversation({ root, pr, onTitle, onState, editing }: {
-  root: string; pr: PullRequest; onTitle: (title: string) => void; onState: (state: EditState) => void; editing: boolean
-}) {
+type ActivityProps = {
+  root: string; pr: PullRequest; onTitle: (title: string) => void; onState: (state: EditState) => void; reviewSending: boolean
+}
+
+function Activity({ root, pr, onTitle, onState, reviewSending }: ActivityProps) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestActivity>>>()
   useEffect(() => {
     let live = true
@@ -190,12 +191,20 @@ export function PullRequestConversation({ root, pr, onTitle, onState, editing }:
     )
     return () => { live = false }
   }, [root, pr.number])
+  if (!result?.ok) return <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>
   return <>
-    {result?.ok ? <>
-      <PullRequestDescription root={root} number={pr.number} initial={result.edit} description={result.activity.description} onTitle={onTitle} onState={onState} />
-      <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
-      <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
-    </> : <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>}
-    <div inert={editing}><InlineReviewComments key={pr.url} root={root} number={pr.number} url={pr.url} /></div>
+    <PullRequestDescription root={root} number={pr.number} initial={result.edit} description={result.activity.description}
+      onTitle={onTitle} onState={onState} reviewSending={reviewSending} />
+    <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
+    <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
+  </>
+}
+
+/** After a review, reload the activity and refresh the threads in place to keep a reply being written. */
+export function PullRequestConversation({ editing, sentReviews, ...activity }: ActivityProps & { editing: boolean; sentReviews: number }) {
+  const { root, pr } = activity
+  return <>
+    <Activity key={sentReviews} {...activity} />
+    <div inert={editing}><InlineReviewComments root={root} number={pr.number} url={pr.url} sentReviews={sentReviews} /></div>
   </>
 }
