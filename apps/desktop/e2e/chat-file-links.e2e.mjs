@@ -1,6 +1,6 @@
 // A chat link opens the requested editor location only in the tab that received it.
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,6 +62,7 @@ const messages = [
   { role: 'user', text: 'Show a section' },
   { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' + (onWindows ? `\n\nIt is at ${dotted} or [Draft link](${dotted})\n\n${programs.map((path) => `[Run ${basename(path)}](${path})`).join(' and ')}` : '') },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs Windows writes it: ![Written clip](${join(cwd, '.notes', '_clip.webm')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
+  { role: 'assistant', text: 'In other apps: [The note](obsidian://open?vault=Notes&file=Plan) and [No app](check-none://open) and [Privacy page](ms-settings://privacy)' },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
@@ -352,7 +353,50 @@ try {
   assert.equal(readFileSync(join(userData, 'plan.md'), 'utf8'), contents)
   await captureWindow(app, join(shots, 'outside-text.png'))
   console.log('PASS a link to a text file outside the folder opens it at its line, to read only')
+  // Written to by an agent while it shows, it follows, and stays where it was being read.
+  const shows = (words) => page.waitForFunction((w) => [...document.querySelectorAll('.pane .file-editor .view-line')].some((row) => row.textContent.replace(/\u00a0/g, ' ').includes(w)), words, { timeout: 15_000 })
+  const written = contents.replace('Line 41: other content', 'Line 41: written since')
+  writeFileSync(join(userData, 'plan.md'), written)
+  await shows('Line 41: written since')
+  assert.ok(await page.evaluate(position, { prefix: 'Here', column: 4 }), 'the caret stays where it was')
+  // Saved by putting another file in its place, as many programs do.
+  writeFileSync(join(userData, 'plan.new'), written.replace('Line 39: other content', 'Line 39: put in its place'))
+  renameSync(join(userData, 'plan.new'), join(userData, 'plan.md'))
+  await shows('Line 39: put in its place')
+  console.log('PASS a text file outside the folder follows what is written to it, at the place it is read')
   await page.locator('.pane .tab.file-tab', { hasText: 'plan.md' }).locator('.tab-x').click()
+
+  // A link of another app opens nothing by itself: the question names the app and the address first.
+  const note = 'obsidian://open?vault=Notes&file=Plan'
+  const opened = () => app.evaluate(() => globalThis.oyakataTestOpened)
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined; globalThis.oyakataTestLinkApps = { obsidian: 'Obsidian' } })
+  const noteLink = page.locator('.md a', { hasText: 'The note' })
+  const question = page.locator('dialog', { hasText: 'Open this link in Obsidian?' })
+  await noteLink.click({ timeout: 15_000 })
+  await question.getByText(note, { exact: true }).waitFor({ timeout: 5_000 })
+  await captureWindow(app, join(shots, 'app-link.png'))
+  assert.equal(await question.getByRole('button', { name: 'Cancel' }).evaluate((el) => el === document.activeElement), true, 'Enter alone opens nothing')
+  await page.keyboard.press('Escape')
+  await question.waitFor({ state: 'detached', timeout: 5_000 })
+  assert.equal(await opened(), undefined, 'nothing opens before the answer')
+  await noteLink.click()
+  await question.getByRole('button', { name: 'Copy link' }).click()
+  await question.waitFor({ state: 'detached', timeout: 5_000 })
+  assert.deepEqual([await app.evaluate(() => globalThis.oyakataTestClipboard), await opened()], [note, undefined])
+  await noteLink.click()
+  await question.getByRole('button', { name: 'Open', exact: true }).click()
+  await question.waitFor({ state: 'detached', timeout: 5_000 })
+  assert.equal(await opened(), note)
+  await page.locator('.md a', { hasText: 'No app' }).click()
+  const none = page.locator('dialog', { hasText: 'No app on this computer opens this link' })
+  await none.getByText('check-none://open', { exact: true }).waitFor({ timeout: 5_000 })
+  assert.equal(await none.getByRole('button', { name: 'Open', exact: true }).count(), 0)
+  await captureWindow(app, join(shots, 'app-link-none.png'))
+  await none.getByRole('button', { name: 'Close' }).click()
+  assert.equal(await page.locator('.md a', { hasText: 'Privacy page' }).count(), 0, 'an address the app never opens is not drawn as a link')
+  assert.equal(await page.evaluate(() => window.oyakata.openAppLink('ms-settings://privacy')), false)
+  assert.equal(await opened(), note)
+  console.log('PASS a link of another app names the app and the address first, and opens only once agreed to')
 
   await link.click({ timeout: 15_000 })
   await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })

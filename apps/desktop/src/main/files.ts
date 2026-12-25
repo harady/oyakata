@@ -358,7 +358,7 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:read', (_e, path: unknown) => (isFar(path) ? farText(path) : readTextFile(path)))
   ipcMain.handle('files:read-image', (_e, path: unknown, known: unknown) => (isFar(path) ? farImageFile(path) : readImageFile(path, known)))
   ipcMain.handle('files:read-outside-image', (_e, path: unknown) => readOutsideImage(path))
-  ipcMain.handle('files:read-outside-text', (_e, path: unknown, cwd: unknown, known: unknown) => readOutsideText(path, cwd, known))
+  ipcMain.handle('files:read-outside-text', (_e, path: unknown, cwd: unknown, known: unknown, seen: unknown) => readOutsideText(path, cwd, known, seen))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
   ipcMain.handle('files:conflict', (_e, path) => fileConflict(path))

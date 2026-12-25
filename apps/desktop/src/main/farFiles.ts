@@ -5,7 +5,7 @@
 
 import type { WebContents } from 'electron'
 import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type ImageFile, type Machine, type SavedFile, type TextFile } from '@oyakata/core'
-import type { CreateFolderEntryReply, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
+import type { CreateFolderEntryReply, FileContentSearch, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
 import type { FilePiece, FilePieceProblem } from '../shared/farFolderJobs'
 import type { fileCalls } from './farCalls/files'
 import { machineName } from './farConversations'
@@ -96,6 +96,16 @@ export async function farSearch(folder: unknown, sub: unknown, query: unknown): 
   const machine = found && parsePlace(folder as string)!.machine
   return found && { ...found, matches: found.matches.map((m) => ({ ...m, path: placeText(machine, m.path) })) }
 }
+
+/** What was found there; thrown when it could not be looked for, as when that machine is not reached. */
+async function foundThere<T>(folder: string, call: 'files:all' | 'files:find-contents', ...given: unknown[]): Promise<T> {
+  const found = await ask(folder, call, (path) => [path, ...given])
+  if (found === APART || found === null) throw new Error('The folder could not be read on that machine.')
+  return found as T
+}
+/** Every file of a folder there, relative to it (see folderFiles). */
+export const farAll = (folder: string): Promise<string[]> => foundThere(folder, 'files:all')
+export const farFindContents = (window: number, folder: string, query: unknown, look: unknown): Promise<FileContentSearch> => foundThere(folder, 'files:find-contents', query, look, window)
 
 /** A piece of a file there, for its download. */
 export async function farPiece(place: string, at: number, word: string | null): Promise<FilePiece | { error: FilePieceProblem | 'apart' }> {

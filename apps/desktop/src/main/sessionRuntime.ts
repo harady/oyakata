@@ -41,6 +41,7 @@ import { mailSessionStopped, mailStatusChanged, mailTakenUp } from './sessionMai
 import { noteSideloadRefused, saysSideloadRefused, SIDELOAD_WORDS_MAX, sideloadRefused } from './claudeSideload.ts'
 import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
+import { forgetQuiet, noteChatOutput, noteMoved, noteTerminalMoved } from './quietSessions'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
 import { noteTerminalOutput } from './terminalHistory'
@@ -463,7 +464,10 @@ export function createSessionRuntime() {
       let replayCodexAsks = req.adopt && req.vendor === 'codex'
       p.onData((data, again, size) => {
         if (streamed) {
-          if (!again) streamed(data)
+          if (!again) {
+            noteChatOutput(req.sessionId, data)
+            streamed(data)
+          }
           // When taking over a live Claude process, recover its task rows from the host's recent
           // output without replaying approvals or old replies into the chat. What it still asks
           // comes in its answer to the hello it is sent again (see claudeStreamSessions.ts).
@@ -489,6 +493,7 @@ export function createSessionRuntime() {
             markTails.delete(req.sessionId)
           } else markTails.set(req.sessionId, read.tail)
         }
+        if (!again) noteTerminalMoved(req.sessionId)
         noteTerminalOutput(req.sessionId, data, again)
         terminalOutput(req.sessionId, data, again, size)
       })
@@ -501,6 +506,7 @@ export function createSessionRuntime() {
         const end = endWithLimit(req.sessionId, status.end)
         if (end !== status.end) status = { ...status, end }
         statuses.set(req.sessionId, status)
+        if (before !== status.status) noteMoved(req.sessionId)
         // The host reports idle before forwarding the stream result. Its flag covers both
         // failure and interruption: wait for the result to distinguish them.
         const awaitResult = !!(req.stream && req.vendor === 'claude' && status.turnFailed)
@@ -533,6 +539,7 @@ export function createSessionRuntime() {
           console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}) ended after ${Math.round((Date.now() - startedAt) / 1000)} s, code ${exitCode}${error ? `: ${error}` : ''}`)
         }
         ptys.delete(req.sessionId)
+        forgetQuiet(req.sessionId)
         releaseSecrets(req.sessionId)
         releaseBrowser(req.sessionId)
         // A Codex chat's move opens it again itself (see workLocation.ts).

@@ -32,7 +32,7 @@ export const filesApi: FilesApi = {
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   readImageFile: (path, known) => ipcRenderer.invoke('files:read-image', path, known),
   readOutsideImage: (path) => ipcRenderer.invoke('files:read-outside-image', path),
-  readOutsideText: (path, cwd, known) => ipcRenderer.invoke('files:read-outside-text', path, cwd, known),
+  readOutsideText: (path, cwd, known, seen) => ipcRenderer.invoke('files:read-outside-text', path, cwd, known, seen),
   fileConflict: (path) => ipcRenderer.invoke('files:conflict', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
   fileEditorBlame: (path) => ipcRenderer.invoke('files:editor-blame', path),
@@ -60,6 +60,8 @@ export const filesApi: FilesApi = {
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
+  appOfLink: (url) => ipcRenderer.invoke('app-link:app', url),
+  openAppLink: (url) => ipcRenderer.invoke('app-link:open', url),
   isFolder: (path) => ipcRenderer.invoke('file:is-folder', path),
   findFileContents: (folder, query, look) => ipcRenderer.invoke('files:find-contents', folder, query, look),
 }
