@@ -8,7 +8,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 const docs = read('../../../docs/settings.md')
 const page = read('./renderer/src/settings.tsx')
 // The parts of the page that live in files of their own.
-const screen = page + ['keepAwake.tsx', 'mobileSettings.tsx', 'agents.tsx'].map((file) => read(`./renderer/src/${file}`)).join('')
+const screen = page + ['keepAwake.tsx', 'mobileSettings.tsx', 'agents.tsx', 'settingsAgents.tsx'].map((file) => read(`./renderer/src/${file}`)).join('')
 
 /** The names a part of the document gives: its headings and what it sets in bold. */
 const namesIn = (text: string) =>
@@ -33,7 +33,7 @@ test('each group of the settings page is a section of the document', () => {
 test('each setting the search lists is in the document, in its group', () => {
   // The document names these by what the row says, not by the name the search shows.
   const saidAs: Record<string, string> = { Permissions: 'Allow agents to run without asking' }
-  const list = between(page, 'const SETTING_NAMES', 'const settingTarget')
+  const list = between(page, 'const SETTING_NAMES', 'const searchText')
   const parts = list.split(/^  (?='?[a-z-]+'?: \{)/m).slice(1)
   const missing: string[] = []
   let seen = 0

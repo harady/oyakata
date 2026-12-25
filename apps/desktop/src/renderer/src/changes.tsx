@@ -12,6 +12,7 @@ import { useMissingGitHint } from './gitHead'
 import { dateLocale, t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
+import { someNames } from './someNames'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { changesRestMs, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
@@ -741,12 +742,6 @@ type IndexAction = {
   discard?: (file: BranchFile, hunk?: SelectedHunk) => Promise<boolean>
   runAll: (files: readonly BranchFile[]) => Promise<void>
   discardAll?: (files: readonly BranchFile[]) => Promise<void>
-}
-
-/** Names of files, the first of them when there are many. */
-function someNames(paths: readonly string[], most: number, between: string): string {
-  const files = paths.slice(0, most).map((path) => JSON.stringify(path)).join(between)
-  return paths.length > most ? t('{files} and {count} more', { files, count: paths.length - most }) : files
 }
 
 /** `onDone`: told the revision of the diff once one of its hunks was staged, unstaged or discarded. */
