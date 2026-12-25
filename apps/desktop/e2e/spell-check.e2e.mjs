@@ -92,7 +92,7 @@ try {
   // Linux: the dictionary comes within a minute where it is wanted.
   await rest(linux ? 60_000 : 2000)
   check('and nothing is underlined', (await red(app)) === 0, String(await red(app)))
-  if (linux) check('no dictionary is fetched', !existsSync(join(off, 'Dictionaries')) || !readdirSync(join(off, 'Dictionaries')).length)
+  if (linux) check('no dictionary is fetched', !existsSync(join(off, 'Dictionaries')) || !readdirSync(join(off, 'Dictionaries')).length, String(existsSync(join(off, 'Dictionaries')) && readdirSync(join(off, 'Dictionaries'))))
   await closeApp(app)
 
   const on = tempFolder()
