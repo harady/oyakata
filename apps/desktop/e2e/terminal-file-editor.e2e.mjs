@@ -33,7 +33,7 @@ writeFileSync(outside, lines)
 // A program, which is never run: shown in its folder.
 const program = join(project, process.platform === 'win32' ? 'tool.exe' : 'tool.sh')
 writeFileSync(program, Buffer.from([77, 90, 0, 1, 2, 255]), { mode: 0o755 })
-const said = ['src/broken.ts:40:7 - error TS2322', 'src/steps.py:12', 'page.html:30:1', `${outside}:55`, basename(program)]
+const said = ['src/broken.ts:40:7 - error TS2322', 'src/steps.py:12', './page.html:30:1', `${outside}:55`, `./${basename(program)}`]
 const standIn = join(userData, 'shell.mjs')
 writeFileSync(standIn, `process.stdout.write(${JSON.stringify(said.join('\r\n') + '\r\n')})\nprocess.stdin.resume()\n`)
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
