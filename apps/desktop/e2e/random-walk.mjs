@@ -464,7 +464,7 @@ async function walk({ steps: given, seed, until, recovery = false }) {
       if (!r.ok) return 'could not: send ' + i + ': ' + r.message
       if (i === 4 && !r.message.includes('no need to send it again')) problems.push('the fourth letter was not held')
     }
-    if (received().some((m) => m.text.includes(letter(4)))) problems.push('the fourth letter arrived early')
+    if (received(world.input).some((m) => m.text.includes(letter(4)))) problems.push('the fourth letter arrived early')
     await advancePageTime(page, 61_000)
     await advanceMainTime(app, 61_000)
     const fifth = await ask(5)
@@ -545,16 +545,18 @@ async function walk({ steps: given, seed, until, recovery = false }) {
       }
       case 'jump': {
         const session = world.sessions[step.at % SESSIONS]
-        await page.keyboard.press(command('Control+J'))
         const palette = page.locator('.jump-palette')
         const input = palette.locator('input')
+        await page.keyboard.press(command('Control+J'))
+        // The previous jump can still be focusing a chat. Send Enter to the
+        // search field itself, and leave no overlay in front of the next step.
         try {
           await input.fill(session.title, { timeout: 1500 })
-          await palette.getByRole('option').filter({ hasText: session.title }).first().waitFor({ timeout: 1500 })
+          await palette.getByRole('option', { selected: true }).getByText(session.title, { exact: true }).waitFor({ timeout: 1500 })
           await input.press('Enter', { timeout: 1500 })
           await palette.waitFor({ state: 'hidden', timeout: 1500 })
         } finally {
-          if (await palette.isVisible()) await page.keyboard.press('Escape')
+          if (await palette.isVisible()) await input.press('Escape', { timeout: 1500 })
         }
         return `jump to ${session.title}`
       }
@@ -650,8 +652,9 @@ async function walk({ steps: given, seed, until, recovery = false }) {
   /** What should always hold. Messages are given time to arrive: a turn under way takes a moment. */
   const look = async (settle) => {
     const got = received()
-    checkBatches(got)
     const onWire = received(world.input)
+    checkBatches(onWire)
+    checkBatches(got)
     const intended = new Map(sent.map((m) => [m.text, m.session]))
     const arrivals = new Set()
     for (const m of onWire) {
@@ -722,6 +725,9 @@ async function walk({ steps: given, seed, until, recovery = false }) {
         throw Error('the tab did not close')
       await quit()
       await launch()
+      const unread = page.locator(`.project .session.unread[data-session-id="${session.id}"]`).first()
+      if (!(await waitFor(() => unread.isVisible(), 8000)))
+        problems.push('the closed conversation has no unread mark after the restart')
       await look(0)
       if (!warned.has(second)) problems.push('the second message was not marked for recovery')
     }
