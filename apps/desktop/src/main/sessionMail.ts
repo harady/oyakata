@@ -34,6 +34,8 @@ import {
   findWorkbench,
   newId,
   KEPT_MAIL_MAX_AGE_MS,
+  KEPT_MAIL_MAX,
+  readMailChecks,
   keptMailFile,
   MAIL_NOT_NOW,
   appStatusText,
@@ -79,6 +81,7 @@ import {
   type CliReply,
   type ContextUsage,
   type KeptMail,
+  type MailCheck,
   type MailNotNow,
   type Session,
   type SessionListRequest,
@@ -101,6 +104,8 @@ import { botKeepingFor, botTakenReply, botTakes, botWakesStatusChanged, tellBot,
 import { SessionWatches } from './botWatches'
 import { botOfSession, listBots } from './bots'
 import { lastAnswer, newAnswerReader, readSession } from './sessionRead'
+import { say } from './mainContext'
+import { mailPosition, missingMail } from './mailReadBack'
 
 export interface MailParts {
   /** The app's state, as the main process keeps it. */
@@ -232,6 +237,16 @@ const RESTED_LONG_MS = Number(process.env.OYAKATA_IDLE_COMPACT_MS) > 0 ? Number(
 
 let parts: MailParts | null = null
 const held = new Map<string, Held[]>()
+/** Already handed over, never to be typed again. Only unfinished turns need checking at restart. */
+const checking = new Map<string, MailCheck>()
+let ranOn: Set<string> | undefined
+
+function forgetChecks(to: string): void {
+  if (going) return
+  const before = checking.size
+  for (const m of checking.values()) if (m.to === to) checking.delete(m.id)
+  if (checking.size !== before) keep()
+}
 const sendWaits = new SendWaits()
 /** Sessions being typed into now. */
 const typing = new Set<string>()
@@ -880,11 +895,24 @@ async function deliver(sessionId: string): Promise<boolean> {
     return true
   }
   if (midTurn) markInFlight()
+  const position = midTurn && receiver && batch.some((m) => m.from) ? mailPosition(receiver) : undefined
+  const remember = () => {
+    if (!position || going) return
+    for (const { id, from, text, at } of batch) {
+      if (!from || from.id === sessionId || !p.state()?.sessions.some((s) => s.id === from.id && s.vendor !== 'shell')) continue
+      checking.set(id, { id, from, to: sessionId, text, at, ...position })
+    }
+    for (const id of checking.keys()) {
+      if (checking.size <= KEPT_MAIL_MAX) break
+      checking.delete(id)
+    }
+  }
   const noteDelegated = () => {
     if (!going && receiver && !task) p.delegated(sessionId)
   }
   // One that throws counts as refused, as one that fails: the session is never left marked as being typed into.
   const afterAnswer = (what: 'taken' | 'refused' | 'stopped') => {
+    if (what === 'taken') remember()
     if (startCodex && what === 'taken') noteDelegated()
     answeredLater(sessionId, batch, what)
   }
@@ -916,6 +944,7 @@ async function deliver(sessionId: string): Promise<boolean> {
       // Another agent's words, or word of what an agent asked for: the turn they start is for it.
       noteDelegated()
     }
+    remember()
     settle(sessionId, batch, midTurn)
   } else if (result === 'unknown') {
     // Not said to be taken, nor refused: never given again (it may have gone in), its sender told
@@ -1076,6 +1105,7 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus, turn
   const before = lastStatus.get(sessionId)
   lastStatus.set(sessionId, status)
   const boundary = sessionReportOf(before, status)
+  if (boundary === 'finished' || turnFailed || status === 'exited') forgetChecks(sessionId)
   if (status === 'exited') sendWaits.stopped(sessionId)
   else if (turnFailed) sendWaits.boundary(sessionId, 'oyakata: the receiving turn failed or was interrupted')
   else if (boundary === 'finished') sendWaits.boundary(sessionId)
@@ -1237,6 +1267,7 @@ function tell(to: string, text: string): void {
 export function mailSessionStopped(sessionId: string, again = false): void {
   // The app going stops them all (the session host left running, or ended): nothing is lost by it.
   if (going) return
+  forgetChecks(sessionId)
   sendWaits.stopped(sessionId, again)
   started.delete(sessionId)
   lastStatus.delete(sessionId)
@@ -1407,7 +1438,7 @@ async function writeKept(file: string): Promise<void> {
       const to = main ? file : sideFileOf(file)
       const part = `${to}.part`
       try {
-        await writeWhole(part, keptMailFile(keptNow(), Date.now()))
+        await writeWhole(part, keptMailFile(keptNow(), Date.now(), [...checking.values()]))
         // The one written as the app goes is the last (see keepMailForNextStart).
         if (going) return void (await unlink(part).catch(() => {}))
         await renameInTime(part, to, () => !going)
@@ -1450,7 +1481,7 @@ function removeSidesNow(file: string): void {
 /** Writes messages to a file at once (as the app goes): under another name, then put in its place. */
 function writeNow(file: string, messages: readonly KeptMail[]): void {
   const part = `${file}.last`
-  writeWholeSync(part, keptMailFile(messages, Date.now()))
+  writeWholeSync(part, keptMailFile(messages, Date.now(), [...checking.values()]))
   renameSyncInTime(part, file)
 }
 
@@ -1537,7 +1568,7 @@ export function keepMailForNextStart(): void {
   clearTimeout(nextTurn)
   clearTimeout(expiry)
   clearTimeout(readAgain)
-  if (!keptIn || !(changed || writing || keptNow().length)) return
+  if (!keptIn || !(changed || writing || checking.size || keptNow().length)) return
   try {
     if (fileRead) {
       writeNow(keptIn, keptNow())
@@ -1547,7 +1578,7 @@ export function keepMailForNextStart(): void {
     // Going before the file was read back (as the app starts, or while it could not be read): it is
     // left as it is, and the files beside it too; what came since goes to this run's own file
     // beside it, taken in after them at the next start, so each session's stay in order.
-    if (keptNow().length || sideWritten) writeNow(sideFileOf(keptIn), keptNow())
+    if (checking.size || keptNow().length || sideWritten) writeNow(sideFileOf(keptIn), keptNow())
   } catch (err) {
     console.warn('Oyakata could not keep the held messages:', err)
   }
@@ -1560,10 +1591,11 @@ export function keepMailForNextStart(): void {
  * readKeptFiles); one for a session that does not run now (stopped as the app quit) waits for it to
  * start, up to an hour after it was sent.
  */
-export async function restoreHeldMail(): Promise<void> {
+export async function restoreHeldMail(survivors?: string[]): Promise<void> {
   const file = keptIn
   if (!file || restored || going) return
   restored = true
+  if (survivors) ranOn = new Set(survivors)
   let read = await readAllKept(file)
   for (const wait of READ_TRIES_MS) {
     if (!('failed' in read) || going) break
@@ -1606,6 +1638,8 @@ function readLater(file: string): void {
  */
 function takeBack(files: unknown[], sides: string[]): void {
   const sessions = parts?.state()?.sessions ?? []
+  const checks = readMailChecks(files)
+  for (const m of checks) checking.set(m.id, m)
   // Each one once, by its name; too old by how long the app was gone, from when its file was
   // written to when the app started (not to now: the file may have been read only a while later).
   const { kept, tooOld } = readKeptFiles(files, Date.now(), startedAt)
@@ -1634,6 +1668,31 @@ function takeBack(files: unknown[], sides: string[]): void {
   takenSides.push(...sides)
   fileRead = true
   if (changed || files.some((f) => messagesOf(f).length) || sides.length || sideWritten) keep()
+  void checkAfterRestart(checks)
+}
+
+/** Never declare a message lost while its original agent can still read it. */
+async function checkAfterRestart(checks: MailCheck[]): Promise<void> {
+  for (const to of new Set(checks.map((m) => m.to))) {
+    if (going || !ranOn) return
+    if (ranOn.has(to)) continue
+    const target = parts?.state()?.sessions.find((s) => s.id === to)
+    const batch = checks.filter((m) => m.to === to)
+    const missing = target ? await missingMail(target, batch) : []
+    if (going) return
+    for (const m of batch) checking.delete(m.id)
+    if (target) for (const m of missing) {
+      const title = JSON.stringify(target.title)
+      const time = new Date(m.at)
+      awaitStart(m.from.id)
+      tell(m.from.id, say(
+        '[Oyakata: the session ' + title + ' seems to have ended before reading your message sent at ' + clockTime(m.at) + '. It was not sent again automatically.]',
+        '[Oyakata: ' + time.getHours() + '時' + time.getMinutes() + '分に' + title + 'へ送った文は、読まれないまま相手が終わったようです。自動では送り直していません。]',
+      ))
+    }
+    keep()
+    if (missing.length) expireLater()
+  }
 }
 
 /** A session read back as one to deliver to, not running now: what is held for it waits for it to start (an agent in the app, not put away). */

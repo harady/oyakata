@@ -29,11 +29,13 @@ for (const root of [web, api]) {
   git(root, 'commit', '-q', '-m', 'First')
 }
 writeFileSync(join(shop, 'notes.txt'), 'plan\n')
+const plain = join(userData, 'plain')
+mkdirSync(plain)
 writeFileSync(join(api, 'server.js'), 'listen(2)\n')
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [{ id: 's_shell', vendor: 'shell', cwd: shop, title: 'Shell', createdAt: 1 }],
+  sessions: [{ id: 's_shell', vendor: 'shell', cwd: shop, title: 'Shell', createdAt: 1 }, { id: 's_plain', vendor: 'shell', cwd: plain, title: 'Plain shell', createdAt: 0 }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_shell' } }],
   activeWorkbenchId: 'wb_main',
 }))
@@ -100,6 +102,13 @@ try {
   await until(async () => (await chip.isEnabled()) && !(await page.locator('.worktree-elsewhere').count()))
   await chip.click()
   check('in the repository chosen there is one', await until(async () => (await page.getByRole('menuitemradio', { name: /^New worktree/ }).count()) === 1))
+  await page.keyboard.press('Escape')
+
+  await page.locator('.sidebar').getByText('Plain shell', { exact: true }).click()
+  await side.getByRole('tab', { name: 'Changes' }).click()
+  check('a folder in no repository says so, and not that nothing changed there', await until(async () => /not in a Git repository, so it has no changes to show/.test(await side.innerText())) &&
+    !/No changes|no base branch/.test(await side.innerText()), await side.innerText())
+  await captureWindow(app, join(shotsDir, 'repositories-inside-none.png'))
 } finally {
   check('the app closes by itself', await closeApp(app, 'run'))
 }
