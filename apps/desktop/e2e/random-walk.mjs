@@ -279,6 +279,21 @@ async function walk({ steps: given, seed, until }) {
   const sendIn = async (pane, session, n) => {
     const box = pane.locator('.composer textarea')
     const text = `walk message ${n} for ${session.title}`
+    // A box not on screen: what keeps it off, for telling a pane the walk should not pick from one the app hides.
+    if (!(await box.isVisible().catch(() => true))) {
+      const off = await box.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        let at = el
+        while (at && at !== document.body) {
+          const style = getComputedStyle(at)
+          if (at.hidden || style.display === 'none' || style.visibility === 'hidden' || at.getBoundingClientRect().height === 0) break
+          at = at.parentElement
+        }
+        const name = at && at !== document.body ? `${at.tagName.toLowerCase()}.${String(at.className).split(' ').filter(Boolean).slice(0, 3).join('.')}` : 'none'
+        return `${Math.round(r.width)}x${Math.round(r.height)}, hidden by ${name}`
+      }).catch(() => 'not known')
+      throw new Error(`its message box is not on screen: ${off}`)
+    }
     await box.fill(text, { timeout: 5000 })
     await box.press('Enter')
     // Taken by the box: sent, queued or put into the turn. Each is to reach the agent.
