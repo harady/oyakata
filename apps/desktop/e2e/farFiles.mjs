@@ -21,12 +21,20 @@ const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasT
 /** Where the next download goes: no one is there to pick in the system's window. */
 export const downloadTo = (app, path) => app.evaluate((_electron, to) => { process.env.OYAKATA_SAVE_COPY_TO = to }, path)
 
-/** The session's folder there, opened by the programs of this computer that get to it. */
-async function openFolderFromHere(page, check, until, app, place, chat) {
+/** What the app would have opened outside, and the path in Windows of a folder in WSL. */
+const openedBy = (app) => ({
+  opened: () => app.evaluate(() => globalThis.oyakataTestOpened ?? null),
+  forget: () => app.evaluate(() => { globalThis.oyakataTestOpened = undefined }),
+})
+const pathInWindows = (place) => {
   const wsl = /^wsl:\/\/([^/]+)(.*)$/.exec(place)
-  const inWindows = wsl && `\\\\wsl.localhost\\${wsl[1]}${wsl[2].replaceAll('/', '\\')}`
-  const opened = () => app.evaluate(() => globalThis.oyakataTestOpened ?? null)
-  const forget = () => app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  return wsl && `\\\\wsl.localhost\\${wsl[1]}${wsl[2].replaceAll('/', '\\')}`
+}
+
+/** The session's folder there, opened by the programs of this computer that get to it. */
+async function openFolderFromHere(page, check, until, app, place) {
+  const inWindows = pathInWindows(place)
+  const { opened, forget } = openedBy(app)
   const menu = page.locator('.session-menu')
   const open = async () => {
     await forget()
@@ -46,22 +54,24 @@ async function openFolderFromHere(page, check, until, app, place, chat) {
   const machine = place.replace(/^wsl:\/\//, 'wsl%2B').replace(/^ssh:\/\//, 'ssh-remote%2B').split('/')
   const address = `vscode://vscode-remote/${[machine[0], ...machine.slice(1).map(encodeURIComponent)].join('/')}?windowId=_blank`
   check('VS Code opens it by the machine it is on', await until(async () => (await opened())?.path === address, 30_000), `${JSON.stringify(await opened())} for ${address}`)
-
   await forget()
-  // The folder's own menu, at the foot of the pane. A shell has none.
-  if (!chat) return
-  await page.locator('.pane .pane-location .loc-folder').first().click()
-  const foot = page.getByRole('menuitem', { name: /^(Reveal in|Open containing folder)/ })
+}
+
+/** The folder's own menu, at the foot of a chat. */
+async function folderMenuAtFoot(page, check, until, app, place) {
+  const inWindows = pathInWindows(place)
+  const { opened, forget } = openedBy(app)
+  const chip = page.locator('.pane .pane-location .loc-folder').first()
+  const reveal = page.getByRole('menuitem', { name: /^(Reveal in|Open containing folder)/ })
   const copy = page.getByRole('menuitem', { name: 'Copy path', exact: true })
+  await forget()
+  await chip.click()
   await copy.waitFor()
   if (inWindows) {
-    await foot.click()
-    check('the foot of the pane shows it in File Explorer too', await until(async () => (await opened())?.path === inWindows, 30_000), JSON.stringify(await opened()))
-  } else {
-    check('nor is it at the foot of the pane', (await foot.count()) === 0)
-    await page.keyboard.press('Escape')
-  }
-  await page.locator('.pane .pane-location .loc-folder').first().click()
+    await reveal.click()
+    check('the foot of the chat shows the folder in File Explorer', await until(async () => (await opened())?.path === inWindows, 30_000), JSON.stringify(await opened()))
+    await chip.click()
+  } else check('the foot of the chat offers no File Explorer over SSH', (await reveal.count()) === 0)
   await copy.click()
   const own = place.replace(/^[a-z]+:\/\/[^/]+/, '').replace(/^\/(?=[A-Z]:)/, '')
   const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
@@ -85,6 +95,7 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   const text = async () => (await side.innerText().catch(() => '')).slice(0, 800)
 
   if (chat) {
+    await folderMenuAtFoot(page, check, until, app, place)
     check('the link is there in the conversation as it is read again', await until(async () => (await fileLinks(page).count()) > 0, 60_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
     await fileLinks(page).last().click()
     check('the link opens the file in the editor', await until(async () => /two é/.test(await lines()), 30_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(0, 600))
@@ -94,7 +105,7 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   check('the files there are listed', await until(async () => (await row('a.txt').isVisible()) && (await row('new.txt').isVisible()), 30_000), await text())
   check('with what git there says of them', await until(async () => (await row('a.txt').locator('.file-mark').innerText()) === 'M' && (await row('new.txt').locator('.file-mark').innerText()) === 'U', 30_000), await text())
   check('it says whose files they are', /These files are on .+\./.test(await text()), await text())
-  await openFolderFromHere(page, check, until, app, place, chat)
+  await openFolderFromHere(page, check, until, app, place)
 
   await row('a.txt').dblclick()
   check('a file opens in the editor', await until(async () => /two é/.test(await lines()), 30_000), await editor.innerText().catch(() => 'no editor'))
