@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { claudeStandIn } from './featureStandIns.mjs'
@@ -79,7 +79,7 @@ async function run(language) {
     settings: { theme: 'light', commands: { claude: process.platform === 'win32' ? `node "${agent}"` : `node '${agent}'` }, mobile: true },
   }))
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !/^(CLAUDE_CODE_|ANTHROPIC_)/.test(k)))
-  const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...clean, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_MOBILE_PORT: String(port), ...homes } })
+  const launch = (data = userData) => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...clean, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_MOBILE_PORT: String(port), ...homes } })
   let app = await launch()
   try {
     const page = await app.firstWindow({ timeout: 60_000 })
@@ -167,6 +167,8 @@ async function run(language) {
 
     if (language === 'en') {
       // The computer goes off with two at work: the app first, so it hears of nothing, then the host and its agents.
+      // The one behind goes on after the host's restart when its turn comes, a while after the one in front.
+      check('the one behind goes on too', await until(() => has('s_long', 'working'), 120_000), await row('s_long').innerText())
       await sleep(3000)
       const waitedBefore = await waiting()
       const working = JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8')).flatMap((w) => (typeof w === 'string' ? [w] : [w.waits ?? w.background]))
@@ -177,7 +179,10 @@ async function run(language) {
       await gone
       process.kill(host, 'SIGKILL')
       await sleep(2000)
-      app = await launch()
+      // On what was written by then, in another folder: the driver does not take an app killed and started again in one.
+      const left = tempFolder()
+      for (const f of readdirSync(userData, { withFileTypes: true })) if (f.isFile() && f.name.endsWith('.json')) copyFileSync(join(userData, f.name), join(left, f.name))
+      app = await launch(left)
       const back = await app.firstWindow({ timeout: 60_000 })
       await back.locator('.sidebar').waitFor()
       const backRow = (title) => back.locator('.sidebar .session', { hasText: title }).first()

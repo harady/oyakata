@@ -236,7 +236,9 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
   if (after !== 'exited') endedNow.delete(sessionId)
   else if (!stopped && UNDER_WAY.includes(before) && delegated.pendingIds().includes(sessionId) && !hooks.looking(sessionId)) {
     endedNow.add(sessionId)
-    endedTimer ??= setTimeout(tellEndedMidway, ENDED_TOGETHER_MS)
+    // From the last one, so each is waited for that long.
+    clearTimeout(endedTimer)
+    endedTimer = setTimeout(tellEndedMidway, ENDED_TOGETHER_MS)
   }
   let changed = false
   // A host first reports what was already on screen. An idle prompt as the process opens
@@ -460,6 +462,7 @@ export function seen(sessionIds: readonly string[]): void {
   for (const id of sessionIds) {
     unknownRecipient.delete(id)
     replies.delete(id)
+    endedNow.delete(id)
     endedMidway.delete(id)
     yourTurnAt.delete(id)
     if (unread.delete(id)) changed = true
