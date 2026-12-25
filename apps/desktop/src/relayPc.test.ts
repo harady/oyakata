@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { createHash } from 'node:crypto'
+import { channel } from 'node:diagnostics_channel'
+import { createServer as createTcpServer } from 'node:net'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
@@ -487,6 +489,25 @@ test('a relay not reached for a while says what may be in the way, and keeps try
   assert.equal(relayStatus().state, 'connecting')
   assert.equal(relayStatus().error, relayNotReachedWhy(''))
   setRelay(false)
+  start()
+})
+
+test('why a try failed is read from what undici tells of it, for the relay only', async () => {
+  setRelay(false)
+  // Takes the connection and drops it: the WebSocket fails with no reason of its own.
+  const dropping = createTcpServer((s) => s.destroy())
+  await new Promise<void>((r) => dropping.listen(0, '127.0.0.1', () => r()))
+  start(undefined, 0)
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: `http://127.0.0.1:${(dropping.address() as AddressInfo).port}`, invite: 'the-invitation' }))
+  setRelay(true)
+  const told = channel('undici:client:connectError')
+  // Another host's failure is not the relay's.
+  told.publish({ connectParams: { hostname: 'elsewhere.example' }, error: Object.assign(new Error('Proxy response (407) !== 200 when HTTP Tunneling'), { code: 'UND_ERR_ABORTED' }) })
+  told.publish({ connectParams: { hostname: '127.0.0.1' }, error: Object.assign(new Error('self-signed certificate in certificate chain'), { code: 'SELF_SIGNED_CERT_IN_CHAIN' }) })
+  await until(() => !!relayStatus().error, 'a reason')
+  assert.match(relayStatus().error!, /certificate is not trusted/)
+  setRelay(false)
+  dropping.close()
   start()
 })
 

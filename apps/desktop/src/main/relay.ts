@@ -8,6 +8,7 @@
 // and the invitation it takes), and only once turned on in the settings; otherwise nothing is shown
 // and nothing connects.
 
+import { subscribe } from 'node:diagnostics_channel'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type ClientRequest } from 'node:http'
 import { dirname, join } from 'node:path'
@@ -99,6 +100,21 @@ let retries = 0
 let failingSince = 0
 /** What the last try that failed was told, kept only to tell its kind: never shown or written down (it may hold the proxy's address). */
 let lastFailure = ''
+
+// A WebSocket's error event carries nothing of why it failed. undici tells it on this channel: a
+// proxy's 407, a certificate not trusted, a refused connection. Only a failure to reach the relay's
+// own host, while trying, is kept.
+subscribe('undici:client:connectError', (message) => {
+  const { connectParams, error } = message as { connectParams?: { hostname?: string }; error?: unknown }
+  const config = wanted && state === 'connecting' ? relayConfig() : null
+  if (!config || !connectParams?.hostname) return
+  try {
+    if (new URL(config.url).hostname.replace(/^\[|\]$/g, '') !== connectParams.hostname.replace(/^\[|\]$/g, '')) return
+  } catch {
+    return
+  }
+  lastFailure = failureText(error)
+})
 let retry: { timer: ReturnType<typeof setTimeout>; busy: boolean } | null = null
 let nextOnlineTry = 0
 let pingTimer: ReturnType<typeof setInterval> | null = null
@@ -227,6 +243,7 @@ function connect(): void {
   const config = relayConfig()
   if (!wanted || socket || !config) return
   changed('connecting', lastError)
+  lastFailure = ''
   void loadIdentity().then(
     (id) => {
       if (!wanted || socket) return
@@ -256,7 +273,9 @@ function connect(): void {
         onEnvelope(event.data)
       }
       ws.onerror = (event) => {
-        if (socket === ws) lastFailure = failureText((event as unknown as { error?: unknown }).error ?? event)
+        // Most often empty (see the channel above), so only taken when it says something.
+        const said = failureText((event as unknown as { error?: unknown }).error)
+        if (socket === ws && said) lastFailure = said
       }
       ws.onclose = (event) => {
         if (socket !== ws) return
