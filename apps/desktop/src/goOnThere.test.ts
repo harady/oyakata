@@ -26,11 +26,11 @@ loadAsBuilt({
 const file = join(dir, 'working-sessions.json')
 const ids = ['s_same', 's_other', 's_silent', 's_later']
 writeFileSync(file, JSON.stringify(ids))
-const { cutOffNow, hasUnfinishedWork, keepState, waitsToGoOn } = await import('./main/appState.ts')
+const { cutOffNow, hasUnfinishedWork, keepState, waitsToGoOn, workingWriteOnItsWay } = await import('./main/appState.ts')
 const { noteMachineIdentity, noteStartedThere, startMachineIdentities } = await import('./main/machineIdentity.ts')
 const { turnToGoOn } = await import('./main/waitedForMachine.ts')
 
-test('one cut off on another machine is asked there once, waits on till then, and never on another', () => {
+test('one cut off on another machine is asked there once, waits on till then, and never on another', async () => {
   keepState({ version: 2, sessions: ids.map((id) => ({ id, title: id, vendor: 'claude', cwd: `ssh://${id}/work`, createdAt: 1 })), workbenches: [{ id: 'wb', name: 'Main', layout: null }], activeWorkbenchId: 'wb', settings: {} } as unknown as AppState)
   startMachineIdentities(join(dir, 'machines-known.json'), () => {})
   const since = Date.now() - 1000
@@ -40,11 +40,14 @@ test('one cut off on another machine is asked there once, waits on till then, an
     noteMachineIdentity(`ssh:${id}`, 'one')
     noteStartedThere(id, 0, false)
   }
-  const kept = () => (JSON.parse(readFileSync(file, 'utf8')) as (string | { waits: string })[]).map((one) => (typeof one === 'string' ? one : `${one.waits} waits`))
+  const kept = async () => {
+    await workingWriteOnItsWay()
+    return (JSON.parse(readFileSync(file, 'utf8')) as (string | { waits: string })[]).map((one) => (typeof one === 'string' ? one : `${one.waits} waits`))
+  }
 
   // None has said who it is: all wait on, over another start of the app too.
   for (const id of ids) assert.equal(turnToGoOn(id, false, since), false)
-  assert.deepEqual(kept(), ids.map((id) => `${id} waits`))
+  assert.deepEqual(await kept(), ids.map((id) => `${id} waits`))
 
   noteMachineIdentity('ssh:s_other', 'two')
   for (const id of ['s_same', 's_other', 's_later']) said.add(`ssh:${id}`)
@@ -53,7 +56,7 @@ test('one cut off on another machine is asked there once, waits on till then, an
   assert.equal(turnToGoOn('s_other', false, since), 'never')
   assert.equal(turnToGoOn('s_silent', false, since), false)
   assert.equal(turnToGoOn('s_later', false, since), false)
-  assert.deepEqual(kept(), ['s_silent waits', 's_later waits'])
+  assert.deepEqual(await kept(), ['s_silent waits', 's_later waits'])
   assert.deepEqual([cutOffNow(), waitsToGoOn('s_other'), waitsToGoOn('s_later')], [['s_silent', 's_later'].map((sessionId) => ({ sessionId, background: false })), null, 'turn'])
 })
 
