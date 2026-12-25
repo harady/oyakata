@@ -18,6 +18,7 @@ import {
   JsonLineSplitter,
   chatInput,
   claudeContextUsageLine,
+  claudeFilesToRestoreLine,
   claudeMcpReconnectLine,
   claudeMcpStatusLine,
   claudeMcpToggleLine,
@@ -491,6 +492,14 @@ export async function streamContext(sessionId: string): Promise<ClaudeContextBre
   if (!s) return null
   const reply = await askStream(s, 'context', claudeContextUsageLine, 10_000)
   return sessions.get(sessionId) === s ? reply?.breakdown ?? null : null
+}
+
+/** Which files putting them back to before a message would change; null when it does not say. */
+export async function streamFilesToRestore(sessionId: string, messageId: string): Promise<string[] | null> {
+  const s = sessions.get(sessionId)
+  if (!s) return null
+  // It answers at once. One that does not know the question may not answer at all.
+  return (await askStream(s, 'files', (id) => claudeFilesToRestoreLine(id, messageId), 1500))?.filesChanged ?? null
 }
 
 /** Lets it work in one more folder, as `/add-dir` does in a terminal. False when it did not take. */
