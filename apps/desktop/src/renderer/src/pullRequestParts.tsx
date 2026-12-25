@@ -87,8 +87,8 @@ export function PullRequestFiles({ root, reply, pr, notes, sent }: { root: strin
   // A file only another branch changed is not the author's answer to the review; one they put back as it was is.
   const shown = useMemo(() => {
     if (!between?.merged || !between.before || !whole || whole.more) return part
-    const own = new Set([...between.before, ...whole.files.flatMap((f) => [f.path, f.oldPath])])
-    return { ...between, files: between.files.filter((f) => own.has(f.path) || own.has(f.oldPath)) }
+    const own = new Set([...between.before, ...whole.files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))])
+    return { ...between, files: between.files.filter((f) => own.has(f.path) || (f.oldPath !== undefined && own.has(f.oldPath))) }
   }, [part, between, whole])
   // GitHub takes a comment only on a line of the whole diff.
   const lines = useMemo(() => new Map(!newer ? [] : whole?.files.map((f) => [f.path, new Set(f.patch ? parseUnifiedDiff(f.patch)?.lines.map((l) => l.newNo) : [])])), [!newer, whole])
