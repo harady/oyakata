@@ -2,6 +2,7 @@
 // How it is written: see i18n.ja.ts.
 
 export const terminal: Readonly<Record<string, string>> = {
+  'What you typed before the terminal connected was not sent.': 'ターミナルにつながる前に打った文字は送っていません。',
   'Copy recent output': '最近の出力をコピー',
   'Jump to latest': '最新にジャンプ',
   'Add command…': 'コマンドを追加…',

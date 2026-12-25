@@ -107,7 +107,11 @@ export type ClaudeStreamEvent =
   | { kind: 'send-queued'; pending: boolean; stuck?: true }
   | { kind: 'thinking-delta'; index: number; text: string }
   /** An MCP server asks the person something; null: what the card cannot show. */
-  | { kind: 'mcp-ask'; requestId: string; ask: McpAsk | null }
+  | { kind: 'mcp-ask'; requestId: string; server: string; ask: McpAsk | null }
+  /** A request of a kind the app does not know (`what`, as the agent names it), or one it cannot read. */
+  | { kind: 'unknown-request'; requestId: string; what: string }
+  /** The agent, or an MCP server of its, asked for something no card shows: it was not answered, and the chat says so. */
+  | { kind: 'ask-unanswered'; what: string; server?: string }
   /**
    * A question the user has to answer, asked through `can_use_tool`. `agentId`, here and below:
    * the subagent that asks, when the session itself does not.
@@ -282,11 +286,12 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const requestId = str(o.request_id)
   const r = o.request
   if (!requestId || !isRecord(r)) return []
-  if (r.subtype === 'elicitation') return [{ kind: 'mcp-ask', requestId, ask: mcpAsk({ server: str(r.display_name) ?? r.mcp_server_name, message: r.message, mode: r.mode, url: r.url, requestedSchema: r.requested_schema }) }]
-  if (r.subtype !== 'can_use_tool') return []
+  const unknown: ClaudeStreamEvent = { kind: 'unknown-request', requestId, what: str(r.subtype) ?? '' }
+  if (r.subtype === 'elicitation') return [{ kind: 'mcp-ask', requestId, server: str(r.display_name) ?? str(r.mcp_server_name) ?? 'MCP', ask: mcpAsk({ server: str(r.display_name) ?? r.mcp_server_name, message: r.message, mode: r.mode, url: r.url, requestedSchema: r.requested_schema }) }]
+  if (r.subtype !== 'can_use_tool') return [unknown]
   const toolName = str(r.tool_name)
   const input = isRecord(r.input) ? r.input : {}
-  if (!toolName) return []
+  if (!toolName) return [unknown]
   const toolUseId = str(r.tool_use_id)
   const agentId = str(r.agent_id)
   const from = { ...(toolUseId ? { toolUseId } : {}), ...(agentId ? { agentId } : {}) }
@@ -822,6 +827,23 @@ export function claudeAllowLine(requestId: string, input: Record<string, unknown
 /** Declines a question or a tool, with a message Claude Code passes on to the model. */
 export function claudeDenyLine(requestId: string, message: string): string {
   return controlAnswer(requestId, { behavior: 'deny', message })
+}
+
+/**
+ * Lets go of a request the app does not know, which Claude Code would wait on for ever. Null for a dialog:
+ * Claude Code asks that a client leaves one it did not offer to show, and ends it by itself in time.
+ */
+export function claudeUnknownRequestLine(requestId: string, what: string): string | null {
+  if (what === 'request_user_dialog') return null
+  return JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error: `Oyakata does not answer ${what || 'this request'}` } })
+}
+
+/**
+ * Whether a request an agent sends its app is a question to the person. The rest is work for the app itself,
+ * sent only to one that offers to do it: files and terminals (ACP), and tools, sign-in and hooks of the app's own.
+ */
+export function asksThePerson(what: string): boolean {
+  return !/^(fs|terminal|mcp|account|attestation)\//.test(what) && !['item/tool/call', 'hook_callback', 'mcp_message'].includes(what)
 }
 
 /** The person's answer to an MCP server; none: set aside. */

@@ -107,7 +107,7 @@ try {
   await save.click()
   await submit.click()
   await frame.getByText(/Check refused/).waitFor()
-  check('a hook refusal leaves the original branch and files', git(repo, 'rev-parse', 'HEAD') === before &&
+  check('a hook refusal leaves the original branch and files, and what was staged', git(repo, 'show', ':search.ts') === 'first edit' && git(repo, 'rev-parse', 'HEAD') === before &&
     git(repo, 'branch', '--show-current') === 'feature/search' && readFileSync(file, 'utf8').includes('second edit'))
   // One that hangs: the commit says how long it has run and can be stopped, with its hook.
   const goOn = join(userData, 'hook-go-on')
@@ -126,6 +126,7 @@ try {
   check('stopped, nothing is committed or switched, and its hook is gone', git(repo, 'rev-parse', 'HEAD') === before &&
     git(repo, 'branch', '--show-current') === 'feature/search' && !existsSync(ended))
   rmSync(hook)
+  git(repo, 'add', '-A')
   await pick('main')
   await save.click()
   check('fully staged changes have no warning about partial staging', !await dialog.locator('strong').count())
@@ -175,7 +176,7 @@ try {
   await save.click()
   check('unstaged changes have no warning about partial staging', !await dialog.locator('strong').count())
   await dialog.getByRole('button', { name: 'Cancel' }).click()
-  // One file staged and another not: a hook that stops the commit would leave both staged.
+  // One file staged and another not: the commit takes both.
   writeFileSync(join(repo, 'test.ts'), 'staged\n')
   git(repo, 'add', 'test.ts')
   await pick('main')

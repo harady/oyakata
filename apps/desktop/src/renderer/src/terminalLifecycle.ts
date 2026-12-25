@@ -17,6 +17,8 @@ import {
   terminalHistoryEnd,
   terminalHistoryRoom,
   windowsShellCommand,
+  POWERSHELL_ENV_PROXY,
+  powershellEncoded,
   conversationIdFromHook,
   claudeStreamPlan,
   claudeResumeAgainMs,
@@ -44,6 +46,7 @@ import {
   accountEnv,
   chatPastes,
   type ChatAttachment,
+  vendorById,
 } from '@oyakata/core'
 import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type KeptSetup, type NotReconnected, type QueuedMessage, type SetupShell, type SideExchange } from '../../shared/api'
 import { dateLocale, t } from './i18n'
@@ -70,7 +73,7 @@ import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, for
 import { clearHoveredFor } from './terminalLinks'
 import { noteSettingsProblems } from './claudeSettingsNote'
 import { noteCodexHooks } from './codexHooksNote'
-import { noteCodexWarning, noteFolderSettings, noteMcpUnanswered, noteRefused } from './ownNotices'
+import { forgetUnanswered, noteCodexWarning, noteFolderSettings, noteMcpUnanswered, noteRefused, noteUnanswered } from './ownNotices'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
@@ -153,6 +156,7 @@ function wireIpc(): void {
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
   window.oyakata.onAgentStatus((id, status, source, awaitResult, end, resetsAt) => {
     noteTurnEnd(id, end, resetsAt)
+    if (status !== 'working' && status !== 'needs-approval') forgetUnanswered(id)
     if (awaitResult) noteQueueState(id, 'pending')
     const e = entries.get(id)
     if (!e) return setStatusElsewhere(id, status)
@@ -173,6 +177,7 @@ function wireIpc(): void {
     if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
     if (event.kind === 'option-refused') noteRefused(id, event)
+    if (event.kind === 'ask-unanswered') noteUnanswered(id, vendorById(sessionsSource().find((s) => s.id === id)?.vendor ?? 'claude').label, event)
     if (event.kind === 'codex-warning') noteCodexWarning(id, event)
     if (event.kind === 'mcp-unanswered') noteMcpUnanswered(id, event)
     if (event.kind === 'codex-folder-settings') noteFolderSettings(id, event)
@@ -528,7 +533,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   const preset = window.oyakata.platform === 'win32' ? windowsShellPreset(session.windowsShell) : undefined
   const gitBash = preset?.id === 'git-bash' ? await window.oyakata.findGitBash() : null
   const shell = session.vendor === 'shell'
-    ? (commandShell ?? setupShell ?? shellLaunch(preset ? { shell: windowsShellCommand(preset, gitBash) } : settingsSource()))
+    ? (commandShell ?? setupShell ?? withEnvProxy(session, preset?.id, shellLaunch(preset ? { shell: windowsShellCommand(preset, gitBash) } : settingsSource())))
     : undefined
   rememberStartedShell(session.id, shell?.file)
   const asked = { cols: d.term.cols, rows: d.term.rows }
@@ -1043,6 +1048,16 @@ export function startAgainAfterHostRestart(ids: readonly string[], working: read
     later.push(session)
   }
   startInTurn(later)
+}
+
+/**
+ * A Windows PowerShell made to set an agent up follows the proxy the environment names (see
+ * windowsEnvProxy.ts): the vendor's install command, typed in it unchanged, can then go out where
+ * the proxy is named only there.
+ */
+function withEnvProxy(session: Session, preset: string | undefined, launch: { file: string; args: string[] } | undefined): { file: string; args: string[] } | undefined {
+  if (!session.setup || preset !== 'powershell' || !launch) return launch
+  return { file: launch.file, args: [...launch.args, '-NoExit', '-EncodedCommand', powershellEncoded(POWERSHELL_ENV_PROXY)] }
 }
 
 /** The shells that run a setup command in place of a shell. */

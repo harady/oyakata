@@ -113,3 +113,12 @@ test('the line breakdown groups both sets of changes and gives generated paths p
     generated: { added: 50, removed: 22 },
   })
 })
+
+test('a submodule with changes only inside it is told from one at another commit', () => {
+  const row = (to: string, path: string) => `:160000 160000 fb0307e ${to} M\0${path}\0`
+  const out = row('fb0307e', 'libs/ui') + row('0000000', 'libs/api') + '0\t0\tlibs/ui\0' + '1\t1\tlibs/api\0'
+  assert.deepEqual(parseNumstat(out), [
+    { path: 'libs/ui', added: 0, removed: 0, insideOnly: true },
+    { path: 'libs/api', added: 1, removed: 1 },
+  ])
+})
