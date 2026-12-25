@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type BotLookAround, type BotStop, type LaunchOptions, type Session, type VendorId } from '@oyakata/core'
-import type { BotWakeInfo } from '../../shared/api'
+import type { BotMemoryHistory, BotWakeInfo } from '../../shared/api'
 import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips } from './agents'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { botTemplates, type BotTemplate } from './botTemplates'
@@ -326,6 +326,7 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
           <button type="button" className="link-button" title={editing.folder} onClick={() => void window.oyakata.openFile(inFolder(editing.folder, 'AGENTS.md'), undefined, 'reveal')}>{revealLabel()}</button>
         </p>
       )}
+      {editing && <MemoryHistory key={editing.id} id={editing.id} />}
       {agent.missing && <MissingAgentNote vendor={vendor} onCheck={() => void agent.check(true)} />}
       {error && <p role="alert" className="create-bot-error">{error}</p>}
       <footer>
@@ -333,5 +334,58 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
         <button className="primary" disabled={making || agent.missing} onClick={() => void create()}>{editing ? t(making ? 'Saving…' : 'Save') : t(making ? 'Creating…' : 'Create')}</button>
       </footer>
     </dialog>
+  )
+}
+
+/** History stays in the bot's settings. Restoring is independent of saving its role or limits. */
+function MemoryHistory({ id }: { id: string }) {
+  const [history, setHistory] = useState<BotMemoryHistory | null>()
+  const [index, setIndex] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const version = history?.versions[index]
+  const [available, setAvailable] = useState(false)
+  useEffect(() => {
+    let live = true
+    void window.oyakata.hasBotMemoryHistory(id).then((has) => { if (live) setAvailable(has) }).catch(() => {})
+    return () => { live = false }
+  }, [id])
+  const load = async (restore = false) => {
+    if (busy) return
+    setBusy(true)
+    setNotice('')
+    if (restore && version && history) {
+      const ok = await window.oyakata.restoreBotMemory(id, version.at, version.text, history.current).catch(() => false)
+      setNotice(ok ? t('Memory restored. The previous version is now first in the list.') : t('Could not restore this version. Check the latest memory and try again.'))
+    }
+    setHistory(await window.oyakata.botMemoryHistory(id).catch(() => null))
+    setIndex(0)
+    setBusy(false)
+  }
+
+  if (!available) return null
+  return (
+    <details className="bot-memory" onToggle={(e) => { if (e.currentTarget.open) void load() }}>
+      <summary>{t('Memory history')}</summary>
+      {history === undefined ? <p className="hint">{t('Loading…')}</p>
+        : history === null ? <p role="alert" className="create-bot-error">{t('Could not read the memory or its history.')}</p>
+        : !version ? <p className="hint">{t('No saved versions yet.')}</p>
+        : <>
+          <label>
+            {t('Saved on')}
+            <select disabled={busy} value={index} onChange={(e) => { setIndex(Number(e.target.value)); setNotice('') }}>
+              {history.versions.map((v, i) => (
+                <option key={v.at} value={i}>{new Date(v.at).toLocaleString(dateLocale())}</option>
+              ))}
+            </select>
+          </label>
+          <pre tabIndex={0} key={version.at}>{version.text || t('Empty memory')}</pre>
+          <p className="hint">{t('Restoring replaces MEMORY.md now and saves the current version here. Topic files stay as they are.')}</p>
+          <button type="button" className="mini" disabled={busy || version.text === history.current} onClick={() => void load(true)}>
+            {t('Restore this version')}
+          </button>
+        </>}
+      <div role="status">{notice}</div>
+    </details>
   )
 }

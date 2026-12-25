@@ -6,9 +6,9 @@ Run `oyakata help` for the short list, and `oyakata guide` for the guide the age
 
 Every agent is told, in a short note, that it runs inside Oyakata and can use this command. Claude Code and Codex get it when they start; the other agents get it with the first message of a new conversation, without it showing in the chat.
 
-Sessions and scheduled tasks are given by name or by ID. `session read`, `watch` and `compact` also take the session as `--to <name>` or `--name <name>` (`send` takes `--to`), and `session compact` takes what to keep as `--keep <text>`. Use the ID when a name is long or two share it. Session and workbench names are one line, up to 200 characters (task names, 120). Commands that list things take `--json` to print JSON for a script.
+Sessions and scheduled tasks are given by name or by ID. `session read`, `watch`, `compact` and `archive` also take the session as `--to <name>` or `--name <name>` (`send` takes `--to`), and `session compact` takes what to keep as `--keep <text>`. Use the ID when a name is long or two share it. Session and workbench names are one line, up to 200 characters (task names, 120). Commands that list things take `--json` to print JSON for a script.
 
-Starting sessions and sending messages are limited so that a loop cannot flood the app: one session may start at most 3 others a minute (5 for all sessions together), and send at most 3 messages a minute (5 together). Compacting counts as a message, and `oyakata ask` has a limit of the same size of its own.
+Starting sessions and sending messages are limited so that a loop cannot flood the app: one session may start at most 3 others a minute (5 for all sessions together), and `oyakata ask` has a limit of the same size of its own. Past it, the command is refused and says in how many seconds there is room. Messages go out at most 3 a minute from one session and 20 from all together. One over that is not refused: the answer says it is held and in about how many seconds it goes in, and it goes by itself, in the order sent, also after Oyakata restarts. One session may have 5 waiting; a sixth is refused. Compacting counts as a message; it, and a message to a bot, is refused rather than held.
 
 ## Sessions
 
@@ -93,6 +93,22 @@ Tells this session once, the next time that session finishes its turn (with its 
 ### `oyakata session compact <name> [<what to keep>]`
 
 Compacts a session's conversation, as `/compact` typed there would (Claude Code and Codex; Codex takes no "what to keep"). It is done once the session is at rest: if it is working, after its turn is over. This is the only command that is sent this way, and a message you send never runs as a command of its own.
+
+### `oyakata session archive <name or ID>`
+
+Archives one session that this session started with `oyakata session new`. You can also give
+the target with `--to` or `--name`. The app checks the ID of the session that started it,
+even after a rename, restart or conversation compaction. A session cannot archive itself.
+
+The target must have finished its turn or exited. Work in progress, unanswered questions,
+pending messages, automatic continuation after a usage limit and unread replies for a person
+all prevent archiving. After a restart, an unopened session needs a saved conversation ID,
+no interrupted work, and confirmation from the local session host that it has stopped.
+An unread reply in that session must be marked as intended for an agent alone.
+
+The session stops and leaves the workbenches. Its conversation and worktree are kept.
+The command reports uncommitted changes it finds in the worktree. Use **Undo**, restore
+the session from **Archived**, or resume the conversation from [History](history.md).
 
 ### `oyakata session rename <name>`
 
