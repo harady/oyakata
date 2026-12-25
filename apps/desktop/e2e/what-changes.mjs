@@ -201,7 +201,8 @@ async function open() {
   return app
 }
 let app = await open()
-const form = page.locator('.new-page')
+// One left open for another folder stays beside it.
+let form = page.locator('.new-page')
 await form.waitFor()
 await wait(45000)
 const opened = look()
@@ -217,6 +218,7 @@ for (const name of AGENTS) {
     await step(`${name} in a ${kind}`, async () => {
       // As the docs say: the program given a folder opens the page for it.
       run(exe, [project], 30000)
+      form = page.locator('.new-page:visible').filter({ hasText: 'example-shop' }).last()
       await form.waitFor()
       await wait(1500)
       await form.locator(`.agent[data-vendor="${VENDOR[name] ?? name}"]`).click()
