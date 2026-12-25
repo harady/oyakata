@@ -2,6 +2,7 @@
 // may send, how it is shown there, and how one whose answer was lost is found again before it is
 // ever sent twice.
 
+import type { SuggestionRange } from './reviewSuggestion.ts'
 import { phonePathHidden } from './mobileFiles.ts'
 
 /** Longest words of one comment. */
@@ -56,7 +57,7 @@ export interface MobileThread {
   under?: string[]
   /** Marked as resolved on GitHub. */
   resolved?: true
-  rows: { author: string; body: string; at?: string }[]
+  rows: { author: string; body: string; suggestion?: SuggestionRange; at?: string }[]
 }
 
 const LINES_UNDER = 4
@@ -95,11 +96,12 @@ export function commentThreads<T extends { id: number; replyTo?: number }>(comme
 }
 
 /** The comments on lines (newest first, as GitHub lists them) by thread, the one last written in first. */
-export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string; at?: string; under?: string[] }[], cut: (text: string) => string, resolved?: ReadonlyMap<number, boolean>): MobileThread[] {
+export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string; suggestion?: SuggestionRange; at?: string; under?: string[] }[], cut: (text: string) => string, resolved?: ReadonlyMap<number, boolean>): MobileThread[] {
   return commentThreads(comments).map(({ id, comments: [first, ...rest] }) => ({
     id, path: first!.path, ...(first!.line ? { line: first!.line } : {}), ...(resolved?.get(id) ? { resolved: true } : {}),
     // The oldest read says it best, as the thread was begun there. Not of a file a phone does not get (see phonePathHidden).
     ...(first!.under && !phonePathHidden(first!.path) ? { under: first!.under } : {}),
-    rows: [first!, ...rest].map((c) => ({ author: c.author, body: cut(c.body), ...(c.at ? { at: c.at } : {}) })),
+    rows: [first!, ...rest].map((c) => ({ author: c.author, body: cut(c.body),
+      ...(c.suggestion && !phonePathHidden(c.path) && cut(c.body) === c.body ? { suggestion: c.suggestion } : {}), ...(c.at ? { at: c.at } : {}) })),
   }))
 }

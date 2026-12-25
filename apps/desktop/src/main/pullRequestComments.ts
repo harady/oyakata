@@ -2,7 +2,7 @@
 // replied to or reacted to by the person, as the GitHub account signed in on this computer.
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
-import { COMMENT_MAX, commentArrived, linesUnder, parseResolvedThreads, pullRequestAsked, RESOLVED_THREADS_QUERY, type CommentThere } from '@oyakata/core'
+import { COMMENT_MAX, commentArrived, linesUnder, suggestionRange, parseResolvedThreads, pullRequestAsked, RESOLVED_THREADS_QUERY, type CommentThere } from '@oyakata/core'
 import { GITHUB_REACTIONS, type PullRequestReviewComment, type ReviewCommentWrite } from '../shared/api'
 import { gh, githubCredential, GITHUB_READ_MESSAGES, knownPullRequest, noAnswer } from './pullRequests'
 
@@ -35,6 +35,7 @@ export function reviewRow(raw: unknown, pull: string): PullRequestReviewComment 
     reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0,
     association: typeof r.author_association === 'string' ? r.author_association.slice(0, 40) : undefined, bot: r.user?.type === 'Bot' || undefined,
     at: typeof r.created_at === 'string' && Number.isFinite(Date.parse(r.created_at)) ? r.created_at : undefined,
+    suggestion: suggestionRange(r),
     under: typeof r.diff_hunk === 'string' ? linesUnder(r.diff_hunk) : undefined }
 }
 

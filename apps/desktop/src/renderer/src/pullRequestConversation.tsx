@@ -6,6 +6,7 @@ import { commentThreads, type PullRequest, type PullRequestActivityRow } from '@
 import { GITHUB_REACTIONS } from '../../shared/api'
 import { dateLocale, t } from './i18n'
 import { OthersWords } from './othersWords'
+import { ReviewSuggestion } from './reviewSuggestion'
 import { reviewStateText } from './reviewState'
 
 type Threads = Awaited<ReturnType<typeof window.oyakata.listPullRequestReviewComments>>
@@ -126,7 +127,7 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
                 {comment.reactions > 0 && <span>{t('{n} reactions', { n: comment.reactions })}</span>}
                 <button type="button" className="mini" disabled={sending} onClick={() => start(comment.id, 'reaction')}>{t('Add reaction…')}</button>
               </header>
-              <OthersWords className="pr-words" text={comment.body} />
+              <ReviewSuggestion key={comment.suggestionKey} root={root} number={number} comment={comment} />
               {action?.kind === 'reaction' && action.id === comment.id && form}
             </div>)}
             {action?.kind === 'reply' && action.id === thread.id ? form
