@@ -657,11 +657,23 @@ export function nestPastConversations<C extends Pick<PastConversation, 'vendor' 
   return out
 }
 
-/** Recent folders may be on a case-sensitive disk. Fold only Windows paths. */
+/** A folder as a key for telling two spellings of one folder apart. */
 export function folderKey(folder: string): string {
-  const here = /^(?:[a-z]:|\\\\|\/\/)/i.test(folder) ? 'win32' : 'linux'
-  const path = placePlatform(folder, here) === 'win32' ? folder.replace(/\\/g, '/').toLowerCase() : folder
-  return path.replace(/\/+$/, '') || '/'
+  return folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+/** The app and its pages both list recent folders. Remote paths follow the other machine. */
+function herePlatform(): string {
+  const host = globalThis as { process?: { platform?: string }; navigator?: { platform?: string } }
+  if (host.process?.platform) return host.process.platform
+  const platform = host.navigator?.platform ?? ''
+  return /^Win/i.test(platform) ? 'win32' : /^Mac/i.test(platform) ? 'darwin' : 'linux'
+}
+
+/** A Linux folder can differ in case or have a backslash in its name. */
+export function recentFolderKey(folder: string, platform = herePlatform()): string {
+  if (placePlatform(folder, platform) === 'linux' && !/^(?:[a-z]:|\\\\|\/\/)/i.test(folder)) return folder.replace(/\/+$/, '')
+  return folderKey(folder)
 }
 
 /**
@@ -669,12 +681,12 @@ export function folderKey(folder: string): string {
  * session page to offer where the app's own history has few. Runs a schedule began, and folders
  * Claude Code made for its own worktrees (it names them itself), are not what a person chose.
  */
-export function foldersOfConversations(list: readonly Pick<PastConversation, 'cwd' | 'updatedAt' | 'scheduledTask'>[]): string[] {
+export function foldersOfConversations(list: readonly Pick<PastConversation, 'cwd' | 'updatedAt' | 'scheduledTask'>[], platform = herePlatform()): string[] {
   const seen = new Set<string>()
   const out: string[] = []
   for (const c of [...list].sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (c.scheduledTask || !c.cwd || /[\\/]\.claude[\\/]worktrees[\\/]/.test(c.cwd)) continue
-    const key = folderKey(c.cwd)
+    const key = recentFolderKey(c.cwd, platform)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(c.cwd)

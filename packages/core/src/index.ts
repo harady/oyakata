@@ -291,7 +291,7 @@ export * from './usageCount.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
 export * from './history.ts'
-import { folderKey } from './history.ts'
+import { recentFolderKey } from './history.ts'
 export * from './farConversations.ts'
 export * from './diffNotes.ts'
 export * from './documentNotes.ts'
@@ -781,7 +781,7 @@ function mainFolderOf(s: Pick<Session, 'cwd' | 'worktree'>): string {
  * (a worktree is chosen from that folder's own worktree menu). Nor is the folder a set-up terminal
  * opened in (see Session.setup).
  */
-export function recentFolders(sessions: readonly Session[], limit = 6): string[] {
+export function recentFolders(sessions: readonly Session[], limit = 6, platform?: string): string[] {
   const used = sessions
     .filter((s) => !s.draft && !s.setup && s.cwd)
     .map((s) => ({ cwd: mainFolderOf(s), at: s.lastActiveAt ?? s.createdAt }))
@@ -789,7 +789,7 @@ export function recentFolders(sessions: readonly Session[], limit = 6): string[]
   const seen = new Set<string>()
   const out: string[] = []
   for (const { cwd } of used) {
-    const key = folderKey(cwd)
+    const key = recentFolderKey(cwd, platform)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(cwd)
