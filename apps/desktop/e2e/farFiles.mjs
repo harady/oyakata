@@ -21,6 +21,11 @@ export async function nameFileInChat(page, check, until) {
   check('@ finds a file there by its name', await until(async () => (await offered.allInnerTexts()).some((row) => row.includes('new.txt')), 30_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
   await page.keyboard.press('Escape')
   await box.fill('')
+  // While the agent runs: a chat whose agent has ended takes no files.
+  await fileLinks(page).last().click({ button: 'right' })
+  await page.locator('.link-menu .menu-item').filter({ hasText: /^Attach to chat/ }).click()
+  check('attached from its menu, the message names the file by where it is there', await until(async () => (await box.inputValue()).trim() === '@a.txt'), await box.inputValue())
+  await box.fill('')
 }
 const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasText: 'a.txt' })
 
@@ -125,11 +130,6 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   if (chat) {
     await folderMenuAtFoot(page, check, until, app, place)
     check('the link is there in the conversation as it is read again', await until(async () => (await fileLinks(page).count()) > 0, 60_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
-    const box = page.locator('.composer textarea')
-    await fileLinks(page).last().click({ button: 'right' })
-    await page.locator('.link-menu .menu-item').filter({ hasText: /^Attach to chat/ }).click()
-    check('attached from its menu, the message names the file by where it is there', await until(async () => (await box.inputValue()).trim() === '@a.txt'), await box.inputValue())
-    await box.fill('')
     await fileLinks(page).last().click()
     check('the link opens the file in the editor', await until(async () => /two é/.test(await lines()), 30_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(0, 600))
   }
