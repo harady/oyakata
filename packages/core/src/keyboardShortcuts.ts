@@ -124,6 +124,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
   { id: 'terminalPane', keys: 'Ctrl+`', label: 'Switch to the terminal or back', group: 'Panes' },
   { id: 'goToLine', local: true, keys: 'Ctrl+L', label: 'Go to line in the editor', group: 'Panes' },
+  { keys: 'Ctrl+H', label: 'Find and replace in the editor', group: 'Panes' },
+  { keys: 'Ctrl+/', label: 'Toggle line comments in the editor', group: 'Panes' },
   { id: 'referenceSelection', local: true, keys: 'Alt+K', label: 'Reference selection in chat', group: 'Panes' },
   { id: 'copyPageUrl', local: true, keys: 'Ctrl+Shift+C', label: 'Copy page URL (browser)', group: 'Panes' },
   { id: 'annotateBrowser', keys: 'Ctrl+Shift+S', label: 'Pick a part of the page (browser)', group: 'Panes' },

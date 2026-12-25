@@ -13,7 +13,8 @@ export interface ClosedTab {
 /** The most closed tabs kept. */
 export const CLOSED_TABS_MAX = 20
 
-const keyOf = (tab: ClosedTab): string => tab.computer ?? tab.url ?? tab.id
+// The same address can be open in different profiles, each with its own browsing state.
+const keyOf = (tab: ClosedTab): string => tab.computer ?? (tab.url ? JSON.stringify([tab.profile, tab.url]) : tab.id)
 
 /**
  * The tabs that were in `before` and are in none of `after`, in the order they were shown, to open
@@ -48,7 +49,7 @@ export function stillClosedTabs(list: readonly ClosedTab[], open: readonly strin
 
 /** The closed tabs with `closed` added at the end: none twice (the newest stays), at most CLOSED_TABS_MAX. */
 export function rememberClosedTabs(list: readonly ClosedTab[], closed: readonly ClosedTab[]): ClosedTab[] {
-  const added = closed.filter((tab, i) => closed.findLastIndex((other) => keyOf(other) === keyOf(tab)) === i)
-  const keys = new Set(added.map(keyOf))
-  return [...list.filter((tab) => !keys.has(keyOf(tab))), ...added].slice(-CLOSED_TABS_MAX)
+  const latest = new Map(closed.map((tab, i) => [keyOf(tab), i]))
+  const added = closed.filter((tab, i) => latest.get(keyOf(tab)) === i)
+  return [...list.filter((tab) => !latest.has(keyOf(tab))), ...added].slice(-CLOSED_TABS_MAX)
 }

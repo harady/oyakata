@@ -50,6 +50,17 @@ test('many readings in a row do not add up to a long rest', async () => {
   assert.equal(changesRestMs('c'), 480)
 })
 
+test('a diff opened a while after the list was read counts by itself', async () => {
+  const list = reading('f', true)
+  pass(100)
+  await list()
+  pass(60_000)
+  const diff = reading('f')
+  pass(50)
+  await diff()
+  assert.equal(changesRestMs('f'), 200)
+})
+
 test('a slow reading, or one that never ends, holds the next up for ten seconds at most', async () => {
   const slow = reading('d', true)
   pass(6000)
