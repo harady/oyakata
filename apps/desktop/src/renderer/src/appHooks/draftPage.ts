@@ -45,7 +45,7 @@ export function createDraftPage(ctx: {
   keepWorktreeAttempt: (id: string, attempt?: DraftWorktreeAttempt) => void
   /** The pane the keyboard's commands go to. */
   focusPane: (paneId: string) => void
-  archiveSessions: (sessions: readonly Session[]) => void
+  archiveSessions: (sessions: Session[]) => void
   /** The workbenches other windows show. */
   elsewhere: ReadonlySet<string>
 }) {
