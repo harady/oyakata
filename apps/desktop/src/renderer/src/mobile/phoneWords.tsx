@@ -4,7 +4,7 @@
 
 import { memo } from 'react'
 import Markdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { githubMarkdown } from '../../../shared/markdownFlavor'
 import { t } from '../i18n'
 import { remarkLineBreaks } from '../remarkLineBreaks'
 import { remarkWebAddresses } from '../remarkWebAddresses'
@@ -49,7 +49,7 @@ const COMPONENTS: Components = {
 export const PhoneWords = memo(function PhoneWords({ text }: { text: string }) {
   return (
     <div className="md phone-pr-body" dir="auto">
-      <Markdown remarkPlugins={[remarkGfm, remarkWebAddresses, remarkLineBreaks]} rehypePlugins={[picturesAsLinks]} components={COMPONENTS}>{text}</Markdown>
+      <Markdown remarkPlugins={[githubMarkdown, remarkWebAddresses, remarkLineBreaks]} rehypePlugins={[picturesAsLinks]} components={COMPONENTS}>{text}</Markdown>
     </div>
   )
 })

@@ -240,6 +240,15 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
 }
 
 const settingTarget = (name: string) => ({ 'data-setting': name, tabIndex: -1 })
+
+/** Enter confirming a conversion belongs to the input method, even when only key code 229 says so. */
+function confirmsEntry(e: ReactKeyboardEvent): boolean {
+  return e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229
+}
+
+function blurOnEnter(e: ReactKeyboardEvent<HTMLInputElement>): void {
+  if (confirmsEntry(e)) e.currentTarget.blur()
+}
 const searchText = (text: string) => text.normalize('NFKC').toLowerCase().trim()
 
 /** `folder`: opened from a project's menu, at that project's repository preferences. */
@@ -338,7 +347,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
           value={query}
           onChange={(e) => { setQuery(e.target.value); setTarget(null) }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && matches[0]) openResult(matches[0])
+            if (confirmsEntry(e) && matches[0]) openResult(matches[0])
           }}
         />
         <div className="settings-body">
@@ -998,7 +1007,7 @@ function WorktreeSettings(props: { state: AppState; settings: AppSettings | unde
             props.update((s) => setBranchPrefix(s, draft))
             if (!usable) setDraft(branchPrefix)
           }}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={blurOnEnter}
         />
       </SettingRow>
       <SwitchRow {...settingTarget('archive-finished-pull-requests')} name={t('Archive when the pull request is finished')}
@@ -1179,7 +1188,7 @@ function SetupRow(props: { folder: string; settings: AppSettings | undefined; up
           spellCheck={false}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => save(draft, setup?.wait === true)}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={blurOnEnter}
         />
         <label className="check">
           <input type="checkbox" checked={setup?.wait === true} disabled={!draft.trim()} onChange={(e) => save(draft, e.target.checked)} />
@@ -1204,7 +1213,7 @@ function ArchiveRow(props: { folder: string; settings: AppSettings | undefined; 
         spellCheck={false}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => props.update((s) => setWorktreeArchive(s, props.folder, draft, platform))}
-        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        onKeyDown={blurOnEnter}
       />
     </SettingRow>
   )
@@ -1462,7 +1471,7 @@ function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | und
             aria-label={t('Account folder')}
             spellCheck={false}
             onChange={(e) => setFolder(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void add()}
+            onKeyDown={(e) => confirmsEntry(e) && void add()}
           />
           <button type="button" className="mini" onClick={() => void add()} disabled={!name.trim() || !folder.trim()}>
             {t('Add account')}
@@ -1531,7 +1540,7 @@ function AgentCommandField(props: { vendor: VendorId; value: string; onChange: (
       spellCheck={false}
       onChange={(e) => props.onChange(e.target.value)}
       onBlur={props.onSave}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      onKeyDown={blurOnEnter}
     />
   )
 }
@@ -1584,7 +1593,7 @@ function ChatCommandField(props: { vendor: VendorId; settings: AppSettings | und
     <div className="agent-acp">
       <label htmlFor={id}>{t('Chat command (ACP, beta)')}</label>
       <input id={id} value={draft} placeholder={t('For example mytool acp')} spellCheck={false} maxLength={512}
-        onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />
+        onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => confirmsEntry(e) && save()} />
       <p className="hint">{t('For an agent that speaks the Agent Client Protocol: it can then open as a chat. Sign in to it in a terminal first.')}</p>
     </div>
   )
@@ -1611,7 +1620,7 @@ function AddAgentForm(props: { custom: CustomAgent[]; update: Update }) {
         aria-label={t('Command')}
         spellCheck={false}
         onChange={(e) => setCommand(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && add()}
+        onKeyDown={(e) => confirmsEntry(e) && add()}
       />
       <button className="mini" onClick={add} disabled={!ok}>
         {t('Add your own')}
@@ -1676,7 +1685,7 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
           aria-label={t('Shell and its arguments')}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => save(draft)}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={blurOnEnter}
         />
       </SettingRow>
     </li>
@@ -1732,9 +1741,7 @@ function FontFamilySetting(props: { id: string; label: string; value?: string; p
             if (draft !== null) props.save(draft)
             setDraft(null)
           }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
-          }}
+          onKeyDown={blurOnEnter}
         />
         {props.value && <button className="link" onClick={() => props.save('')}>{t('Reset')}</button>}
       </div>
@@ -1774,7 +1781,7 @@ function TerminalGroup(props: { settings: AppSettings | undefined; update: Updat
             onChange={(e) => setSizeDraft(e.currentTarget.value)}
             onBlur={commitSize}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              if (!confirmsEntry(e)) return
               e.preventDefault()
               e.currentTarget.blur()
             }}

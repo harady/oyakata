@@ -20,6 +20,7 @@ import {
   type PermissionSuggestion,
 } from '@oyakata/core'
 import * as approvals from './approvals'
+import { useCardDraft } from './cardDrafts'
 import { FollowLatest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
@@ -200,6 +201,8 @@ function PromptSource({ name }: { name?: string }) {
 
 export function QuestionCard(props: {
   sessionId: string
+  /** The id of the prompt that asks: what is picked and written is kept under it. */
+  promptId: string
   questions: readonly AskQuestion[]
   subagent?: string
   label: string
@@ -208,7 +211,7 @@ export function QuestionCard(props: {
   onShowTerminal?: () => void
 }) {
   const { questions } = props
-  const [selections, setSelections] = useState<AskSelection[]>(() => questions.map(() => ({ indices: [] })))
+  const [selections, setSelections] = useCardDraft<AskSelection[]>(props.promptId, 'selections', questions.map(() => ({ indices: [] })))
   const [sent, setSent] = useState(false)
   const [failed, setFailed] = useState(false)
   const choose = (qi: number, oi: number) =>
@@ -237,7 +240,7 @@ export function QuestionCard(props: {
     else setFailed(true)
   }
   // One question at a time, with the way to the others at its top.
-  const [index, setIndex] = useState(0)
+  const [index, setIndex] = useCardDraft(props.promptId, 'index', 0)
   const answeredAt = (sel: readonly AskSelection[], i: number) => (sel[i]?.indices.length ?? 0) > 0 || Boolean(sel[i]?.other?.trim())
   /** On from this question: the next one, or the first left unanswered, or the answers sent. */
   const goOn = (sel: AskSelection[]) => {
@@ -387,6 +390,8 @@ export function QuestionCard(props: {
  */
 export function PlanCard(props: {
   sessionId: string
+  /** The id of the prompt that asks: what is written about the plan is kept under it. */
+  promptId: string
   plan: string
   subagent?: string
   label: string
@@ -400,8 +405,9 @@ export function PlanCard(props: {
 
 /** A plan asked in the stream mode: the choices Claude Code's own prompt offers, answered from here. */
 function StreamPlanCard(props: { plan: string; label: string; streamApproval: ApprovalRequest; subagent?: string }) {
-  const [feedback, setFeedback] = useState(false)
-  const [words, setWords] = useState('')
+  const [feedback, setFeedback] = useCardDraft(props.streamApproval.id, 'feedback', false)
+  const [words, setWords] = useCardDraft(props.streamApproval.id, 'words', '')
+  const openedNow = useRef(false)
   const [sent, setSent] = useState(false)
   const followLatest = useContext(FollowLatest)
   const answer = (a: Extract<ApprovalAnswer, { behavior: 'plan' }>) => {
@@ -423,7 +429,7 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
       </div>
       {feedback ? (
         <div className="plan-feedback">
-          <textarea value={words} rows={2} aria-label={t('What should change?')} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
+          <textarea value={words} rows={2} aria-label={t('What should change?')} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus={openedNow.current} />
           <div className="approval-actions">
             <button className="primary" disabled={sent || !words.trim()} onClick={() => answer({ behavior: 'plan', approve: false, feedback: words })}>
               {t('Send')}
@@ -441,7 +447,10 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
           <button className="mini" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: 'default' })}>
             {t('Yes, and manually approve edits')}
           </button>
-          <button className="mini" disabled={sent} onClick={() => setFeedback(true)}>
+          <button className="mini" disabled={sent} onClick={() => {
+            openedNow.current = true
+            setFeedback(true)
+          }}>
             {t('No, keep planning')}
           </button>
         </div>
@@ -450,10 +459,11 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
   )
 }
 
-function TerminalPlanCard(props: { sessionId: string; plan: string; label: string; subagent?: string; onShowTerminal?: () => void }) {
+function TerminalPlanCard(props: { sessionId: string; promptId: string; plan: string; label: string; subagent?: string; onShowTerminal?: () => void }) {
   const [choices, setChoices] = useState<{ number: number; label: string }[]>([])
-  const [feedback, setFeedback] = useState<number | null>(null)
-  const [words, setWords] = useState('')
+  const [feedback, setFeedback] = useCardDraft<number | null>(props.promptId, 'feedback', null)
+  const [words, setWords] = useCardDraft(props.promptId, 'words', '')
+  const openedNow = useRef(false)
   const [sent, setSent] = useState(false)
   useEffect(() => {
     // The selector appears a moment after the request; look for it for a few seconds.
@@ -486,7 +496,7 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
       </div>
       {feedback !== null ? (
         <div className="plan-feedback">
-          <textarea value={words} rows={2} aria-label={t('What should change?')} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
+          <textarea value={words} rows={2} aria-label={t('What should change?')} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus={openedNow.current} />
           <div className="approval-actions">
             <button className="primary" disabled={sent || !words.trim()} onClick={() => press([{ raw: String(feedback) }, { text: words.trim() }, { raw: '\r' }])}>
               {t('Send')}
@@ -504,7 +514,11 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
               key={c.number}
               className={c.number === 1 ? 'primary' : 'mini'}
               disabled={sent}
-              onClick={() => (isFeedbackChoice(c.label) ? setFeedback(c.number) : press([{ raw: String(c.number) }]))}
+              onClick={() => {
+                if (!isFeedbackChoice(c.label)) return press([{ raw: String(c.number) }])
+                openedNow.current = true
+                setFeedback(c.number)
+              }}
             >
               {c.label}
             </button>
@@ -526,6 +540,11 @@ function suggestionText(s: PermissionSuggestion): string {
   if (words) return t(words.text, words.values)
   if (typeof s.update.codexPrefix === 'string') return t("Yes, and don't ask again for commands that start with “{prefix}” (saved in Codex settings across chats and folders)", { prefix: s.update.codexPrefix })
   return t(s.label)
+}
+
+function approvalSummary(request: ApprovalRequest): string {
+  const files = request.inFolder ?? standIn(request.summary, t)
+  return request.moreFiles ? t('{files} and {count} more', { files, count: request.moreFiles }) : files
 }
 
 function approvalDetail(request: ApprovalRequest): string {
@@ -551,7 +570,9 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
   const [busy, setBusy] = useState(false)
   const [reviewIds, setReviewIds] = useState<Set<string> | null>(null)
   // This draft belongs to this request alone, never to the session's message queue.
-  const [reason, setReason] = useState<string | null>(null)
+  const [reason, setReason] = useCardDraft<string | null>(request.id, 'reason', null)
+  // Its box takes the keyboard as it is opened, not when the card is shown again with it open.
+  const openedNow = useRef(false)
   const explainButton = useRef<HTMLButtonElement>(null)
   const back = () => {
     setReason(null)
@@ -589,6 +610,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           {reviewed.map((item) => <li key={item.id}>
             <PromptSource name={item.subagent} />
             <b>{standIn(item.toolName, t)}</b>
+            {item.toolName === 'Edit' && item.detail !== item.summary && <span className="approval-summary" title={item.file}> — {approvalSummary(item)}</span>}
             <pre className="approval-detail">{approvalDetail(item) || standIn(item.summary, t)}</pre>
           </li>)}
         </ol>
@@ -612,7 +634,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           {wantsBefore}
           <b>{standIn(request.toolName, t)}</b>
           {wantsAfter}
-          {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {inFolder ?? standIn(request.summary, t)}</span>}
+          {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {approvalSummary(request)}</span>}
         </span>}
       </div>
       {detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detail}</pre>}
@@ -622,7 +644,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           event.stopPropagation()
           back()
         }}>
-          <textarea autoFocus rows={2} maxLength={DENIAL_REASON_MAX} disabled={busy}
+          <textarea autoFocus={openedNow.current} rows={2} maxLength={DENIAL_REASON_MAX} disabled={busy}
             aria-label={t('What should change?')} placeholder={t('What should change?')}
             value={reason} onChange={(e) => setReason(e.target.value)} />
           <div className="approval-actions">
@@ -651,7 +673,10 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           </button>
           {request.canExplainDenial && (
             <button ref={explainButton} className="mini" disabled={busy}
-              aria-label={t('Decline with reason')} title={t('Decline with reason')} onClick={() => setReason('')}>▾</button>
+              aria-label={t('Decline with reason')} title={t('Decline with reason')} onClick={() => {
+                openedNow.current = true
+                setReason('')
+              }}>▾</button>
           )}
         </span>
         {group.length > 1 && <button className="mini" disabled={busy} onClick={() => setReviewIds(new Set(group.map((item) => item.id)))}>

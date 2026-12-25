@@ -54,6 +54,7 @@ writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const movedPrompt = join(userData, 'moved-prompt.txt')
+const resumedInputs = join(userData, 'resumed-inputs.txt')
 const midTurnPrompt = join(userData, 'mid-turn-prompt.txt')
 const imagesLog = join(userData, 'images.log')
 const finishHello = join(userData, 'finish-hello')
@@ -169,7 +170,9 @@ if (args.includes('--no-session-persistence')) {
     while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
   }
   const reply = async (text, waitAfterOpening) => {
-    const mid = 'msg_' + ++n
+    // Two messages can arrive together. Keep each reply's identity across awaits.
+    const serial = ++n
+    const mid = 'msg_' + serial
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     const words = text.split(/(?<= )/)
     for (const [index, w] of words.entries()) {
@@ -180,7 +183,7 @@ if (args.includes('--no-session-persistence')) {
     }
     // What it thought, written out only when it was asked to (with no text otherwise, as Claude Code keeps it).
     const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
-    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
+    record({ type: 'assistant', uuid: 'a' + serial, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: text.includes('switch model please') ? 'claude-fallback-model' : 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     const now = Math.floor(Date.now() / 1000)
@@ -324,6 +327,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       const images = m.message.content.filter((c) => c.type === 'image').length
+      if (images || text === 'Describe the picture') appendFileSync(${JSON.stringify(resumedInputs)}, images + ':' + text + '\\n')
       for (const c of m.message.content.filter((c) => c.type === 'image'))
         appendFileSync(${JSON.stringify(imagesLog)}, c.source.media_type + ' ' + createHash('sha256').update(Buffer.from(c.source.data, 'base64')).digest('hex') + '\\n')
       if (text.endsWith('Read the moved file')) appendFileSync(${JSON.stringify(movedPrompt)}, text)
@@ -1082,6 +1086,20 @@ await page.evaluate(() => {
   await card.getByRole('button', { name: /Huge/ }).click()
   check('several marked show a check each', (await card.locator('.question-option.on .question-badge').allInnerTexts()).join(',') === '✓,✓')
   await card.screenshot({ path: join(shotsDir, 'chat-only-question.png') })
+  // Another workbench looked at meanwhile: the answer being written is as it was left.
+  const lookAway = async () => {
+    await page.locator('.workbench', { hasText: 'Away' }).first().click()
+    await page.locator('.chat').waitFor({ state: 'hidden' })
+    await page.locator('.workbench', { hasText: 'Main' }).first().click()
+    await page.locator('.chat').waitFor()
+  }
+  const ownAnswer = card.getByRole('textbox', { name: 'Something else…' })
+  await ownAnswer.fill('and one in between')
+  await lookAway()
+  await card.waitFor()
+  check('after a look at another workbench, the question left open is the one shown', (await card.locator('.question-text').innerText()) === 'Which sizes?', await card.locator('.question-text').innerText())
+  check('with what was picked and written for it', (await chosen()) === 2 && (await ownAnswer.inputValue().catch(() => 'none')) === 'and one in between', `${await chosen()} / ${await ownAnswer.inputValue().catch(() => 'none')}`)
+  await ownAnswer.fill('')
   await card.getByRole('button', { name: 'Previous question' }).click()
   check('the arrows go back, the answer kept', await until(async () => (await card.locator('.question-option.on').innerText()).includes('Red')))
   await card.getByRole('button', { name: 'Next question' }).click()
@@ -1093,6 +1111,8 @@ await page.evaluate(() => {
   await box.fill('ask')
   await box.press('Enter')
   await until(async () => (await card.count()) === 1)
+  check('the same question asked again starts with no answer', (await chosen()) === 0 && (await ownAnswer.inputValue()) === '')
+  await ownAnswer.fill('Not sent')
   await card.getByRole('button', { name: 'Dismiss' }).click()
   check('× sets the question aside', await until(async () => (await page.locator('.chat-list').innerText()).includes('No answer given.')))
   await turnEnded()
@@ -1141,6 +1161,13 @@ await page.evaluate(() => {
   check('a plan asked in the stream shows with its choices', await until(async () => (await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1))
   check('the plan is shown', (await plan.innerText()).includes('Write hello.txt'))
   check('the plan names its own subagent', await until(async () => (await plan.locator('.prompt-source').allTextContents()).join() === 'Planner'))
+  await plan.getByRole('button', { name: 'No, keep planning' }).click()
+  const planWords = plan.getByRole('textbox', { name: 'What should change?' })
+  await planWords.fill('Name the file first')
+  await lookAway()
+  await plan.waitFor()
+  check('what was being written about a plan stays too', (await planWords.count()) === 1 && (await planWords.inputValue()) === 'Name the file first')
+  if (await planWords.count()) await plan.getByRole('button', { name: 'Back' }).click()
   await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
   check('approving it goes back to the stream, in the mode chosen', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (acceptEdits).')), (await page.locator('.chat-list').innerText()).slice(-400))
   check('the permission chip follows the mode the approval put it in', await until(async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
@@ -1188,6 +1215,10 @@ await page.evaluate(() => {
   await explain.click()
   const reason = allow.getByRole('textbox', { name: 'What should change?' })
   await reason.fill('Discard this draft')
+  await lookAway()
+  await explain.or(reason).first().waitFor()
+  check('what was being written as the reason to decline stays too', (await reason.count()) === 1 && (await reason.inputValue()) === 'Discard this draft')
+  if (!(await reason.count())) await explain.click()
   await reason.press('Escape')
   await explain.click()
   check('back leaves the approval pending and drops only the reason', (await reason.inputValue()) === '' &&
@@ -1982,15 +2013,75 @@ await page.evaluate(() => {
   check('removing the attached paste clears its copy', await until(async () => (await savedAttachments(page)).length === 0))
   await box.fill('')
 
-  // Unsent files and pasted images are restored from snapshots, even if the original is gone.
-  await attach(page, source)
-  await box.waitFor()
-  await box.evaluate((el) => {
+  const pastePicture = () => box.evaluate((el) => {
     const png = atob('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC')
     const clipboardData = new DataTransfer()
     clipboardData.items.add(new File([Uint8Array.from(png, (c) => c.charCodeAt(0))], 'clipboard.png', { type: 'image/png' }))
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
   })
+
+  // Refuse the first queued picture once, before the agent receives it.
+  writeFileSync(resumedInputs, '')
+  await box.fill('slow')
+  await box.press('Enter')
+  await page.locator('.chat-streaming').filter({ hasText: 'Thinking for a long while' }).waitFor()
+  await pastePicture()
+  await page.locator('.composer-attachments img').waitFor()
+  const queuedTexts = page.locator('.queued-message-row .chat-sent-text')
+  await box.press(command('Control+Enter'))
+  await queuedTexts.first().waitFor()
+  await box.fill('Describe the picture')
+  await box.press(command('Control+Enter'))
+  await queuedTexts.nth(1).waitFor()
+  await app.evaluate(({ ipcMain }, id) => {
+    const channel = 'stream:send'
+    const send = ipcMain._invokeHandlers.get(channel)
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, (event, session, text, files, ...rest) => {
+      if (session !== id || !files?.length) return send(event, session, text, files, ...rest)
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, send)
+      return false
+    })
+  }, sessionId)
+  const queuePictures = async (stage) => {
+    const chat = page.locator('.chat[data-session-id="s_chat"]')
+    await chat.screenshot({ path: join(shotsDir, 'chat-queue-' + stage + '.png') })
+    const previous = await chat.evaluate((el) => {
+      const before = el.style.maxWidth
+      el.style.maxWidth = '390px'
+      return before
+    })
+    try {
+      await chat.screenshot({ path: join(shotsDir, 'chat-queue-' + stage + '-narrow.png') })
+    } finally {
+      await chat.evaluate((el, width) => { el.style.maxWidth = width }, previous)
+    }
+  }
+  await page.locator('.composer .stop').click()
+  await resumeQueue.waitFor()
+  check('a refused picture stays ahead of the next message with a reason and a way to resume',
+    await page.locator('.composer-note', { hasText: 'The message could not be sent.' }).isVisible() &&
+    (await queuedTexts.allTextContents()).join('|') === 'Attachments (1)|Describe the picture')
+  await queuePictures('refused')
+  await resumeQueue.click()
+  const bothReplies = await until(async () => {
+    const log = await page.locator('.chat-list').innerText()
+    const picture = '(with 1 image). This reply came in pieces.'
+    const answer = 'Got it: Describe the picture. This reply came in pieces.'
+    return log.split(picture).length === 2 && log.split(answer).length === 2 &&
+      !await resumeQueue.isVisible() && !await queuedTexts.count()
+  })
+  await turnEnded()
+  const delivered = readFileSync(resumedInputs, 'utf8')
+  check('resuming delivers the picture and the next message once each, in order', delivered === '1:\n0:Describe the picture\n', delivered)
+  check('both replies appear and the queue clears', bothReplies, (await page.locator('.chat-list').innerText()).slice(-260))
+  await queuePictures('resumed')
+
+  // Unsent files and pasted images are restored from snapshots, even if the original is gone.
+  await attach(page, source)
+  await box.waitFor()
+  await pastePicture()
   const attachments = page.locator('.composer-attachments .attachment')
   check('a file and clipboard image are copied into the draft', await until(async () => (await attachments.count()) === 2))
   await box.fill('Read the attached draft')
@@ -2035,7 +2126,7 @@ await page.evaluate(() => {
   // Drafts may have loaded before the restarted agent is ready to receive a message.
   await restored.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 40_000 })
   check('the restored image reaches the agent', await until(async () =>
-    (await restored.locator('.chat-list').innerText()).includes('(with 1 image)'), 30_000),
+    (await restored.locator('.chat-list').innerText()).includes('Read the attached draft (with 1 image)'), 30_000),
     (await restored.locator('.composer').innerText()).slice(-250))
   check('accepted attachments are removed from the draft store', await until(async () =>
     (await savedAttachments(again)).length === 0 && !existsSync(draftFile.path) && !existsSync(draftImage.path)))
