@@ -283,6 +283,7 @@ import { useAppearance } from './appearance'
 import { anyFirstMessageWaiting, waitingFirstMessage } from './firstMessages'
 import { readConversationEnd } from './chatConversation'
 import { hostSlow } from './hostSlow'
+import { isGoOnWords } from './goOnWords'
 import { lookAtKept } from './sentBefore'
 import { anyQueueGoing } from './heldMessages'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
@@ -708,6 +709,7 @@ export function App() {
       sessions: () => stateRef.current?.sessions ?? [],
       running: async (id) => (await window.oyakata.adoptable(id)) || hostSlow(),
       read: (session) => readConversationEnd(session, 20_000),
+      own: isGoOnWords,
       waits: (id) => waitingFirstMessage(id) !== null,
       statusOf: terminals.statusOf,
       onStatus: terminals.onStatus,
