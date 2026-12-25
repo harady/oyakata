@@ -184,6 +184,17 @@ test('a chat in a turn that is not known takes them once that ends', async () =>
   p.end()
 })
 
+test('a turn that ends while Codex is asked, and is answered for as if it went on, is asked about again', async () => {
+  const p = await takenUp()
+  assert.ok(send('go on'))
+  await p.endTurn('turn-before')
+  await p.answer(0, 'active')
+  assert.equal(p.reads.length, 2)
+  await p.answer(1)
+  assert.deepEqual(p.turns, ['go on'])
+  p.end()
+})
+
 test('with no conversation kept to ask for, a message is refused and stays in the box', async () => {
   const p = await takenUp(null)
   assert.equal(send('go on'), false)
