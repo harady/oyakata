@@ -112,6 +112,11 @@
 .tab.dragging { opacity: .5; }
 .tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
 .tab-end { position: relative; flex: 1 0 28px; background: var(--head); }
+.tab-end.move-pane { display: flex; flex-basis: 52px; }
+.pane-grip { flex: 1; min-width: 22px; cursor: grab; display: flex; justify-content: flex-end; align-items: center; }
+.pane-grip::after { content: ''; width: 10px; height: 15px; margin-right: 5px; opacity: 0; background: radial-gradient(circle, var(--muted) 1px, transparent 1.3px) 0 0 / 5px 5px; }
+.pane-head:hover .pane-grip::after, .drag-source .pane-grip::after { opacity: .6; }
+.pane-grip:hover::after { opacity: 1; }
 .tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 /* Keep the full name as one readable, measurable label. Only its painted copy truncates in parts. */
 .tab-name { position: relative; display: block; }
