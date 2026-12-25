@@ -107,7 +107,7 @@ const SIGN_IN_WATCH_MS = 10 * 60_000
 
 /** Waits for a terminal to say the sign-in went through, for a session that needs it. */
 function watchSignIn(session: Session, terminalId: string): void {
-  noteSignIn(session.id, session.vendor, 'signing-in')
+  noteSignIn(session, 'signing-in')
   const shown = () => signedInShown(screenLines(terminalId))
   const before = shown()
   const until = Date.now() + SIGN_IN_WATCH_MS
@@ -115,7 +115,7 @@ function watchSignIn(session: Session, terminalId: string): void {
     if (signInStateOf(session.id) !== 'signing-in' || Date.now() > until) return clearInterval(timer)
     if (shown() <= before) return
     clearInterval(timer)
-    noteSignIn(session.id, session.vendor, 'signed-in')
+    noteSignIn(session, 'signed-in')
   }, 1000)
 }
 
@@ -175,7 +175,7 @@ export function signInBeside(session: Session, shellId: string, line: string): v
 
 /** Asks a session whose turn failed on the sign-in to go on. */
 export function continueAfterSignIn(session: Session): void {
-  noteSignIn(session.id, session.vendor, 'tried-again')
+  noteSignIn(session, 'tried-again')
   sendMessage(session.id, t('Please continue from where you left off.'), session.vendor)
 }
 

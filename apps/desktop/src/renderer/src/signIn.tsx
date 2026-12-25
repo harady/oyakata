@@ -3,7 +3,7 @@
 // sees the account's keys.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { loginEndsSoon, parsePlace, runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds, type VendorId } from '@oyakata/core'
+import { loginEndsSoon, parsePlace, runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds } from '@oyakata/core'
 import { dateLocale, t } from './i18n'
 import { createListeners } from './listeners'
 import { macSignInText, useOnMac } from './onMac'
@@ -13,8 +13,8 @@ import { loadItem, saveItem } from './storage'
 let all: SignInNeeds = {}
 const { subscribe, tell } = createListeners()
 
-export function noteSignIn(sessionId: string, vendor: VendorId, news: SignInNews): void {
-  const next = signInAfter(all, sessionId, vendor, news)
+export function noteSignIn(session: Session, news: SignInNews): void {
+  const next = signInAfter(all, session, news)
   if (next === all) return
   all = next
   tell()
