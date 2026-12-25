@@ -158,7 +158,7 @@ body { -webkit-text-size-adjust: 100%; }
 .phone .approval-no .mini + .mini { flex: none; min-width: 44px; }
 .phone .approval-actions > .mini { order: 2; }
 .phone .approval-actions > .approval-terminal { order: 3; min-height: 44px; }
-.phone .approval-detail { max-height: min(160px, 25vh, max(44px, 100vh - 270px)); }
+.phone .approval-detail { max-height: min(160px, 25vh); max-height: min(160px, 25vh, max(44px, 100dvh - 270px)); }
 .phone .question-step, .phone .question-dismiss { width: 44px; height: 44px; }
 .phone .question-other { min-height: 44px; }
 
@@ -192,11 +192,11 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-past-why { margin: 8px 0 0; color: var(--ask); font-size: 13px; line-height: 1.5; }
 .phone-past-more { display: block; width: 100%; min-height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; }
 
-/* On its side a phone's page is some 310px high, and with its keyboard up a strip of 70px. The box never grows out of it, so the line being written stays in sight, nor over the answers to a question; in the strip the lines above make way. */
-.phone-chat .composer-box textarea { max-height: min(200px, 100vh - 180px); }
-.phone-chat .composer:has(.approval, .question-card) .composer-box textarea { max-height: clamp(24px, 100vh - 290px, 200px); }
+/* On its side a phone's page is some 310px high, and with its keyboard up a strip of 70px. The box never grows out of it, so the line being written stays in sight, nor over the answers to a question; in the strip the lines above make way. (dvh: a browser counts the address bar it could hide into vh.) */
+.phone-chat .composer-box textarea { max-height: min(200px, 100dvh - 180px); }
+.phone-chat .composer:has(.approval, .question-card) .composer-box textarea { max-height: clamp(24px, 100dvh - 290px, 200px); }
 @media (max-height: 180px) {
   .phone > .phone-head, .phone-chat > :is(.phone-changes, .phone-files-line) { display: none; }
   .phone-chat .chat-list { padding-block: 0; }
-  .phone-chat .composer-box textarea { max-height: max(24px, 100vh - 48px); }
+  .phone-chat .composer-box textarea { max-height: max(24px, 100dvh - 48px); }
 }
