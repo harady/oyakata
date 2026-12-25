@@ -1593,7 +1593,7 @@ export function App() {
       if (paneId) setFocusedPaneId(paneId)
     },
     onHandOff: async (session: Session, vendor: VendorId) => {
-      if (!(await handOffNow(stateRef, update, session, vendor))) window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
+      if ((await handOffNow(stateRef, update, session, vendor)) === 'unreadable') window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
     },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),

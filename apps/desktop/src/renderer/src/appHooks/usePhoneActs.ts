@@ -86,7 +86,8 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
       // Pressed again, here or on the phone: one session takes over, not two.
       if (to === 'now') return 'unsure'
       if (to && stateRef.current?.sessions.some((s) => s.id === to && !s.archived)) return true
-      return handOffNow(stateRef, put.update, session, act.vendor, true)
+      const done = await handOffNow(stateRef, put.update, session, act.vendor, true)
+      return done === 'not-now' ? 'unsure' : done === 'done'
     }
     if (!(await takeUp(session))) return false
     if (act.kind === 'escape') {
