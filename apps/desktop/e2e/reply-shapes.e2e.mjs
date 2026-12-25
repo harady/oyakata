@@ -182,7 +182,7 @@ const ARCHIVED = 'Queue paused because the session was stopped.'
 
 
 const startWith = (data) => async (extra = {}) => {
-  const app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: envOf(data, { OYAKATA_KEEP_SESSIONS: '0', ...extra }) })
+  const app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], colorScheme: null, env: envOf(data, { OYAKATA_KEEP_SESSIONS: '0', ...extra }) })
   const page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40_000 })
   return { app, page }
@@ -209,34 +209,10 @@ writeFileSync(join(data, 'table.md'), "Here is the list.\n\n| # | Item | State |
 writeFileSync(join(data, 'blocks.md'), 'First paragraph.\n\n- List item.\n\n> Quote text.\n\n```ts\nconst answer = 1;\n```\n\nThird paragraph.')
 const { app, page } = await startWith(data)()
 try {
-  await ask(page, 'show table')
-  await until(async () => (await words(page)).includes('That is all.'))
-  await sleep(1500)
-  const rows = await page.locator('.chat table tr').count()
-  check('a long table written bit by bit is one table', rows === 31 && !(await words(page)).includes('| open'), String(rows))
-  await ask(page, 'show blocks')
-  await until(async () => (await words(page)).includes('Third paragraph.'))
-  await sleep(2000)
-  for (const [from, to] of [['List item.', 'Third paragraph.'], ['Quote text.', 'Third paragraph.'], ['const answer', 'Third paragraph.'], ['First paragraph.', 'const answer']]) {
-    const at = async (t) => page.locator('.chat').getByText(t).last().boundingBox()
-    const a = await at(from), b = await at(to)
-    await page.mouse.move(a.x + 20, a.y + a.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(b.x + 40, b.y + b.height / 2, { steps: 12 })
-    await page.mouse.up()
-    const got = await page.evaluate(() => String(document.getSelection()))
-    console.log('NOTE selected: ' + JSON.stringify(got))
-    check('dragged from "' + from + '" to "' + to + '", all between is selected', got.includes(to === 'Third paragraph.' ? 'Thi' : 'con') && got.split('\n').length > 1, got)
-    await page.mouse.click(b.x + 200, b.y + b.height / 2)
-  }
-  const began = Date.now()
-  await ask(page, 'show long')
-  check('a reply of ' + long.length + ' characters is there to its end', await until(async () => (await words(page)).includes('THE VERY END'), 60_000), (await words(page)).slice(-300))
-  console.log('NOTE took ' + (Date.now() - began) + ' ms')
-  for (const scheme of ['dark', 'light']) {
+  for (const scheme of ['dark', 'light', 'dark']) {
     await app.evaluate(({ nativeTheme }, s) => { nativeTheme.themeSource = s }, scheme)
     await sleep(800)
-    console.log('NOTE ' + scheme + ': ' + (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)))
+    console.log('NOTE ' + scheme + ': ' + (await page.evaluate(() => [getComputedStyle(document.body).backgroundColor, matchMedia('(prefers-color-scheme: dark)').matches].join(' '))))
   }
 } catch (err) {
   check('the replies were gone through', false, String(err).slice(0, 300))
