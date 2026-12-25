@@ -150,6 +150,22 @@ test('a file Git writes with other line ends is still as the discard left it, so
   assert.equal(text('a.txt'), 'start\r\nmine\r\n')
 })
 
+test('a file committed with Windows line ends, under core.autocrlf, is still as the discard left it, so undo asks nothing', async () => {
+  put('d.txt', 'start\r\n')
+  git('add', 'd.txt')
+  git('-c', 'user.name=E', '-c', 'user.email=e@example.com', 'commit', '-qm', 'as it is')
+  git('config', 'core.autocrlf', 'true')
+  put('d.txt', 'start\r\nmine\r\n')
+  put('a.txt', 'mine too\n')
+  const stamps = await changeStamps(repo, ['d.txt', 'a.txt'])
+  await keptBeforeDiscard(repo, ['d.txt', 'a.txt'], false, () => discardChangeFiles(repo, [{ path: 'd.txt', stamp: stamps[0]! }, { path: 'a.txt', stamp: stamps[1]! }]), changed)
+  assert.equal(text('d.txt'), 'start\r\n')
+  const kept = await filesBeforeOf(changesOwner(repo))
+  assert.deepEqual(await bringFilesBack(kept!.id, false, never), { left: [] })
+  assert.equal(text('d.txt'), 'start\r\nmine\r\n')
+  assert.equal(text('a.txt'), 'mine too\n')
+})
+
 test('a file the discard passed over, as the agent had written it since it was shown, is not put back without asking', async () => {
   put('a.txt', 'one\n')
   put('b.txt', 'two\n')
