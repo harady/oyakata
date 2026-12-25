@@ -8,6 +8,8 @@ import { createListeners } from './listeners'
 
 const replies = new Map<string, StreamingReply>()
 const queued = new Set<string>()
+/** Those whose conversation Codex does not answer for. */
+const stuck = new Set<string>()
 const progress = new Map<string, { threadId: string; lines: ReadonlyMap<string, string> }>()
 const listeners = createListeners()
 let following = false
@@ -55,6 +57,8 @@ function follow(): void {
     if (event.kind === 'send-queued') {
       if (event.pending) queued.add(sessionId)
       else queued.delete(sessionId)
+      if (event.stuck) stuck.add(sessionId)
+      else stuck.delete(sessionId)
       tell()
       return
     }
@@ -86,6 +90,7 @@ function follow(): void {
   window.oyakata.onExit((sessionId) => {
     const hadReply = replies.delete(sessionId)
     const hadProgress = progress.delete(sessionId)
+    stuck.delete(sessionId)
     if (!queued.delete(sessionId) && !hadReply && !hadProgress) return
     tell()
   })
@@ -108,6 +113,11 @@ export function streamingReplyOf(sessionId: string): StreamingReply {
 export function useToolProgress(sessionId: string, threadId?: string): ReadonlyMap<string, string> | undefined {
   const current = useSyncExternalStore(subscribe, () => progress.get(sessionId))
   return current?.threadId === threadId ? current?.lines : undefined
+}
+
+/** Whether messages wait for a conversation Codex does not answer for. */
+export function useStreamMessagesStuck(sessionId: string): boolean {
+  return useSyncExternalStore(subscribe, () => stuck.has(sessionId))
 }
 
 export function useStreamMessagesQueued(sessionId: string): boolean {

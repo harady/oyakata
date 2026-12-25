@@ -59,6 +59,8 @@ export interface ApprovalRequest {
   questions?: AskQuestion[]
   /** The plan an ExitPlanMode asks to go ahead with, as Markdown. */
   plan?: string
+  /** The mode it ran in before planning, offered for going ahead with the plan in place of accepting edits. */
+  planMode?: 'auto' | 'bypassPermissions'
   /**
    * The agent shows its own prompt only after the hook answers (Codex), so its
    * terminal shows nothing while the chat holds the question. The window lets

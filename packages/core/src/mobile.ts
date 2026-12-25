@@ -142,8 +142,8 @@ export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
     }
     return a.saveCodexRule === true ? null : { behavior: 'allow' }
   }
-  // The modes its buttons offer; with any other the plan is approved and the mode left to the agent.
-  if (a.behavior === 'plan' && a.approve === true) return a.mode === 'acceptEdits' || a.mode === 'default' ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
+  // The modes its buttons offer (auto and bypassPermissions only for some plans: see claudeStreamAnswerLine); with any other the plan is approved and the mode left to the agent.
+  if (a.behavior === 'plan' && a.approve === true) return a.mode === 'acceptEdits' || a.mode === 'default' || a.mode === 'auto' || a.mode === 'bypassPermissions' ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
   if (a.behavior === 'plan' && a.approve === false && typeof a.feedback === 'string' && a.feedback.length <= 20_000) return { behavior: 'plan', approve: false, feedback: a.feedback }
   if (a.behavior === 'answer' && Array.isArray(a.selections) && a.selections.length <= 20) {
     const ok = a.selections.every(
