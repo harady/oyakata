@@ -313,6 +313,23 @@ try {
   await search.press('Enter')
   check('picking a branch switches back', await until(page, async () => (await branchName.textContent()).includes('feature/changes')) && onBranch() === 'feature/changes')
   git(tree, 'branch', '-q', '-D', 'panel-topic')
+  // With very many branches, those worked on lately are listed, and typing looks through them all.
+  const many = Array.from({ length: 400 }, (_, i) => `refs/heads/many/topic-${i}-end`)
+  const at = git(tree, 'rev-list', '--max-parents=0', 'HEAD').split('\n')[0]
+  execFileSync('git', ['update-ref', '--stdin'], { cwd: tree, input: many.map((ref) => `create ${ref} ${at}\n`).join('') })
+  await branchName.click()
+  const branchRows = branchMenu.getByRole('menuitemradio')
+  check('of very many branches only so many are listed, the one checked out among them, and the rest are counted',
+    await until(page, async () => /\d+ more not shown/.test(await branchMenu.innerText())) && (await branchRows.count()) <= 202 &&
+    (await branchMenu.locator('[aria-checked="true"]').textContent()).includes('feature/changes'), `${await branchRows.count()}`)
+  const unseen = []
+  for (const i of [0, 199, 399]) {
+    await search.fill(`many/topic-${i}-end`)
+    if (!(await until(page, async () => (await branchRows.count()) === 1 && (await branchRows.textContent()).includes(`topic-${i}-end`)))) unseen.push(i)
+  }
+  check('typing finds any of them', !unseen.length && !(await branchMenu.innerText()).includes('more not shown'), unseen.join(','))
+  await page.keyboard.press('Escape')
+  execFileSync('git', ['update-ref', '--stdin'], { cwd: tree, input: many.map((ref) => `delete ${ref}\n`).join('') })
   // The list is read again after the switch: the checks below count what it says without the edit above.
   await until(page, async () => (await chip.textContent()).replace(/\s+/g, ' ').includes('+6 −1'))
 
