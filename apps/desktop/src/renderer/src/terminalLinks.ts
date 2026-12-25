@@ -1,5 +1,5 @@
 import type { IBufferLine, ILink, Terminal } from '@xterm/xterm'
-import { keysForPlatform, findPathsInLine, type Session } from '@oyakata/core'
+import { keysForPlatform, findPathsInLine, type FileLinkPosition, type Session } from '@oyakata/core'
 import { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
 import { t } from './i18n'
 import { openFile } from './files'
@@ -30,6 +30,9 @@ export function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
   window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail }))
 }
 
+/** Where in its file a link leads, for the editor: the start of the line when it names no column. */
+const placeIn = ({ position }: TerminalLink): FileLinkPosition | undefined => position && { line: position.line, column: position.column ?? 1 }
+
 /** Modifier-click opens directly. The web-link setting only affects an unmodified click. */
 export function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
   if (e.button !== 0) return
@@ -38,7 +41,7 @@ export function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): vo
     // An HTML file is shown beside the session when it is in its folder, as from the chat; one named
     // with a line is for the editor.
     else if (!link.position && /\.html?$/i.test(link.target)) window.dispatchEvent(new CustomEvent(PREVIEW_HTML_LINK_EVENT, { detail: link }))
-    else void openFile(link.target, link.cwd, undefined, link.position, true)
+    else void openFile(link.target, link.cwd, undefined, placeIn(link), true)
   } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
     term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {
     const action = settingsSource()?.terminalUrlClick
@@ -60,7 +63,7 @@ export function openTerminalLink(link: TerminalLink): void {
     // The main process sends http and https addresses to the browser and nothing else.
     if (/^https?:\/\//i.test(link.target)) openFromSession(link.target, link.sessionId, (address) => void window.open(address))
   } else {
-    void openFile(link.target, link.cwd, undefined, link.position)
+    void openFile(link.target, link.cwd, undefined, placeIn(link))
   }
 }
 
