@@ -30,7 +30,7 @@ registerHooks({
     return { format: 'module', source: outputText, shortCircuit: true }
   },
 })
-const { endFound, initSessionHost, leaveSessionHost, prepareSessionHost, restartSessionHost } = await import('./main/sessionHost.ts')
+const { endFound, initSessionHost, leaveSessionHost, onFoundStatus, prepareSessionHost, restartSessionHost } = await import('./main/sessionHost.ts')
 const { HOST_PROTOCOL } = await import('./shared/hostProtocol.ts')
 
 const script = join(dir, 'host.mjs')
@@ -41,8 +41,12 @@ let cut = Number(cutOff)
 createServer((socket) => {
   socket.on('error', () => {})
   if (cut-- > 0) return void setTimeout(() => socket.destroy(), 100)
-  socket.on('data', (data) => appendFileSync(got, data))
-  if (Number(ms)) socket.once('data', () => setTimeout(() => socket.write(JSON.stringify({ t: 'hello', pid: process.pid, protocol: ${HOST_PROTOCOL}, terminals: [{ id: 's_1', pid: 7 }], keepsStatus: true, reads: true, fingerprint: '' }) + '\\n'), Number(ms)))
+  const session = { id: 's_1', pid: 7, status: 'working', source: 'hooks' }
+  socket.on('data', (data) => {
+    appendFileSync(got, data)
+    if (data.toString().includes('"kill"')) socket.write(JSON.stringify({ t: 'status', ...session }) + '\\n')
+  })
+  if (Number(ms)) socket.once('data', () => setTimeout(() => socket.write(JSON.stringify({ t: 'hello', pid: process.pid, protocol: ${HOST_PROTOCOL}, terminals: [session], keepsStatus: true, reads: true, fingerprint: '' }) + '\\n'), Number(ms)))
 }).listen(pipe, () => console.log('ready'))
 `)
 
@@ -77,7 +81,10 @@ test('one that closes the connection without an answer, and runs on, is tried ag
   await wait(500)
 })
 
-test('a session ended before it answers is ended there once it does', async () => {
+test('a session ended before the host answers never reports working again', async (t) => {
+  const heard: string[] = []
+  onFoundStatus((_id, status) => heard.push(status.status))
+  t.after(() => onFoundStatus(() => {}))
   const { p, got } = await left('ended', 1500)
   const found = prepareSessionHost()
   await wait(500)
@@ -85,6 +92,20 @@ test('a session ended before it answers is ended there once it does', async () =
   assert.deepEqual(await found, [])
   await wait(300)
   assert.deepEqual(got().filter((m) => m.t === 'kill').map((m) => ({ ...m })), [{ t: 'kill', id: 's_1' }])
+  assert.deepEqual(heard, ['exited'])
+  p.kill()
+  await wait(500)
+})
+
+test('a session not taken up by a window ignores working after Stop', async (t) => {
+  const heard: string[] = []
+  onFoundStatus((_id, status) => heard.push(status.status))
+  t.after(() => onFoundStatus(() => {}))
+  const { p } = await left('untaken', 10)
+  assert.deepEqual(await prepareSessionHost(), ['s_1'])
+  endFound('s_1')
+  await wait(300)
+  assert.deepEqual(heard, ['working', 'exited'])
   p.kill()
   await wait(500)
 })

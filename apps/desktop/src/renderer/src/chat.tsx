@@ -49,6 +49,7 @@ import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
+import { latestTurnPrompt, promptAtRest } from './workingTurnStart'
 import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
 import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
@@ -347,6 +348,12 @@ export function ChatView(props: {
   // Only the agent itself has a chat run over ACP: one that ended before giving it has nothing on its way.
   const willLoad = !(status === 'exited' && usesAcp(session))
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
+  // The working status can arrive before either the send acknowledgement or the new prompt.
+  // Remember which prompt was already there at rest, even when a turn starts outside the composer.
+  const previousPromptId = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!showWorking) previousPromptId.current = promptAtRest(items, status, previousPromptId.current)
+  }, [showWorking, items, status])
   const compactionError = streaming.compactionError
   // What the CI of this session's pull request has just come to, until the conversation moves on.
   const ciResult = useCiResult(session.id, session.vendorSessionId ?? '', loaded && after === null ? items : undefined)
@@ -373,6 +380,8 @@ export function ChatView(props: {
     return () => observer.disconnect()
   }, [listRef])
   const onSent = (text: string, files: number, paths?: readonly string[]) => {
+    // A freshly opened chat can accept its first prompt before it reports being at rest.
+    if (!showWorking) previousPromptId.current = latestTurnPrompt(items)?.id
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
     followLatest()
@@ -381,21 +390,12 @@ export function ChatView(props: {
     const id = nextSent.current++
     setSent((list) => [...list, { id, text, files, ...(paths?.length ? { paths } : {}), before, order }])
   }
-  /** Shows each kept message as sent in queue order; one that does not go shows as not delivered. */
-  const showReleased = async (batch: readonly HeldMessage[], goes: (m: HeldMessage) => void) => {
-    for (const m of batch) {
-      goes(m)
-      let accepted = false
-      try {
-        accepted = (await chatTerminal().sendMessage(session.id, m.text, m.vendor, m.attachments ?? [])) !== false
-      } catch {
-        // The session ended before the message arrived.
-      }
-      const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
-      const order = nextNoted()
-      const id = nextSent.current++
-      setSent((list) => [...list, { id, text: m.text, files: m.attachments?.length ?? 0, before, order, ...(accepted ? {} : { lost: true }) }])
-    }
+  const showReleased = (m: HeldMessage) => {
+    const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
+    const order = nextNoted()
+    const id = nextSent.current++
+    const paths = m.attachments?.map((a) => a.path)
+    setSent((list) => [...list, { id, text: m.text, files: paths?.length ?? 0, ...(paths?.length ? { paths } : {}), before, order }])
   }
   // One that waited on the phone for its computer went: shown as sent, wherever the person is reading.
   useEffect(() => chatTerminal().waiting?.onWent(session.id, (text) => {
@@ -406,7 +406,7 @@ export function ChatView(props: {
   }), [session.id])
   const showReleasedRef = useRef(showReleased)
   showReleasedRef.current = showReleased
-  useEffect(() => setReleaser(session.id, (batch, goes) => showReleasedRef.current(batch, goes)), [session.id])
+  useEffect(() => setReleaser(session.id, (message) => showReleasedRef.current(message)), [session.id])
   // The turn ended (the app also watches this where no chat is on the page).
   useEffect(() => {
     if (held.length) releaseHeld(session.id, status)
@@ -439,6 +439,7 @@ export function ChatView(props: {
           {showWorking && (
             <WorkingRow
               items={items}
+              previousPromptId={previousPromptId.current}
               asking={status === 'needs-approval'}
               compacting={compacting}
               compactingSince={streaming.compactingSince}
