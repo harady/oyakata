@@ -18,6 +18,7 @@ import { isMobileTerminalLine, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
+import { forgetCardDrafts } from '../cardDrafts'
 import { ChatView } from '../chat'
 import { forgetChatDrafts } from '../chatDraft'
 import { FolderTrustWait } from '../folderTrustWait'
@@ -79,6 +80,7 @@ function forgetComputer(): void {
   forgetPhoneMessages()
   forgetChatDrafts()
   forgetTurnAnswerDrafts()
+  forgetCardDrafts()
   forgetTheComputers()
 }
 
