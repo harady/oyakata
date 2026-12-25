@@ -98,7 +98,7 @@ import { archivableSessions } from './appHooks/workbenchArchive'
 import { t } from './i18n'
 import { itemsOf, useItems } from './items'
 import { ShowSuggestionChange } from './reviewSuggestion'
-import { ChecksMark, PullRequestActivityDialog } from './checks'
+import { ChecksMark, PullRequestActivityDialog, type SeenCommit } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
@@ -466,7 +466,7 @@ function SidebarLists(props: {
     setPrActivity(null)
     prActivity?.from?.focus()
   }, [prActivity])
-  const [prLand, setPrLand] = useState<{ kind: 'merge' | 'reviewers'; root: string; branch: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const [prLand, setPrLand] = useState<{ kind: 'merge' | 'reviewers'; root: string; branch: string; pr: PullRequest; seen?: SeenCommit; from?: HTMLElement } | null>(null)
   /** How many pull requests were changed from their dialog: a project's list under it is read again. */
   const [prChanges, setPrChanges] = useState(0)
   const closePrLand = useCallback(() => {
@@ -1837,9 +1837,9 @@ function SidebarLists(props: {
         props.onSuggestionChange(folder, file)
       }}>
         <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity}
-          onMerge={() => setPrLand({ kind: 'merge', root: prActivity.root, branch: prActivity.branch, pr: prActivity.pr, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })} />
+          onMerge={(seen) => setPrLand({ kind: 'merge', root: prActivity.root, branch: prActivity.branch, pr: prActivity.pr, seen, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })} />
       </ShowSuggestionChange.Provider>}
-      {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
+      {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} seen={prLand.seen} onClose={closePrLand}
         // A fork's branch can have the name of one here: only a session on this very pull request can bring it up to date.
         checkout={props.state.sessions.some((s) => props.pullRequestOf(s)?.url === prLand.pr.url || props.pullRequestsOf(s).some((o) => o.pr?.url === prLand.pr.url)) ? props.pullCheckout(prLand.root, prLand.branch) : undefined}
         deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}

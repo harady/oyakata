@@ -40,6 +40,9 @@ function PullRequestChecks({ root, pr }: { root: string; pr: PullRequest }) {
   </>
 }
 
+/** The commit of a pull request a person read or reviewed; `latest` shows them the files as they are now. */
+export interface SeenCommit { head: string; latest: () => void }
+
 /**
  * A session's pull request inside the app: its reviews and comments, commits, checks and the
  * files it changes, in tabs. Each tab is read from GitHub when first shown, and kept while the
@@ -48,8 +51,8 @@ function PullRequestChecks({ root, pr }: { root: string; pr: PullRequest }) {
 export function PullRequestActivityDialog({ root, pr, onMerge, onClose }: {
   root: string
   pr: PullRequest
-  /** Opens the dialog that merges it, over this one. */
-  onMerge?: () => void
+  /** Opens the dialog that merges it, over this one. `seen`: the commit that was read or reviewed here, when there is one. */
+  onMerge?: (seen: SeenCommit | undefined) => void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -73,11 +76,15 @@ export function PullRequestActivityDialog({ root, pr, onMerge, onClose }: {
   const [filesRound, setFilesRound] = useState(0)
   // A review with comments on lines needs the files too, to see that the lines are still the same.
   const files = useParts(root, pr.number, 'files', shown.has('files') || (reviewing && draft.comments.length > 0), filesRound)
+  // Kept while the files are read again: until they are there, nobody has seen the newer ones.
+  const seen = useRef<string | undefined>(undefined)
+  useEffect(() => { if (files?.ok && files.part === 'files') seen.current = files.head }, [files])
   const choose = (next: PullRequestTab, focus = false) => {
     setTab(next)
     setShown((had) => (had.has(next) ? had : new Set([...had, next])))
     if (focus) tabs.current[PULL_REQUEST_TABS.findIndex((x) => x.id === next)]?.focus()
   }
+  const readFilesAgain = () => { setFilesRound((n) => n + 1); choose('files') }
   useEffect(() => { dialog.current?.showModal() }, [])
   // Also when it was sent from this view before it was closed and opened again.
   useEffect(() => {
@@ -106,14 +113,14 @@ export function PullRequestActivityDialog({ root, pr, onMerge, onClose }: {
       {canReview && <button type="button" className="mini" disabled={edit !== 'reading'} aria-expanded={reviewing} onClick={() => setReviewing((on) => !on)}>
         {comments ? t('Write a review ({n})', { n: comments }) : t('Write a review')}
       </button>}
-      {canReview && onMerge && <button type="button" className="mini" disabled={edit !== 'reading' || draft.sending} onClick={onMerge}>{t('Merge pull request…')}</button>}
+      {canReview && onMerge && <button type="button" className="mini" disabled={edit !== 'reading' || draft.sending} onClick={() => onMerge(seen.current ? { head: seen.current, latest: readFilesAgain } : undefined)}>{t('Merge pull request…')}</button>}
       <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
       <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
     {headline && <p className="pr-view-title">{headline}</p>}
     {landed ? <p className="pr-review-sent" role="status">{t('Pull request #{number} merged', { number: pr.number })}</p> : sentReviews > 0 && !reviewing && <p className="pr-review-sent" role="status">{t('Review sent.')}</p>}
     {canReview && reviewing && edit === 'reading' && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
-      onReadAgain={() => { setFilesRound((n) => n + 1); choose('files') }} />}
+      onReadAgain={readFilesAgain} onReviewed={(head) => { seen.current = head }} />}
     <div className="pr-view-tabs" role="tablist" aria-label={t('Pull request #{number}', { number: pr.number })}
       onKeyDown={(event) => {
         const at = PULL_REQUEST_TABS.findIndex((x) => x.id === tab)
