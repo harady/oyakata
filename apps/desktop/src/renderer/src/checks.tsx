@@ -45,7 +45,13 @@ function PullRequestChecks({ root, pr }: { root: string; pr: PullRequest }) {
  * files it changes, in tabs. Each tab is read from GitHub when first shown, and kept while the
  * view is open.
  */
-export function PullRequestActivityDialog({ root, pr, onClose }: { root: string; pr: PullRequest; onClose: () => void }) {
+export function PullRequestActivityDialog({ root, pr, onMerge, onClose }: {
+  root: string
+  pr: PullRequest
+  /** Opens the dialog that merges it, over this one. */
+  onMerge?: () => void
+  onClose: () => void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -55,6 +61,10 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   const [shown, setShown] = useState<ReadonlySet<PullRequestTab>>(() => new Set(['conversation']))
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
   const canReview = pr.state === 'open' || pr.state === 'draft'
+  // Merged while it is shown here: said in its place, and there is nothing to send any more.
+  const stood = useRef(pr.state)
+  const landed = pr.state === 'merged' && stood.current !== 'merged'
+  useEffect(() => { if (landed) closeButton.current?.focus() }, [landed])
   const draft = useReviewDraft(pr.url)
   const comments = draft.comments.length + draft.writing.filter((u) => !u.of).length
   const [reviewing, setReviewing] = useState(false)
@@ -96,11 +106,12 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
       {canReview && <button type="button" className="mini" disabled={edit !== 'reading'} aria-expanded={reviewing} onClick={() => setReviewing((on) => !on)}>
         {comments ? t('Write a review ({n})', { n: comments }) : t('Write a review')}
       </button>}
+      {canReview && onMerge && <button type="button" className="mini" disabled={edit !== 'reading' || draft.sending} onClick={onMerge}>{t('Merge pull request…')}</button>}
       <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
       <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
     {headline && <p className="pr-view-title">{headline}</p>}
-    {sentReviews > 0 && !reviewing && <p className="pr-review-sent" role="status">{t('Review sent.')}</p>}
+    {landed ? <p className="pr-review-sent" role="status">{t('Pull request #{number} merged', { number: pr.number })}</p> : sentReviews > 0 && !reviewing && <p className="pr-review-sent" role="status">{t('Review sent.')}</p>}
     {canReview && reviewing && edit === 'reading' && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
       onReadAgain={() => { setFilesRound((n) => n + 1); choose('files') }} />}
     <div className="pr-view-tabs" role="tablist" aria-label={t('Pull request #{number}', { number: pr.number })}
