@@ -59,7 +59,7 @@ import { mobileChanged } from '../mobile'
 import { otherChangesIn } from '../otherChanges'
 import { limitSaid } from '../sessionLimits'
 import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedMessages'
-import { openLocalPath, openUrl, revealPath } from '../outsideApp'
+import { appOfLink, openAppLink, openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { registerPageStorage } from '../pageStorage'
 import { isTestRun } from '../hiddenRun'
@@ -551,6 +551,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   const picked = new Set<string>()
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' && picked.has(path) ? imagePreview(path) : localImage(path)))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
+  // A link in a chat that another app opens: the page names the app and asks before the second call.
+  ipcMain.handle('app-link:app', (_e, url: unknown) => appOfLink(url))
+  ipcMain.handle('app-link:open', (_e, url: unknown) => openAppLink(url))
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
     if (isFar(cwd)) return (await farNamed(path, cwd)) !== null
     const full = sessionPath(path, cwd)

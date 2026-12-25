@@ -156,6 +156,10 @@ export interface FilesApi {
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean, anew?: boolean): Promise<SavedFile>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
+  /** The app the system opens this link with ('' for none), or null when it is not one the app offers to open (see shared/appLinks.ts). */
+  appOfLink(url: string): Promise<string | null>
+  /** Opens it, once the person said so; false when it could not be. */
+  openAppLink(url: string): Promise<boolean>
   /** Whether a full path is a folder of this computer. */
   isFolder(path: string): Promise<boolean>
   findFileContents(folder: string, query: string, look?: WordsLook): Promise<FileContentSearch>
