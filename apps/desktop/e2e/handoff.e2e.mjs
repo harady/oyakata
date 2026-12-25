@@ -33,6 +33,10 @@ const lines = [
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: { file_path: 'src/settings.tsx' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'export function Settings() {}' }] } },
   { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'I added the switch. The test for it still fails.' }] } },
+  { type: 'assistant', uuid: 'h6', message: { content: [{ type: 'tool_use', id: 'toolu_2', name: 'AskUserQuestion', input: { questions: [{ question: 'A switch or a list?', header: 'Look', options: [{ label: 'Switch' }, { label: 'List' }] }] } }] } },
+  { type: 'user', uuid: 'h7', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_2', content: 'Your questions have been answered: "A switch or a list?"="Switch". You can now continue with these answers in mind.' }] } },
+  { type: 'assistant', uuid: 'h8', message: { content: [{ type: 'tool_use', id: 'toolu_3', name: 'Bash', input: { command: 'git push' } }] } },
+  { type: 'user', uuid: 'h9', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_3', is_error: true, content: 'The user declined this in Oyakata and said: Not before the test passes' }] } },
   { type: 'user', uuid: 'h5', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PICTURE } }, { type: 'text', text: 'Please fix that test next' }] } },
 ]
 writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
@@ -181,6 +185,7 @@ try {
   const pictures = existsSync(join(userData, 'codex-pictures.txt')) ? readFileSync(join(userData, 'codex-pictures.txt'), 'utf8').trim().split('\n') : []
   check('the picture of the latest request goes with it', pictures.length === 1 && existsSync(pictures[0]) && readFileSync(pictures[0]).toString('base64') === PICTURE, pictures.join())
   check('with the answer and the tool call in order', /User: Add a dark mode[\s\S]*\(Read: src\/settings\.tsx — done\)[\s\S]*Claude: I added the switch[\s\S]*Please fix that test next/.test(got))
+  check('what the person answered and refused goes as their words', got.includes('User: [answering "A switch or a list?"] Switch\n') && got.includes('(Bash: git push — not run)\nUser: [said no to Bash: git push] Not before the test passes\n'))
   check('and where the full conversation is', got.includes(transcript))
   check('the brief is sent only once', got.split('started with Claude in').length === 2)
   check('Claude Code was not sent anything', !existsSync(join(userData, 'claude.txt')))
