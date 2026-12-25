@@ -75,6 +75,34 @@ export function definesSymbol(line: string, word: string, language: SymbolLangua
   return code !== '' && (language === 'py' ? pyDefinitions(word) : jsDefinitions(word)).some((shape) => shape.test(code))
 }
 
+/**
+ * Whether a line gives a name of a function's own: a parameter, or a variable made inside it (an
+ * indented assignment in Python, for …, with … as). Looked for only in the file asked from: the name
+ * there is most likely this one, not a definition of the same name in another file.
+ */
+export function definesLocally(line: string, word: string, language: SymbolLanguage): boolean {
+  const w = escape(word)
+  // The name, not a member (a.name), a spread (...name) being one.
+  const name = `(?<![\\w$])(?<!(?:^|[^.])\\.)${w}(?![\\w$])`
+  const code = language === 'py' ? line.replace(/^\s*#.*$/, '') : line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
+  if (!new RegExp(name).test(code)) return false
+  const shapes = language === 'py'
+    ? [
+        new RegExp(`^\\s+(?:\\w+\\s*,\\s*)*${w}(?:\\s*,\\s*\\w+)*\\s*(?::[^=]+)?=(?!=)`),
+        new RegExp(`\\bfor\\s+(?:\\w+\\s*,\\s*)*${w}(?:\\s*,\\s*\\w+)*\\s+in\\b`),
+        new RegExp(`\\bas\\s+${w}(?!\\w)`),
+        new RegExp(`^\\s*(?:async\\s+)?def\\s+\\w+\\s*\\((?:.*,)?\\s*\\**${w}\\s*[:=,)]`),
+      ]
+    : [
+        // A parameter: of a function, of an arrow function, or of a method (its line ending with {).
+        new RegExp(`function\\b[^(]*\\(\\s*(?:[^()]*,\\s*)?(?:\\.\\.\\.)?${w}\\s*[?:,)=]`),
+        new RegExp(`\\(\\s*(?:[^()]*,\\s*)?(?:\\.\\.\\.)?${w}\\s*(?:[?:,=][^()]*)?\\)\\s*(?::[^=]+)?=>`),
+        new RegExp(`(?<![\\w$.])${w}\\s*=>`),
+        new RegExp(`^\\s*(?:(?:public|private|protected|static|async|override|readonly|get|set)\\s+)*(?!(?:if|for|while|switch|catch|return|with)\\b)[\\w$]+\\s*(?:<[^>]*>)?\\(\\s*(?:[^()]*,\\s*)?(?:\\.\\.\\.)?${w}\\s*[?:,)=].*\\{\\s*$`),
+      ]
+  return shapes.some((shape) => shape.test(code))
+}
+
 /** A line that holds the name. `path` is relative to the folder searched, with forward slashes. */
 export interface SymbolHit {
   path: string
