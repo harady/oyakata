@@ -8,7 +8,9 @@ import { previewFarPullRequest, publishFarPullRequest } from '../farPullRequest'
 import { githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository } from '../changePublish'
 import { draftChangesText } from '../changesDraft'
 import { isLocalPath } from '../pathChecks'
+import { noteMadePullRequest } from '../pullRequests'
 import { gitHead } from '../worktrees'
+import type { PullRequestDraft } from '../../shared/api'
 
 const elsewhere = (folder: unknown): folder is string => typeof folder === 'string' && !isHere(folder)
 const APART: BranchChanges = { uncommitted: [], committed: [], base: null, unread: true, apart: true }
@@ -67,7 +69,12 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:push-progress', read('changes:push-progress', null))
   ipcMain.handle('changes:pull', act('changes:pull', CUT_OFF))
   ipcMain.handle('changes:preview-pr', (_e, folder: unknown, revision) => (elsewhere(folder) ? previewFarPullRequest(folder, revision) : previewChangesPullRequest(folder, revision)))
-  ipcMain.handle('changes:create-pr', (_e, folder: unknown, revision, draft) => (elsewhere(folder) ? publishFarPullRequest(folder, revision, draft) : publishChangesPullRequest(folder, revision, draft)))
+  ipcMain.handle('changes:create-pr', async (_e, folder: unknown, revision, draft) => {
+    const made = await (elsewhere(folder) ? publishFarPullRequest(folder, revision, draft) : publishChangesPullRequest(folder, revision, draft))
+    // Made only of a folder and a draft that were checked.
+    const pullRequest = made.ok ? await noteMadePullRequest(folder as string, draft as PullRequestDraft, made.url) : undefined
+    return pullRequest ? { ...made, pullRequest } : made
+  })
   ipcMain.handle('changes:draft-text', (_e, folder, revision, kind, sessionId, base) => draftChangesText(folder, revision, kind, sessionId, base))
   ipcMain.handle('changes:discard', act('changes:discard', 'failed'))
   ipcMain.handle('changes:continue', act('changes:continue', 'failed'))

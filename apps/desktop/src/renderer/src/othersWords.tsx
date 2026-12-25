@@ -7,6 +7,7 @@ import Markdown, { type Components } from 'react-markdown'
 import { githubMarkdown } from '../../shared/markdownFlavor'
 import { t } from './i18n'
 import { remarkLineBreaks } from './remarkLineBreaks'
+import { remarkWebAddresses } from './remarkWebAddresses'
 import { linkPlace } from './linkPlace'
 
 /** A node of the page to be, as far as it is read here. */
@@ -48,7 +49,7 @@ const COMPONENTS: Components = {
 export const OthersWords = memo(function OthersWords({ text, className }: { text: string; className: string }) {
   return (
     <div className={`md ${className}`} dir="auto">
-      <Markdown remarkPlugins={[githubMarkdown, remarkLineBreaks]} rehypePlugins={[picturesAsLinks]} components={COMPONENTS}>{text}</Markdown>
+      <Markdown remarkPlugins={[githubMarkdown, remarkWebAddresses, remarkLineBreaks]} rehypePlugins={[picturesAsLinks]} components={COMPONENTS}>{text}</Markdown>
     </div>
   )
 })

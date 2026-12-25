@@ -112,10 +112,13 @@ export interface PullRequestsApi {
    * head is the commit the person saw) or off (method null) for the branch's pull request.
    */
   autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string, login: string): Promise<PullRequestStateReply>
+  /** Marks the branch's pull request, a draft, ready for review, as the account shown (`login`). */
+  readyPullRequest(root: string, branch: string, confirmedUrl: string, login: string): Promise<PullRequestStateReply>
   pullRequestReviewers(root: string, branch: string, confirmedUrl: string): Promise<PullRequestReviewers>
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
   requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[], login: string): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
   githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
+  githubIssueBody(folder: string, url: string): Promise<{ ok: true; body: string } | { ok: false; error: string }>
   /** The latest pull requests and issues of the folder's repository, for the `#` in a message box. */
   githubReferences(folder: string): Promise<GithubReferencesReply>
   /** The open pull requests of the folder's repository: as read in the last half minute, or read now when `again`. */

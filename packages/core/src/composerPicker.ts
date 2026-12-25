@@ -146,11 +146,12 @@ const UNSPACED = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana
 // The last @ after such text; else the first of the word, whose name may hold another (`@types`).
 const LAST_AT = new RegExp(String.raw`${UNSPACED}@([^\s@]*)$`, 'u')
 const FIRST_AT = new RegExp(String.raw`(?:^|\s|${UNSPACED})@(\S*)$`, 'u')
+const REFERENCE = new RegExp(String.raw`(?:^|\s|${UNSPACED})#([^\s#]*)$`, 'u')
 
 /**
  * The picker the text before the caret asks for: `/` at the very start (a
  * command or a skill) or after a space (a skill), `@` at the start, after a
- * space or right after Chinese, Japanese or Korean text (a file), `#` at the start or after a space (a pull request or an issue of the repository).
+ * space or right after Chinese, Japanese or Korean text (a file), and # in the same places (a pull request or an issue).
  * A `#` that begins a line asks only once something follows it, so a Markdown heading (`# Title`,
  * `## Title`) never opens it. `start` is where the `/`, `@` or `#` is.
  */
@@ -161,9 +162,9 @@ export function pickerTrigger(before: string): PickerTrigger | null {
   if (mid) return { kind: 'command', query: mid[1] ?? '', start: before.length - (mid[1] ?? '').length - 1 }
   const at = LAST_AT.exec(before) ?? FIRST_AT.exec(before)
   if (at) return { kind: 'file', query: at[1] ?? '', start: before.length - (at[1] ?? '').length - 1 }
-  const ref = /(^|\s)#([^\s#]*)$/.exec(before)
+  const ref = REFERENCE.exec(before)
   if (ref) {
-    const query = ref[2] ?? ''
+    const query = ref[1] ?? ''
     const start = before.length - query.length - 1
     // At the start of a line a lone # is the start of a heading.
     const startsLine = start === 0 || before[start - 1] === '\n'
@@ -244,16 +245,19 @@ function restOfName(typed: string, after: string, paths: readonly string[]): num
  * The text after a pick: the trigger and what was typed after it (to the
  * next space) become the token and one space; the caret goes after them. For
  * a file, what follows the caret goes only as far as it is the rest of the name of one of `paths` (a
- * mention picked again): anything else is the sentence's and stays. A space goes before the token
+ * mention picked again): anything else is the sentence's and stays. A reference keeps the text
+ * after the caret too. A space goes before the token
  * too, so a mention inside text without spaces stands apart as one typed after a space.
  */
 export function applyPick(text: string, caret: number, trigger: PickerTrigger, token: string, paths: readonly string[] = []): { text: string; caret: number } {
   const file = trigger.kind === 'file'
   const after = text.slice(caret)
-  let end = caret + (file ? restOfName(trigger.query, after, paths) : /^\S*/.exec(after)![0].length)
+  // A reference can be inserted in the middle of a sentence without spaces.
+  const reference = trigger.kind === 'reference'
+  let end = caret + (file ? restOfName(trigger.query, after, paths) : reference ? 0 : /^\S*/.exec(after)![0].length)
   if (text[end] === ' ') end += 1
   const before = text.slice(0, trigger.start)
-  const head = `${before}${file && /\S$/.test(before) ? ' ' : ''}${token} `
+  const head = `${before}${(file || reference) && /\S$/.test(before) ? ' ' : ''}${token} `
   return { text: head + text.slice(end), caret: head.length }
 }
 
