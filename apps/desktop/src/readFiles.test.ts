@@ -13,7 +13,7 @@ import { loadAsBuilt } from './mainImports.ts'
 loadAsBuilt()
 const { asSessionNames, setSessionFolders } = await import('./main/changes.ts')
 const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readOutsideText, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
-const { filesWithText, findFileContents, foldersElsewhere } = await import('./main/folderSearch.ts')
+const { filesWithText, findFileContents, findFileContentsIn, foldersElsewhere } = await import('./main/folderSearch.ts')
 const { diskOnce, LeadsElsewhere, realPlace } = await import('./main/drivePath.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
 
@@ -293,6 +293,36 @@ test('in a repository git finds the files: new ones too, ignored ones not, whate
   const common = await findFileContents(repo, 'common word')
   assert.deepEqual([common.matches.length, common.partial], [100, true])
   assert.equal((await filesWithText(realpathSync(repo), 'common word')).files.length, 3000)
+})
+
+test('a window has one search at a time: the one before ends, git with it', async (t) => {
+  const repo = join(root, 'searched')
+  t.after(() => setSessionFolders([root]))
+  setSessionFolders([root, repo])
+  mkdirSync(repo)
+  execFileSync('git', ['-C', repo, 'init', '-q'], { stdio: 'pipe' })
+  writeFileSync(join(repo, 'a.ts'), 'first word\nsecond word\n')
+  const lines = (found: { matches: { line: number }[]; partial: boolean }) => ({ lines: found.matches.map((m) => m.line), partial: found.partial })
+  const [before, latest, elsewhere] = await Promise.all([
+    findFileContentsIn(1, repo, 'first'), findFileContentsIn(1, repo, 'second'), findFileContentsIn(2, repo, 'first'),
+  ])
+  assert.deepEqual(lines(before), { lines: [], partial: true })
+  assert.deepEqual(lines(latest), { lines: [2], partial: false })
+  assert.deepEqual(lines(elsewhere), { lines: [1], partial: false }, 'another window keeps its own')
+  assert.deepEqual(lines(await findFileContentsIn(1, repo, 'first')), { lines: [1], partial: false }, 'one after it has ended is whole')
+  // A long search is stopped where it is: enough text that git takes seconds over it.
+  writeFileSync(join(repo, 'long.txt'), `${'ab'.repeat(40)}\n`.repeat(1_000_000))
+  const slow = '(a|b|ab)*c'
+  const alone = Date.now()
+  await filesWithText(realpathSync(repo), slow, { regex: true })
+  const whole = Date.now() - alone
+  const stop = new AbortController()
+  const asked = Date.now()
+  setTimeout(() => stop.abort(), 100)
+  assert.deepEqual(await filesWithText(realpathSync(repo), slow, { regex: true, until: stop.signal }), { files: [], looked: true })
+  const stopped = Date.now() - asked
+  assert.ok(stopped < whole * 0.7, `stopped after ${stopped} ms; the whole of it takes ${whole} ms`)
+  t.diagnostic(`the whole ${whole} ms, stopped ${stopped} ms`)
 })
 
 test('upper and lower case, whole words and regular expressions are told apart, with git and without', async (t) => {
