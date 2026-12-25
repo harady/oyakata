@@ -13,9 +13,10 @@ import { loadAsBuilt } from './mainImports.ts'
 loadAsBuilt()
 const { asSessionNames, setSessionFolders } = await import('./main/changes.ts')
 const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readOutsideText, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
-const { filesWithText, findFileContents, foldersElsewhere } = await import('./main/folderSearch.ts')
+const { filesWithText, findFileContents, findFileContentsIn, foldersElsewhere } = await import('./main/folderSearch.ts')
 const { diskOnce, LeadsElsewhere, realPlace } = await import('./main/drivePath.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
+const { heldWhile } = await import('./main/folderHold.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -187,6 +188,31 @@ test('a change in a listed folder is told, until it is not watched', async () =>
   assert.equal(watchShown(join(base, 'gone'), () => told++), false)
 })
 
+test('while a branch is put in a checkout its changes are kept back, and told once as it ends, even when it fails', async (t) => {
+  const held = join(root, 'held')
+  mkdirSync(join(held, 'inner'), { recursive: true })
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+  let top = 0
+  let inner = 0
+  assert.ok(watchShown(held, () => top++) && watchShown(join(held, 'inner'), () => inner++))
+  t.after(() => [held, join(held, 'inner')].forEach(unwatchShown))
+  await heldWhile(held, async () => {
+    for (let i = 0; i < 4; i++) {
+      writeFileSync(join(held, 'inner', `${i}.txt`), 'x')
+      await wait(200)
+    }
+    assert.deepEqual([top, inner], [0, 0], 'nothing is told half way')
+  })
+  assert.deepEqual([top, inner], [1, 1], 'both are told as it ends')
+  await assert.rejects(heldWhile(held, async () => { throw new Error('refused') }), /refused/)
+  assert.deepEqual([top, inner], [2, 2], 'one that failed is over too')
+  await heldWhile(join(root, 'another'), async () => {
+    writeFileSync(join(held, 'inner', 'later.txt'), 'x')
+    for (const end = Date.now() + 8000; Date.now() < end && inner < 3; await wait(50));
+  })
+  assert.ok(inner >= 3, 'another checkout keeps nothing of this one back')
+})
+
 test('outside git there is nothing to say of the files', async () => {
   const plain = join(base, 'plain')
   mkdirSync(plain)
@@ -293,6 +319,23 @@ test('in a repository git finds the files: new ones too, ignored ones not, whate
   const common = await findFileContents(repo, 'common word')
   assert.deepEqual([common.matches.length, common.partial], [100, true])
   assert.equal((await filesWithText(realpathSync(repo), 'common word')).files.length, 3000)
+})
+
+test('a window has one search at a time: the one before ends', async (t) => {
+  const repo = join(root, 'searched')
+  t.after(() => setSessionFolders([root]))
+  setSessionFolders([root, repo])
+  mkdirSync(repo)
+  execFileSync('git', ['-C', repo, 'init', '-q'], { stdio: 'pipe' })
+  writeFileSync(join(repo, 'a.ts'), 'first word\nsecond word\n')
+  const lines = (found: { matches: { line: number }[]; partial: boolean }) => ({ lines: found.matches.map((m) => m.line), partial: found.partial })
+  const [before, latest, elsewhere] = await Promise.all([
+    findFileContentsIn(1, repo, 'first'), findFileContentsIn(1, repo, 'second'), findFileContentsIn(2, repo, 'first'),
+  ])
+  assert.deepEqual(lines(before), { lines: [], partial: true })
+  assert.deepEqual(lines(latest), { lines: [2], partial: false })
+  assert.deepEqual(lines(elsewhere), { lines: [1], partial: false }, 'another window keeps its own')
+  assert.deepEqual(lines(await findFileContentsIn(1, repo, 'first')), { lines: [1], partial: false }, 'one after it has ended is whole')
 })
 
 test('upper and lower case, whole words and regular expressions are told apart, with git and without', async (t) => {

@@ -8,7 +8,7 @@ import { app } from 'electron'
 import { gitHubRefusal, lastReviewed, parseReviewStanding, parseUnsureReviews, REVIEW_STANDING_QUERY, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewStanding, type ReviewToSubmit, type UnsureReview } from '@oyakata/core'
 import type { PullRequestReviewSent, PullRequestReviewView } from '../shared/api'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
-import { gh, githubCredential, GITHUB_READ_MESSAGES, reviewResource } from './pullRequests'
+import { forgetProjectPullRequests, gh, githubCredential, GITHUB_READ_MESSAGES, reviewResource } from './pullRequests'
 
 type Target = NonNullable<ReturnType<typeof reviewResource>>
 type Answer = Awaited<ReturnType<typeof gh>>
@@ -105,6 +105,7 @@ export async function submitPullRequestReview(root: unknown, number: unknown, ur
   /** GitHub has it. */
   const done = (before: readonly number[], review: ReviewToSubmit) => {
     setUnsure(own, phone ? { before, review, arrived: true } : undefined)
+    forgetProjectPullRequests()
     return { ok: true } as const
   }
   try {

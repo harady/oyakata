@@ -243,6 +243,27 @@ export function claudeLeftFiles(output: string): boolean {
 }
 
 /**
+ * The files a line of a Claude Code conversation says it can put back: all those so far (a snapshot,
+ * taken with each message), or one more, as Claude is about to edit it for the first time since.
+ * `parent`: the folder it really is in, where Claude Code says; `path` alone can be relative.
+ */
+export function claudeTrackedFile(line: string): { path: string; parent?: string }[] {
+  if (!line.includes('"type":"file-history-')) return []
+  const one = (path: string, backup: unknown) => {
+    const parent = (backup as { realParentDir?: unknown } | null)?.realParentDir
+    return { path, ...(typeof parent === 'string' && parent ? { parent } : {}) }
+  }
+  try {
+    const entry = JSON.parse(line) as { type?: unknown; trackingPath?: unknown; backup?: unknown; snapshot?: { trackedFileBackups?: Record<string, unknown> } }
+    if (entry.type === 'file-history-delta') return typeof entry.trackingPath === 'string' ? [one(entry.trackingPath, entry.backup)] : []
+    if (entry.type !== 'file-history-snapshot') return []
+    return Object.entries(entry.snapshot?.trackedFileBackups ?? {}).map(([path, backup]) => one(path, backup))
+  } catch {
+    return []
+  }
+}
+
+/**
  * What a line of a Claude Code conversation says of a worktree Claude entered by itself: true as
  * it goes in, false as it comes out, null for any other line. Resumed from another folder, such a
  * conversation goes back to that worktree.

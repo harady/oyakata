@@ -5,13 +5,14 @@ import { gitFailureLines } from '@oyakata/core'
 import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
-import { git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
+import { heldWhile } from './folderHold'
+import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { pullRequestTemplate } from './pullRequestTemplate'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
-import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, UndoCommit, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -28,10 +29,10 @@ const detailOf = (output: string): { detail?: string } => {
 /** Commands that take files from disk through their filters, or put them there. */
 const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
 
-async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000, stoppable?: Pick<GitRun, 'started' | 'output' | 'env'>): Promise<GitResult> {
+async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000, stoppable?: Pick<GitRun, 'started' | 'output' | 'env'>, settings: readonly string[] = []): Promise<GitResult> {
   // Left out, a filter would have the wrong text committed: nothing is written until the folder is trusted.
   if (FILTERS_FILES.has(args[0]!) && await ownFiltersBeforeTrust(repo.top)) return { ok: false, out: '', err: TRUST_FIRST }
-  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true, ...stoppable })
+  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...settings, ...args], timeout, input, { optional: true, ...stoppable })
 }
 
 /**
@@ -177,37 +178,51 @@ async function rewroteTip(repo: Repo, head: Snapshot['head'], expected: string):
   return false
 }
 
-/** Only an explicitly opened dialog asks for a rewrite. Never run this on panel refresh. */
-async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push'): Promise<HistoryChange | undefined> {
+/** The last commit, when it was made here and no remote is known to have it: only then is it changed or taken back. */
+async function unpublishedTip(repo: Repo, { head, origin }: Snapshot): Promise<{ author: string; subject: string; remotes: boolean } | null> {
+  const [remotes, published, shallow, log, fetch] = await Promise.all([
+    gitIn(repo, ['remote']),
+    gitIn(repo, ['for-each-ref', '--count=1', `--contains=${head.oid}`, '--format=%(refname)', 'refs/remotes/']),
+    gitIn(repo, ['rev-parse', '--is-shallow-repository']),
+    gitIn(repo, ['reflog', 'show', '-n', '101', '--format=%H%x00%gs%x00%an%x00%s', `refs/heads/${head.branch}`, '--']),
+    gitIn(repo, ['config', '--get-all', 'remote.origin.fetch']),
+  ])
+  if (!remotes.ok || !published.ok || published.out.trim() || !shallow.ok || shallow.out.trim() !== 'false' || !log.ok) return null
+  // A fork's pull request can be fetched directly into a local branch, with no tracking ref. The commit
+  // may be the tip again after a later one was taken back, so the entry that made it is looked for.
+  const rows = log.out.trimEnd().split('\n').map((row) => row.split('\0'))
+  const made = rows.find(([oid, entry]) => oid === head.oid && /^(?:commit(?: \((?:initial|amend|merge)\))?:|merge .+: Merge made by )/.test(entry ?? ''))
+  if (rows[0]?.[0] !== head.oid || !made) return null
+  if (remotes.out.trim()) {
+    // A single-branch clone can push a new branch without recording it. Accept only a
+    // known mapping for this branch, without exclusions or ambiguous destinations.
+    const mapping = fetch.out.trimEnd().replace(/^\+/, '')
+    if (!origin || origin.fetchRaw !== origin.raw || !fetch.ok ||
+        (mapping !== 'refs/heads/*:refs/remotes/origin/*' && mapping !== `refs/heads/${head.branch}:refs/remotes/origin/${head.branch}`)) return null
+  }
+  return { author: made[2]?.slice(0, 80) ?? '', subject: made[3]?.slice(0, 160) ?? '', remotes: !!remotes.out.trim() }
+}
+
+/** Only an explicitly opened dialog asks for a rewrite. Never run this on panel refresh.
+ * 'default-unknown': nothing else is against amending, but this may be origin's default branch. */
+async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push'): Promise<HistoryChange | 'default-unknown' | undefined> {
   const { head, origin, index, revision } = state
   if (!head.oid || state.occupied || !index || /^(main|master|HEAD)$/i.test(head.branch)) return
   const base = await gitIn(repo, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'])
   const tracking = `refs/remotes/origin/${head.branch}`
   if (base.ok && base.out.trimEnd().toLowerCase() === tracking.toLowerCase()) return
   if (action === 'commit') {
-    const [remotes, published, shallow, initial, log, fetch] = await Promise.all([
-      gitIn(repo, ['remote']),
-      gitIn(repo, ['for-each-ref', '--count=1', `--contains=${head.oid}`, '--format=%(refname)', 'refs/remotes/']),
-      gitIn(repo, ['rev-parse', '--is-shallow-repository']),
-      gitIn(repo, ['config', '--get', 'init.defaultBranch']),
-      gitIn(repo, ['reflog', 'show', '-1', '--format=%H%x00%gs%x00%an%x00%s', `refs/heads/${head.branch}`, '--']),
-      gitIn(repo, ['config', '--get-all', 'remote.origin.fetch']),
-    ])
-    if (!remotes.ok || initial.out.trim() === head.branch || !published.ok || published.out.trim() ||
-        !shallow.ok || shallow.out.trim() !== 'false') return
-    // A fork's pull request can be fetched directly into a local branch, with no tracking ref.
-    const [oid, entry, author, subject] = log.out.trimEnd().split('\0')
-    const committedHere = /^(?:commit(?: \((?:initial|amend|merge)\))?:|merge .+: Merge made by )/.test(entry ?? '')
-    if (!log.ok || oid !== head.oid || !committedHere) return
-    if (remotes.out.trim()) {
-      // A single-branch clone can push a new branch without recording it. Accept only a
-      // known mapping for this branch, without exclusions or ambiguous destinations.
-      const mapping = fetch.out.trimEnd().replace(/^\+/, '')
-      if (!origin || origin.fetchRaw !== origin.raw || !base.ok || !fetch.ok ||
-          (mapping !== 'refs/heads/*:refs/remotes/origin/*' && mapping !== `refs/heads/${head.branch}:${tracking}`)) return
+    const [initial, tip] = await Promise.all([gitIn(repo, ['config', '--get', 'init.defaultBranch']), unpublishedTip(repo, state)])
+    if (initial.out.trim() === head.branch || !tip) return
+    if (tip.remotes && !base.ok) {
+      // Status 1: not recorded, as in a repository made here and pushed. Origin's main or master is then
+      // taken for the default, and this branch, which is neither, for another one.
+      if (base.code !== 1) return
+      const usual = await gitIn(repo, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/remotes/origin/main', 'refs/remotes/origin/master'])
+      if (!usual.ok) return
+      if (!usual.out.trim()) return 'default-unknown'
     }
-    return { kind: 'amend', head: head.oid, revision: hash('amend', revision, index.fingerprint),
-      author: author?.slice(0, 80) ?? '', subject: subject?.slice(0, 160) ?? '' }
+    return { kind: 'amend', head: head.oid, revision: hash('amend', revision, index.fingerprint), author: tip.author, subject: tip.subject }
   }
   if (!origin || origin.fetchRaw !== origin.raw) return
   const tip = await gitIn(repo, ['show-ref', '--verify', '--hash', tracking])
@@ -222,6 +237,29 @@ async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push')
   if (!refs.ok || !currentDefault || currentDefault.toLowerCase() === head.branch.toLowerCase() ||
       !refs.out.split(/\r?\n/).includes(`${expected}\trefs/heads/${head.branch}`)) return
   return { kind: 'lease', head: head.oid, expected, replaced, revision: hash('lease', revision, expected) }
+}
+
+/** The last commit, to be taken back: on any branch, main too, as nothing of it has left this repository. Not a merge, nor the first commit. */
+async function undoOf(repo: Repo, state: Snapshot): Promise<UndoCommit & { parent: string } | undefined> {
+  const { head } = state
+  if (!head.oid || head.branch === 'HEAD' || state.occupied || !state.index) return
+  const [tip, commit] = await Promise.all([unpublishedTip(repo, state), gitIn(repo, ['show', '-s', '--format=%P%x00%B', head.oid, '--'])])
+  const [parent = '', message = ''] = commit.out.split('\0')
+  if (!tip || !commit.ok || !OID.test(parent)) return
+  return { revision: hash('undo', state.revision), head: head.oid, subject: tip.subject, message: message.trim(), parent }
+}
+
+/** The last commit is taken back as `git reset --soft` does: the files and what is staged stay as they are. */
+export function undoLastCommit(folder: unknown, revision: unknown): Promise<PublishResult> {
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const state = await snapshot(repo)
+    const undo = state && await undoOf(repo, state)
+    if (!undo || undo.revision !== revision) return stale()
+    // Only from the commit that was shown: Git refuses when the branch has moved on meanwhile.
+    const done = await writeGit(repo, ['update-ref', '-m', 'reset: moving to HEAD~1', 'HEAD', undo.parent, undo.head])
+    if (done.ok) return { ok: true }
+    return { ...failed('Git could not undo the last commit.'), ...detailOf(done.err) }
+  })
 }
 
 /** Every path of the files, a moved one's old one too. */
@@ -252,6 +290,10 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   if (!where) return null
   // A file that clashes (a stash put back does that with no merge going on) is among the staged ones to Git, which then refuses every commit.
   const clashes = dialog === 'commit' && !occupied && !!index && / U\0/.test(index.fingerprint)
+  const [history, undo] = await Promise.all([
+    (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind) ? historyOf(repo, state, dialog) : undefined,
+    dialog === 'commit' && !clashes ? undoOf(repo, state) : undefined,
+  ])
   const everything = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length && where.dirty ? await everythingIn(repo, folder, revision) : undefined
   return {
     branch: head.branch,
@@ -260,8 +302,8 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
     noRemotes: !origin && await noRemotes(repo),
     commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
-    history: (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind)
-      ? await historyOf(repo, state, dialog) : undefined,
+    ...(history === 'default-unknown' ? { defaultUnknown: true as const } : { history }),
+    ...(undo ? { undo: { revision: undo.revision, head: undo.head, subject: undo.subject, message: undo.message } } : {}),
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,
     ...where,
@@ -399,7 +441,7 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
     const state = await snapshot(repo)
     if (!state || state.head.oid !== reviewed.head || (reviewed.kind !== 'amend' && reviewed.kind !== 'lease')) return stale()
     const checked = await historyOf(repo, state, reviewed.kind === 'amend' ? 'commit' : 'push')
-    if (!checked || checked.revision !== reviewed.revision) return stale()
+    if (!checked || checked === 'default-unknown' || checked.revision !== reviewed.revision) return stale()
     // Recheck the checkout after any slow Git reads. The lease below stays pinned to the original tip.
     const now = await snapshot(repo)
     if (!now || now.occupied || now.revision !== state.revision) return stale()
@@ -412,11 +454,23 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
   })
 }
 
+const REWRITTEN = 'This branch was rewritten locally. Review the differences with origin before continuing.'
+
+/** Refusing a fast-forward does not mean the old commits should be brought back. */
+async function afterDivergence(repo: Repo, state: Snapshot, error: string): Promise<PushResult> {
+  const { head, origin } = state
+  if (!origin || origin.fetchRaw !== origin.raw) return { ...failed(error), why: 'diverged' }
+  const tip = await gitIn(repo, ['show-ref', '--verify', '--hash', `refs/remotes/origin/${head.branch}`])
+  if (tip.ok && await rewroteTip(repo, head, tip.out.trim())) return { ...failed(REWRITTEN), why: 'diverged' }
+  return { ...failed('Origin has different commits. Merge them into this branch to continue.'), why: 'diverged', canMerge: true }
+}
+
 export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
   return inCheckout(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
-    return pushTip(repo, state.head)
+    const result = await pushTip(repo, state.head)
+    return !result.ok && result.why === 'diverged' ? afterDivergence(repo, state, result.error) : result
   })
 }
 
@@ -489,27 +543,43 @@ export function updateCheckout(folder: string, repository: string, branch: strin
     const origin = state.origin
     if (fixture !== undefined ? !fixture || origin.raw !== fixture || origin.fetchRaw !== fixture :
       origin.github?.toLowerCase() !== repository || safeEndpoint(origin.fetchRaw!)?.github?.toLowerCase() !== repository) return stale()
-    const clean = async () => {
-      const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
-      return status.ok && !status.out
-    }
-    const dirty = () => failed('Commit or set aside your changes before updating the branch.')
-    if (!await clean()) return dirty()
-    const fetched = await fetchOrigin(repo, base)
-    if (!fetched.ok) return fetched
-    const latest = await gitIn(repo, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])
-    // The pull request's base SHA can predate newer commits. Pin the tip just fetched from origin.
-    const tip = latest.out.trim()
-    if (!latest.ok || !OID.test(tip)) return stale()
-    if (!await clean()) return dirty()
-    const after = await snapshot(repo)
-    if (!after || after.occupied || after.revision !== state.revision || !await previewTrusted(repo.top)) return stale()
-    const result = await writeGit(repo, ['merge', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore', '--ff', '--commit', tip, '--'])
-    if (result.ok) return { ok: true, conflicts: 0 }
-    const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
-    if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
-    return failed('Git could not merge the base branch. Check Changes before trying again.')
+    return mergeFromOrigin(repo, state.revision, base)
   })
+}
+
+/** Only on an explicit request after a refusal. Never merge a different upstream into the push branch. */
+export function mergeChangesBranch(folder: unknown, revision: unknown): Promise<UpdateBranchResult> {
+  return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
+    const state = await snapshot(repo)
+    if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision || state.origin.raw !== state.origin.fetchRaw) return stale()
+    return mergeFromOrigin(repo, state.revision, state.head.branch, true)
+  })
+}
+
+async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameBranch = false): Promise<UpdateBranchResult> {
+  const { previewTrusted } = await import('./folderTrust')
+  if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
+  const clean = async () => {
+    const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
+    return status.ok && !status.out
+  }
+  const dirty = () => failed('Commit or set aside your changes before updating the branch.')
+  if (!await clean()) return dirty()
+  const fetched = await fetchOrigin(repo, base)
+  if (!fetched.ok) return fetched
+  const latest = await gitIn(repo, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])
+  // The pull request's base SHA can predate newer commits. Pin the tip just fetched from origin.
+  const tip = latest.out.trim()
+  if (!latest.ok || !OID.test(tip)) return stale()
+  if (!await clean()) return dirty()
+  const after = await snapshot(repo)
+  if (!after || after.occupied || after.revision !== revision || !await previewTrusted(repo.top)) return stale()
+  if (sameBranch && await rewroteTip(repo, after.head, tip)) return failed(REWRITTEN)
+  const result = await writeGit(repo, ['merge', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore', '--ff', '--commit', tip, '--'])
+  if (result.ok) return { ok: true, conflicts: 0 }
+  const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
+  if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
+  return failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.')
 }
 
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
@@ -531,7 +601,7 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (merged.ok) return { ok: true }
     if (merged.err === TRUST_FIRST) return failed(TRUST_FIRST)
     const text = `${merged.out}\n${merged.err}`
-    if (/not possible to fast-forward|diverging/i.test(text)) return { ...failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.'), why: 'diverged' }
+    if (/not possible to fast-forward|diverging/i.test(text)) return afterDivergence(repo, state, 'Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
@@ -580,7 +650,8 @@ export async function switchBranch(folder: unknown, name: unknown, create: unkno
       const theirs = await Promise.all(folders.map(repoOf))
       if (theirs.some((other) => other && sameFolder(other.gitDir, repo.gitDir))) return { ok: false, error: 'agents-at-work' }
     }
-    const done = await writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])])
+    const everyCore = await checkoutWorkersFlags(repo.top)
+    const done = await heldWhile(repo.top, () => writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])], undefined, undefined, undefined, everyCore))
     if (done.ok) return { ok: true }
     if (done.err === TRUST_FIRST) return failed(TRUST_FIRST)
     return { ...failed('Git could not switch the branch.'), detail: done.err.trim() }

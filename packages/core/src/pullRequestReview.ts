@@ -4,9 +4,10 @@
 export type ReviewVerdict = 'comment' | 'approve' | 'request-changes'
 export const REVIEW_VERDICTS: readonly ReviewVerdict[] = ['comment', 'approve', 'request-changes']
 
-/** A comment on a line of a file as the pull request leaves it (a kept or an added line). */
+/** A comment on a line of a file as the pull request leaves it (a kept or an added line), or on those from `start` to it. */
 export interface ReviewLineComment {
   path: string
+  start?: number
   line: number
   body: string
 }
@@ -39,8 +40,9 @@ export function reviewToSubmit(asked: unknown): ReviewToSubmit | null {
   for (const item of a.comments as unknown[]) {
     const c = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
     if (typeof c.path !== 'string' || !c.path || c.path.length > 4096 || !Number.isSafeInteger(c.line) || (c.line as number) < 1 ||
+      (c.start !== undefined && (!Number.isSafeInteger(c.start) || (c.start as number) < 1 || (c.start as number) >= (c.line as number))) ||
       typeof c.body !== 'string' || !c.body.trim() || c.body.length > REVIEW_TEXT_MAX) return null
-    comments.push({ path: c.path, line: c.line as number, body: c.body.trim() })
+    comments.push({ path: c.path, ...(c.start === undefined ? {} : { start: c.start as number }), line: c.line as number, body: c.body.trim() })
   }
   const review = { verdict, body: a.body.trim(), comments, head: a.head }
   return reviewHasContent(review) ? review : null
@@ -55,7 +57,7 @@ export function reviewRequest(review: ReviewToSubmit): Record<string, unknown> {
     commit_id: review.head,
     event: EVENT[review.verdict],
     ...(review.body ? { body: review.body } : {}),
-    ...(review.comments.length ? { comments: review.comments.map((c) => ({ path: c.path, line: c.line, side: 'RIGHT', body: c.body })) } : {}),
+    ...(review.comments.length ? { comments: review.comments.map((c) => ({ path: c.path, ...(c.start === undefined ? {} : { start_line: c.start, start_side: 'RIGHT' }), line: c.line, side: 'RIGHT', body: c.body })) } : {}),
   }
 }
 

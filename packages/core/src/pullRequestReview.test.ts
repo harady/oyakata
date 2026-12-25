@@ -58,6 +58,16 @@ test('a review whose answer was lost is known by being new, the person’s own, 
   assert.equal(sameReview(review(), review({ comments: [{ path: 'a', line: 1, body: 'x' }] })), false)
 })
 
+test('a comment on several lines goes with the first and the last, one on a line as before', () => {
+  const read = (start?: unknown) => reviewToSubmit({ ...review(), comments: [{ path: 'a.ts', start, line: 5, body: 'All of it' }] })
+  assert.deepEqual(reviewRequest(read(3)!).comments, [{ path: 'a.ts', start_line: 3, start_side: 'RIGHT', line: 5, side: 'RIGHT', body: 'All of it' }])
+  assert.deepEqual(reviewRequest(read()!).comments, [{ path: 'a.ts', line: 5, side: 'RIGHT', body: 'All of it' }])
+  for (const bad of [0, 5, 6, 1.5, '3', null]) assert.equal(read(bad), null, String(bad))
+  assert.ok(!sameReview(read(3)!, read(4)!))
+  const kept = { a: { before: [], review: read(3)! } }
+  assert.deepEqual(parseUnsureReviews(JSON.parse(JSON.stringify(kept))), kept)
+})
+
 test('the reviews kept in a file are read again, and nothing else is', () => {
   const kept = { 'repos/o/r/pulls/7': { before: [1, 2], review: review() } }
   assert.deepEqual(parseUnsureReviews(JSON.parse(JSON.stringify(kept))), kept)
