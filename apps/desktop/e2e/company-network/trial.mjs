@@ -74,6 +74,10 @@ const tls = createTlsServer({ cert: readFileSync(join(out, 'relay.pem')), key: r
   inner.on('error', () => socket.destroy())
 })
 await new Promise((done) => tls.listen(relayPort, '0.0.0.0', done))
+// The relay is on this machine: closed to programs other than the proxy only if this does not reach it.
+const relayDirect = run('curl.exe', ['-s', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '15', '--noproxy', '*', '-k', `https://relay.test:${relayPort}/`])
+const relayThrough = run('curl.exe', ['-s', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '30', '-k', `https://relay.test:${relayPort}/`])
+note('the stand-in relay is reached only through the proxy', relayDirect.text === '000' && relayThrough.text !== '000', `directly ${relayDirect.text}, through the proxy ${relayThrough.text}`)
 const userData = join(out, 'data')
 mkdirSync(userData, { recursive: true })
 writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: `https://relay.test:${relayPort}`, invite: 'trial-invitation' }))

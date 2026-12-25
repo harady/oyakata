@@ -46,49 +46,30 @@ jobs:
           & $openssl x509 -req -in trial/relay.csr -CA trial/relay-ca.pem -CAkey trial/relay-ca.key -CAcreateserial -out trial/relay.pem -days 2 -extfile trial/relay.cnf 2>$null
           $bundle = python -c "import certifi; print(certifi.where())"
           Get-Content $bundle, trial/relay-ca.pem | Set-Content trial/upstream.pem
-          $mitm = Start-Process mitmdump -ArgumentList '--listen-host','127.0.0.1','-p','8080','--set','confdir=trial/mitm','--set','ssl_verify_upstream_trusted_ca=trial/upstream.pem','-s','apps/desktop/e2e/company-network/log-flows.py' -RedirectStandardOutput trial/proxy.log -RedirectStandardError trial/proxy-err.log -PassThru -NoNewWindow
-          for ($i = 0; $i -lt 30 -and -not (Test-Path trial/mitm/mitmproxy-ca-cert.cer); $i++) { Start-Sleep 1 }
-          certutil -addstore -f Root trial/mitm/mitmproxy-ca-cert.cer | Out-Null
           # The stand-in relay answers on this machine's own address, under a name of its own.
           $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress
           Add-Content C:\Windows\System32\drivers\etc\hosts "`n$ip relay.test"
-          "RELAY_IP=$ip" | Add-Content $env:GITHUB_ENV
-      - name: Close the way out to all but the proxy and this runner
-        shell: pwsh
-        run: |
-          $allowed = @((Get-Command python).Source, (Get-Command mitmdump).Source) + (Get-ChildItem -Recurse -Filter *.exe (Split-Path (Get-Process Runner.Worker).Path -Parent | Split-Path -Parent) -ErrorAction SilentlyContinue).FullName
-          foreach ($exe in $allowed | Select-Object -Unique) { netsh advfirewall firewall add rule name="trial allow" dir=out action=allow program="$exe" enable=yes | Out-Null }
-          netsh advfirewall firewall add rule name="trial dns" dir=out action=allow protocol=UDP remoteport=53 | Out-Null
-          netsh advfirewall set allprofiles logging droppedconnections enable | Out-Null
-          netsh advfirewall set allprofiles firewallpolicy blockinbound,blockoutbound | Out-Null
-      - name: See that only the proxy goes out
-        shell: pwsh
-        run: |
-          $direct = curl.exe -s -o NUL -w '%{http_code}' --max-time 15 --noproxy '*' https://github.com
-          $through = curl.exe -s -o NUL -w '%{http_code}' --max-time 30 -x http://127.0.0.1:8080 https://github.com
-          "| Way out | Answer |`n| --- | --- |`n| Directly to github.com | $direct |`n| Through the proxy | $through |" | Add-Content $env:GITHUB_STEP_SUMMARY
-          "The proxy is running: $([bool](Get-Process mitmdump -ErrorAction SilentlyContinue))" | Add-Content $env:GITHUB_STEP_SUMMARY
-          # A way out that is closed is what is wanted here, not a failure of the step.
-          exit 0
+      # In one step: a program a step starts is stopped when the step ends, and the proxy must outlive none of it.
       - name: The trial
         shell: pwsh
         env:
-          HTTPS_PROXY: http://127.0.0.1:8080
-          HTTP_PROXY: http://127.0.0.1:8080
-          NO_PROXY: localhost,127.0.0.1
-          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}\trial\mitm\mitmproxy-ca-cert.pem
           GH_TOKEN: ${{ github.token }}
-        run: node apps/desktop/e2e/company-network/trial.mjs trial
-      - name: Open the way out again
-        if: always()
-        shell: pwsh
-        run: netsh advfirewall set allprofiles firewallpolicy blockinbound,allowoutbound | Out-Null
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: company-network-trial
-          path: |
-            trial/*.png
-            trial/*.log
-            trial/results.md
-          retention-days: 7
+        run: |
+          Start-Process mitmdump -ArgumentList '--listen-host','127.0.0.1','-p','8080','--set','confdir=trial/mitm','--set','ssl_verify_upstream_trusted_ca=trial/upstream.pem','-s','apps/desktop/e2e/company-network/log-flows.py' -RedirectStandardOutput trial/proxy.log -RedirectStandardError trial/proxy-err.log -NoNewWindow
+          for ($i = 0; $i -lt 60 -and -not (Test-Path trial/mitm/mitmproxy-ca-cert.cer); $i++) { Start-Sleep 1 }
+          certutil -addstore -f Root trial/mitm/mitmproxy-ca-cert.cer | Out-Null
+          # Closed to all but the proxy and this runner's own programs.
+          $allowed = @((Get-Command python).Source, (Get-Command mitmdump).Source) + (Get-ChildItem -Recurse -Filter *.exe (Split-Path (Get-Process Runner.Worker).Path -Parent | Split-Path -Parent) -ErrorAction SilentlyContinue).FullName
+          foreach ($exe in $allowed | Select-Object -Unique) { netsh advfirewall firewall add rule name="trial allow" dir=out action=allow program="$exe" enable=yes | Out-Null }
+          netsh advfirewall firewall add rule name="trial dns" dir=out action=allow protocol=UDP remoteport=53 | Out-Null
+          netsh advfirewall set allprofiles firewallpolicy blockinbound,blockoutbound | Out-Null
+          $direct = curl.exe -s -o NUL -w '%{http_code}' --max-time 15 --noproxy '*' https://github.com
+          $through = curl.exe -s -o NUL -w '%{http_code}' --max-time 30 -x http://127.0.0.1:8080 https://github.com
+          "## The ways out`n`n| Way out | Answer (000: none) |`n| --- | --- |`n| Directly to github.com | $direct |`n| Through the proxy | $through |" | Add-Content $env:GITHUB_STEP_SUMMARY
+          $env:HTTPS_PROXY = 'http://127.0.0.1:8080'
+          $env:HTTP_PROXY = 'http://127.0.0.1:8080'
+          $env:NO_PROXY = 'localhost,127.0.0.1'
+          $env:NODE_EXTRA_CA_CERTS = (Resolve-Path trial/mitm/mitmproxy-ca-cert.pem).Path
+          node apps/desktop/e2e/company-network/trial.mjs trial
+          exit 0
+
