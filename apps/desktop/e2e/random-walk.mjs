@@ -293,10 +293,34 @@ async function walk({ steps: given, seed, until }) {
    * Chooses another model or permission mode on a chat pane's chip (which one, by `at`); what was
    * chosen, or why nothing was. A mode that asks first (bypassing permissions) is left alone.
    */
+  const click = async (target, kind) => {
+    const n = steps.at(-1).n
+    const snapshot = () => target.evaluate((el) => {
+      const box = (node) => {
+        const r = node?.getBoundingClientRect()
+        return node ? [String(node.className).slice(0, 80), ...[r.left, r.top, r.width, r.height].map(Math.round)] : null
+      }
+      const r = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return { target: box(el), disabled: el.matches(':disabled'), pane: box(el.closest('.pane')), hit: box(hit), inside: el.contains(hit),
+        menu: box(document.querySelector('.options-menu')), dialog: box(document.querySelector('[role="dialog"]')) }
+    }, null, { timeout: 500 }).catch(() => 'gone')
+    const wanted = [412, 3139, 3142, 3304, 3305].includes(n)
+    if (wanted) console.log('Before', seed, n, kind, JSON.stringify(await snapshot()))
+    try {
+      await target.click({ timeout: 3000 })
+      if (wanted) console.log('Clicked', seed, n, kind)
+    } catch (e) {
+      console.log('Timed out', seed, n, kind, JSON.stringify(await snapshot()), String(e.message).split('\n').filter(x => /intercepts pointer|not visible|not enabled|detached|not stable/.test(x)).at(-1)?.trim().slice(0, 200))
+      const works = await target.click({ timeout: 1200, trial: true }).then(() => true, () => false)
+      console.log('Retry trial', seed, n, kind, works, JSON.stringify(await snapshot()))
+      throw e
+    }
+  }
   const chooseIn = async (pane, session, at) => {
     const chip = pane.locator(at % 2 ? '.permission-chip' : '.model-chip').first()
     if (!(await chip.count())) return 'no chip'
-    await chip.click({ timeout: 3000 })
+    await click(chip, at % 2 ? 'permission' : 'model')
     const menu = page.locator('.options-menu').first()
     await menu.waitFor({ timeout: 3000 })
     const free = menu.locator('[role="menuitemradio"][aria-checked="false"]').filter({ hasNotText: /bypass/i })
@@ -307,7 +331,7 @@ async function walk({ steps: given, seed, until }) {
     }
     const item = free.nth(Math.floor(at / 2) % n)
     const label = (await item.innerText()).split('\n')[0].trim()
-    await item.click({ timeout: 3000 })
+    await click(item, 'item')
     return `chose ${label} for ${session.title}`
   }
   /** What should come back when the app is opened again: each shown chat's chips, and the sessions not seen yet. */
@@ -410,7 +434,7 @@ async function walk({ steps: given, seed, until }) {
         const session = world.sessions[step.at % SESSIONS]
         const row = page.locator('.sidebar .session', { hasText: session.title }).first()
         if (!(await row.count())) return `${session.title} not in the sidebar to click`
-        await row.click({ timeout: 3000 })
+        await click(row, 'row')
         return `sidebar ${session.title}`
       }
       case 'reload': {
@@ -602,6 +626,28 @@ if (replayFile) {
   process.exit(result.problems.length ? 1 : 0)
 }
 
+if (SEED >= 73190514 && SEED <= 73190517) {
+  const runs = [
+    [[73190514,1,416]],
+    [[73190515,1,3309]],
+    [[73190515,3040,3146],[73190515,3210,3309]],
+    [[73190514,355,416],[73190515,3115,3146],[73190515,3280,3309]]
+  ]
+  let broke = false
+  for (const [seed, start, end] of runs[SEED-73190514]) {
+    const random = randomFrom(seed)
+    const steps = Array.from({length:end}, (_,i)=>({action:ACTIONS[Math.floor(random()*ACTIONS.length)],at:Math.floor(random()*1000),n:i+1})).slice(start-1)
+    const result = await walk({steps, seed})
+    console.log('Slice', seed, start, end, did(result))
+    for (const s of result.steps) if ([412,3139,3142,3304,3305].includes(s.n)) console.log('Observed', seed, s.n, s.action, s.said)
+    writeFileSync(join(out, `steps-${seed}-${start}.txt`), say(result))
+    if (result.problems.length) {
+      console.log('FAIL', result.problems[0])
+      broke = true
+    }
+  }
+  process.exit(broke ? 1 : 0)
+}
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
 let seed = SEED
