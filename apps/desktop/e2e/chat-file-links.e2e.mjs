@@ -100,6 +100,8 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
+  console.log('NAMES ' + JSON.stringify(await app.evaluate(async ({ app: a }) => Promise.all(['check-none://', 'check-none://open', 'zzqqy://', 'obsidian://', 'vscode://', 'mailto://', 'https://'].map(async (u) => [u, a.getApplicationNameForProtocol(u), await a.getApplicationInfoForProtocol(u).then((i) => [i.name, i.path], (e) => String(e))])))))
+
   await page.waitForSelector('.pane')
   // An agent there may name a file by where the folder really is.
   assert.deepEqual(await page.evaluate(async ([real, folder]) => {
@@ -445,6 +447,7 @@ try {
   assert.equal(await opened(), note)
   await page.locator('.md a', { hasText: 'No app' }).click()
   const none = page.locator('dialog', { hasText: 'No app on this computer opens this link' })
+  await page.waitForTimeout(2000); console.log('DIALOGS ' + JSON.stringify(await page.locator('dialog').allInnerTexts()))
   await none.getByText('check-none://open', { exact: true }).waitFor({ timeout: 5_000 })
   assert.equal(await none.getByRole('button', { name: 'Open', exact: true }).count(), 0)
   await captureWindow(app, join(shots, 'app-link-none.png'))
