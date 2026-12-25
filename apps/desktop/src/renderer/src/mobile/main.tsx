@@ -984,11 +984,17 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
   // For a folder on another machine, the agent there is looked for as it starts.
   const agent = useMissingAgent(elsewhere.some((f) => f.path === folder) ? undefined : chosen, '', missingOnComputer)
   const worktree = fresh && phoneHas('new-worktree') && folders.some((f) => f.path === folder && f.git)
+  // The account it runs on: its project's until another is chosen here. Not on another machine, which has its own.
+  const hasOwn = phoneHas('start-account') && !elsewhere.some((f) => f.path === folder)
+  const accounts = agents.find((a) => a.id === vendor)?.accounts ?? []
+  const [picked, setPicked] = useState<string | null>(null)
+  const offered = props.choices.folders.find((f) => f.path === folder)?.accounts?.[vendor as (typeof agents)[number]['id']] ?? ''
+  const account = hasOwn ? (picked ?? offered) : ''
   const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
   const start = async () => {
     setBusy(true)
     setError('')
-    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(item ? { item: item.n } : {}) })
+    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(account ? { account } : {}), ...(item ? { item: item.n } : {}) })
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
     else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
@@ -1006,10 +1012,19 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
       {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
         <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>
           <label>{t('Agent')}
-            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
+            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setPicked(null); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
+          {hasOwn && (accounts.length > 0 || account) && (
+            <label>{t('Account')}
+              <select value={account} onChange={(e) => { setPicked(e.currentTarget.value); setError('') }}>
+                <option value="">{t('Default account')}</option>
+                {/* Taken off the list on the computer since: still said, and refused by it. */}
+                {(account && !accounts.includes(account) ? [...accounts, account] : accounts).map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>
+          )}
           <label>{t('Folder')}
             <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setError(''); setOptions(elsewhere.some((f) => f.path === e.currentTarget.value) ? { ...NOTHING_CHOSEN, permission: options.permission } : { ...options, from: '' }) }}>
               {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
@@ -1033,7 +1048,7 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
             <ApiKeyNote text={prompt} onChange={setPrompt} />
             <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </div>
-          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
+          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} account={account} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
           {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>

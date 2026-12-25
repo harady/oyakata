@@ -4,7 +4,7 @@ import { app, powerMonitor } from 'electron'
 import { mobilePort, PHONE_ACT_MS, ptys, send, sendStatePatch, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { applyStatePatch, diffState, savedState, agentsFound, canHandOffNow, handOffOffers, handOffTargets, hasLaunchOptions, mobileLimit, type HandOffOffer, parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, mobileItemsEnded, itemOffered, isScratchFolder, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
+import { applyStatePatch, diffState, savedState, agentsFound, canHandOffNow, handOffOffers, handOffTargets, hasLaunchOptions, mobileLimit, type HandOffOffer, parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, mobileItemsEnded, itemOffered, isScratchFolder, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartAccount, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
 import type { TailscaleState } from '../shared/api'
 import { actInWindow, ANSWER_START_MS, phoneAct, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
@@ -96,16 +96,17 @@ function markGitFolders(folders: { path: string; git?: true }[]): void {
 }
 
 /** What a phone may choose for a new session, read as the computer's own New session page reads it, with what applies when nothing is chosen. */
-async function phoneStartOptions(asked: string, folder: string): Promise<MobileStartOptions | null> {
+async function phoneStartOptions(asked: string, folder: string, accountName?: string): Promise<MobileStartOptions | null> {
   const state = parseState(appState())
   const vendor = asked as VendorId
   const cwd = state ? mobileStartFolder(state, { vendor, folder, prompt: '' }) : null
-  if (!state || !cwd) return null
+  const account = state && mobileStartAccount(state, vendor, accountName)
+  if (!state || !cwd || account === null) return null
   const { settings } = state
   if (!isHere(cwd)) return mobileStartOptionsElsewhere(settings, vendor, toldPermission(vendor, launchToStart(settings, vendor, unattendedDefaults(settings, vendor, cwd), await defaultPermission(vendor, cwd))))
   const [agent, own, worktree, branches] = await Promise.all([
-    checkAgent(vendor, vendorCommand(settings, vendor), false, cwd),
-    defaultPermission(vendor, cwd),
+    checkAgent(vendor, vendorCommand(settings, vendor), false, cwd, false, account?.folder),
+    defaultPermission(vendor, cwd, account?.folder),
     worktreeOf(cwd),
     startingPoints(cwd, (root) => repositoryPreference(settings, root, process.platform)?.base),
   ])
@@ -316,10 +317,12 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         // Only a mode the phone was offered, looked at again now: the settings may have forbidden it since.
         const permission = start.launch?.permission
         if (permission && !phonePermissions(state?.settings, start.vendor).some((p) => p.id === permission)) return { ok: false, error: 'That permission mode is not available.' }
+        const account = state && mobileStartAccount(state, start.vendor, start.account)
+        if (account === null) return { ok: false, error: 'That account is not available any more. Choose another. Nothing was started.' }
         // The phone was removed while its folder there was got ready: nothing is started (and it is told nothing).
         if (!stillPaired()) return { ok: false, error: 'This phone is not paired any more.' }
         const { item } = start
-        const run = () => startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.launch ? { launch: start.launch } : {}), ...(start.worktree ? { worktree: true } : {}), ...(start.from ? { worktreeFrom: start.from } : {}) }, { item, replacedSeen })
+        const run = () => startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.launch ? { launch: start.launch } : {}), ...(account ? { account } : {}), ...(start.worktree ? { worktree: true } : {}), ...(start.from ? { worktreeFrom: start.from } : {}) }, { item, replacedSeen })
         if (item === undefined) return run()
         // Answered on the computer or another phone since the page was opened: nothing starts a second time.
         const offered = itemOffered(allItems(), item)
