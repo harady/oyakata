@@ -19,6 +19,7 @@
 .web-address { display: flex; align-items: center; flex: 1; min-width: 0; height: 22px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
 .web-address input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0 8px; font-size: 12px; background: transparent; color: inherit; outline: none; }
 .web-address:focus-within { border-color: var(--focus); }
+.web-copy-status { font-size: 11px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .web-address.refused { border-color: var(--ask); }
 .web-viewport-chip { flex: none; margin: 0 2px; padding: 0 4px; height: 16px; border: 0; border-radius: 4px; font-size: 10px; color: var(--ink); background: var(--off-soft); }
 .web-viewport-chip:hover { background: var(--accent-soft); }
