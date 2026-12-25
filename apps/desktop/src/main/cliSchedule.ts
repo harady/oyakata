@@ -18,7 +18,7 @@ import {
   scheduleStopRefusal,
   sessionNewLaunch,
   vendorCommand,
-  sessionNewRefusal,
+  minuteRefusal, SESSION_NEW_LIMITS,
   unattendedDefaults,
   type CliReply,
   type PullRequestSnapshot,
@@ -49,8 +49,8 @@ let recent: { at: number; by: string }[] = []
 function counted(by: string): string | null {
   const at = Date.now()
   recent = recent.filter((r) => at - r.at < 60_000)
-  const refusal = sessionNewRefusal(recent, by, at)
-  if (refusal) return 'oyakata: too many tasks added or run in the last minute; try again shortly'
+  const refusal = minuteRefusal(recent, by, at, SESSION_NEW_LIMITS, { own: `this session has added or run ${SESSION_NEW_LIMITS.perSession} tasks`, all: `${SESSION_NEW_LIMITS.overall} tasks were added or run` })
+  if (refusal) return refusal
   recent.push({ at, by })
   return null
 }
