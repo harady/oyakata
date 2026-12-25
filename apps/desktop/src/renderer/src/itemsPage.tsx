@@ -73,13 +73,15 @@ export function ItemsPage(props: {
     row.scrollIntoView({ block: 'nearest' })
     row.querySelector<HTMLElement>('.items-pick')?.focus()
   })
-  // One canceled, done or opened again takes its button away, and may go to another group: the keyboard stays on
-  // its row, or on the heading of the group that is folded over it.
+  // One canceled, done, opened again or decided with the keyboard takes its button away, and may go to another group:
+  // the keyboard stays on its row, or on the heading of the group that is folded over it.
   const changed = useRef<number | null>(null)
   const keepKeys = () => {
-    const row = changed.current === null || document.activeElement !== document.body ? null : document.getElementById(`item-${changed.current}`)
-    if (!row) return
+    const row = changed.current === null ? null : document.getElementById(`item-${changed.current}`)
+    if (!row || (document.activeElement?.closest('.items-actions') && row.contains(document.activeElement))) return
     changed.current = null
+    // Moved on by the person meanwhile.
+    if (document.activeElement !== document.body) return
     const folded = row.closest('details:not([open])')
     ;(folded ? folded.querySelector('summary') : row.querySelector<HTMLElement>('.items-pick'))?.focus()
   }
@@ -233,7 +235,7 @@ function ItemRow(props: {
   items: readonly Item[]
   open: boolean
   onToggle: () => void
-  /** The person canceled it, marked it done or opened it again. */
+  /** Canceled, marked done, opened again or decided, with the keyboard. */
   onChanged: () => void
   ownerName: (owner: ItemOwner) => string
   byName: (by: string) => string
@@ -248,13 +250,14 @@ function ItemRow(props: {
   const asker = item.ask ? props.sessions.find((s) => s.id === item.ask!.by) : undefined
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const decide = async (take: boolean) => {
+  const decide = async (by: { detail: number }, take: boolean) => {
     if (busy) return
     setBusy(true)
     setError('')
     const done = await (take ? window.oyakata.takeItem(item.n) : window.oyakata.dismissItem(item.n)).catch(() => ({ ok: false as const, error: 'It could not be saved.' }))
     setBusy(false)
     if (!done.ok) setError(t(done.error))
+    else if (by.detail === 0) props.onChanged()
   }
   const owner = item.owner === 'person' ? 'person' : 'bot' in item.owner ? item.owner.bot : ''
   const move = async (to: string) => {
@@ -280,14 +283,15 @@ function ItemRow(props: {
     setBusy(false)
     if (!done.ok) setError(t(done.error))
   }
-  const change = async (how: () => Promise<string | null | undefined>) => {
+  // `by`: the press of its button. The keyboard's has no clicks counted; after the mouse the page stays where it is.
+  const change = async (by: { detail: number }, how: () => Promise<string | null | undefined>) => {
     if (busy) return
     setBusy(true)
     setError('')
     const why = await how()
     setBusy(false)
     if (why) setError(t(why))
-    if (why === null) props.onChanged()
+    if (why === null && by.detail === 0) props.onChanged()
   }
   const passedOn = item.state === 'canceled' && item.log.at(-1)?.what === 'Canceled: Dismissed'
   const result = item.state === 'canceled' && item.result === 'the bot was removed' ? t('the bot was removed') : item.result
@@ -312,8 +316,8 @@ function ItemRow(props: {
               <p className="items-ask"><span className="items-label">{t('What it would do')}</span> {item.suggested.ask}</p>
               <p className="hint">{t('Suggested by {bot} while looking around. It does nothing until you take it up.', { bot: props.ownerName(item.owner) })}</p>
               <div className="items-actions">
-                <button type="button" className="mini" disabled={busy} onClick={() => void decide(false)}>{t('Not this one')}</button>
-                <button type="button" className="primary" disabled={busy} onClick={() => void decide(true)}>{t('Do it')}</button>
+                <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void decide(e, false)}>{t('Not this one')}</button>
+                <button type="button" className="primary" aria-disabled={busy} onClick={(e) => void decide(e, true)}>{t('Do it')}</button>
               </div>
               {error && <p role="alert" className="create-bot-error">{error}</p>}
             </div>
@@ -356,14 +360,14 @@ function ItemRow(props: {
           {/* A suggestion is taken up first, with its own buttons above. */}
           {!isClosed(item) && !item.suggested && (
             <div className="items-actions">
-              <button type="button" className="mini" aria-disabled={busy} onClick={() => void change(() => cancelItem(item.n))}>{t('Cancel item')}</button>
-              <button type="button" className="mini" aria-disabled={busy} onClick={() => void change(() => finishItem(item.n))}>{t('Mark as done')}</button>
+              <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => cancelItem(item.n))}>{t('Cancel item')}</button>
+              <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => finishItem(item.n))}>{t('Mark as done')}</button>
               <button type="button" className="mini" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStartSession(item)}>{t('Start session')}</button>
             </div>
           )}
           {isClosed(item) && !passedOn && (
             <div className="items-actions">
-              <button type="button" className="mini" aria-disabled={busy} onClick={() => void change(reopen)}>{t('Open again')}</button>
+              <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, reopen)}>{t('Open again')}</button>
             </div>
           )}
           <ol className="items-log" aria-label={t('Log')}>
