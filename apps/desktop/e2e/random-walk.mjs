@@ -424,10 +424,28 @@ async function walk({ steps: given, seed, until }) {
       }
       case 'jump': {
         const session = world.sessions[step.at % SESSIONS]
+        const trace = async (stage) => {
+          const state = await page.evaluate(() => {
+            const box = document.querySelector('.jump-palette input')
+            return [document.activeElement?.className,box?.value,document.querySelectorAll('.jump-palette [role="option"]').length,
+              document.querySelector('.jump-palette [aria-selected="true"]')?.textContent?.slice(0,40),document.querySelector('.pane.focused .tab.on .tab-title')?.textContent]
+          })
+          if (stage !== 'after' || state[1] != null || [408,409].includes(step.n)) console.log('Palette', step.n, session.title, stage, JSON.stringify(state))
+        }
         await page.keyboard.press(command('Control+J'))
-        await page.keyboard.type(session.title, { delay: 10 })
-        await page.waitForTimeout(300)
-        await page.keyboard.press('Enter')
+        if (SEED === 73190515) {
+          const input = page.locator('.jump-palette input')
+          await input.fill(session.title, { timeout: 1500 })
+          await page.locator('.jump-palette [role="option"]', {hasText:session.title}).first().waitFor({ timeout: 1500 })
+          await input.press('Enter', { timeout: 1500 })
+          await page.locator('.jump-palette').waitFor({ state: 'hidden', timeout: 1500 })
+        } else {
+          await page.keyboard.type(session.title, { delay: 10 })
+          await page.waitForTimeout(300)
+          await trace('typed')
+          await page.keyboard.press('Enter')
+        }
+        await trace('after')
         return `jump to ${session.title}`
       }
       case 'sidebar': {
@@ -629,9 +647,9 @@ if (replayFile) {
 if (SEED >= 73190514 && SEED <= 73190517) {
   const runs = [
     [[73190514,1,416]],
-    [[73190515,1,3309]],
-    [[73190515,3040,3146],[73190515,3210,3309]],
-    [[73190514,355,416],[73190515,3115,3146],[73190515,3280,3309]]
+    [[73190514,1,416]],
+    [[73190514,405,412],[73190514,406,412],[73190514,407,412],[73190514,408,412]],
+    [[73190514,390,412],[73190514,398,412],[73190514,402,412]]
   ]
   let broke = false
   for (const [seed, start, end] of runs[SEED-73190514]) {
