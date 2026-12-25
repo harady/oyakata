@@ -1,6 +1,6 @@
 // How the chat draws a message's text: Markdown with tables, code blocks with a copy button,
 // diagrams, and the file paths and links in it, which open as the app opens files and pages.
-import { Fragment, isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import { githubMarkdown } from '../../shared/markdownFlavor'
@@ -8,6 +8,9 @@ import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
 import { remarkWebAddresses } from './remarkWebAddresses'
 import { mayNameWindowsPath, remarkWindowsPaths } from './remarkWindowsPaths'
+import { appLinkScheme, shownAppLink } from '../../shared/appLinks'
+import { askAppLink } from './appLinkDialog'
+import { shownLinkAddress } from './linkAddress'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition, type TextPiece } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { ChatLocation } from './chatContexts'
@@ -16,9 +19,8 @@ import { Diagram } from './diagram'
 import { Formula, looksLikeMath } from './math'
 import { fileExists, openFile, showChatImage } from './files'
 import { t } from './i18n'
-import { mediaType } from '../../shared/mediaType'
 import { annotateVideoFrame, useFrameReady } from './videoFrame'
-import { videoPath } from './videoPath'
+import { isPicturePath, isVideoPath, picturePath, videoPath } from './videoPath'
 import { useForAWhile } from './forAWhile'
 import { streamingBlocks } from './streamingBlocks'
 
@@ -258,10 +260,12 @@ function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
 
 /** Keeps a link to a Windows drive (`C:\…`), which the default check takes for a scheme. */
 function chatUrl(url: string, key?: string): string {
-  // A video the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath); only an image's address, a link's is dropped as any other.
-  if (key === 'src' && /^file:\/\//i.test(url) && mediaType(url)?.startsWith('video/')) return url
-  // A link's backslashes are encoded by now, and a video's.
-  if (/^[a-z]:%5c/i.test(url) && (key === 'href' || (key === 'src' && mediaType(url)?.startsWith('video/')))) return url
+  // A video or picture the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath); only an image's address, a link's is dropped as any other.
+  const shown = key === 'src' && (isVideoPath(url) || isPicturePath(url))
+  if (shown && /^file:\/\//i.test(url)) return url
+  // A link's backslashes are encoded by now, and those of what is shown.
+  if (/^[a-z]:%5c/i.test(url) && (key === 'href' || shown)) return url
+  if (key === 'href' && appLinkScheme(url)) return url
   return isDrivePath(url) ? url : defaultUrlTransform(url)
 }
 
@@ -318,9 +322,63 @@ function ChatVideo({ path, alt }: { path: string; alt: string }) {
   )
 }
 
+/** What is drawn inside a link: a press is the link's. */
+const InLink = createContext(false)
+
+/**
+ * A picture the agent made, written in its reply with the path of a file on this computer. It is read once
+ * it comes into view, and only from inside the session's folder (see replyImage): what a reply names must
+ * not make the app read elsewhere by itself. One not shown leaves its description and its path, which opens
+ * as any path in a reply does.
+ */
+function ChatPicture({ path, alt }: { path: string; alt: string }) {
+  const { folder, origin } = useContext(ChatLocation)
+  const inLink = useContext(InLink)
+  const box = useRef<HTMLSpanElement>(null)
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined')
+  const [url, setUrl] = useState('')
+  // The phone has no way to read it.
+  const [failed, setFailed] = useState(typeof window.oyakata.replyImage !== 'function')
+  const name = path.split(/[\\/]/).pop() || path
+  useEffect(() => {
+    const element = box.current
+    if (near || !element) return
+    const watcher = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) setNear(true) }, { rootMargin: '200px' })
+    watcher.observe(element)
+    return () => watcher.disconnect()
+  }, [near])
+  useEffect(() => {
+    if (!near || failed) return
+    let live = true
+    void window.oyakata.replyImage(path, folder).catch(() => null).then((found) => {
+      if (!live) return
+      if (found) setUrl(found)
+      else setFailed(true)
+    })
+    return () => { live = false }
+  }, [near, failed, path, folder])
+  if (failed) return <>{alt && alt !== name && alt !== path ? `${alt} · ` : ''}{inLink ? <code>{path}</code> : <FilePath path={path} code>{path}</FilePath>}</>
+  const picture = <img src={url} alt={alt || name} decoding="async" draggable={false} onError={() => setFailed(true)} />
+  return (
+    <span ref={box} className="chat-picture" onContextMenu={inLink ? undefined : (e) => showPathMenu(e, path, folder)}>
+      {url
+        ? inLink ? picture : <button type="button" title={t('Click to enlarge')} onClick={() => void openFile(path, folder, origin)}>{picture}</button>
+        : <span className="chat-picture-wait" role="img" aria-label={alt || name} />}
+    </span>
+  )
+}
+
 function WebLink({ href, children }: { href: string | undefined; children?: ReactNode }) {
   const sessionId = useContext(ChatLocation).origin?.sessionId ?? ''
   const webAddress = href && /^https?:\/\//i.test(href) ? href : null
+  // The phone's browser asks about an e-mail by itself; another app's link means nothing there.
+  const appLink = appLinkScheme(href)
+  const remote = chatTerminal().remote
+  // An address that leads nowhere from here is not drawn as a link that does nothing.
+  if (!href || (appLink && remote && appLink !== 'mailto')) return <>{children}</>
+  if (appLink && !remote) {
+    return <a href={href} title={shownLinkAddress(shownAppLink(href))} onClick={(e) => { e.preventDefault(); void askAppLink(href) }} onAuxClick={(e) => e.preventDefault()}>{children}</a>
+  }
   return (
     <a
       href={href}
@@ -350,8 +408,9 @@ const MARKDOWN: Components = {
   td: ({ node: _node, ...props }) => <td {...props} dir="auto" />,
   a: ({ href, children }) => {
     const file = fileLinkTarget(href)
-    if (file) return <FilePath path={file} position={fileLinkPosition(href)}>{children}</FilePath>
-    return <WebLink href={href}>{children}</WebLink>
+    const inside = <InLink.Provider value={true}>{children}</InLink.Provider>
+    if (file) return <FilePath path={file} position={fileLinkPosition(href)}>{inside}</FilePath>
+    return <WebLink href={href}>{inside}</WebLink>
   },
   span: ({ node: _node, children, ...rest }) => {
     const { 'data-path': path, 'data-others': others } = rest as Record<string, unknown>
@@ -374,7 +433,10 @@ const MARKDOWN: Components = {
     if (typeof src !== 'string') return null
     if (SAFE_IMAGE.test(src)) return <img src={src} alt={alt ?? ''} />
     const path = videoPath(src)
-    return path ? <ChatVideo path={path} alt={alt ?? ''} /> : null
+    if (path) return <ChatVideo path={path} alt={alt ?? ''} />
+    const picture = picturePath(src)
+    // One that is not shown still says what it was to be.
+    return picture ? <ChatPicture path={picture} alt={alt ?? ''} /> : <>{alt}</>
   },
   table: ({ children }) => <MessageTable>{children}</MessageTable>,
 }

@@ -16,6 +16,7 @@ import {
   codexOwnSandbox,
   codexRequirementsRefuse,
   codexReviewTarget,
+  codexSkillItems,
   codexThreadOptions,
   codexThreadPreset,
   codexThreadActive,
@@ -567,6 +568,21 @@ test('what waits for the next turn is read as it was saved, and holds only while
   assert.deepEqual(codexNextTurnStill(kept, { model: 'c', permission: 'read-only' }).turn, Object.fromEntries(Object.entries(change!).filter(([name]) => name !== 'model')))
   assert.deepEqual(codexNextTurnStill(kept, undefined).turn, { serviceTier: null })
   for (const raw of [undefined, null, 'x', {}, { now: { model: 'a' } }, { turn: { cwd: '/x' } }]) assert.equal(cleanCodexNextTurn(raw), undefined)
+})
+
+test('the skills of a folder are those Codex says are on, each named as a message names it', () => {
+  assert.deepEqual(codexSkillItems({ data: [{ cwd: '/w', errors: [], skills: [
+    { name: 'add-model', description: 'Adds a model', path: '/w/.agents/skills/add-model/SKILL.md', scope: 'repo', enabled: true },
+    { name: 'imagegen', description: 'A long text for the agent', enabled: true, interface: { shortDescription: 'Draw pictures' } },
+    { name: 'off', description: 'Turned off', enabled: false },
+    { name: 'two words', enabled: true }, { description: 'no name' }, null,
+  ] }] }), [
+    { name: 'add-model', description: 'Adds a model', kind: 'skill', token: '$add-model' },
+    { name: 'imagegen', description: 'Draw pictures', kind: 'skill', token: '$imagegen' },
+  ])
+  for (const answer of [undefined, {}, { data: 'x' }]) assert.equal(codexSkillItems(answer), null)
+  assert.deepEqual(codexSkillItems({ data: [] }), [])
+  assert.deepEqual(parseCodexServerLine('{"method":"skills/changed","params":{}}'), [{ kind: 'skills-changed' }])
 })
 
 test('MCP progress names one call in one turn and carries only a bounded line', () => {

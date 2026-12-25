@@ -57,6 +57,7 @@ import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
+import { CodexHooksNote } from './codexHooksNote'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
 import { hostSlowWords, useHostSlow, wantsHost } from './hostSlow'
@@ -1125,6 +1126,7 @@ export function Composer(props: {
       {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
       {((failed && running) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || 'The message could not be sent. Try again in a moment.')}</div>}
       {session.vendor === 'claude' && <ClaudeSettingsNote sessionId={session.id} cwd={session.cwd} />}
+      {codex && <CodexHooksNote sessionId={session.id} />}
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}

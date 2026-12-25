@@ -8,6 +8,8 @@ import {
   codexHookArgs,
   codexHookIdentity,
   codexHookRelay,
+  codexHooksReview,
+  codexTrustHooksParams,
   codexPermissionRelay,
   nextStatus,
   parseClaudeHookPayload,
@@ -127,4 +129,20 @@ test('without hooks, terminal activity estimates working and quiet', () => {
   assert.equal(run([prompt], 'exited'), 'exited')
   // Hooks know better than activity.
   assert.equal(run([prompt], 'needs-approval'), 'needs-approval')
+})
+
+test('hooks waiting for a review are told from those reviewed, and the rest are left out', () => {
+  const hook = (key: string, more: object = {}) => ({ key, eventName: 'preToolUse', command: 'node check.mjs', currentHash: 'sha256:1', trustStatus: 'untrusted', enabled: true, isManaged: false, source: 'project', ...more })
+  const result = { data: [{ cwd: '/w', hooks: [
+    hook('new'), hook('changed', { trustStatus: 'modified' }), hook('reviewed', { trustStatus: 'trusted' }),
+    hook('off', { enabled: false }), hook('managed', { isManaged: true }), hook('of the app', { source: 'sessionFlags' }), hook('policy', { trustStatus: 'managed' }),
+  ] }, { cwd: '/w', hooks: [hook('new')] }] }
+  const { waiting, trusted } = codexHooksReview(result)
+  assert.deepEqual(waiting.map((h) => [h.id, h.event, h.runs, h.changed]), [['new sha256:1', 'PreToolUse', 'node check.mjs', undefined], ['changed sha256:1', 'PreToolUse', 'node check.mjs', true]])
+  assert.deepEqual(trusted, ['reviewed sha256:1'])
+  assert.deepEqual(codexTrustHooksParams(waiting), {
+    edits: [{ keyPath: 'hooks.state', value: { new: { trusted_hash: 'sha256:1' }, changed: { trusted_hash: 'sha256:1' } }, mergeStrategy: 'upsert' }],
+    reloadUserConfig: true,
+  })
+  for (const none of [undefined, null, {}, { data: 1 }, { data: [null, { hooks: [null, {}] }] }]) assert.deepEqual(codexHooksReview(none), { waiting: [], trusted: [] })
 })

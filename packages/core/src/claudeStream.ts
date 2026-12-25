@@ -23,6 +23,7 @@ import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type Approv
 import { TURN_GOES_ON, type AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem, ChatText } from './chat.ts'
+import type { CodexHookToReview } from './codexHooks.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -58,6 +59,11 @@ export type ClaudeStreamEvent =
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
   | { kind: 'codex-warning'; threadId: string; message: string; withdrawn?: true }
+  /**
+   * The hooks Codex leaves out until the person reviews them (see codexHooksReview), and those
+   * reviewed that were added or changed since this chat was opened: it still leaves those out here.
+   */
+  | { kind: 'codex-hooks'; waiting: CodexHookToReview[]; reviewed: string[] }
   /** An explicit Codex compaction requested by the user. */
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }

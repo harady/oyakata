@@ -317,6 +317,7 @@ import { SavedFilesBar } from './savedFilesBar'
 import { agreesToRepository, useAutoFix, useAutoFixQuestions } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { ArchiveCommandDialog } from './archiveCommandDialog'
+import { AppLinkDialog } from './appLinkDialog'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
 import { createDraftStart } from './appHooks/draftStart'
@@ -2650,6 +2651,7 @@ export function App() {
           if (paneId) setEditorJump({ path, match, workbenchId: wb.id, paneId })
         }} />}
       <ArchiveCommandDialog />
+      <AppLinkDialog />
       {canUndoArchive && (
         <div className="archive-undo">
           <span role="status">{undoNote(archiveUndo)}</span>

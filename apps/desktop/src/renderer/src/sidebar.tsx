@@ -1,6 +1,6 @@
 // The sidebar: the workbenches and the sessions of each, grouped, sorted and filtered as this
 // window keeps it, with their rows' menus and drags.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   type AgentChild,
@@ -397,6 +397,7 @@ function SidebarLists(props: {
   // does not move away as it is about to be pressed); it follows the new order once the pointer leaves.
   const [sessionsPointerOver, setSessionsPointerOver] = useState(false)
   const [sessionsPressed, setSessionsPressed] = useState(false)
+  const shownDrafts = useRef<ReactNode>(null)
   const shownOrder = useRef<{ basis: string; groups: string[]; rows: Map<string, string[]> } | null>(null)
   // What has moved while the pointer was away is shown three seconds after the first move, all at once.
   const [, setSettled] = useState(0)
@@ -422,10 +423,15 @@ function SidebarLists(props: {
   const [moreShown, setMoreShown] = useState<Record<string, number>>({})
   useEffect(() => {
     if (!sessionsPressed) return
-    const release = () => setSessionsPressed(false)
+    // After the click that a release brings: a row moved before it would not be the one clicked.
+    let after: ReturnType<typeof setTimeout> | undefined
+    const release = () => { after ??= setTimeout(() => setSessionsPressed(false)) }
     const events = ['pointerup', 'pointercancel', 'dragend', 'drop'] as const
     for (const name of events) window.addEventListener(name, release)
-    return () => { for (const name of events) window.removeEventListener(name, release) }
+    return () => {
+      clearTimeout(after)
+      for (const name of events) window.removeEventListener(name, release)
+    }
   }, [sessionsPressed])
   const [projectDrop, setProjectDrop] = useState<string | null>(null)
   const clearSessionSelection = () => {
@@ -864,6 +870,25 @@ function SidebarLists(props: {
       </ul>
   )
 
+  const draftRows = worktreeDrafts.length > 0 && (
+    <ul className="sessions" aria-label={t('New worktrees')}>
+      {worktreeDrafts.map((s) => {
+        const attempt = props.worktreeAttempts.get(s.id)!
+        const label = attempt.waits ? t('Waiting its turn') : attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
+        return (
+          <li key={s.id}>
+            <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
+              <BranchIcon />
+              <span className="s-title">{attempt.choice?.name.trim() || folderName(s.cwd)}</span>
+              <span className="worktree-draft-status">{label}</span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+  // They stand above the sessions: one that comes or goes would move the row being pressed from under the pointer.
+  if (!sessionsPressed) shownDrafts.current = draftRows
   return (
     <div className="sidebar-list">
       {props.turns > 0 && (
@@ -1241,23 +1266,7 @@ function SidebarLists(props: {
         )}
       </section>
 
-      {worktreeDrafts.length > 0 && (
-        <ul className="sessions" aria-label={t('New worktrees')}>
-          {worktreeDrafts.map((s) => {
-            const attempt = props.worktreeAttempts.get(s.id)!
-            const label = attempt.waits ? t('Waiting its turn') : attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
-            return (
-              <li key={s.id}>
-                <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
-                  <BranchIcon />
-                  <span className="s-title">{attempt.choice?.name.trim() || folderName(s.cwd)}</span>
-                  <span className="worktree-draft-status">{label}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+      {shownDrafts.current}
 
       {/* The sessions of other computers open in a tab, under a heading for each. */}
       <ComputerSessions
