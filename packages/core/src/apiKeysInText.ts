@@ -46,12 +46,12 @@ export function apiKeysIn(text: string): ApiKeyInText[] {
   return found
 }
 
-/** `text` with its API keys taken out, and the rest as it was. */
-export function withoutApiKeys(text: string): string {
+/** `text` with its API keys taken out (`instead` in the place of each), and the rest as it was. */
+export function withoutApiKeys(text: string, instead = ''): string {
   let rest = ''
   let from = 0
   for (const { at, length } of apiKeysIn(text)) {
-    rest += text.slice(from, at)
+    rest += text.slice(from, at) + instead
     from = at + length
   }
   return rest + text.slice(from)

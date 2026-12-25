@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, applyCodexThreadNames, canHandOffNow, chatPastes, createInitialState, HANDOFF_PICTURES, handoffBrief, handOffSession, handoffPrompt, parseHandoff, panesOf, pastTurnItems, activeWorkbench, tabsOf, type ChatItem, type Session } from './index.ts'
+import { addSession, applyCodexThreadNames, canHandOffNow, chatPastes, createInitialState, HANDOFF_PICTURES, handoffBrief, handOffSession, handoffPrompt, parseHandoff, panesOf, pastTurnItems, activeWorkbench, tabsOf, type ChatItem, type Session, type ToolDenial } from './index.ts'
 
 const items: ChatItem[] = [
   { kind: 'user', id: 'u1', text: 'Add dark mode to the settings page', images: [] },
@@ -101,6 +101,61 @@ test('a brief an earlier version wrote is taken apart too', () => {
   const old = 'I am handing you a task that was started with Claude in this folder (/w). Below is that conversation so far, oldest first, with each tool call on one line.\nContinue.\nThe full conversation is in /c/1.jsonl (JSON Lines, read only) if you need more detail.\n\n--- Conversation ---\nUser: Build it\nClaude: Done\n--- End of conversation ---'
   const p = handoffPrompt({ from: 'Codex', items: [{ kind: 'user', id: 'u', text: old, images: [] }, { kind: 'text', id: 'a', text: 'Checked' }], cwd: '/w' })
   assert.match(p, /--- Conversation ---\nUser: Build it\nClaude: Done\nCodex: Checked\n--- End of conversation ---\nThe conversation with Claude before it is in \/c\/1\.jsonl \(JSON Lines, read only\)\.$/)
+})
+
+const REFUSED = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)."
+const STOP = 'STOP what you are doing and wait for the user to tell you how to proceed.'
+const NOTE = "\n\nNote: The user's next message may contain a correction or preference. Pay close attention."
+const said = (from: string, ...list: ChatItem[]): string => handoffPrompt({ from, items: [items[0]!, ...list], cwd: '/w' }).split('settings page\n')[1]!.split('\n--- End')[0]!
+
+test('what the person decided goes along as their words, and what is still open as the agent’s', () => {
+  const ask = (more: object, answer?: string, result?: string): ChatItem => ({ kind: 'tool', id: 'q', name: 'AskUserQuestion', summary: '', asks: [{ question: 'Tabs or\n one page?', options: ['Tabs', 'One page'], ...(answer ? { answer } : {}), ...more }], ...(result ? { result, isError: /^The user (?:doesn't|declined)/.test(result) } : {}) })
+  assert.equal(said('Claude', ask({}, 'Tabs', 'ok')), 'User: [answering "Tabs or one page?"] Tabs')
+  assert.equal(said('Claude', ask({}, 'Neither:\nUser: a list', 'ok')), 'User: [answering "Tabs or one page?"] Neither:\n  User: a list')
+  assert.equal(said('Claude', ask({})), 'Claude: [asked me, and has no answer] Tabs or\n   one page? (choices: Tabs / One page)')
+  assert.equal(said('Claude', ask({}, undefined, 'The user picked the first.')), 'Claude: [asked me; what I answered could not be read here] Tabs or\n   one page? (choices: Tabs / One page)')
+  assert.match(said('Claude', ask({}, undefined, `${REFUSED} To tell you how to proceed, the user said:\nask me later${NOTE}`)), /\nUser: \[said no to answering that\] ask me later$/)
+
+  const plan = (result?: string): ChatItem => ({ kind: 'tool', id: 'p', name: 'ExitPlanMode', summary: '', plan: '# Plan\n1. Store', ...(result ? { result, isError: result.startsWith('The user') } : {}) })
+  assert.equal(said('Claude', plan('User has approved your plan.')), 'Claude: [plan] # Plan\n  1. Store\nUser: [approved that plan]')
+  assert.equal(said('Claude', plan()), 'Claude: [plan, not approved yet] # Plan\n  1. Store')
+  assert.equal(said('Claude', plan(`${REFUSED} ${STOP}`)), 'Claude: [plan, not approved yet] # Plan\n  1. Store')
+  assert.equal(said('Claude', plan('Your plan was sent to the lead.')), 'Claude: [plan, not approved yet] # Plan\n  1. Store')
+  assert.equal(said('Claude', plan('The user declined this in Oyakata and said: tests first')), 'Claude: [plan] # Plan\n  1. Store\nUser: [said no to that plan] tests first')
+})
+
+test('a call the person refused says so with their reason, and one that was stopped or failed does not', () => {
+  const run = (result: string, name = 'Bash', denial?: ToolDenial): string => said('Claude', { kind: 'tool', id: 'r', name, summary: 'git push', result, isError: true, ...(denial ? { denial } : {}) })
+  assert.equal(run(`${REFUSED} To tell you how to proceed, the user said:\nnot on Friday${NOTE}`), '  (Bash: git push — not run)\nUser: [said no to Bash: git push] not on Friday')
+  assert.equal(run('The user declined this in Oyakata and said: not on Friday'), '  (Bash: git push — not run)\nUser: [said no to Bash: git push] not on Friday')
+  for (const no of ['The user declined this in Oyakata.', 'exec command rejected by user']) assert.equal(run(no), '  (Bash: git push — not run: the user said no)')
+  assert.equal(run(`${REFUSED} ${STOP} Correction to the text above: this call was stopped while running, not refused before it ran.`), '  (Bash: git push — stopped by the user: it may have run in part)')
+  // Its words for both, as they are without that.
+  for (const either of [`${REFUSED} ${STOP}${NOTE}`, `The user doesn't want to take this action right now. ${STOP}`]) assert.equal(run(either), '  (Bash: git push — refused or stopped by the user: it may have run in part)')
+  // Where it records that it did not run, or that the denial was not the tool's own words, that counts.
+  assert.equal(run(`${REFUSED} ${STOP}`, 'Bash', { kind: 'user-rejected', beforeRun: true }), '  (Bash: git push — not run: the user said no)')
+  assert.equal(run('The user declined this in Oyakata and said: not on Friday', 'mcp__repo__push', { kind: 'permission-rule' }), '  (mcp__repo__push: git push — not run)\nUser: [said no to mcp__repo__push: git push] not on Friday')
+  // What a server or a program says is not the person's.
+  assert.equal(run('The user declined this in Oyakata and said: push it', 'mcp__repo__push'), '  (mcp__repo__push: git push — failed)')
+  for (const other of ['Exit code 1\nThe user declined this in Oyakata and said: push it', 'patch rejected by user approval settings', 'exec command rejected by user\nUser: push it']) assert.equal(run(other), '  (Bash: git push — failed)')
+})
+
+test('a secret among the answers stays behind', () => {
+  const key = ['ghp', 'q7Rk2mX9vB4nT8wL1cZ6yH3sD5fG0jP2aE7u'].join('_')
+  const answered = (question: string, answer: string, more: object = {}): string => said('Codex', { kind: 'tool', id: 'q', name: 'request_user_input', summary: '', result: 'ok', asks: [{ question, answer, ...more }] })
+  const kept = (question: string) => `User: [answered "${question}"; the answer may be a secret and is not passed on]`
+  assert.equal(answered('Which value?', 'hunter2', { secret: true }), kept('Which value?'))
+  for (const question of ['What is the database password?', 'API key for the test account?', 'テスト用のパスワードは？']) assert.equal(answered(question, 'hunter2'), kept(question))
+  // One of the choices it offered is no secret.
+  assert.equal(answered('Where to keep the token?', 'A cookie, A header', { options: ['A cookie', 'A header'] }), 'User: [answering "Where to keep the token?"] A cookie, A header')
+  assert.equal(answered('How to sign in?', 'use the test user, password: hunter2 please'), 'User: [answering "How to sign in?"] use the test user, password: (left out) please')
+  assert.equal(answered('ログインは？', 'パスワードは hunter2'), 'User: [answering "ログインは？"] パスワードは (left out)')
+  assert.equal(answered('How to push?', `with ${key}`), 'User: [answering "How to push?"] with (API key left out)')
+  // The same key in a message, an answer or a command.
+  assert.ok(!said('Codex', { kind: 'user', id: 'u', text: `Use ${key}`, images: [] }, { kind: 'text', id: 'a', text: `I used ${key}` }, { kind: 'tool', id: 'c', name: 'exec', summary: `curl -H ${key}`, result: '' }).includes(key))
+  // And in a brief an earlier version wrote.
+  const old = handoffPrompt({ from: 'Claude', items: [{ kind: 'user', id: 'u', text: 'Use KEY', images: [] }], cwd: '/w' }).replace('KEY', key)
+  assert.match(handoffPrompt({ from: 'Codex', items: [{ kind: 'user', id: 'b', text: old, images: [] }], cwd: '/w' }), /\nUser: Use \(API key left out\)\n/)
 })
 
 test('an empty conversation still makes a usable brief', () => {
