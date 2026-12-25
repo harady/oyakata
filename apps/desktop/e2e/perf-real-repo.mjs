@@ -68,6 +68,10 @@ const same = (() => {
 const few = same.slice(0, 3)
 const RARE = 'zq7needle'
 for (const f of few) appendFileSync(join(repo, f), `\n${RARE}\n`)
+// One in the top folder, whose mark the file list shows at once.
+writeFileSync(join(repo, 'a-measure.txt'), 'one\n')
+const folders = [...new Set(files.filter((f) => f.includes('/')).map((f) => f.split('/')[0]))]
+const folder = ['src', 'packages', 'apps'].find((f) => folders.includes(f)) ?? folders[0]
 timed('list the files', 'ls-files', '-co', '--exclude-standard', '-z')
 timed('status, 3 changes', 'status', '--porcelain')
 timed('diff, 3 changes', 'diff', '--numstat', '-z', '-M', 'HEAD', '--')
@@ -206,10 +210,14 @@ async function search(label, word) {
   await focusPane()
   await page.keyboard.press(command('Control+Shift+F'))
   const dialog = page.getByRole('dialog', { name: 'Find text in project files' })
-  await dialog.getByRole('textbox').first().fill(word)
+  const box = dialog.getByRole('textbox').first()
+  // What was looked for last time is still there: with its results shown, Enter would open one.
+  await box.fill('')
+  await until(async () => (await dialog.getByRole('option').count()) === 0)
+  await box.fill(word)
   await step(label, async () => {
-    await dialog.getByRole('textbox').first().press('Enter')
-    await until(async () => (await dialog.getByRole('option').count()) > 0 || /No (matches|results)/i.test(await dialog.innerText()), 120_000)
+    await box.press('Enter')
+    await until(async () => (await dialog.getByRole('option').count()) > 0, 60_000)
     return `${await dialog.getByRole('option').count()} results drawn`
   })
   await page.keyboard.press('Escape')
@@ -243,18 +251,22 @@ try {
   })
   await step('Open a folder in the list', async () => {
     const before = await side.locator('.file-row').count()
-    await side.locator('.file-row[data-path="src"]').click()
+    await side.locator(`.file-row[data-path="${folder}"]`).click()
     await until(async () => (await side.locator('.file-row').count()) > before)
   })
   await step('Open the changes, 3 files', async () => {
     await tab('Changes').click()
-    await until(async () => (await names.count()) >= 3)
+    await until(async () => (await names.count()) >= 4)
   })
-  await step('Read the changes again, 3 files', async () => {
-    writeFileSync(join(repo, 'measure-new.txt'), 'one\n')
-    await toFront()
-    await until(async () => (await side.locator('.changes-name', { hasText: 'measure-new.txt' }).count()) > 0)
+  const written = (label, file) => step(label, async () => {
+    writeFileSync(join(repo, file), 'one\n')
+    await until(async () => (await side.locator('.changes-name', { hasText: file }).count()) > 0, 60_000)
   })
+  // The app leaves a folder alone for a while after each reading (see changesPace): once with that
+  // over, once right after.
+  await page.waitForTimeout(12_000)
+  await written('A file written shows in the changes, 3 files', 'a-measure-2.txt')
+  await written('Another right after, 3 files', 'a-measure-3.txt')
   await step('Open the diff of a file, 3 changed', async () => {
     await side.locator('.changes-file-row').first().click()
     await until(async () => (await side.locator('.changes-file.open .diff-box').count()) > 0)
@@ -290,11 +302,9 @@ try {
     await until(async () => (await names.count()) > 20)
     return `${await names.count()} files drawn`
   })
-  await step('Read the changes again, 2,000 files', async () => {
-    writeFileSync(join(repo, 'a-measure-later.txt'), 'one\n')
-    await toFront()
-    await until(async () => (await side.locator('.changes-name', { hasText: 'a-measure-later.txt' }).count()) > 0, 60_000)
-  })
+  await page.waitForTimeout(12_000)
+  await written('A file written shows in the changes, 2,000 files', 'a-measure-4.txt')
+  await written('Another right after, 2,000 files', 'a-measure-5.txt')
   await step('Open the diff of a file, 2,000 changed', async () => {
     await side.locator('.changes-file:not(.open) .changes-file-row').first().click()
     await until(async () => (await side.locator('.changes-file.open .diff-box').count()) > 0)
@@ -304,6 +314,11 @@ try {
   await switchTo('Switch with 2,000 changed', older)
   await step('Left alone for a minute, 2,000 changed', () => page.waitForTimeout(60_000), 0)
 
+} catch (error) {
+  note(`STOPPED: ${String(error.message).split('\n')[0]}`)
+  process.exitCode = 1
+  await page.screenshot({ path: join(shots, 'stopped.png') }).catch(() => {})
+} finally {
   console.log('\n| Action | ms | main still | page still | app s | computer s | MB |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |')
   for (const r of rows) console.log(`| ${r.label} | ${r.failed ? 'FAILED' : r.ms} | ${r.main} | ${r.page} | ${r.appCpu} | ${r.machineCpu} | ${r.peakMb} |`)
   console.log('\n| Git by itself | first ms | middle ms |\n| --- | ---: | ---: |')
@@ -311,7 +326,6 @@ try {
   const log = join(userData, 'logs', 'main.log')
   const told = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => /held up|busy|not responding|unresponsive|warn|error/i.test(l)) : []
   console.log(`\nthe app's log, warnings (${told.length}):\n${told.slice(0, 30).join('\n')}`)
-} finally {
   if (out) writeFileSync(out, JSON.stringify({ files: files.length, rows, alone }, null, 1))
   await app.close().catch(() => {})
   note('closed')
