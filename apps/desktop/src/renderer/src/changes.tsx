@@ -1053,7 +1053,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       return { requestKey, revision: unchanged.revision, revealed: updated }
     })
   }
-  let controls = !hideTrim && action && diff ? hunkControls(file, diff, spent && spent === diff.hunkRevision ? { ...action, pending: true } : action, setSpent) : undefined
+  let controls = !hideTrim && action && diff ? hunkControls(file, diff, spent && spent === sameDiff?.result?.hunkRevision ? { ...action, pending: true } : action, setSpent) : undefined
   if (rows) {
     const mapped = new Map<number, ReactNode>()
     for (const [row, control] of controls ?? []) {
