@@ -5,7 +5,7 @@ import { quietSelectionRedraws } from './xtermQuietSelection'
 import { keepReversedText } from './xtermReversedText'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
-import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
+import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, WEB_ADDRESS, type Session } from '@oyakata/core'
 import type { TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { draggedFromList } from './dragOut'
@@ -226,6 +226,7 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     new WebLinksAddon((e, uri) => openLink(e, url(uri), term), {
       hover: (e, uri) => pointAt(host, e, url(uri)),
       leave: () => pointAt(host, null, null),
+      urlRegex: WEB_ADDRESS,
     }),
   )
   term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done, () => startedIn.get(session.id) ?? session.cwd) })

@@ -165,6 +165,12 @@ async function readStart(handle: FileHandle, length: number): Promise<Uint8Array
 
 const same = (one: Uint8Array, other: Uint8Array): boolean => Buffer.compare(one, other) === 0
 
+/** Only our write, with any old tail still in place. Read one extra byte to detect an append. */
+async function stillOurWrite(handle: FileHandle, before: Uint8Array, written: Uint8Array): Promise<boolean> {
+  const whole = Buffer.concat([written, before.subarray(written.length)])
+  return same(await readStart(handle, whole.length + 1), whole)
+}
+
 /**
  * Writes over a file where it is, for one that is the person's own (its rights and its other names
  * stay), only when it still holds `expected` (null: whatever it holds). Unlike a plain write, which
@@ -185,8 +191,11 @@ export async function writeOver(file: string, data: Uint8Array, expected: Uint8A
     let at = 0
     try {
       while (at < data.length) {
-        // Cut by another program between two parts: the next one would leave zeros before it.
-        if (at && (await size()) < at) return 'changed'
+        // A short write left more to do. Do not write through a concurrent change.
+        if (at && !(await stillOurWrite(handle, before, data.subarray(0, at)))) {
+          await putBack(handle, before, data.subarray(0, at)).catch(() => {})
+          return 'changed'
+        }
         at += await write(handle, data.subarray(at), at)
       }
     } catch (err) {
@@ -195,11 +204,8 @@ export async function writeOver(file: string, data: Uint8Array, expected: Uint8A
     }
     // What is longer than the new text is cut, right after a look at the whole of it: what another
     // program wrote by then is not. Never made longer, which would fill it out with zeros.
-    const rest = before.subarray(data.length)
-    const whole = Buffer.concat([data, rest])
-    // One byte more than that, for what was added to its end.
-    if (!same(await readStart(handle, whole.length + 1), whole)) return 'changed'
-    if (rest.length) await handle.truncate(data.length)
+    if (!(await stillOurWrite(handle, before, data))) return 'changed'
+    if (before.length > data.length) await handle.truncate(data.length)
     return 'written'
   } finally {
     await handle.close()
@@ -208,11 +214,14 @@ export async function writeOver(file: string, data: Uint8Array, expected: Uint8A
 
 /** Puts back what a file held before a write that stopped after `written`, unless another program wrote it since. */
 async function putBack(handle: FileHandle, before: Uint8Array, written: Uint8Array): Promise<void> {
+  if (!written.length) return
+  // An append need not stop us from restoring the old prefix. Never move the append itself.
   const now = Buffer.concat([written, before.subarray(written.length)])
   if (!same(await readStart(handle, now.length), now)) return
   const over = before.subarray(0, written.length)
   for (let at = 0; at < over.length; ) at += await writeSome(handle, over.subarray(at), at)
-  if ((await handle.stat()).size > before.length) await handle.truncate(before.length)
+  // Only undo growth caused by this save. An append during the restore must survive too.
+  if (written.length > before.length && (await handle.stat()).size === written.length) await handle.truncate(before.length)
 }
 
 /** Thrown out of a rename that is not to be done after all. */
