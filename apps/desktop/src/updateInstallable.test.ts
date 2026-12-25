@@ -24,11 +24,11 @@ test('a file is whole only as it was announced: not cut short, changed or gone',
   assert.equal(await isWhole(file, sha512), false)
 })
 
-test('Windows needs room for the installer and the app twice, where the temporary folder is', () => {
+test('Windows needs room for the installer and the app once more, where the temporary folder is', () => {
   const at = { platform: 'win32' as const, app: 'C:\\app', temp: 'D:\\temp' }
   const sizes = { download: 100, installed: 400 }
-  assert.deepEqual(roomFor(at, sizes, true), [{ folder: 'C:\\app', bytes: 900 + ROOM_TO_SPARE }])
-  assert.deepEqual(roomFor(at, sizes, false), [{ folder: 'D:\\temp', bytes: 900 + ROOM_TO_SPARE }, { folder: 'C:\\app', bytes: ROOM_TO_SPARE }])
+  assert.deepEqual(roomFor(at, sizes, true), [{ folder: 'D:\\temp', bytes: 500 + ROOM_TO_SPARE }])
+  assert.deepEqual(roomFor(at, sizes, false), [{ folder: 'D:\\temp', bytes: 500 + ROOM_TO_SPARE }, { folder: 'C:\\app', bytes: ROOM_TO_SPARE }])
 })
 
 test('an AppImage needs room only when it comes from another disk; a package is the package manager’s', () => {
@@ -43,7 +43,7 @@ test('what is missing is told from the disk; nothing is when it cannot be read',
   writeFileSync(file, words)
   const at = { platform: 'win32' as const, app: folder, temp: folder }
   const free = () => { const disk = statfsSync(folder); return disk.bavail * disk.bsize }
-  const need = 3 * words.length + ROOM_TO_SPARE
+  const need = 2 * words.length + ROOM_TO_SPARE
   const missing = await missingRoom(file, at)
   // Other programs write meanwhile: only that it is about what the disk says.
   assert.ok(Math.abs(missing - Math.max(0, need - free())) < 500e6, `${missing} missing with ${free()} free`)

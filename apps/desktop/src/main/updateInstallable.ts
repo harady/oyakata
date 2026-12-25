@@ -26,16 +26,17 @@ export async function isWhole(file: string, sha512: string): Promise<boolean> {
 export interface Room { folder: string; bytes: number }
 
 /**
- * What installing takes for a while. On Windows the installer unpacks the app in the temporary folder
- * and copies it from there; the version before is moved to that folder first. An AppImage is moved to
+ * What installing takes for a while. On Windows the version before is moved to the temporary folder and
+ * removed; then the installer unpacks the app there and copies it into place. So the app is on the disk
+ * once more than before, besides the installer's own archive (measured: 459 MB at most, for an app of
+ * 362 MB and an installer of 117 MB). An AppImage is moved to
  * where the one before was, which takes room only on another disk. A Linux package is the package
  * manager's to check.
  */
 export function roomFor(system: { platform: NodeJS.Platform; app: string; temp: string; appImage?: string }, sizes: { download: number; installed: number }, sameDisk: boolean): Room[] {
   if (system.platform === 'win32') {
-    return sameDisk
-      ? [{ folder: system.app, bytes: sizes.download + 2 * sizes.installed + ROOM_TO_SPARE }]
-      : [{ folder: system.temp, bytes: sizes.download + 2 * sizes.installed + ROOM_TO_SPARE }, { folder: system.app, bytes: ROOM_TO_SPARE }]
+    const temporary = { folder: system.temp, bytes: sizes.download + sizes.installed + ROOM_TO_SPARE }
+    return sameDisk ? [temporary] : [temporary, { folder: system.app, bytes: ROOM_TO_SPARE }]
   }
   if (system.platform === 'linux' && system.appImage && !sameDisk) return [{ folder: dirname(system.appImage), bytes: sizes.download + ROOM_TO_SPARE }]
   return []
