@@ -72,7 +72,13 @@ import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult, CodexTurnDiff
 interface SentAs { text: string; attachments: ChatAttachment[] }
 
 /** Codex being asked for a conversation taken up (see recoverThread). */
-interface Recovering { heard: Promise<void>; done: () => void; timer?: ReturnType<typeof setTimeout> }
+interface Recovering {
+  heard: Promise<void>
+  done: () => void
+  timer?: ReturnType<typeof setTimeout>
+  /** A turn ended meanwhile: an answer that one goes on may be from before that. */
+  turnEnded?: boolean
+}
 
 interface StartingTurn {
   id: number
@@ -93,7 +99,7 @@ interface CodexSession {
   threadId: string | null
   threadOpened: boolean
   /** Asks Codex for the conversation this app took up. Resolves once it answers, or has not for a while: it is asked on after that. */
-  recoverThread?: () => Promise<void>
+  recoverThread?: (turnEnded?: boolean) => Promise<void>
   /** It was asked for long enough: what waits is said to wait, for the person to ask again or take back. */
   stuck?: boolean
   /** The turn under way, which a message joins and Stop ends. */
@@ -492,6 +498,7 @@ export function codexServerStarted(
     readOwnSandbox(retained.cwd, () => {})
     let recovering: Recovering | undefined
     const recovered = (now: 'idle' | 'active' | null) => {
+      const turnEnded = recovering?.turnEnded
       if (recovering) {
         clearTimeout(recovering.timer)
         recovering.done()
@@ -499,6 +506,7 @@ export function codexServerStarted(
       }
       // In a turn that is known, it takes messages as one opened here does. In one that is not, it waits for its end.
       if (now === 'idle' || (now === 'active' && s.turnId)) opened(retained.id)
+      else if (now === 'active' && turnEnded) void s.recoverThread?.()
       // Its turn ended before this app took it up: what was queued goes now, or waits for the person.
       if (s.turnId || now === 'active' || !s.followUps.length || s.startingTurn) return
       if (now === 'idle' && s.lastEnd === 'completed' && !s.followUpsClosed) {
@@ -520,8 +528,11 @@ export function codexServerStarted(
         // Its process is ending.
       }
     }
-    s.recoverThread = () => {
-      if (recovering) return recovering.heard
+    s.recoverThread = (turnEnded = false) => {
+      if (recovering) {
+        if (turnEnded) recovering.turnEnded = true
+        return recovering.heard
+      }
       let done = () => {}
       const heard = new Promise<void>((resolve) => { done = resolve })
       const round: Recovering = { heard, done }
@@ -671,7 +682,7 @@ export function codexServerStarted(
             if (s.reviewTurnId === event.turnId) s.reviewTurnId = undefined
             if (s.startingTurn) s.startingTurn.endedTurnId = event.turnId
             s.lastEnd = event.status
-            if (!s.threadOpened) void s.recoverThread?.()
+            if (!s.threadOpened) void s.recoverThread?.(true)
             if (event.threadId === s.threadId && !compacted) {
               s.advanceFollowUps = event.status === 'completed'
             }
