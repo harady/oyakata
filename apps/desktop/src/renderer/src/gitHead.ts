@@ -38,6 +38,8 @@ export function useGitHead(folder: string | undefined, busy: boolean) {
       ))
       return next
     } catch {
+      // An initial lookup that rejected has finished too. Keep a known checkout on a later failure.
+      if (request === latestRead.current) setCurrent((was) => was?.folder === folder ? was : { folder, head: null })
       return null
     }
   }, [folder])
@@ -68,7 +70,7 @@ export function useGitHead(folder: string | undefined, busy: boolean) {
     }
   }, [folder, readHead])
   const head = current?.folder === folder ? current?.head ?? null : null
-  return { head, readHead }
+  return { head, readHead, missing: current?.folder === folder && current?.head === null }
 }
 
 /** Read each represented repository once when filtering, and again when the window regains focus. */
