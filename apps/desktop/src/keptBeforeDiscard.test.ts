@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, test } from 'node:test'
@@ -71,6 +71,31 @@ test('all at once, from a folder below the top, and undone one after the other',
   assert.equal(first?.files.length, 2)
   await bringFilesBack(first!.id, false, never)
   assert.deepEqual([text('a.txt'), text('b.txt'), text(join('sub', 'c.txt'))], ['one\n', 'two\n', 'three\n'])
+})
+
+test('edited, committed or switched away since, a file is asked about before the old text goes over it', async () => {
+  const discard = async () => {
+    put('a.txt', 'mine\n')
+    const [stamp] = await changeStamps(repo, ['a.txt'])
+    assert.equal(await keptBeforeDiscard(repo, ['a.txt'], false, () => discardChangeFile(repo, 'a.txt', false, stamp!), changed), 'ok')
+    return (await filesBeforeOf(changesOwner(repo)))!.id
+  }
+  const asks = async (id: string, now: string | null) => {
+    assert.deepEqual(await bringFilesBack(id, false, never), { changed: [join(repo, 'a.txt')] })
+    assert.equal(existsSync(join(repo, 'a.txt')) ? text('a.txt') : null, now)
+  }
+  const id = await discard()
+  put('a.txt', 'written later\n')
+  await asks(id, 'written later\n')
+  git('-c', 'user.name=E', '-c', 'user.email=e@example.com', 'commit', '-qam', 'later')
+  await asks(id, 'written later\n')
+  git('switch', '-qc', 'without')
+  git('rm', '-q', 'a.txt')
+  git('-c', 'user.name=E', '-c', 'user.email=e@example.com', 'commit', '-qm', 'without')
+  await asks(id, null)
+  // A yes brings it back all the same.
+  assert.deepEqual(await bringFilesBack(id, true, never), { left: [] })
+  assert.equal(text('a.txt'), 'mine\n')
 })
 
 test('a discard that did nothing keeps nothing', async () => {
