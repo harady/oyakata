@@ -95,6 +95,8 @@ export const changes: Readonly<Record<string, string>> = {
   '{category}: +{added} −{removed}': '{category}：+{added} −{removed}',
   'What the branch committed cannot be told: no base branch to compare with was found': 'ブランチでコミットしたものは出せません：比べる元のブランチが見つかりませんでした',
   'Changes inside a submodule': 'サブモジュール内の変更',
+  'Files changed in {name}': '{name} で変更されたファイル',
+  'More new files are not listed.': '新しいファイルは、ほかにもあります。',
   'Changes inside a submodule are committed in its own folder.': 'サブモジュール内の変更は、サブモジュールのフォルダーでコミットします。',
   'Review with Codex': 'Codex にレビューを頼む',
   'Review scope': 'レビュー対象',

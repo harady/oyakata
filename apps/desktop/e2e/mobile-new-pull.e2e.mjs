@@ -58,12 +58,16 @@ const holds = (more = {}) => writeFileSync(github, JSON.stringify({ login: 'dana
 holds()
 const writes = () => existsSync(github + '.writes') ? readFileSync(github + '.writes', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []
 
-// The agent: run once for the words, it gives these; as the session's own it waits.
+// The agent: run once for the words, it gives these, and notes the folder of its account; as the session's own it waits.
 const agent = join(userData, 'agent.mjs')
-writeFileSync(agent, `import { readFileSync } from 'node:fs'
+const second = join(userData, 'second')
+mkdirSync(second)
+const home = join(userData, 'home.txt')
+writeFileSync(agent, `import { readFileSync, writeFileSync } from 'node:fs'
 if (!process.argv.includes('-p')) setInterval(() => {}, 1000)
 else {
   readFileSync(0, 'utf8')
+  writeFileSync(${JSON.stringify(home)}, process.env.CLAUDE_CONFIG_DIR ?? '')
   process.stdout.write('Show when each run is next\\n\\nEach row says when it runs next.\\n')
 }
 `)
@@ -73,7 +77,7 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_repo', vendor: 'claude', cwd: repo, title: 'Repo work', createdAt: 1, lastActiveAt: RECENT, worktree: { root: repo, path: repo, branch: 'feature/next-run' } }],
+    sessions: [{ id: 's_repo', vendor: 'claude', cwd: repo, title: 'Repo work', createdAt: 1, lastActiveAt: RECENT, account: { name: 'Second', folder: second }, worktree: { root: repo, path: repo, branch: 'feature/next-run' } }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
     settings: { mobile: true, commands: { claude: `node "${agent}"` } },
@@ -172,6 +176,7 @@ try {
   await open()
   await sheet.getByRole('button', { name: 'Generate with AI' }).click()
   check('the session’s agent writes the words, and posts nothing', (await until(async () => (await title.inputValue()) === 'Show when each run is next', 30_000)) && (await body.inputValue()) === 'Each row says when it runs next.' && writes().length === 0, await said())
+  check('with the account of the session', readFileSync(home, 'utf8') === second)
   await title.fill('')
   check('with no title there is nothing to press', await sheet.getByRole('button', { name: 'Create pull request' }).isDisabled())
   await title.fill('Show the next run')

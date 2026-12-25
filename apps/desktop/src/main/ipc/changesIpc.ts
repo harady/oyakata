@@ -55,6 +55,8 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:commits', read('changes:commits', []))
   ipcMain.handle('changes:operation', read('changes:operation', null))
   ipcMain.handle('changes:diff', read('changes:diff', null))
+  ipcMain.handle('changes:submodule', read('changes:submodule', null))
+  ipcMain.handle('changes:submodule-diff', read('changes:submodule-diff', null))
   ipcMain.handle('changes:images', read('changes:images', null))
   ipcMain.handle('changes:conflict', read('changes:conflict', null))
   ipcMain.handle('changes:stamps', read('changes:stamps', []))

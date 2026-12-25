@@ -241,7 +241,8 @@ try {
   await chip.click()
   await page.locator('.menu-item', { hasText: 'Default account' }).click()
   await newPage.locator('textarea').first().press('Enter')
-  const inHobby = () => saved().sessions.find((s) => s.vendor === 'claude' && s.cwd === hobby)
+  // Started: the page's own draft is in that folder with no account too, and choosing another folder then takes it there.
+  const inHobby = () => saved().sessions.find((s) => s.vendor === 'claude' && s.cwd === hobby && !s.draft)
   check('a session there runs with the one chosen', await until(() => inHobby() && !inHobby().account), JSON.stringify(inHobby()))
   await newIn('work')
   await agent(/Claude/)
