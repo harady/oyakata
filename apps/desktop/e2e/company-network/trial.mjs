@@ -40,7 +40,7 @@ try {
   const setup = release.code === 0 ? JSON.parse(release.text).assets.find((a) => /^Oyakata-Setup-[\d.]+\.exe$/.test(a.name)) : null
   if (setup) {
     const file = join(out, 'setup.exe')
-    const got = run('curl.exe', ['-sSL', '--fail', '-o', file, setup.url], 600_000)
+    const got = run('curl.exe', ['-sSL', '--fail', '--ssl-revoke-best-effort', '-o', file, setup.url], 600_000)
     note('the installer downloads through the proxy', got.code === 0 && existsSync(file), got.text)
     if (got.code === 0) {
       const ran = run(file, ['/S'], 600_000)
@@ -106,9 +106,9 @@ try {
     await modal.getByRole('button', { name: 'General', exact: true }).click()
     const status = modal.locator('.update-status')
     await modal.getByRole('button', { name: 'Check for updates' }).click()
-    await until(async () => !/Checking/i.test(await status.innerText()), 60_000)
+    const answered = await until(async () => !/Checking/i.test(await status.innerText()), 120_000)
     const said = await status.innerText()
-    note('the check for updates answers', !/fail|could not|error/i.test(said), said, await shoot('3-update-check.png'))
+    note('the check for updates answers', answered && !/fail|could not|error/i.test(said), answered ? said : `still ${said} after 2 minutes`, await shoot('3-update-check.png'))
     await page.keyboard.press('Escape')
   } catch (err) {
     note('the check for updates', false, err.message, await shoot('3-update-check.png').catch(() => ''))
@@ -116,22 +116,31 @@ try {
 
   // An agent's Install button: the official installer, run in a terminal, with Enter pressed.
   const screen = async () => (await page.locator('.pane .xterm-rows:visible').first().innerText().catch(() => '')).replace(/\n/g, ' ')
-  try {
-    await page.getByRole('button', { name: 'New session', exact: true }).click()
-    await page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /Claude/ }).click()
-    const next = page.locator('.new-page .agent-next')
-    const install = next.getByRole('button', { name: 'Install', exact: true })
-    if (await until(async () => (await install.count()) === 1, 20_000)) {
+  // Tried with the proxy only in the environment, then also in the system's settings (see the workflow).
+  const tryInstall = async (how, shot) => {
+    try {
+      await page.getByRole('button', { name: 'New session', exact: true }).click()
+      await page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /Claude/ }).click()
+      const next = page.locator('.new-page .agent-next')
+      const install = next.getByRole('button', { name: 'Install', exact: true })
+      if (!(await until(async () => (await install.count()) === 1, 20_000))) return note(`Install of Claude Code, ${how}`, null, `no Install button: ${await next.innerText().catch(() => '')}`, await shoot(shot))
       await install.click()
       await until(async () => (await screen()).includes('install.ps1'), 30_000)
       await page.locator('.pane .xterm:visible').first().click()
       await page.keyboard.press('Enter')
       const done = await until(async () => /Installation complete|installed successfully|successfully installed|error|failed|could not|unable/i.test(await screen()), 300_000)
       const said = (await screen()).slice(-600)
-      note('Install of Claude Code runs through the proxy', done && !/error|failed|could not|unable/i.test(said), said, await shoot('4-install.png'))
-    } else note('Install of Claude Code', null, `no Install button: ${await next.innerText().catch(() => '')}`, await shoot('4-install.png'))
-  } catch (err) {
-    note('Install of Claude Code', false, err.message, await shoot('4-install.png').catch(() => ''))
+      note(`Install of Claude Code, ${how}`, done && !/error|failed|could not|unable/i.test(said), said, await shoot(shot))
+    } catch (err) {
+      note(`Install of Claude Code, ${how}`, false, err.message, await shoot(shot).catch(() => ''))
+    }
+  }
+  await tryInstall('the proxy named in the environment only', '4-install-environment.png')
+  if (process.env.TRIAL_SYSTEM_PROXY) {
+    const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'
+    run('reg.exe', ['add', key, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '1', '/f'])
+    run('reg.exe', ['add', key, '/v', 'ProxyServer', '/t', 'REG_SZ', '/d', process.env.TRIAL_SYSTEM_PROXY, '/f'])
+    await tryInstall('the proxy also in the system settings', '4-install-system.png')
   }
 
   // The phone's relay, from Settings.

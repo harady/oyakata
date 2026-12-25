@@ -62,6 +62,8 @@ jobs:
           $allowed = @((Get-Command python).Source, (Get-Command mitmdump).Source) + (Get-ChildItem -Recurse -Filter *.exe (Split-Path (Get-Process Runner.Worker).Path -Parent | Split-Path -Parent) -ErrorAction SilentlyContinue).FullName
           foreach ($exe in $allowed | Select-Object -Unique) { netsh advfirewall firewall add rule name="trial allow" dir=out action=allow program="$exe" enable=yes | Out-Null }
           netsh advfirewall firewall add rule name="trial dns" dir=out action=allow protocol=UDP remoteport=53 | Out-Null
+          # The stand-in relay takes the proxy in.
+          netsh advfirewall firewall add rule name="trial relay" dir=in action=allow protocol=TCP localport=8443 | Out-Null
           netsh advfirewall set allprofiles firewallpolicy blockinbound,blockoutbound | Out-Null
           $direct = curl.exe -s -o NUL -w '%{http_code}' --max-time 15 --noproxy '*' https://github.com
           $through = curl.exe -s -o NUL -w '%{http_code}' --max-time 30 -x http://127.0.0.1:8080 https://github.com
@@ -70,6 +72,22 @@ jobs:
           $env:HTTP_PROXY = 'http://127.0.0.1:8080'
           $env:NO_PROXY = 'localhost,127.0.0.1'
           $env:NODE_EXTRA_CA_CERTS = (Resolve-Path trial/mitm/mitmproxy-ca-cert.pem).Path
+          # Named in the system's settings too, as a company's computers usually have it (Windows PowerShell
+          # and other programs go by these, not by the environment). The trial tries without them first.
+          $env:TRIAL_SYSTEM_PROXY = '127.0.0.1:8080'
           node apps/desktop/e2e/company-network/trial.mjs trial
           exit 0
 
+      - name: Open the way out again
+        if: always()
+        shell: pwsh
+        run: netsh advfirewall set allprofiles firewallpolicy blockinbound,allowoutbound | Out-Null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: company-network-trial
+          path: |
+            trial/*.png
+            trial/*.log
+            trial/results.md
+          retention-days: 7
