@@ -92,7 +92,8 @@ let socket: WebSocket | null = null
 let state: RelayStatus['state'] = 'off'
 let lastError = ''
 let retries = 0
-let retryTimer: ReturnType<typeof setTimeout> | null = null
+let retry: { timer: ReturnType<typeof setTimeout>; busy: boolean } | null = null
+let nextOnlineTry = 0
 let pingTimer: ReturnType<typeof setInterval> | null = null
 let lastPong = 0
 let identity: Identity | null = null
@@ -172,12 +173,27 @@ function lose(ws: WebSocket): void {
   connect()
 }
 
+function cancelRetry(): void {
+  if (retry) clearTimeout(retry.timer)
+  retry = null
+}
+
+/** Wi-Fi can come back after wake. Bring only an ordinary pending retry forward,
+ * at most once per full retry interval across windows and brief changes of network. */
+export function relayNetworkBack(): void {
+  if (!wanted || socket || !retry || retry.busy) return
+  const now = performance.now()
+  if (now < nextOnlineTry) return
+  nextOnlineTry = now + RETRY_MOST_MS
+  cancelRetry()
+  connect()
+}
+
 /** The computer woke from sleep: its connection is most likely gone, and the phone is waiting for a new one. */
 export function relayAfterSleep(): void {
   if (!wanted || state === 'error') return
   retries = 0
-  if (retryTimer) clearTimeout(retryTimer)
-  retryTimer = null
+  cancelRetry()
   if (socket) lose(socket)
   else connect()
 }
@@ -222,13 +238,15 @@ function connect(): void {
         const why = closedWhy(event.code)
         // Refused for good: not tried again until turned off and on.
         if (why) return changed('error', why)
-        changed('connecting', event.code === RELAY_CLOSE.tooMuch ? 'The relay is too busy for this computer now.' : '')
-        const most = event.code === RELAY_CLOSE.tooMuch ? BUSY_RETRY_MOST_MS : RETRY_MOST_MS
+        const busy = event.code === RELAY_CLOSE.tooMuch
+        changed('connecting', busy ? 'The relay is too busy for this computer now.' : '')
+        const most = busy ? BUSY_RETRY_MOST_MS : RETRY_MOST_MS
         const wait = Math.min(most, 1000 * 2 ** Math.min(retries++, 6))
-        retryTimer = setTimeout(() => {
-          retryTimer = null
+        const timer = setTimeout(() => {
+          retry = null
           connect()
         }, wait)
+        retry = { timer, busy }
       }
     },
     (err: Error) => changed('error', err.message === KEYS_NOT_READ ? err.message : `This computer's keys for the relay could not be made: ${err.message}`),
@@ -417,8 +435,7 @@ export function setRelay(on: boolean): RelayStatus {
     }
     connect()
   } else if (was || socket) {
-    if (retryTimer) clearTimeout(retryTimer)
-    retryTimer = null
+    cancelRetry()
     stopPinging()
     const ws = socket
     socket = null

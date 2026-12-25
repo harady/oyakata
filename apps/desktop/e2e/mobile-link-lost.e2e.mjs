@@ -55,13 +55,18 @@ process.stdin.resume()
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' }
 /** The relay cannot be reached: not even the page is served. */
 let unreachable = false
+let away = false
+let missed = 0
 const relay = await standInRelay((req, res) => {
   if (unreachable) return req.socket.destroy()
   const path = new URL(req.url, 'http://relay').pathname
   const file = join(appDir, 'out/renderer', path === '/' ? 'mobile.html' : path)
   if (!existsSync(file)) return res.writeHead(404).end()
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file))
-}, () => !unreachable)
+}, () => !unreachable, () => {
+  if (away) missed++
+  return !away
+})
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -231,6 +236,22 @@ try {
   const awake = await shows('Docs 3', 20_000)
   check('shown again, it connects anew at once', awake < 6_000, took(awake))
 
+  // The computer wakes before its network is back. Wait for its longest retry
+  // interval, then bring back only the network. The phone stays on its own link.
+  away = true
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+  await app.evaluate(({ powerMonitor }) => powerMonitor.emit('resume'))
+  await phone.clock.fastForward(15_000)
+  await phone.clock.fastForward(4_000)
+  check('the computer is waiting to retry', (await until(async () => missed >= 5, 24_000)) < Infinity)
+  await rename('Docs 4')
+  away = false
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  const backOnline = await until(async () => relay.computers.some((c) => !c.closed), 18_000)
+  check('the computer reconnects without waiting out the interval', backOnline < 3_000, took(backOnline))
+  const fresh = await shows('Docs 4', 15_000)
+  check('the phone sees the change over one connection', fresh < Infinity && relay.computers.filter((c) => !c.closed).length === 1 && !(await lost.count()), took(fresh))
+
   const advice = (reason, action) => until(async () => {
     const text = await lost.innerText()
     return text.includes(reason) && text.includes(action)
@@ -245,7 +266,7 @@ try {
   check('with the computer gone, it says how to reconnect', (await advice(why, 'Wake the computer and open Oyakata.')) < Infinity)
   check('and keeps the list', (await rows.count()) === 2)
   await phone.reload()
-  check('opened then, it shows the list as last seen', (await until(async () => (await rows.allInnerTexts()).includes('Docs 3'))) < Infinity)
+  check('opened then, it shows the list as last seen', (await until(async () => (await rows.allInnerTexts()).includes('Docs 4'))) < Infinity)
   check('and why nothing new comes', (await until(async () => (await lost.innerText()).includes(why), 20_000)) < Infinity)
   await shot('mobile-link-lost-2-opened-without.png')
   check('since when, and nothing to start', (await lost.innerText()).includes('Last seen at') && (await phone.getByRole('button', { name: 'New session' }).isDisabled()))
@@ -253,7 +274,7 @@ try {
   await phone.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
   unreachable = true
   await phone.reload()
-  check('with nothing to serve the page, it opens all the same, with the list', (await until(async () => (await rows.allInnerTexts()).includes('Docs 3'), 20_000)) < Infinity)
+  check('with nothing to serve the page, it opens all the same, with the list', (await until(async () => (await rows.allInnerTexts()).includes('Docs 4'), 20_000)) < Infinity)
   check('and says since when', (await until(async () => (await lost.innerText()).includes('Last seen at'), 20_000)) < Infinity)
   check('the phone cannot reach the relay', (await advice('The relay could not be reached.', 'Check your internet connection and the relay address.')) < Infinity)
   await shot('mobile-link-lost-3-no-page.png')
@@ -279,7 +300,7 @@ try {
   check('the link of another computer is asked about', (await question.innerText()).includes('This link is for another computer.'))
   await shot('mobile-link-lost-5-other.png')
   await question.getByRole('button', { name: 'Stay with the current computer' }).click()
-  check('staying, the phone goes on with its own computer', (await shows('Docs 3', 15_000)) < Infinity && (await until(async () => (await phone.locator('.phone-link.on').count()) === 1)) < Infinity)
+  check('staying, the phone goes on with its own computer', (await shows('Docs 4', 15_000)) < Infinity && (await until(async () => (await phone.locator('.phone-link.on').count()) === 1)) < Infinity)
   check('and nothing was sent to the other one', other.asked.length === 0, other.asked.map((m) => m.p).join(' '))
   await openLink()
   await question.waitFor()
