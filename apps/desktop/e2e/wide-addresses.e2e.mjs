@@ -81,6 +81,9 @@ try {
     const address = decodeURI(link)
     const row = page.locator('.pane .xterm-rows > div', { hasText: text.slice(-6) }).first()
     await row.waitFor({ timeout: 20_000 })
+    // The pane grows into its place as its workbench opens: a letter measured on the way is beside where it ends up.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations()
+      .filter((moving) => moving.playState === 'running' && Number.isFinite(moving.effect?.getComputedTiming().endTime)).map((moving) => moving.finished)))
     // The middle of a character of the row, by where it is in the text.
     const at = (index) => row.evaluate((el, index) => {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
