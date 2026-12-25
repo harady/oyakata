@@ -328,6 +328,8 @@ export const settings: Readonly<Record<string, string>> = {
   'Downloading {version}… {percent}%': '{version} をダウンロード中… {percent}%',
   '{version} is ready. It is installed when you restart or quit.': '{version} の準備ができました。再起動か終了のときに入ります。',
   '{version} is ready. It is installed when you restart.': '{version} の準備ができました。再起動のときに入ります。',
+  'Not enough space on {drive} to install {version}. Free up {size}, then restart.': '{version} を入れる空きが {drive} に足りません。あと {size} 空けてから、再起動してください。',
+  'Not enough disk space to install {version}. Free up {size}, then restart.': '{version} を入れる空きがディスクに足りません。あと {size} 空けてから、再起動してください。',
   '{version} is being prepared. Oyakata checks again by itself.': '{version} を準備中です。自動でもう一度確認します。',
   Updates: 'アップデート',
   'Check for updates': 'アップデートを確認',

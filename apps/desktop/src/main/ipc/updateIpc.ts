@@ -2,7 +2,7 @@ import type { IpcMain } from 'electron'
 import { cleanFolder } from '@oyakata/core'
 import { leaveSessionHost, sessionHostOutlivesUpdate, stopSessionHostAndWait } from '../sessionHost'
 import { keepMailForNextStart } from '../sessionMail'
-import { checkForUpdates, downloadUpdate, restartToUpdate, setInstallOnQuit, setUpdateChannel, setUpdateFolder, setUpdateMode, updateReady, updateStatus } from '../updater'
+import { checkForUpdates, downloadUpdate, readyToInstall, restartToUpdate, setInstallOnQuit, setUpdateChannel, setUpdateFolder, setUpdateMode, updateReady, updateStatus } from '../updater'
 
 /**
  * Restarting to update leaves the session host running (see update:restart) for this long, for the
@@ -21,11 +21,20 @@ export interface UpdateIpcDeps {
 }
 
 export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restartOnceEnded, hostStays, farHostsStay, HOST_END_WAIT_MS }: UpdateIpcDeps): void {
+  let looking = false
   ipcMain.handle('update:status', () => updateStatus())
   // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
   ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
   ipcMain.on('update:restart', () => {
-    if (!updateReady()) return
+    if (!updateReady() || looking) return
+    looking = true
+    // Said in the top bar when it cannot be installed: the app stays then.
+    void readyToInstall().catch(() => true).then((can) => {
+      looking = false
+      if (can && updateReady()) restart()
+    })
+  })
+  const restart = () => {
     quitAfterFileSaves(() => {
       // Before the sessions are let go: what is held for them waits for the new version.
       keepMailForNextStart()
@@ -41,7 +50,7 @@ export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restar
       }
       restartOnceEnded(stopSessionHostAndWait(HOST_END_WAIT_MS), restartToUpdate)
     })
-  })
+  }
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:download', () => void downloadUpdate())
   ipcMain.on('update:mode', (_e, mode: unknown) => {
