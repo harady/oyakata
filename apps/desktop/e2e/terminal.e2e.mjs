@@ -356,7 +356,7 @@ try {
   await page.locator('.tab-menu').getByRole('menuitemradio', { name: 'Copy session ID', exact: true }).click()
   check('the terminal tab copies the session identifier used by the app',
     await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 's_shell'))
-  // Ctrl+click opens a file; one that would run when opened (a script, a program) is only shown in its folder.
+  // Ctrl+click opens a file in the editor. Its menu opens it in another app, but one that would run when opened (a script, a program) is only shown in its folder.
   const ctrlClick = async (point) => {
     // The link is known once the pointer is on it (whether the file is there is asked first).
     await page.mouse.move(point.x, point.y - 3)
@@ -368,12 +368,26 @@ try {
     await settle(page, 500)
     return app.evaluate(() => globalThis.oyakataTestOpened)
   }
+  const openFromMenu = async (point) => {
+    await page.mouse.move(point.x, point.y - 3)
+    await page.mouse.move(point.x, point.y)
+    await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000)
+    await page.mouse.click(point.x, point.y, { button: 'right' })
+    await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+    await linkMenu.getByText('Open file', { exact: true }).click()
+    await settle(page, 500)
+    return app.evaluate(() => globalThis.oyakataTestOpened)
+  }
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
   const opened = await ctrlClick(await pointAt('apps'))
-  check('Ctrl+click opens a file', opened?.how === 'opened' && opened.path.endsWith('package.json'), JSON.stringify(opened))
+  const fileTab = page.locator('.pane .tab.file-tab', { hasText: 'package.json' })
+  check('Ctrl+click opens a file in the editor, not in another app', (await until(page, async () => (await fileTab.count()) === 1, 8000)) && opened === undefined, JSON.stringify(opened))
+  await fileTab.locator('.tab-x').click()
+  await page.locator('.pane .tab', { hasText: 'A shell' }).click()
   await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type(`echo ${runnable}\r`)
   await until(page, async () => (await pointAt('setup', runnable)) !== null)
-  const shown = await ctrlClick(await pointAt('setup', runnable))
+  const shown = await openFromMenu(await pointAt('setup', runnable))
   check('a script is only shown in its folder, never run', shown?.how === 'shown in its folder' && shown.path === runnable, JSON.stringify(shown))
   for (const [file, name] of [
     [script, 'a Python script'],
@@ -383,7 +397,7 @@ try {
     await page.keyboard.type(`echo ${file}\r`)
     const needle = file.split(/[\\/]/).pop().split('.')[0]
     await until(page, async () => (await pointAt(needle, file)) !== null)
-    const how = await ctrlClick(await pointAt(needle, file))
+    const how = await openFromMenu(await pointAt(needle, file))
     check(`${name} is only shown in its folder too`, how?.how === 'shown in its folder' && how.path === file, JSON.stringify(how))
   }
 
@@ -391,7 +405,7 @@ try {
   await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type(`echo ${bracketed}\r`)
   await until(page, async () => (await pointAt('page', bracketed)) !== null)
-  const bracketedOpened = await ctrlClick(await pointAt('page', bracketed))
+  const bracketedOpened = await openFromMenu(await pointAt('page', bracketed))
   check('a path with [brackets] in a folder name opens that file', bracketedOpened?.how === 'opened' && bracketedOpened.path === bracketed, JSON.stringify(bracketedOpened))
   // A `grep -n` context line (file-12-text) opens the file at that line.
   const contextLine = `${grepped}-12-line 12`
@@ -414,7 +428,7 @@ try {
   await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type(`echo ${wholeName}\r`)
   await until(page, async () => (await pointAt('report', wholeName)) !== null)
-  const wholeOpened = await ctrlClick(await pointAt('report', wholeName))
+  const wholeOpened = await openFromMenu(await pointAt('report', wholeName))
   check('a file named report-2024-final.md is opened as that, not as line 2024 of report', wholeOpened?.how === 'opened' && wholeOpened.path === wholeName, JSON.stringify(wholeOpened))
   // The same two files, as `grep -nH -B1` prints the first one's context line.
   const wholeContext = `${wholeName}-12-time:42`

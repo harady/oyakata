@@ -369,6 +369,8 @@ export const git: Readonly<Record<string, string>> = {
   'Setup: {branch}': '準備：{branch}',
   'Review with Codex': 'Codex にレビューを頼む',
   'Review scope': 'レビュー対象',
+  'Write instructions': '指示を書く',
+  'This commit is no longer in the list. Choose another review scope.': 'このコミットは一覧にありません。レビュー対象を選び直してください。',
   'Uncommitted changes': '未コミットの変更',
   'Compare with a branch': '比較するブランチ',
   'Start review': 'レビューを開始',

@@ -14,9 +14,20 @@ export interface FileContentMatch {
   excerpt: string
 }
 
+/** How the words are looked for in a folder's files. */
+export interface WordsLook {
+  matchCase?: boolean
+  /** Not inside a longer word. */
+  wholeWord?: boolean
+  /** The words are a regular expression. */
+  regex?: boolean
+}
+
 export interface FileContentSearch {
   matches: FileContentMatch[]
   partial: boolean
+  /** The regular expression cannot be read. */
+  badPattern?: true
 }
 
 export interface ChangePatch extends RecordedPatch {
@@ -124,7 +135,7 @@ export interface FilesApi {
   fileExists(path: string, cwd?: string): Promise<boolean>
   /** Whether a full path is a folder of this computer. */
   isFolder(path: string): Promise<boolean>
-  findFileContents(folder: string, query: string): Promise<FileContentSearch>
+  findFileContents(folder: string, query: string, look?: WordsLook): Promise<FileContentSearch>
   /** Unsaved file edits and writes still in progress in this window. */
   setFileEdits(dirty: boolean, saving: boolean): void
 }
