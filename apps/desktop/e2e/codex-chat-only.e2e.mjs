@@ -423,7 +423,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         const id = link ? 'mcp-link' : 'mcp-sign-in'
         asked.set(id, id)
         const params = link ? { mode: 'url', _meta: null, message: 'Confirm on the page.', url: 'https://notes.example/confirm?id=1', elicitationId: 'e1' }
-          : { mode: 'form', _meta: { codex_approval_kind: 'browser_auth', origin: 'https://example.com', fields: [{ id: 'password', type: 'password' }] }, message: 'Sign in.', requestedSchema: { type: 'object', properties: {} } }
+          : { mode: 'form', _meta: { codex_approval_kind: 'browser_auth', origin: 'https://example.com', fields: [{ id: 'password', type: 'password' }] }, message: 'Sign in.', requestedSchema: { type: 'object', properties: { user: { type: 'string' } } } }
         out({ method: 'mcpServer/elicitation/request', id, params: { threadId, turnId: turn, serverName: 'notes', environmentId: null, ...params } })
         // A kind of request the app does not know.
         if (!link) out({ method: 'item/ask/inANewWay', id: 'new-way', params: { threadId, turnId: turn } })

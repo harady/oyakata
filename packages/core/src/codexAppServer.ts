@@ -558,22 +558,21 @@ const CODEX_APPS_SERVER = 'codex_apps'
 
 /**
  * What an MCP server asks through Codex. Codex asks the same way whether a tool of the server may
- * run: a request with a mark and nothing to fill in. One that has fields is the server's own form,
- * whatever it is marked as, and only Codex's own server is shown by another name than its own.
- * Codex marks other requests too, with what they are about beside the form (a sign-in to a site, a
- * plugin to install): one of those is not shown as a plain question, which would leave that out.
+ * run: a request with a mark and nothing to fill in. It marks other requests too, with what they are
+ * about beside the form (a sign-in to a site, a plugin to install). Only one with no mark is shown as a
+ * plain question: any other than a tool's is let go of, with fields or without. Only Codex's own
+ * server is shown by another name than its own.
  */
 function mcpAsked(id: RpcId, p: Record<string, unknown>): CodexServerEvent {
   const meta = isRecord(p._meta) ? p._meta : {}
   const server = (p.serverName === CODEX_APPS_SERVER && shortLine(meta.connector_name)) || shortLine(p.serverName) || 'MCP'
-  const fields = isRecord(p.requestedSchema) && isRecord(p.requestedSchema.properties) ? Object.keys(p.requestedSchema.properties) : null
-  const marked = meta.codex_approval_kind != null
-  if (!marked || fields?.length) {
+  if (meta.codex_approval_kind == null) {
     const ask = mcpAsk({ server, message: p.message, mode: p.mode, url: p.url, requestedSchema: p.requestedSchema })
     return ask ? { kind: 'mcp-ask', rpcId: id, threadId: str(p.threadId), ask } : { kind: 'mcp-unanswered', rpcId: id, server, permission: false }
   }
   const tool = shortLine(meta.tool_name)
-  if (meta.codex_approval_kind !== 'mcp_tool_call' || p.mode !== 'form' || !fields || !tool) return { kind: 'mcp-unanswered', rpcId: id, server, permission: meta.codex_approval_kind === 'mcp_tool_call' }
+  const nothingToFillIn = p.mode === 'form' && isRecord(p.requestedSchema) && isRecord(p.requestedSchema.properties) && !Object.keys(p.requestedSchema.properties).length
+  if (meta.codex_approval_kind !== 'mcp_tool_call' || !nothingToFillIn || !tool) return { kind: 'mcp-unanswered', rpcId: id, server, permission: meta.codex_approval_kind === 'mcp_tool_call' }
   const given = meta.tool_params
   const nothing = given == null || (isRecord(given) && !Object.keys(given).length)
   const persist = Array.isArray(meta.persist) ? meta.persist : [meta.persist]

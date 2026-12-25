@@ -8,6 +8,7 @@ import {
   codexNextTurnStill,
   codexTurnOverrides,
   codexInitializeLines,
+  codexMcpLetGoLine,
   codexServerAnswerLine,
   codexServerApproval,
   codexServerDeclineLine,
@@ -408,8 +409,6 @@ test('a form or a page of an MCP server gets the card, and its answer goes back 
   assert.equal(answerOf(form, { behavior: 'allow' }).action, 'cancel')
   assert.deepEqual(answerOf(form, null), { action: 'cancel', content: null, _meta: { codex_approval_cancellation_reason: 'interrupted' } })
   assert.deepEqual(answerOf({ _meta: null, mode: 'url', url: 'https://example.com', requestedSchema: undefined }, { behavior: 'mcp', answer: { action: 'accept' } }), { action: 'accept', content: null, _meta: null })
-  // A form with fields is a form, whatever it is marked as.
-  assert.equal(answerOf({ ...form, _meta: TOOL_MARK }, { behavior: 'allow' }).action, 'cancel')
 })
 
 test('what an MCP server asks that the chat has no card for is let go of', () => {
@@ -420,6 +419,13 @@ test('what an MCP server asks that the chat has no card for is let go of', () =>
   assert.deepEqual(asked({ _meta: null, requestedSchema: { type: 'object', properties: { deep: { type: 'object' } } } }), ['notes', false])
   assert.deepEqual(asked({ _meta: null, mode: 'url', url: 'file:///secret', requestedSchema: undefined }), ['notes', false])
   assert.deepEqual(asked({ _meta: { ...TOOL_MARK, tool_name: 5 } }), ['notes', true])
+  const fields = { type: 'object', properties: { color: { type: 'string' } } }
+  assert.deepEqual(asked({ _meta: TOOL_MARK, requestedSchema: fields }), ['notes', true])
+  for (const kind of ['connector_auth', 'tool_suggestion', '', 1]) {
+    assert.deepEqual(asked({ _meta: { ...TOOL_MARK, codex_approval_kind: kind }, requestedSchema: fields }), ['notes', false])
+    assert.deepEqual(asked({ _meta: { codex_approval_kind: kind }, mode: 'url', url: 'https://example.com', requestedSchema: undefined }), ['notes', false])
+  }
+  assert.equal(JSON.parse(codexMcpLetGoLine(8)).result.action, 'cancel')
   // What it is about stands beside the form (here the fields of a sign-in): not shown as a plain question.
   assert.deepEqual(asked({ _meta: { codex_approval_kind: 'browser_auth', origin: 'https://example.com', fields: [{ id: 'password', type: 'password' }] } }), ['notes', false])
 })
