@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, applyCodexThreadNames, canHandOffNow, createInitialState, HANDOFF_PICTURES, handoffBrief, handOffSession, handoffPrompt, parseHandoff, panesOf, pastTurnItems, activeWorkbench, tabsOf, type ChatItem, type Session } from './index.ts'
+import { addSession, applyCodexThreadNames, canHandOffNow, chatPastes, createInitialState, HANDOFF_PICTURES, handoffBrief, handOffSession, handoffPrompt, parseHandoff, panesOf, pastTurnItems, activeWorkbench, tabsOf, type ChatItem, type Session } from './index.ts'
 
 const items: ChatItem[] = [
   { kind: 'user', id: 'u1', text: 'Add dark mode to the settings page', images: [] },
@@ -128,6 +128,17 @@ test('a hand-off takes over the permission mode, never a looser one than the sou
   assert.equal(start('bypassPermissions')?.launch?.permission, 'full-access')
   // Nothing was chosen for the source: the new agent starts in its own default.
   assert.equal(start()?.chosenPermission, undefined)
+})
+
+test('a handoff is read back with the paths of its pictures on top', () => {
+  const brief = handoffPrompt({ from: 'Claude', items, cwd: '/w' })
+  for (const [vendor, path] of [['codex', 'C:\\Users\\me\\app data\\chat-images\\a1.png'], ['grok', '/home/me/chat-images/a1.jpeg']] as const) {
+    const [sent] = chatPastes(vendor, brief, [{ path, image: true }, { path: path.replace('a1', 'a2'), image: true }])
+    assert.ok(sent!.startsWith(path))
+    assert.deepEqual(parseHandoff(sent!), { from: 'Claude', vendor: 'claude', cwd: '/w', body: sent })
+  }
+  assert.equal(parseHandoff(`See this:\n${brief}`), null)
+  assert.equal(parseHandoff(`/notes/a.txt\n${brief}`), null)
 })
 
 test('a handoff message is read back, and nothing else is taken for one', () => {
