@@ -622,9 +622,13 @@ async function walk({ steps: given, seed, until }) {
         await card.getByRole('button', { name: 'Put back in the box' }).isEnabled({ timeout: 500 })
     }
     if (!(await chatPanes()).some((p) => p.session.id === session.id)) {
-      await page.locator('.sidebar .session', { hasText: session.title }).first().click({ timeout: 3000 })
+      const row = page.locator('.project .session[data-session-id="' + session.id + '"]').first()
+      const marked = await waitFor(async () => (await row.getAttribute('class', { timeout: 500 })).split(' ').includes('unread'), 8000)
+      console.log('Before opening', session.title, 'unread', marked)
+      if (!marked) problems.push('no unread mark for ' + message.text)
+      await row.click({ timeout: 3000 })
     }
-    const settled = await waitFor(async () => processed() || await shows(), 36_000)
+    const settled = await waitFor(async () => processed() || await shows(), 6000)
     if (processed()) return
     if (settled && await shows()) {
       warned.add(message.text)
