@@ -174,19 +174,18 @@ async function run(language) {
       const working = JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8')).flatMap((w) => (typeof w === 'string' ? [w] : [w.waits ?? w.background]))
       check('two are written down as at work', ['s_front', 's_long'].every((id) => working.includes(id)), working.join())
       const host = JSON.parse(readFileSync(join(userData, 'session-host.json'), 'utf8')).pid
-      // Its windows and helpers can outlive an app that is killed; a computer that goes off leaves none.
-      const helpers = await app.evaluate(({ app }) => app.getAppMetrics().map((p) => p.pid).filter((pid) => pid !== process.pid))
-      const gone = new Promise((done) => app.process().once('exit', done))
-      app.process().kill('SIGKILL')
-      await gone
-      process.kill(host, 'SIGKILL')
-      for (const pid of helpers) {
+      // The app's own process (the one the driver started can be a shell around it), then its windows and helpers.
+      const pids = await app.evaluate(({ app }) => [process.pid, ...app.getAppMetrics().map((p) => p.pid).filter((pid) => pid !== process.pid)])
+      const send = (pid, signal) => {
         try {
-          process.kill(pid, 'SIGKILL')
+          return process.kill(pid, signal)
         } catch {
-          // Gone with the app.
+          return false
         }
       }
+      for (const pid of pids) send(pid, 'SIGKILL')
+      check('the app is gone', await until(() => !pids.some((pid) => send(pid, 0))))
+      send(host, 'SIGKILL')
       await sleep(2000)
       // On what was written by then, in another folder: the driver does not take an app killed and started again in one.
       const left = tempFolder()
