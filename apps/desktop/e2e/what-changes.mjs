@@ -42,8 +42,10 @@ async function until(test, reason, seconds = 60) {
   }
   throw Error(reason)
 }
+let stepNow = 'setting up'
 async function step(name, act) {
   console.log(`\n--- ${name}`)
+  stepNow = name
   try {
     return await act()
   } catch (err) {
@@ -161,6 +163,23 @@ function compare(name, before, after) {
   console.log('  their own settings: ' + (ownNames.filter((one) => hashOf(join(home, one)) !== ownBefore[one]).join(', ') || 'all as they were'))
 }
 
+// Which step makes the temporary files that are named by a number alone.
+const temp = join(LOCALAPPDATA, 'Temp')
+const seenTemp = new Set(readdirSync(temp))
+setInterval(() => {
+  for (const name of readdirSync(temp)) {
+    if (seenTemp.has(name)) continue
+    seenTemp.add(name)
+    if (!/^[0-9a-f]{8}-[0-9a-f-]{27}\.tmp$|^[a-z0-9]{8}$/i.test(name)) continue
+    const step = stepNow
+    setTimeout(() => {
+      let what = 'gone'
+      try { const at = join(temp, name); what = lstatSync(at).isDirectory() ? 'folder: ' + readdirSync(at).join(' ') : `${lstatSync(at).size} bytes ${readFileSync(at).subarray(0, 24).toString('latin1').replace(/[^ -~]/g, '.')}` } catch (err) { what = err.code }
+      console.log(`TEMP [${step}] ${name}: ${what}`)
+    }, 1500)
+  }
+}, 200).unref()
+
 // ---- Each agent alone first: what it writes by itself.
 const AGENTS = ['claude', 'codex', 'grok', 'agy', 'copilot', 'opencode', 'gemini'].filter((name) => {
   const at = run('where.exe', [name]).stdout.split(/\r?\n/)[0]
@@ -175,6 +194,7 @@ await step('Each agent alone', async () => {
     let over = false
     p.onData((d) => (said += d))
     p.onExit(() => (over = true))
+    stepNow = 'alone: ' + name
     await wait(20000)
     console.log(`${name}: ${JSON.stringify(said.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\s+/g, ' ').slice(0, 300))}`)
     for (let i = 0; i < 3 && !over; i++) { p.write('\x03'); await wait(700) }
@@ -200,6 +220,7 @@ async function open() {
   page.setDefaultTimeout(20000)
   return app
 }
+stepNow = 'opening'
 let app = await open()
 // One left open for another folder stays beside it.
 let form = page.locator('.new-page')
