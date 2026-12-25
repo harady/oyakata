@@ -88,6 +88,7 @@ export function watchPhoneLink(): void {
 
 /** The phone's token, sent with every request. */
 export function setPhoneToken(next: string): void {
+  if (next !== token) openStarts.clear()
   token = next
 }
 
@@ -266,17 +267,26 @@ export async function sendFile(data: Uint8Array, name: string): Promise<string |
   }
 }
 
-/** The start whose answer was lost, by what was asked: pressed again, it is the same one. */
-let openStart: { asked: string; once: string } | null = null
+// The computer may already have a start when the form changes. Remember recent unconfirmed
+// starts by their full request so pressing Start again can ask for the same one.
+const openStarts = new Map<string, { once: string; confirmed?: number }>()
 
 /**
  * Asks the app to start a session (see MobileStart): its id, or why it could not. A worktree takes a
  * while to make: the connection lost meanwhile, the same is asked again, and starts no second one.
  */
-export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
+export async function startPhoneSession(start: MobileStart, signal: AbortSignal): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
   type Answer = { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
   const asked = JSON.stringify(start)
-  const once = !phoneHas('start-once') ? undefined : openStart?.asked === asked ? openStart.once : newId()
+  // After a late success, allow a quick retry but let the same words start a new session later.
+  const previous = openStarts.get(asked)
+  const recent = previous?.confirmed === undefined || Date.now() - previous.confirmed < 5 * 60_000
+  const request = phoneHas('start-once') ? { once: (recent && previous?.once) || newId() } : undefined
+  const once = request?.once
+  if (request) {
+    openStarts.set(asked, request)
+    if (openStarts.size > 50) openStarts.delete(openStarts.keys().next().value!)
+  }
   const ask = async (): Promise<Answer | 'lost'> => {
     try {
       const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify({ ...start, ...(once ? { once } : {}) }) })
@@ -286,8 +296,12 @@ export async function startPhoneSession(start: MobileStart): Promise<{ ok: true;
       return 'lost'
     }
   }
-  const body = await (once ? askAgain(ask, pause) : ask())
-  openStart = once && body === 'lost' ? { asked, once } : null
+  const body = await (once ? askAgain(ask, pause, signal) : ask())
+  if (request && body !== 'lost' && openStarts.get(asked) === request) {
+    if (signal.aborted && body?.ok && body.sessionId) openStarts.set(asked, { once: request.once, confirmed: Date.now() })
+    else openStarts.delete(asked)
+  }
+  if (signal.aborted) return { ok: false, error: '' }
   if (body === 'lost' || !body?.ok || !body.sessionId) return { ok: false, error: (body !== 'lost' && body?.error) || '', machine: body === 'lost' ? undefined : body?.machine }
   startingFor(body.sessionId, start.prompt)
   return { ok: true, sessionId: body.sessionId }
