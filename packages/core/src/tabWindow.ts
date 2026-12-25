@@ -3,27 +3,36 @@
 
 import { newId } from './ids.ts'
 import { activeWorkbench, removeWorkbench, setActiveWorkbench, updateLayout, type AppState, type Workbench } from './index.ts'
-import { closeTab, findPane, isOtherTab, pane, paneHolding, panesOf, setPaneSession, tabsOf } from './layout.ts'
+import { activateTab, closeTab, findPane, isOtherTab, pane, paneHolding, panesOf, putTabBack, setPaneSession, setTabPinned, tabPlace, tabsOf } from './layout.ts'
 import { nextWorkbenchColor } from './workbenchColors.ts'
 
 export interface TabOrigin {
   workbenchId: string
   paneId: string
+  /** Only the session that opened this window has a place to return to. */
+  sessionId?: string
+  index?: number
 }
 
 export function parseTabOrigin(raw: unknown): TabOrigin | undefined {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
-  return o && typeof o.workbenchId === 'string' && typeof o.paneId === 'string' ? { workbenchId: o.workbenchId, paneId: o.paneId } : undefined
+  if (!o || typeof o.workbenchId !== 'string' || typeof o.paneId !== 'string') return undefined
+  const from = { workbenchId: o.workbenchId, paneId: o.paneId }
+  return typeof o.sessionId === 'string' && typeof o.index === 'number' && Number.isSafeInteger(o.index) && o.index >= 0
+    ? { ...from, sessionId: o.sessionId, index: o.index } : from
 }
 
 /** Takes a session's tab out of the workbench shown, into one made for it (`id`), to be opened in a window. */
 export function moveTabToWindow(state: AppState, sessionId: string, id = newId('wb')): AppState {
   const at = activeWorkbench(state)
-  const holder = paneHolding(at.layout, sessionId)
+  const place = tabPlace(at.layout, sessionId)
   const session = state.sessions.find((s) => s.id === sessionId)
-  if (!holder || !session || state.workbenches.some((w) => w.id === id)) return state
-  const made: Workbench = { id, name: session.title, layout: pane(sessionId), color: nextWorkbenchColor(state.workbenches), from: { workbenchId: at.id, paneId: holder.id } }
-  const left = updateLayout(state, at.id, (l) => closeTab(l, holder.id, sessionId))
+  if (!place || !session || state.workbenches.some((w) => w.id === id)) return state
+  const layout = pane(sessionId)
+  if (place.pinned) layout.pinnedTabs = [sessionId]
+  const from = { workbenchId: at.id, paneId: place.paneId, sessionId, index: place.index }
+  const made: Workbench = { id, name: session.title, layout, color: nextWorkbenchColor(state.workbenches), from }
+  const left = updateLayout(state, at.id, (l) => closeTab(l, place.paneId, sessionId))
   return { ...left, workbenches: [...left.workbenches, made] }
 }
 
@@ -62,15 +71,22 @@ export function moveTabBack(state: AppState, workbenchId: string, sessionId?: st
   const made = state.workbenches.find((w) => w.id === workbenchId)
   const home = homeOf(made, state.workbenches)
   if (!made?.from || !home) return state
-  const all = panesOf(made.layout).flatMap((p) => tabsOf(p).map((id) => ({ id, paneId: p.id, shown: p.sessionId === id })))
+  const from = made.from
+  const all = panesOf(made.layout).flatMap((p) => tabsOf(p).map((id) => ({ id, paneId: p.id, shown: p.sessionId === id, pinned: !!p.pinnedTabs?.includes(id) })))
   const going = sessionId ? all.filter((t) => t.id === sessionId) : [...all].sort((a, b) => Number(a.shown) - Number(b.shown))
   let next = state
   for (const tab of going) {
     next = updateLayout(next, workbenchId, (l) => closeTab(l, tab.paneId, tab.id))
     next = updateLayout(next, home.id, (l) => {
       const holder = paneHolding(l, tab.id)
-      const target = holder ?? findPane(l, made.from!.paneId) ?? findPane(l, home.focusedPaneId ?? '') ?? panesOf(l)[0]!
-      return setPaneSession(l, target.id, tab.id)
+      if (holder) return activateTab(l, holder.id, tab.id)
+      const original = home.id === from.workbenchId && findPane(l, from.paneId)
+      if (original && tab.id === from.sessionId && from.index !== undefined) {
+        return putTabBack(l, tab.id, { paneId: original.id, index: from.index, pinned: tab.pinned, shown: true })
+      }
+      const target = original || findPane(l, home.focusedPaneId ?? '') || panesOf(l)[0]!
+      const placed = setPaneSession(l, target.id, tab.id)
+      return tab.pinned ? setTabPinned(placed, target.id, tab.id, true) : placed
     })
   }
   const empty = !panesOf(next.workbenches.find((w) => w.id === workbenchId)!.layout).some((p) => tabsOf(p).length)

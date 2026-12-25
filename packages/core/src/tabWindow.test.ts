@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, createInitialState, goesBackWhenClosed, leaveTabWindow, moveTabBack, moveTabToWindow, panesOf, parseState, removeWorkbench, savedState, sessionsInLayout, setPaneSession, splitPane, tabsOf, updateLayout, type AppState } from './index.ts'
+import { addSession, createInitialState, goesBackWhenClosed, leaveTabWindow, moveTabBack, moveTabToWindow, panesOf, parseState, removeWorkbench, savedState, sessionsInLayout, setPaneSession, setTabPinned, splitPane, tabsOf, updateLayout, type AppState } from './index.ts'
 
 /** Main, its first pane holding three sessions as tabs. */
 function three(): { state: AppState; ids: string[]; pane: string } {
@@ -27,12 +27,36 @@ test('a tab moved to a window has a workbench of its own, and goes back to its p
   assert.equal(out.activeWorkbenchId, main, 'this window goes on showing its own')
   // Kept over a restart.
   const again = parseState(JSON.parse(JSON.stringify(savedState(out))))!
-  assert.deepEqual(again.workbenches[1]!.from, { workbenchId: main, paneId: pane })
+  assert.deepEqual(again.workbenches[1]!.from, { workbenchId: main, paneId: pane, sessionId: ids[1], index: 1 })
   const back = moveTabBack({ ...again, activeWorkbenchId: 'wb_tab' }, 'wb_tab')
   assert.deepEqual(back.workbenches.map((w) => w.id), [main])
   assert.equal(back.activeWorkbenchId, main)
   assert.equal(panesOf(back.workbenches[0]!.layout).find((p) => p.id === pane)!.sessionId, ids[1], 'and is shown')
-  assert.deepEqual([...held(back, main)].sort(), [...ids].sort())
+  assert.deepEqual(held(back, main), ids)
+})
+
+test('a pinned tab keeps its pin and position across windows, unless unpinned there', () => {
+  const { state, ids, pane } = three()
+  const main = state.activeWorkbenchId
+  const first = ids[0]!
+  const pinned = updateLayout(state, main, (l) => setTabPinned(setTabPinned(l, pane, first, true), pane, ids[1]!, true))
+  const out = moveTabToWindow(pinned, first, 'wb_tab')
+  const away = panesOf(out.workbenches[1]!.layout)[0]!
+  assert.deepEqual(away.pinnedTabs, [first])
+  const back = moveTabBack(out, 'wb_tab', first)
+  assert.deepEqual(held(back, main), ids)
+  assert.deepEqual(panesOf(back.workbenches[0]!.layout)[0]!.pinnedTabs, ids.slice(0, 2))
+  const changed = updateLayout(out, 'wb_tab', (l) => setTabPinned(l, away.id, first, false))
+  assert.deepEqual(panesOf(moveTabBack(changed, 'wb_tab').workbenches[0]!.layout)[0]!.pinnedTabs, [ids[1]])
+})
+
+test('an older window without a saved position can still return to its pane', () => {
+  const { state, ids, pane } = three()
+  const out = moveTabToWindow(state, ids[1]!, 'wb_tab')
+  out.workbenches[1]!.from = { workbenchId: state.activeWorkbenchId, paneId: pane }
+  const again = parseState(JSON.parse(JSON.stringify(savedState(out))))!
+  const back = moveTabBack(again, 'wb_tab')
+  assert.equal(panesOf(back.workbenches[0]!.layout)[0]!.sessionId, ids[1])
 })
 
 test('the pane it left or the workbench may be gone meanwhile', () => {
