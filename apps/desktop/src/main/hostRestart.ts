@@ -2,7 +2,7 @@
 // session it ran ends with it and starts again on a new one, in the window that looks after it,
 // its conversation continued; one cut off mid-turn is asked to go on, and one that waited for work it
 // left in the background is told that it stopped, as after the app restarts.
-import type { HostRestartReply } from '../shared/api'
+import { HOST_NOT_KNOWN, type HostRestartReply } from '../shared/api'
 import { backgroundNow, workingNow } from './appState'
 import { openWindows } from './mainContext'
 import { HOST_END_WAIT_MS } from './quit'
@@ -14,7 +14,10 @@ import { ownerOf } from './viewers'
 let restarting: Promise<HostRestartReply> | null = null
 
 export function restartHostFromApp(): Promise<HostRestartReply> {
-  restarting ??= restart().finally(() => {
+  restarting ??= restart().catch((err: unknown): HostRestartReply => {
+    if (err instanceof Error && err.message === HOST_NOT_KNOWN) return { ok: false, error: HOST_NOT_KNOWN }
+    throw err
+  }).finally(() => {
     restarting = null
   })
   return restarting
