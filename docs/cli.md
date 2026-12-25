@@ -98,7 +98,7 @@ Compacts a session's conversation, as `/compact` typed there would (Claude Code 
 
 Archives one session that this session started with `oyakata session new`. You can also give
 the target with `--to` or `--name`. The app checks the ID of the session that started it,
-even if either session has been renamed. A session cannot archive itself.
+even after a rename, restart or conversation compaction. A session cannot archive itself.
 
 The target must have finished its turn or exited. Work in progress, unanswered questions,
 pending messages and an uncertain status all prevent archiving. The session stops and leaves

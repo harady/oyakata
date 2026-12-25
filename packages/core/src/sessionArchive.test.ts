@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addStartedSession, archiveSession, parseCliArgs, resumePastConversation, sessionArchiveRefusal, type AppState, type Session } from './index.ts'
+import { addStartedSession, archiveSession, createInitialState, parseCliArgs, parseState, resumePastConversation, savedState, sessionArchiveRefusal, type AppState, type Session } from './index.ts'
 
 const lead: Session = { id: 'lead', title: 'Lead', vendor: 'codex', createdAt: 1, cwd: '/project' }
 const initial: AppState = { version: 2, sessions: [lead], workbenches: [], activeWorkbenchId: '' }
@@ -19,6 +19,15 @@ test('only the session that started it can archive it, by ID even after a rename
   assert.equal(sessionArchiveRefusal(lead.id, { ...child, startedBy: 'Former name' }, 'waiting'), null)
   assert.ok(sessionArchiveRefusal(lead.id, { ...child, archived: true }, 'waiting'))
   assert.ok(sessionArchiveRefusal(lead.id, { ...child, draft: true }, 'waiting'))
+})
+
+test('the starter survives a restart even when its conversation ID changes', () => {
+  const restored = parseState(savedState({ ...createInitialState(), sessions: [lead, child] }))!
+  const starter = { ...restored.sessions[0]!, vendorSessionId: '12345678-1234-4321-abcd-123456789abc' }
+  const worker = restored.sessions[1]!
+  assert.equal(worker.startedById, lead.id)
+  assert.equal(sessionArchiveRefusal(starter.id, worker, 'waiting'), null)
+  assert.ok(sessionArchiveRefusal(starter.vendorSessionId, worker, 'waiting'))
 })
 
 test('working, background, pending and uncertain sessions stay put', () => {
