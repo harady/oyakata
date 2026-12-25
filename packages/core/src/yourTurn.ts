@@ -1,5 +1,6 @@
 // "Your turn": the sessions waiting for the person, to answer one after another. One is waiting
-// while its agent asks for approval or asks a question, or has an unread reply to the person. The one that has waited longest comes first.
+// while its agent asks for approval or asks a question, or has an unread reply to the person, or ended
+// before it gave one. The one that has waited longest comes first.
 
 import { jumpItems, type JumpItem } from './jumpPalette.ts'
 import type { AppState, Session, Workbench } from './index.ts'
@@ -14,11 +15,12 @@ export interface TurnItem extends JumpItem {
 
 /**
  * Whether a session with this status, read or not, waits for the person. A question waits whoever
- * asked for the turn; a finished turn only if it was theirs (`forAgent`: another agent's).
+ * asked for the turn; a finished turn, or one its agent ended in the middle of, only if it was theirs
+ * (`forAgent`: another agent's).
  */
 export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent = false): boolean {
   if (status === 'needs-approval') return true
-  return unread && !forAgent && (status === 'waiting' || status === 'quiet')
+  return unread && !forAgent && (status === 'waiting' || status === 'quiet' || status === 'exited')
 }
 
 /**
@@ -27,16 +29,17 @@ export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent =
  * unread: that is as it was before, a finished turn that waits for them. Only what is shown: the agent
  * itself is at rest and can be sent to. What it asked before it ended is gone with it, and is not a
  * reply; and one the person has answered since (`personPending`) was cut off, not finished. One whose
- * workbenches (`workbenches`, all there are) were all put to sleep stays out of the way.
+ * agent ended in the middle of its turn still says so. One whose workbenches (`workbenches`, all there
+ * are) were all put to sleep stays out of the way.
  */
 export function statusWithReply(
-  session: Pick<Session, 'id' | 'vendor' | 'unread' | 'personReply' | 'personPending'>,
+  session: Pick<Session, 'id' | 'vendor' | 'unread' | 'personReply' | 'personPending' | 'endedMidway'>,
   status: SessionStatus,
   workbenches: readonly Pick<Workbench, 'layout' | 'asleep'>[] = [],
 ): SessionStatus {
   if ((status !== 'running' && status !== 'not-started') || !session.unread || !session.personReply || session.personPending || session.vendor === 'shell') return status
   const holding = status === 'not-started' ? workbenches.filter((w) => sessionsInLayout(w.layout).includes(session.id)) : []
-  return holding.length && holding.every((w) => w.asleep) ? status : 'waiting'
+  return holding.length && holding.every((w) => w.asleep) ? status : session.endedMidway && status === 'not-started' ? 'exited' : 'waiting'
 }
 
 /**

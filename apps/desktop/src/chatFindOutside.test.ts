@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import type { ChatEntry } from '@oyakata/core'
 import { END_BYTES, newReading, readNew, readNewer, readPart } from './main/chatRead.ts'
+import { searchBodies } from './main/historySearch.ts'
 import { findInConversation } from './main/chatSearch.ts'
 import { countMatches, findPattern, findText, rawWordOf } from './shared/chatFindText.ts'
 
@@ -56,6 +57,30 @@ function countsIn(entries: ChatEntry[], query: string): Map<string, number> {
   }
   return counts
 }
+
+test('History identifies the original line across blocks, and a stale excerpt never selects a duplicate', async () => {
+  const session = randomUUID()
+  const file = join(projects, `${session}.jsonl`)
+  const line = (uuid: string, content: string) => JSON.stringify({ type: 'user', uuid, message: { role: 'user', content } }) + '\r\n'
+  const prefix = line('intro', 'a'.repeat(65536) + '図').repeat(64)
+  // The matching line ends in LF, unlike the CRLF prefix.
+  const first = line('first', 'A winter map').replace('\r\n', '\n')
+  const text = prefix + first + line('second', 'Another winter map')
+  writeFileSync(file, text)
+  const [match] = (await searchBodies([file], 'winter map')).matches
+  assert.ok(match)
+  assert.equal(match.at, Buffer.byteLength(prefix))
+  assert.equal(match.snippet, 'A winter map')
+  const resolve = () => findInConversation('claude', session, 'winter map', match, () => true)
+  assert.equal((await resolve())?.hits[0]?.id, 'first')
+  writeFileSync(file, text + line('later', 'A winter map'))
+  assert.equal((await resolve())?.hits[0]?.id, 'first')
+  assert.equal(await findInConversation('claude', session, 'winter map', { ...match, file: file + '.old' }, () => true), null)
+  writeFileSync(file, prefix + first)
+  assert.equal(await resolve(), null)
+  writeFileSync(file, text.replace('first', 'other'))
+  assert.equal(await resolve(), null)
+})
 
 const id = conversation(6000)
 const size = readFileSync(join(projects, `${id}.jsonl`)).length

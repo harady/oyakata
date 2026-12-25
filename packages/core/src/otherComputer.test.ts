@@ -249,15 +249,16 @@ test("what waits first is what that computer counts as the person's turn", () =>
     row('answered-an-agent', 1, { unread: true, forAgent: true }),
     row('shell', 2, { vendor: 'shell', unread: true, status: 'quiet' }),
     row('cut-off', 3, { status: 'exited', unread: true }),
+    row('cut-off-for-an-agent', 4, { status: 'exited', unread: true, forAgent: true }),
     row('answered-you', 10, { unread: true }),
     row('answered-before-a-restart', 20, { status: 'not-started', unread: true, replyWaits: true }),
     row('asks-an-agent', 30, { status: 'needs-approval', unread: true, forAgent: true }),
   ]
   const rows = computerListRows(readComputerListText(computerListText('k3x:1', true, sessions))!.sessions)
   const turns = phoneTurns(sessions).map((s) => s.id)
-  assert.deepEqual(turns, ['answered-you', 'answered-before-a-restart', 'asks-an-agent'])
-  assert.deepEqual(rows.map((r) => r.id), [...turns, 'cut-off', 'shell', 'answered-an-agent'])
-  assert.equal(rows[1]!.status, 'waiting', 'shown as finished, as there')
+  assert.deepEqual(turns, ['cut-off', 'answered-you', 'answered-before-a-restart', 'asks-an-agent'])
+  assert.deepEqual(rows.map((r) => r.id), [...turns, 'cut-off-for-an-agent', 'shell', 'answered-an-agent'])
+  assert.equal(rows[2]!.status, 'waiting', 'shown as finished, as there')
 })
 
 test("what opens a listed session's chat names that session only", () => {
