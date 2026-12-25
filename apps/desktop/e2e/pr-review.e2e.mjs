@@ -338,7 +338,7 @@ try {
   const editing = again.getByRole('textbox', { name: 'Comment', exact: true })
   await editing.fill('Original comment')
   await again.locator('.diff-note.editing').getByRole('button', { name: 'Add to the review' }).click()
-  await again.getByRole('button', { name: /^Write a review/ }).click()
+  await formOf(again).getByText('Original comment').waitFor()
   await formOf(other).getByText('Original comment').waitFor()
   standing({ headRefOid: SECOND }, { wait: 4000 })
   const submitOf = (p) => formOf(p).getByRole('button', { name: 'Submit review' })
