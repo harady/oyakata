@@ -1625,6 +1625,19 @@ try {
   await box.press('Enter')
   check('the next turn without a diff clears the old recorded files', await until(async () =>
     (await right.getByText('No recorded diff for this turn.').isVisible()) && (await recorded.count()) === 0))
+  // Codex's server knows no commands: what its own terminal does for these, the app does.
+  const said = () => sent().flatMap((m) => (m.params?.input ?? []).map((x) => x.text ?? ''))
+  await box.fill('/init')
+  await box.press('Enter')
+  check('/init asks for an AGENTS.md in words', await until(() => said().some((words) => words.startsWith('Write an AGENTS.md for this folder'))) && !said().includes('/init'))
+  await settled(page)
+  const threadsThen = sent().filter((m) => m.method === 'thread/start').length
+  const startsBeforeNew = appServers()
+  await box.fill('/new')
+  await box.press('Enter')
+  check('/new starts another conversation in the session', await until(() => sent().filter((m) => m.method === 'thread/start').length === threadsThen + 1) &&
+    await until(async () => !(await history.innerText()).includes('Write an AGENTS.md')) && appServers() === startsBeforeNew + 1)
+  check('and is not sent as words, nor left in the box', !said().includes('/new') && (await box.inputValue()) === '')
   await app.close()
   await checkAdoptedHandoff()
 } finally {

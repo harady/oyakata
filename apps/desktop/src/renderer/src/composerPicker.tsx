@@ -120,7 +120,9 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     const save: CommandItem[] = onExport
       ? [{ name: 'export', description: t('Save messages and commands as Markdown, without tool output'), kind: 'command' }]
       : []
-    const all = [...side, ...save, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
+    const all = [...side, ...save, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal) &&
+      // Codex's own /new is done by the window of the computer.
+      !(chatOnly && chatTerminal().remote && session.vendor === 'codex' && c.name === 'new'))
     // After a space, `/` is for a skill; a command only works at the start of a message.
     const allowed = trigger.start === 0 ? all : all.filter((c) => c.kind === 'skill')
     const grouped = groupCommands(allowed, trigger.query)

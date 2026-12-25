@@ -121,6 +121,8 @@ export function ChatView(props: {
   onRewind?: (req: RewindRequest) => Promise<string | null>
   /** Goes back to the conversation just cleared; unset where it cannot be. */
   onUndoClear?: () => void
+  /** Leaves the conversation for a new one in this session. */
+  onNewConversation?: () => void
   /** Opens the session a message came from, by its name; null when no such session is there. */
   openSessionNamed?: (name: string) => (() => void) | null
 }) {
@@ -574,6 +576,7 @@ export function ChatView(props: {
         agentMissing={props.agentMissing}
         conversationGone={props.conversationGone}
         onContinueInCopy={props.onContinueInCopy}
+        onNewConversation={props.onNewConversation}
         onMoveBack={unansweredThere ? props.onChangeLocation : undefined}
         session={session}
         status={status}
