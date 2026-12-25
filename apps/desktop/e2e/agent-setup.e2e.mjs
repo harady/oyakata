@@ -279,6 +279,19 @@ try {
   check('and it is looked for again meanwhile', await until(async () => (await looks()) === 2), String(await looks()))
   await app.evaluate(() => { globalThis.letLook = true })
   check('the newly installed agent actually starts in this app instance', await until(() => existsSync(startedLater)))
+
+  // It has ended by itself. Restart pressed twice while its program is looked for starts it once.
+  const restart = page.locator('.pane').getByRole('button', { name: 'Restart', exact: true })
+  await restart.waitFor({ timeout: 20_000 })
+  await sleep(1000)
+  await app.evaluate(() => { globalThis.letLook = false; globalThis.looks = 0 })
+  rmSync(startedLater)
+  await restart.click()
+  await restart.click()
+  await sleep(500)
+  check('Restart pressed twice looks for the program once', (await looks()) === 1, String(await looks()))
+  await app.evaluate(() => { globalThis.letLook = true })
+  check('and starts it again', await until(() => existsSync(startedLater)))
 } catch (error) {
   failed++
   console.error(error)
