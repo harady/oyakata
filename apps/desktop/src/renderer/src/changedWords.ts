@@ -6,16 +6,16 @@ import { diffRows } from './diffRows.ts'
 /** Parts of a line's text, from `start` up to `end`. */
 export type WordMarks = readonly { start: number; end: number }[]
 
-/** A word, spaces together, or one sign. Chinese and Japanese are written without spaces: a character each. */
-const PARTS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー])[\p{L}\p{M}\p{N}_])+|\s+|[^]/gu
+/** A number whole (1.08, 1,000), a word, spaces together, or one sign. Chinese and Japanese are written without spaces: a character each. */
+const PARTS = /\p{Nd}+(?:,\p{Nd}{3}(?!\p{Nd}))*(?:\.\p{Nd}+)+|\p{Nd}+(?:,\p{Nd}{3}(?!\p{Nd}))+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー])[\p{L}\p{M}\p{N}_])+|\s+|[^]/gu
 /** Lines with more to compare than this (words of one by words of the other) are marked from the first difference to the last. */
 const COMPARED_MAX = 40_000
 /** The same for all the lines of a diff: past it, the rest are marked from the first difference to the last. */
 const COMPARED_IN_ALL = 4_000_000
 /** A line longer than this (a file made by a tool, say) is not looked into. */
 const LINE_MAX = 5_000
-/** Less than this part of the longer line kept, they are two lines rather than one that changed. */
-const KEPT_LEAST = 0.3
+/** Less than this part of the longer line kept, they are two lines rather than one that changed: marks all over say nothing. */
+const KEPT_LEAST = 0.5
 
 const weight = (part: string) => part.trim().length
 

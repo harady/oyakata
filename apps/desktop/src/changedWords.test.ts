@@ -12,7 +12,14 @@ const told = (before: string, after: string) => {
 test('only the words that changed are marked', () => {
   assert.deepEqual(told("  return update(cart, 'add', value)", "  return update(cart, 'add', round(value))"), [[], ['round(', ')']])
   assert.deepEqual(told('const limit = 20 // seconds', 'const limit = 30 // seconds'), [['20'], ['30']])
-  assert.deepEqual(told('let total_count = 1', 'let total_sum = 1'), [['total_count'], ['total_sum']])
+  assert.deepEqual(told('let total_count = startingNumber', 'let total_sum = startingNumber'), [['total_count'], ['total_sum']])
+})
+
+test('a number is marked whole, not from its point on', () => {
+  assert.deepEqual(told('return tax ? sum * 1.08 : sum', 'return tax ? sum * 1.1 : sum'), [['1.08'], ['1.1']])
+  assert.deepEqual(told('"version": "0.3.5",', '"version": "0.3.6",'), [['0.3.5'], ['0.3.6']])
+  assert.deepEqual(told('at most 1,000 at a time', 'at most 1,500 at a time'), [['1,000'], ['1,500']])
+  assert.deepEqual(told('const size = area(10,20)', 'const size = area(10,30)'), [['20'], ['30']])
 })
 
 test('words changed side by side are one mark', () => {
@@ -26,6 +33,8 @@ test('Japanese is told apart by the character, and emoji are not cut', () => {
 
 test('two lines with little in common are left unmarked', () => {
   assert.equal(told('import { join } from "node:path"', 'export function total(cart) {'), null)
+  assert.equal(told('  const total = sum(prices, rate)', '  for (const row of rows) draw(row, 3)'), null)
+  assert.equal(told('保存しました。', '通信できません。'), null)
   assert.equal(told('', 'one'), null)
   assert.equal(told('', ''), null)
 })
@@ -36,10 +45,10 @@ test('a change of the spaces alone is marked', () => {
 
 test('very long lines are marked from the first difference to the last', () => {
   const words = Array.from({ length: 600 }, (_, i) => `w${i}`)
-  const after = words.map((word, i) => (i === 100 || i === 400 ? 'new' : word))
+  const after = words.map((word, i) => (i === 100 || i === 300 ? 'new' : word))
   const [before, changed] = told(words.join(' '), after.join(' ')) ?? []
   assert.equal(before?.length, 1)
-  assert.ok(before?.[0]?.startsWith('w100 ') && before[0].endsWith(' w400'))
+  assert.ok(before?.[0]?.startsWith('w100 ') && before[0].endsWith(' w300'))
   assert.ok(changed?.[0]?.startsWith('new ') && changed[0].endsWith(' new'))
 })
 
