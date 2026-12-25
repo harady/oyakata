@@ -10,6 +10,10 @@
 // turn is over. One whose receiver stops first is not delivered, and its sender is told so the
 // same way.
 //
+// Only so many messages go out in a minute (see SESSION_SEND_LIMITS). One over that is not refused:
+// it is held like the others, and given its turn, in the order they were sent, as there is room
+// (see giveTurns). The app's own words are not counted and do not wait.
+//
 // What is held is kept in a file in the app's data folder as it changes (see heldMail.ts in
 // @oyakata/core), and left as it is when the app goes: a restart (an update, say) does not lose it.
 // Read back once the app knows which sessions the session host runs still, it is typed in as
@@ -56,7 +60,12 @@ import {
   sessionReportText,
   sessionNameTakenRefusal,
   sessionSendPermission,
+  sessionSendQueueRefusal,
   sessionSendRateRefusal,
+  sessionSendWaitsText,
+  SESSION_SEND_LIMITS,
+  counting,
+  minuteTimes,
   sessionSendRefusal,
   sessionWatchRefusal,
   sessionWatchStoppedText,
@@ -180,6 +189,10 @@ interface Held {
   typed?: (steered: boolean) => void
   /** Its sender was told it is still held, its session at rest and not taking it (see stillHeld). */
   toldStill?: boolean
+  /** Its turn in the minute's number has not come: not typed in till then (see giveTurns). */
+  overLimit?: true
+  /** Asked with --compact: looked at when its turn comes (see compactsFirst). */
+  compact?: true
 }
 
 /** The order of the messages held since the app started; those read back come before them all. */
@@ -229,6 +242,67 @@ const typedNow = (sessionId: string) => ({ at: Date.now(), left: !atRest(parts?.
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 /** The messages sent lately, for the limit on how many. */
 const recent: { at: number; by: string }[] = []
+const count = (at: number, by: string) => recent.splice(0, recent.length, ...counting(recent, at, SESSION_SEND_LIMITS), { at, by })
+/** Set for when the next message over the minute's number has its turn. */
+let nextTurn: ReturnType<typeof setTimeout> | undefined
+
+/** The messages whose turn has not come, the first sent first, with the session each is for and when it may go. */
+function waitingForTurn(now: number): { to: string; mail: Held; at: number }[] {
+  const waiting = [...held].flatMap(([to, queue]) => queue.flatMap((mail) => (mail.overLimit ? [{ to, mail }] : []))).sort((a, b) => a.mail.order - b.mail.order)
+  const times = minuteTimes(recent, waiting.map((w) => w.mail.from!.id), now, SESSION_SEND_LIMITS)
+  return waiting.map((w, i) => ({ ...w, at: times[i]! }))
+}
+
+/**
+ * Gives a turn to each message over the minute's number that has room now, and looks again when the
+ * next one has; the sessions they are for, to deliver to. Not before what was held when the app last
+ * went is read back: that comes first.
+ */
+function giveTurns(): Set<string> {
+  clearTimeout(nextTurn)
+  const to = new Set<string>()
+  if (going || !ready) return to
+  const now = Date.now()
+  const waiting = waitingForTurn(now)
+  for (const w of waiting) {
+    if (w.at > now) continue
+    delete w.mail.overLimit
+    count(now, w.mail.from!.id)
+    if (w.mail.compact) compactsFirst(w.to, w.mail)
+    to.add(w.to)
+  }
+  const next = Math.min(...waiting.map((w) => w.at).filter((at) => at > now))
+  if (next < Infinity) {
+    nextTurn = setTimeout(deliverTurns, next - now)
+    nextTurn.unref?.()
+  }
+  if (to.size) keep()
+  return to
+}
+
+function deliverTurns(): void {
+  for (const to of giveTurns()) void deliver(to)
+}
+
+/** What is held for a session and has its turn. */
+const withTurn = (sessionId: string): Held[] => (held.get(sessionId) ?? []).filter((m) => !m.overLimit)
+
+/**
+ * `session send --compact`: one at rest with a large conversation, and nothing else held for it, is
+ * compacted first; the message goes in once that is over. One at work, or with little in it, is sent
+ * to as usual. Whether it is.
+ */
+function compactsFirst(sessionId: string, mail: Held): boolean {
+  const p = parts
+  const state = p?.state()
+  const target = state?.sessions.find((s) => s.id === sessionId)
+  const caller = state?.sessions.find((s) => s.id === mail.from?.id)
+  const asked = compactions.get(sessionId)
+  if (!p || !target || !caller || withTurn(sessionId).some((m) => m !== mail) || !atRest(p.status(sessionId)) || (asked && !asked.idle)) return false
+  if (justCompacted.has(sessionId) || !compactsBeforeMail(target.vendor, p.context?.(sessionId))) return false
+  compactions.set(sessionId, { from: { id: caller.id, title: caller.title }, text: sessionCompactCommand(target, caller, ''), first: true })
+  return true
+}
 /**
  * Sessions watched (`oyakata session watch`), each watcher told once, then let go; and those started
  * with `oyakata session new --report`. While the app runs; a bot's are kept (see botWatches.ts).
@@ -462,8 +536,7 @@ async function compactCommand(callerId: string, request: SessionCompactRequest, 
   if (going) return GOING
   // The app's own for one at rest gives way to one asked for: the same, said who asked it.
   if (compactions.has(target.id) && !compactions.get(target.id)!.idle) return { ok: false, message: `oyakata: "${target.title}" is to be compacted already, once it is at rest` }
-  const at = Date.now()
-  recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
+  count(Date.now(), callerId)
   let begun = false
   let answer: () => void = () => {}
   const begunSoon = new Promise<void>((resolve) => (answer = resolve))
@@ -639,30 +712,28 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     (bot
       ? botSendPermission(p.state() ?? state, caller, target, bot, callerEnded, { caller: callerDefault, bot: targetDefault })
       : sessionSendPermission(caller, target, callerEnded, { caller: callerDefault, target: targetDefault })) ??
-    sessionSendRateRefusal(recent, callerId, Date.now())
+    // A bot keeps what it is sent in a file of its own, where nothing waits for a turn.
+    (toBot ? sessionSendRateRefusal(recent, callerId, Date.now()) : null)
   if (refusal) return { ok: false, message: refusal }
   // A bot is given what comes in later, together: there is no answer of its to wait for now.
   if (toBot && request.waitSeconds) return { ok: false, message: `oyakata: "${target.title}" is a bot's conversation, given messages together later; send without --wait, and it answers when it wakes` }
   // What a bot is sent is kept in a file of its own, as it comes.
   if (going && !toBot) return GOING
   const at = Date.now()
-  recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
+  if (toBot) count(at, callerId)
   // To a bot's conversation: kept, and given to its work conversation with what else comes in (counted as any message).
   const entry = { kind: 'mail' as const, from: caller.id, fromTitle: caller.title, text: request.message }
   const forBot = !bot ? null : namedBot ? (tellBot(bot.id, entry) ? bot : null) : botTakes(target.id, entry)
   if (forBot) return { ok: true, message: botTakenReply(forBot) }
+  const own = waitingForTurn(at).filter((w) => w.mail.from!.id === callerId)
+  const tooMany = sessionSendQueueRefusal(own.length, (own[0]?.at ?? at) - at)
+  if (tooMany) return { ok: false, message: tooMany }
   const queue = held.get(target.id) ?? []
-  const ahead = queue.length
-  // `--compact`: one at rest with a large conversation is compacted first; the message goes in
-  // once that is over. One at work, or with little in it, is sent to as usual.
-  const asked = compactions.get(target.id)
-  const compactFirst =
-    !!request.compact && ahead === 0 && atRest(p.status(target.id)) && (!asked || !!asked.idle) && !justCompacted.has(target.id) && compactsBeforeMail(target.vendor, p.context?.(target.id))
-  if (compactFirst) compactions.set(target.id, { from: { id: caller.id, title: caller.title }, text: sessionCompactCommand(target, caller, ''), first: true })
+  const ahead = withTurn(target.id).length
   let typed: 'at rest' | 'mid-turn' | null = null
   let answer: () => void = () => {}
   const typedSoon = new Promise<void>((resolve) => (answer = resolve))
-  const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, order: heldOrder++, typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
+  const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, order: heldOrder++, overLimit: true, ...(request.compact ? { compact: true as const } : {}), typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
   const completion = request.waitSeconds ? sendWaits.open(mail.id, target.id, callerId, request.waitSeconds) : undefined
   queue.push(mail)
   held.set(target.id, queue)
@@ -671,8 +742,17 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // one that takes it mid-turn, as soon as it says it took it: waited for a while, so the answer
   // says what happened. Not given into the turn at the first try, it is not tried again soon: the
   // answer comes at once.
-  const tried = deliver(target.id).catch(() => false)
+  // Its turn comes at once when the minute has room, after those that wait already.
+  const turns = giveTurns()
+  for (const to of turns) if (to !== target.id) void deliver(to)
+  const compactFirst = !!request.compact && ahead === 0 && !mail.overLimit && !!compactions.get(target.id)?.first
+  const tried = turns.has(target.id) ? deliver(target.id).catch(() => false) : Promise.resolve(false)
   if (completion) return completion
+  const goesAt = waitingForTurn(Date.now()).find((w) => w.mail === mail)?.at
+  if (goesAt !== undefined && ready) {
+    mail.toldHeld = true
+    return { ok: true, message: sessionSendWaitsText(target, goesAt - Date.now(), caller.vendor !== 'shell') }
+  }
   const status = p.status(target.id)
   if (compactFirst) {
     mail.toldHeld = true
@@ -727,12 +807,12 @@ async function deliver(sessionId: string): Promise<boolean> {
   // Ending with the session host, to start again: what is held waits for it (see mailHostRestarted).
   if (restarting.has(sessionId)) return false
   const p = parts
-  const queue = held.get(sessionId)
+  const all = held.get(sessionId)
   // Nothing held, or a compaction asked to go first (`session send --compact`): it may go now; what
   // is held waits for the turn it starts to end.
-  if (!queue?.length || compactions.get(sessionId)?.first) return compactNow(sessionId)
+  if (!all?.length || compactions.get(sessionId)?.first) return compactNow(sessionId)
   // Not before what was held when the app last went has been read back: that goes first.
-  if (!p || !queue?.length || typing.has(sessionId) || going || !ready) return false
+  if (!p || typing.has(sessionId) || going || !ready) return false
   const status = p.status(sessionId)
   // Held across a restart for one not running again yet: it waits for it to start.
   if ((waitsForStart.has(sessionId) || startsAgain.has(sessionId)) && (status === undefined || status === 'not-started')) return false
@@ -741,14 +821,14 @@ async function deliver(sessionId: string): Promise<boolean> {
     return false
   }
   // Sent for it while it ran on another machine, one that had its name before: not given to this one.
-  const another = queue.filter((m) => p.meantFor?.(sessionId, m.at) === 'another')
+  const another = all.filter((m) => p.meantFor?.(sessionId, m.at) === 'another')
   if (another.length) {
-    held.set(sessionId, queue.filter((m) => !another.includes(m)))
+    held.set(sessionId, all.filter((m) => !another.includes(m)))
     keep()
     notDelivered(sessionId, another)
     return deliver(sessionId)
   }
-  if (queue.some((m) => p.meantFor?.(sessionId, m.at) === 'unknown')) {
+  if (all.some((m) => p.meantFor?.(sessionId, m.at) === 'unknown')) {
     const now = Date.now()
     const wait = machineWaits.get(sessionId)
     const since = wait && now - wait.looked < 5 * MACHINE_LOOK_MS ? wait.since : now
@@ -758,6 +838,9 @@ async function deliver(sessionId: string): Promise<boolean> {
     return false
   }
   machineWaits.delete(sessionId)
+  // Those whose turn in the minute's number has not come stay behind (see giveTurns).
+  const queue = withTurn(sessionId)
+  if (!queue.length) return false
   // Mid-turn only while it works: never on a question it asks (needs-approval), as at rest.
   // Never into a compaction asked here: what goes in while it runs is lost.
   // Nor a scheduled task's prompt: it starts a turn of its own.
@@ -868,7 +951,7 @@ async function deliver(sessionId: string): Promise<boolean> {
 function stillHeld(sessionId: string): void {
   const kept = notNow.get(sessionId)
   if (!kept || Date.now() - kept.since < STILL_HELD_MS) return
-  const untold = (held.get(sessionId) ?? []).filter((m) => m.from && m.toldHeld && !m.toldStill && m.from.id !== sessionId)
+  const untold = withTurn(sessionId).filter((m) => m.from && m.toldHeld && !m.toldStill && m.from.id !== sessionId)
   if (!untold.length) return
   const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
   console.warn(`Messages held for ${sessionId} ${Math.round((Date.now() - kept.since) / 60_000)} minutes, though it is at rest: ${MAIL_NOT_NOW[kept.why]}`)
@@ -1258,7 +1341,7 @@ function keptNow(): KeptMail[] {
   // Given mid-turn and not answered for yet, or not said to be taken in time: marked not known.
   const kept = (of: Map<string, Held[]>, unsure: boolean): KeptMail[] =>
     [...of].flatMap(([to, queue]) =>
-      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}) })),
+      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}), ...(m.overLimit ? { overLimit: true as const } : {}) })),
     )
   return [...kept(held, false), ...kept(unanswered, true)]
 }
@@ -1451,6 +1534,7 @@ export function keepMailForNextStart(): void {
   sendWaits.stopped()
   for (const timer of timers.values()) clearTimeout(timer)
   timers.clear()
+  clearTimeout(nextTurn)
   clearTimeout(expiry)
   clearTimeout(readAgain)
   if (!keptIn || !(changed || writing || keptNow().length)) return
@@ -1496,6 +1580,7 @@ export async function restoreHeldMail(): Promise<void> {
     readLater(file)
     if (changed) keep()
   } else takeBack(read.files, read.sides)
+  giveTurns()
   for (const to of [...held.keys()]) void deliver(to)
   expireLater()
 }
@@ -1508,6 +1593,7 @@ function readLater(file: string): void {
       if (going || fileRead) return
       if ('failed' in read) return readLater(file)
       takeBack(read.files, read.sides)
+      giveTurns()
       for (const to of [...held.keys()]) void deliver(to)
       expireLater()
     })
@@ -1528,7 +1614,7 @@ function takeBack(files: unknown[], sides: string[]): void {
   // One given mid-turn and never said to be taken before the app went is never given again: its
   // sender is told it may not have gone in, however long ago (it may have, all the same).
   for (const m of [...kept, ...tooOld].filter((k) => k.unsure)) tellUnsure(m.to, [m], 'restarted')
-  for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, order: readBackOrder++ }])
+  for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, order: readBackOrder++, ...(m.overLimit ? { overLimit: true as const } : {}) }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
     // Ahead of any sent since the app started (held, not typed, until now).
