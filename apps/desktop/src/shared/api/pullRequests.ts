@@ -97,19 +97,20 @@ export interface PullRequestsApi {
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
   /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
   pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
-  changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed'): Promise<PullRequestStateReply>
+  /** Closes or reopens the branch's pull request, only as the account the person was shown (`login`), as do the three writes below. */
+  changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed', login: string): Promise<PullRequestStateReply>
   /** The branch's pull request as it stands for merging (read when the person opens the merge, and `settled` as they press to merge). */
   pullRequestMergeView(root: string, branch: string, confirmedUrl: string, settled?: boolean): Promise<PullRequestMergeView>
   /** Merges the branch's pull request, only if its head is still the commit the person saw. The branch is kept. */
-  mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string): Promise<PullRequestStateReply>
+  mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string, login: string): Promise<PullRequestStateReply>
   /**
    * Turns GitHub's auto-merge on (merged this way once checks and reviews allow, only while its
    * head is the commit the person saw) or off (method null) for the branch's pull request.
    */
-  autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string): Promise<PullRequestStateReply>
+  autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string, login: string): Promise<PullRequestStateReply>
   pullRequestReviewers(root: string, branch: string, confirmedUrl: string): Promise<PullRequestReviewers>
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
-  requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
+  requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[], login: string): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
   githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
   githubIssueBody(folder: string, url: string): Promise<{ ok: true; body: string } | { ok: false; error: string }>
   /** The latest pull requests and issues of the folder's repository, for the `#` in a message box. */
