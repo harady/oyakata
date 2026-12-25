@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { base, git, root, worktree } from './submodulesRepo.ts'
 
-const { setSessionFolders } = await import('./main/changes.ts')
+const { branchChanges, setSessionFolders } = await import('./main/changes.ts')
 const { submoduleChanges, submoduleDiff } = await import('./main/submoduleChanges.ts')
 const NAME = 'libs/one'
 const lines = (patch: Awaited<ReturnType<typeof submoduleDiff>>) => patch?.lines.filter((line) => line.kind === 'add' || line.kind === 'del').map((line) => `${line.kind} ${line.text}`)
@@ -32,6 +32,29 @@ test('files changed in it and not committed are listed, a new one with them, and
   assert.equal(lines(await submoduleDiff(w.path, 'uncommitted', NAME, 'mine.local'))?.length ?? 0, 0)
   // Nothing of it is staged in the folder it is in.
   assert.deepEqual((await submoduleChanges(w.path, 'uncommitted', NAME, 'staged'))?.files ?? [], [])
+})
+
+test('with nothing but new files in it, it is listed as Git lists it in its status, and opens to them', async () => {
+  const w = opened()
+  const listed = async (scope?: string) => (await branchChanges(w.path, scope)).uncommitted
+  assert.deepEqual(await listed(), [])
+  writeFileSync(join(w.lib, 'mine.local'), 'ignored\n')
+  assert.deepEqual(await listed(), [])
+  writeFileSync(join(w.lib, 'fresh.txt'), 'fresh\n')
+  const row = [{ path: NAME, added: 0, removed: 0, submodule: true, insideOnly: true }]
+  assert.deepEqual([await listed(), await listed('unstaged'), await listed('staged')], [row, row, []])
+  assert.deepEqual((await submoduleChanges(w.path, 'uncommitted', NAME))?.files.map((f) => f.path), ['fresh.txt'])
+  assert.deepEqual(lines(await submoduleDiff(w.path, 'uncommitted', NAME, 'fresh.txt')), ['add fresh'])
+  // What is set to be left out stays so.
+  for (const key of ['diff.ignoreSubmodules', `submodule.${NAME}.ignore`]) {
+    git(w.path, 'config', key, 'untracked')
+    assert.deepEqual(await listed(), [], key)
+    git(w.path, 'config', '--unset', key)
+  }
+  rmSync(join(w.lib, 'fresh.txt'))
+  writeFileSync(join(w.lib, 'deep', 'fresh.txt'), 'fresh\n')
+  assert.deepEqual(await listed(), row)
+  assert.deepEqual((await submoduleChanges(w.path, 'uncommitted', NAME))?.files, [{ path: 'deep', added: 0, removed: 0, submodule: true, insideOnly: true }])
 })
 
 test('moved to another commit: the files between the two, uncommitted, staged and committed', async () => {

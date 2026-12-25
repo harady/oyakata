@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { insidePath, parseNumstat, parseUnifiedDiff, addedFile, type BranchFile, type ChangeGroup, type RecordedPatch } from '@oyakata/core'
 import type { SubmoduleChanges } from '../shared/api'
 import {
-  allNewFiles, committedDiff, committedRange, describeNewFile, emptyComparison, folderOk, gitIn, indexPath, NEW_FILES_MAX, NEW_FILES_READ_MAX, newFileText, pathspec, repoOf, sameFolder,
+  allNewFiles, committedDiff, committedRange, describeNewFile, emptyComparison, folderOk, gitIn, indexPath, NEW_FILES_MAX, NEW_FILES_READ_MAX, newFileText, newInSubmodules, pathspec, repoOf, sameFolder,
   uncommittedArgs, type Repo,
 } from './changes'
 import { realInside } from './drivePath'
@@ -34,7 +34,7 @@ async function rangeOf(folder: unknown, group: unknown, path: unknown, scope: un
     const range = await committedRange(outer, comparison)
     if (!range) return null
     args = committedDiff(range, raw, [pathspec(path)])
-  } else args = ['diff', ...raw, ...PLAIN, ...uncommittedArgs(scope), '--', pathspec(path)]
+  } else args = [...(scope === 'staged' ? [] : await newInSubmodules(outer)), 'diff', ...raw, ...PLAIN, ...uncommittedArgs(scope), '--', pathspec(path)]
   const entry = await gitIn(outer, args)
   const found = entry.ok && /^:([0-7]{6}) 160000 ([0-9a-f]+) ([0-9a-f]+) [AMT]\0/.exec(entry.out)
   if (!found) return null
@@ -61,8 +61,9 @@ export async function submoduleChanges(folder: unknown, group: unknown, path: un
   const range = await rangeOf(folder, group, path, scope, comparison)
   if (!range) return null
   const { repo, after } = range
+  const inside = after ? [] : await newInSubmodules(repo)
   const [tracked, untracked, head] = await Promise.all([
-    gitIn(repo, ['diff', '--raw', '--numstat', '-z', '-M', ...PLAIN, ...between(range), '--']),
+    gitIn(repo, [...inside, 'diff', '--raw', '--numstat', '-z', '-M', ...PLAIN, ...between(range), '--']),
     after ? [] : allNewFiles(repo),
     after ? null : gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000),
   ])
@@ -90,6 +91,6 @@ export async function submoduleDiff(folder: unknown, group: unknown, path: unkno
       return text === null || text === 'binary' ? null : addedFile(text)
     }
   }
-  const out = await gitIn(range.repo, ['diff', '-M', '-U3', '-p', ...PLAIN, ...between(range), '--', ...(oldFile ? [oldFile, file] : [file]).map(pathspec)])
+  const out = await gitIn(range.repo, [...(range.after ? [] : await newInSubmodules(range.repo)), 'diff', '-M', '-U3', '-p', ...PLAIN, ...between(range), '--', ...(oldFile ? [oldFile, file] : [file]).map(pathspec)])
   return out.ok ? parseUnifiedDiff(out.out) : null
 }
