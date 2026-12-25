@@ -140,13 +140,14 @@ try {
   const hook = (name, more = {}) => fetch(hookUrl(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: ID, ...more }) }).catch(() => {})
   await page.evaluate(() => { window.alert = (m) => { window.__said = String(m) } })
   const claudeTab = page.locator('.pane .tab[data-vendor="claude"]')
-  const toCodexNow = async () => {
+  const handTo = async (name) => {
     await claudeTab.click({ button: 'right' })
     await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Hand off to', exact: true }).hover()
-    const codex = page.getByRole('menu', { name: 'Hand off to', exact: true }).getByRole('menuitemradio', { name: 'Codex', exact: true })
-    await codex.hover()
-    await codex.click()
+    const agent = page.getByRole('menu', { name: 'Hand off to', exact: true }).getByRole('menuitemradio', { name, exact: true })
+    await agent.hover()
+    await agent.click()
   }
+  const toCodexNow = () => handTo('Codex')
   const line = page.locator('.pane .hand-off-waiting')
   const lineSays = (text) => line.filter({ hasText: text }).waitFor({ timeout: 10_000 }).then(() => true, () => false)
   const tabCount = () => page.locator('.pane .tab').count()
@@ -158,6 +159,8 @@ try {
   await toCodexNow()
   await page.waitForTimeout(500)
   check('asked for again, it waits once', (await line.count()) === 1)
+  await handTo('Grok Build')
+  check('another agent picked meanwhile takes the place of the first', (await lineSays('Hands off to Grok Build once this turn ends.')) && (await line.count()) === 1)
   await line.getByRole('button', { name: 'Cancel', exact: true }).click()
   await line.waitFor({ state: 'detached', timeout: 5_000 })
   await hook('Stop')
@@ -185,6 +188,8 @@ try {
   // Not called off: it goes through once the turn ends.
   await hook('UserPromptSubmit', { prompt: 'Please fix that test next' })
   await page.waitForTimeout(1_000)
+  await handTo('Grok Build')
+  await lineSays('Hands off to Grok Build once this turn ends.')
   await claudeTab.click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Tab', exact: true })
   const handOff = menu.getByRole('menuitem', { name: 'Hand off to', exact: true })
@@ -198,7 +203,7 @@ try {
   check('the hand-off submenu lists the other agents that are here', choices.join(',') === 'Codex,Grok Build', choices.join(','))
   await shot('handoff-1-menu.png')
   await sub.getByRole('menuitemradio', { name: 'Codex', exact: true }).click()
-  check('picked during a turn, it waits', (await lineSays('Hands off to Codex once this turn ends.')) && (await tabCount()) === 3)
+  check('picked during a turn, in place of another agent, it waits', (await lineSays('Hands off to Codex once this turn ends.')) && (await line.count()) === 1 && (await tabCount()) === 3)
   await hook('Stop')
 
   await page.waitForFunction(() => document.querySelectorAll('.pane .tab').length === 4, null, { timeout: 10_000 })

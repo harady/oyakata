@@ -25,11 +25,13 @@ export const turnUnderWay = (status: string): boolean => status === 'working' ||
 /**
  * Waits for the source's turn to end, so the brief has its whole last reply (at most `limitMs`, where
  * given; after that the conversation so far is handed over). False when it was called off, or when the
- * same hand-off waits already: one session takes over, not two.
+ * same hand-off waits already. Another agent picked meanwhile takes the place of the one before: one
+ * session takes over, not two.
  */
 export async function waitForTurnEnd(statusOf: (id: string) => string, sessionId: string, vendor: VendorId, limitMs = Infinity): Promise<boolean> {
   if (waiting.some((w) => w.sessionId === sessionId && w.vendor === vendor)) return false
   if (!turnUnderWay(statusOf(sessionId))) return true
+  for (const before of waiting.filter((w) => w.sessionId === sessionId)) cancel(before)
   const mine: Waiting = { sessionId, vendor, canceled: false }
   put([...waiting, mine])
   try {
