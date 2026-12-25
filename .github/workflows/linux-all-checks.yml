@@ -132,6 +132,8 @@ jobs:
           for side in older newer; do
             (cd "$side" && pnpm install --frozen-lockfile && cd apps/desktop && node -e "require('electron')" && cd ../.. && pnpm build)
           done
+      # A terminal there looks for the stand-in agent on the path of whoever signs in, where the check's own folder is not.
+      - run: sudo ln -s "$HOME/.local/bin/claude" /usr/local/bin/claude
       - name: Go from one to the other, back, and again
         working-directory: newer/apps/desktop
         env:

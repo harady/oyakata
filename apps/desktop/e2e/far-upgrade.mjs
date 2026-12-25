@@ -1,14 +1,13 @@
 // Check of updating the app while sessions run on another machine: those started by an earlier version
 // go on under this one, in the host that runs them there, then under the earlier one again and once
 // more under this one. A message sent as the app went is answered, one queued behind it goes after it,
-// and none arrives twice. What the
-// earlier version put there stays while its host runs, however old it is. New sessions start beside
-// them, and a scheduled task there runs once each time. Asked nothing anew about the folders.
+// and none arrives twice. What the earlier version put there stays while its host runs, however old
+// it is. New sessions start beside them, and a scheduled task there runs once each time. Asked nothing anew about the folders.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` (as for
 // far-schedule.e2e.mjs), so it runs on Linux only. No real agent is started: `claude` there is a small
-// stand-in, which also goes into the home folder its user signs in to (~/.local/bin), where a terminal
-// finds it: only on a machine thrown away after it (OYAKATA_E2E_OWN_HOME=1). OLDER is `apps/desktop` of a
+// stand-in, which also goes into the home folder its user signs in to (~/.local/bin, which must be
+// on the path of a login shell): only on a machine thrown away after it (OYAKATA_E2E_OWN_HOME=1). OLDER is `apps/desktop` of a
 // working copy of the earlier version, built: 0.3.4 or later, as those before kept no queued messages.
 // On GitHub's machines: gh workflow run linux-all-checks.yml --ref <branch> -f from=0.3.4
 //
