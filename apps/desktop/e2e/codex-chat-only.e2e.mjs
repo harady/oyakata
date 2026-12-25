@@ -1669,7 +1669,7 @@ try {
   // The folder as it was, for the move that follows.
   rmSync(undoOne)
   rmSync(undoNew)
-  const hook = (currentHash, trustStatus) => writeFileSync(hooksKnown, JSON.stringify([{ key: 'hooks.json:pre_tool_use:0:0', currentHash, trustStatus, enabled: true, isManaged: false, source: 'project', eventName: 'preToolUse', matcher: 'Bash', command: 'node check.mjs' }]))
+  const hook = (currentHash, trustStatus) => writeFileSync(hooksKnown, JSON.stringify([{ key: 'hooks.json:pre_tool_use:0:0', currentHash, trustStatus, enabled: true, isManaged: false, source: 'project', eventName: 'preToolUse', matcher: 'Bash', command: 'node check.mjs \u202e\u200b--all' }]))
   const hooksNote = page.locator('.codex-hooks-note')
   const answered = async (text) => { await box.fill(text); await box.press('Enter'); await until(async () => (await history.innerText()).includes('Got it: ' + text)) }
   check('nothing is said of hooks where there is none', (await hooksNote.count()) === 0)
@@ -1688,7 +1688,7 @@ try {
   await hooksNote.getByRole('button', { name: 'Review hooks' }).click()
   const review = page.getByRole('dialog', { name: 'Review hooks' })
   const shown = await review.innerText()
-  check('the review shows when it runs and what, and that it changed', ['PreToolUse · Bash', 'node check.mjs', 'Changed since you trusted it'].every((words) => shown.includes(words)), shown)
+  check('the review shows when it runs and what, with unseen letters as codes, and that it changed', ['PreToolUse · Bash', 'node check.mjs <U+202E><U+200B>--all', 'Changed since you trusted it'].every((words) => shown.includes(words)), shown)
   await capture('codex-chat-hooks-review.png')
   check('nothing is trusted before the person presses for it', !sent().some((m) => m.method === 'config/batchWrite'))
   await review.getByRole('button', { name: 'Trust', exact: true }).click()
