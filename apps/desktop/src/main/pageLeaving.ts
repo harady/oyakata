@@ -43,7 +43,7 @@ const HOLDS = `(() => {
   window.dispatchEvent(e)
   return e.defaultPrevented || (typeof e.returnValue === 'string' && e.returnValue !== '')
 })()`
-/** A page that does not answer (stuck) must not keep its tab from closing. */
+/** One that does not answer in this time (stuck, or slow) is asked about: it may hold something, and the person can still close it. */
 const HOLDS_WAIT_MS = 1_000
 
 interface Leaving {
@@ -110,7 +110,7 @@ async function holdsDraft(guest: WebContents): Promise<boolean> {
   if (!pages.get(guest)?.used || guest.isCrashed()) return false
   const ask = (frame: WebFrameMain) => frame.executeJavaScript(HOLDS).then((held) => held === true, () => false)
   let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), HOLDS_WAIT_MS) })
+  const late = new Promise<true>((resolve) => { timer = setTimeout(() => resolve(true), HOLDS_WAIT_MS) })
   try {
     return await Promise.race([Promise.all(guest.mainFrame.framesInSubtree.map(ask)).then((all) => all.includes(true)), late])
   } catch {

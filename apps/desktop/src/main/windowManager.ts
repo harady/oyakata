@@ -536,7 +536,7 @@ export function showNotification(note: AttentionNote): void {
  * sooner, it is only shown. Tests give a shorter time (OYAKATA_FOLD_AFTER_MS).
  */
 const FOLD_AFTER_MS = Number(process.env.OYAKATA_FOLD_AFTER_MS) > 0 ? Number(process.env.OYAKATA_FOLD_AFTER_MS) : 10 * 60_000
-/** How long a page has to say what it keeps of its view before it is folded without. */
+/** How long a page has to say what it keeps of its view, and whether a message waits in it, before it is asked again later. */
 const FOLD_ASK_MS = 2000
 /** What it keeps is let go when larger than this. */
 const FOLDED_VIEW_MAX = 4 * 1024 * 1024
@@ -572,7 +572,8 @@ async function fold(): Promise<void> {
       resolve({ view: v, stay })
     }
     const onAnswer = (e: Electron.IpcMainEvent, v: unknown, stay: unknown) => e.sender === w.webContents && done(v ?? null, stay === true)
-    const timer = setTimeout(() => done(null), FOLD_ASK_MS)
+    // Slow to answer: what it keeps is not known, and is not let go.
+    const timer = setTimeout(() => done(null, true), FOLD_ASK_MS)
     ipcMain.on('app:folded', onAnswer)
     if (w.webContents.isCrashed()) done(null)
     else w.webContents.send('app:fold')

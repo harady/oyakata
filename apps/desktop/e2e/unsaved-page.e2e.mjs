@@ -185,6 +185,11 @@ try {
   await win.waitForTimeout(500)
   check('quitting: No keeps the app and what was written', child.exitCode === null && (await text()) === 'note')
 
+  await inPage('setTimeout(() => { for (const end = Date.now() + 4000; Date.now() < end; ); }, 0); 1')
+  await quit(true)
+  check('quitting while the page is held up: asked all the same', await until(async () => (await app.evaluate(() => globalThis.oyakataTestMainQuestions)).join() === QUESTION, 10_000))
+  check('and No keeps what was written', child.exitCode === null && (await text()) === 'note')
+
   await tab.click({ button: 'middle' })
   check('closing the tab: Yes closes it', await until(async () => (await win.locator('.pane .tab.web-tab').count()) === 0))
   await win.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+T' : 'Control+Shift+T')
