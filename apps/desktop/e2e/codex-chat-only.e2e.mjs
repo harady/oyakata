@@ -55,6 +55,7 @@ const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prom
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
 const finishHelper = join(userData, 'finish-helper')
 const finishRest = join(userData, 'finish-rest')
+const recordSlow = join(userData, 'record-slow')
 const sendThirdApproval = join(userData, 'send-third-approval')
 const sendFourthApproval = join(userData, 'send-fourth-approval')
 const sendHeldApproval = join(userData, 'send-held-approval')
@@ -104,7 +105,7 @@ mkdirSync(dir, { recursive: true })
 const rollout = (id) => join(dir, 'rollout-2026-11-30T09-00-00-' + id + '.jsonl')
 let threadId = process.cwd() === ${JSON.stringify(helperFolder)} ? randomUUID() : '${THREAD}'
 let file = rollout(threadId)
-const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
+const record = (payload, at = Date.now()) => appendFileSync(file, JSON.stringify({ timestamp: new Date(at).toISOString(), type: 'response_item', payload }) + '\\n')
 const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 const rateLimits = (usedPercent) => ({ limitId: 'codex', primary: { usedPercent, windowDurationMins: 10080, resetsAt: ${usageReset} }, secondary: null })
@@ -253,8 +254,10 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       if (text === 'hello') appendFileSync(file, JSON.stringify({ type: 'turn_context', payload: { model: 'stand-in' } }) + '\\n')
       recordEvent({ type: 'task_started', turn_id: turn })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
+      // The preceding turn was minutes ago. Let the next turn start before the file has its prompt.
+      if (text === 'slow') await waitForSignal(${JSON.stringify(recordSlow)})
       // The turn ID stays unique when a new stand-in resumes the conversation.
-      record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
+      record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] }, text === 'rest' ? Date.now() - 120_000 : undefined)
       if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
@@ -1018,6 +1021,11 @@ try {
 
   await box.fill('slow')
   await box.press('Enter')
+  const elapsed = page.locator('.chat-working-time')
+  const time = await elapsed.innerText({ timeout: 10000 }).catch(() => '')
+  check('before the new prompt is recorded, its timer excludes the preceding turn', /^\d+s$/.test(time), time)
+  await captureWindow(app, join(shotsDir, 'codex-turn-start.png'))
+  writeFileSync(recordSlow, '')
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
   const rewindButton = (prompt) => page.locator('.chat-user').filter({ has: page.getByText(prompt, { exact: true }) }).getByRole('button', { name: 'Rewind to here' })
   check('rewind is unavailable while Codex is working', await until(() => rewindButton('slow').isDisabled({ timeout: 1500 })))

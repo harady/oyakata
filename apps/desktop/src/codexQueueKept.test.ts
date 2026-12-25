@@ -36,6 +36,8 @@ beforeEach(() => {
 /** A Codex process, and the app that has it. `turn`: the one it is in. */
 function process(turn: string | null = null) {
   let n = turn ? 1 : 0
+  let steerId: number | undefined
+  let refuseNextStart = false
   let data: (line: string, again?: boolean) => void = () => {}
   const say = (o: unknown) => data(JSON.stringify(o) + '\n')
   const terminal = {
@@ -46,11 +48,16 @@ function process(turn: string | null = null) {
         else if (m.method === 'thread/start' || m.method === 'thread/resume') say({ id: m.id, result: { thread: { id: THREAD, cwd: '/work' }, model: 'plain' } })
         else if (m.method === 'thread/read') say({ id: m.id, result: { thread: { id: THREAD, cwd: '/work', status: { type: turn ? 'active' : 'idle' } } } })
         else if (m.method === 'turn/start') {
+          if (refuseNextStart) {
+            refuseNextStart = false
+            return say({ id: m.id, error: { message: 'Could not start' } })
+          }
           turns.push(m.params.input.map((x: { text?: string; path?: string }) => x.text ?? x.path).join(' '))
           turn = `turn-${++n}`
           say({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
           say({ method: 'turn/started', params: { threadId: THREAD, turn: { id: turn, status: 'inProgress' } } })
-        } else if (m.id !== undefined && m.method) say({ id: m.id, result: {} })
+        } else if (m.method === 'turn/steer') steerId = m.id
+        else if (m.id !== undefined && m.method) say({ id: m.id, result: {} })
       })
     },
     approvalAnswered() {},
@@ -68,6 +75,13 @@ function process(turn: string | null = null) {
       const id = turn
       turn = null
       say(ended(id, status))
+      await settled()
+    },
+    refuseStart: () => { refuseNextStart = true },
+    startStillPending: () => refuseNextStart,
+    async answerSteer(taken: boolean) {
+      assert.notEqual(steerId, undefined)
+      say({ id: steerId, ...(taken ? { result: {} } : { error: { message: 'Turn ended' } }) })
       await settled()
     },
     end: () => codex.codexServerEnded('s', terminal as never),
@@ -89,6 +103,61 @@ async function inTurn() {
   assert.deepEqual([turns, kept()], [['first'], ['then this', 'and this']])
   return p
 }
+
+test('a steer refused after a completed turn goes first without another click', async () => {
+  const p = await inTurn()
+  assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
+  await p.endTurn()
+  assert.deepEqual(turns, ['first'])
+  await p.answerSteer(false)
+  assert.deepEqual([turns, kept()], [['first', 'then this'], ['and this']])
+  await p.endTurn()
+  assert.deepEqual([turns, kept()], [['first', 'then this', 'and this'], undefined])
+  p.end()
+})
+
+for (const status of ['failed', 'interrupted']) {
+  test(`a refused steer leaves both messages queued when the turn ended as ${status}`, async () => {
+    const p = await inTurn()
+    assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
+    await p.endTurn(status)
+    await p.answerSteer(false)
+    assert.deepEqual([turns, kept()], [['first'], ['then this', 'and this']])
+    p.end()
+  })
+}
+
+test('a refused turn start after a late steer refusal does not retry itself', async () => {
+  const p = await inTurn()
+  assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
+  await p.endTurn()
+  p.refuseStart()
+  await p.answerSteer(false)
+  assert.equal(p.startStillPending(), false)
+  assert.deepEqual([turns, kept()], [['first'], ['then this', 'and this']])
+  p.end()
+})
+
+test('a direct steer refused after the turn ends starts before the waiting follow-ups', async () => {
+  const p = await inTurn()
+  assert.ok(codex.codexServerSend('s', 'now', [], 'composer'))
+  await p.endTurn()
+  await p.answerSteer(false)
+  assert.deepEqual([turns, kept()], [['first', 'now'], ['then this', 'and this']])
+  await p.endTurn()
+  assert.deepEqual(turns, ['first', 'now', 'then this'])
+  p.end()
+})
+
+test('a late acceptance lets the next queued message start exactly once', async () => {
+  const p = await inTurn()
+  assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
+  await p.endTurn()
+  assert.deepEqual(turns, ['first'])
+  await p.answerSteer(true)
+  assert.deepEqual([turns, kept()], [['first', 'and this'], undefined])
+  p.end()
+})
 
 test('closed with its sessions, the app has them wait for the person, and sends the rest as each turn ends', async () => {
   const before = await inTurn()
