@@ -4,8 +4,8 @@
 
 import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { changeItem, isClosed, itemAnswerMessage, itemsGiven, itemsToMoveAside, itemsWorkStarted, parseItemAnswer, nextItemNumber, parseItem, unknownKeys, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
-import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
+import { changeItem, isClosed, itemAnswerMessage, itemsGiven, itemsToMoveAside, itemsWorkStarted, lastItemNumber, parseItemAnswer, nextItemNumber, parseItem, unknownKeys, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
+import { isDiskFull, readJsonKeepingUnreadable, writeFileInPlaceSync, writeWaits } from './fileInPlace.ts'
 
 /** How many closed items stay in items.json, the latest closed first. */
 const CLOSED_KEPT = 200
@@ -38,20 +38,25 @@ function fileText(s: Saved): string {
 function load(): Saved {
   const raw = readJsonKeepingUnreadable(file) as Partial<Saved> | null
   const all: unknown[] = Array.isArray(raw?.items) ? raw.items : []
-  const items = all.flatMap((i) => {
+  const items: Item[] = []
+  const read = new Set<number>()
+  let lastN = typeof raw?.lastN === 'number' && Number.isInteger(raw.lastN) ? raw.lastN : 0
+  for (const i of all) {
     const item = parseItem(i)
-    return item ? [item] : []
-  })
-  const numberOf = (i: unknown): number | undefined => {
-    const n = (i as { n?: unknown } | null)?.n
-    return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined
+    if (item) {
+      items.push(item)
+      read.add(item.n)
+    }
   }
-  // One of a number an item read has is not kept: it would be written back beside it.
-  const read = new Set(items.map((i) => i.n))
-  const others = all.filter((i) => !parseItem(i) && numberOf(i) !== undefined && !read.has(numberOf(i)!))
+  // Keep unknown items and reserve their numbers, unless a readable item already has that number.
+  const others = all.filter((i) => {
+    const n = (i as { n?: unknown } | null)?.n
+    if (typeof n !== 'number' || !Number.isInteger(n) || n <= 0) return false
+    lastN = Math.max(lastN, n)
+    return !read.has(n)
+  })
   notRead = { items: others, keys: raw && typeof raw === 'object' ? unknownKeys(raw, FILE_KEYS) : {} }
-  const lastN = typeof raw?.lastN === 'number' && Number.isInteger(raw.lastN) ? raw.lastN : 0
-  return { lastN: Math.max(lastN, ...items.map((i) => i.n), ...others.map((i) => numberOf(i)!)), items }
+  return { lastN, items }
 }
 
 /** Starts keeping the items of `dataDir`. */
@@ -77,7 +82,7 @@ export function allItems(): readonly Item[] {
   return saved.items
 }
 
-function save(items: Item[]): void {
+function save(items: Item[], alreadyWritten = false): void {
   const moved = new Set(itemsToMoveAside(items, CLOSED_KEPT))
   if (moved.size) {
     try {
@@ -89,11 +94,13 @@ function save(items: Item[]): void {
     }
   }
   const kept = moved.size ? items.filter((i) => !moved.has(i)) : items
-  saved = { lastN: Math.max(saved.lastN, ...items.map((i) => i.n)), items: kept }
-  try {
-    writeFileInPlaceSync(file, fileText(saved))
-  } catch (err) {
-    console.warn('Oyakata could not save the items:', err)
+  saved = { lastN: lastItemNumber(items, saved.lastN), items: kept }
+  if (!alreadyWritten || moved.size) {
+    try {
+      writeFileInPlaceSync(file, fileText(saved))
+    } catch (err) {
+      console.warn('Oyakata could not save the items:', err)
+    }
   }
   for (const listener of listeners) listener(saved.items)
 }
@@ -109,8 +116,8 @@ export function answerKeptItem(n: unknown, answer: unknown, askedAt?: unknown): 
   const gone = { ok: false as const, error: 'This question was answered or taken back already.' }
   // The question answered is the one shown (`askedAt`): an older one's choices are not taken for a newer question.
   if (!item || !ask || !given || (askedAt !== undefined && askedAt !== ask.at)) return gone
-  const result = changeKeptItem(item.n, { kind: 'answer', ...given }, 'person')
-  if (!result.ok) return gone
+  const result = changeSavedItem(item.n, { kind: 'answer', ...given }, 'person')
+  if (!result.ok) return result
   return { ok: true, sessionId: ask.by, message: itemAnswerMessage(item, ask.question, result.item.answer!.text) }
 }
 
@@ -156,16 +163,17 @@ export function changeSavedItem(n: number, change: ItemChange, actor: ItemActor)
   const number = change.kind === 'add' ? nextItemNumber(saved.items, saved.lastN) : n
   const result = changeItem(saved.items, number, change, actor, { now: Date.now(), working })
   if (!result.ok) return result
-  // Old closed items are moved aside with the next change.
+  // The change must be durable before publishing it or moving closed items aside.
   const next: Saved = { lastN: Math.max(saved.lastN, number), items: result.items }
   try {
-    writeFileInPlaceSync(file, fileText(next))
+    writeFileInPlaceSync(file, fileText(next), { retry: false })
   } catch (err) {
+    // Only earlier changes may be retried when space returns, never the one refused here.
+    if (isDiskFull(err)) writeWaits(file, () => writeFileInPlaceSync(file, fileText(saved)))
     console.warn('Oyakata could not save the items:', err)
     return { ok: false, error: 'It could not be saved.' }
   }
-  saved = next
-  for (const listener of listeners) listener(saved.items)
+  save(next.items, true)
   return result
 }
 

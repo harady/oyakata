@@ -46,6 +46,7 @@ import {
   sessionCompactCommand,
   sessionCompactLostText,
   sessionCompactRefusal,
+  sessionArchiveRefusal,
   sessionCompactStartedText,
   sessionMailTooOldText,
   sessionMailUnsureText,
@@ -80,6 +81,7 @@ import {
   type SessionStatus,
   type TurnEnd,
   type SessionCompactRequest,
+  type SessionArchiveRequest,
   type VendorId,
 } from '@oyakata/core'
 import { defaultPermission } from './agentCheck'
@@ -141,6 +143,8 @@ export interface MailParts {
   compactsIdle?(): boolean
   /** Whether a subagent of the session is working now (a subagent's work in the background is not a break). */
   subagentsRunning?(sessionId: string): boolean
+  /** A card or queued work that the last reported status may not show. */
+  archiveBlock(sessionId: string): 'asking' | 'pending' | 'stopped' | null
   /** The scheduled tasks' prompts held, or what holds them, changed. */
   taskPromptsChanged?(): void
   /** One has waited a while for its session (see TASK_TOLD_AFTER_MS). */
@@ -527,7 +531,7 @@ function compactionLost(sessionId: string): void {
  * `onMachine`: asked by a session on another machine (as machineKey names it), which sees only the
  * sessions there (see stateOnMachine); one elsewhere is answered as a name no session has.
  */
-export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string }), onMachine?: string): Promise<CliReply> {
+export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionReadRequest | SessionWatchRequest | SessionArchiveRequest | SessionCompactRequest | (SessionSendRequest & { message: string }), onMachine?: string): Promise<CliReply> {
   if (request.kind === 'session-list') return listSessions(callerId, request, onMachine)
   const p = parts
   const all = p?.state()
@@ -554,6 +558,20 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     return { ok: true, message: `Watching "${target.title}": this session is told the next time it finishes its turn or waits for a person` }
   }
   if (request.kind === 'session-compact') return compactCommand(callerId, request, p, state)
+  if (request.kind === 'session-archive') {
+    const found = findSession(state, request.name)
+    if ('error' in found) return { ok: false, message: found.error }
+    const target = found.session
+    const id = target.id
+    const block = p.archiveBlock(id)
+    const status = block === 'asking' ? 'needs-approval'
+      : p.status(id) ?? (p.exited?.(id) ? 'exited' : 'not-started')
+    const stoppedConversation = block === 'stopped' && status === 'not-started' ? target.vendorSessionId : undefined
+    const pending = block === 'pending' || mailOnItsWay(id) || compactions.has(id) || compactingNow.has(id) || p.subagentsRunning?.(id)
+    const refusal = sessionArchiveRefusal(callerId, target, status, pending, stoppedConversation)
+    if (refusal) return { ok: false, message: refusal }
+    return { ok: true, message: '', archive: { kind: 'archive-started', target: id, ...(stoppedConversation ? { stoppedConversation } : {}) } }
+  }
   if (request.kind === 'workbench-write') {
     // Checked here, which knows each agent's permissions; the window then makes the change (see cli.ts).
     const asker = state.sessions.find((s) => s.id === callerId)
