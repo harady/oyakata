@@ -15,7 +15,7 @@
 // that cannot be understood is skipped, never fatal.
 
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
-import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
+import { suggestionLabel, type ApprovalAnswer, type ApprovalRequest, type PermissionSuggestion, type TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import type { CommandItem } from './composerPicker.ts'
 import type { LaunchOptions } from './launch.ts'
@@ -111,6 +111,10 @@ export type CodexServerEvent =
   /** A command or a file change to allow. */
   | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[] }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
+  /** A tool of an MCP server to allow. `forSession`: Codex takes a yes for the rest of the session too. */
+  | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean }
+  /** An MCP server asks for something the chat has no card for: let go of, never answered for the person. */
+  | { kind: 'mcp-unanswered'; rpcId: RpcId; server: string; asked: McpAsked }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; threadId?: string; itemId: string; questions: CodexQuestion[] }
   /** Anything else Codex asks that the app does not answer: declined, so Codex never waits. */
@@ -133,6 +137,9 @@ export type CodexServerEvent =
   | { kind: 'goal'; threadId: string; goal: unknown }
   /** Its skills may have changed on disk: the list is asked for again (see codexSkillItems). */
   | { kind: 'skills-changed' }
+
+/** What an MCP server asked for: a form to fill in, a link to open, or a permission that cannot be read. */
+export type McpAsked = 'form' | 'link' | 'permission'
 
 export interface CodexQuestion {
   id: string
@@ -158,6 +165,7 @@ const rpcId = (v: unknown): RpcId | undefined => (typeof v === 'number' && Numbe
 
 const APPROVALS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'execCommandApproval', 'applyPatchApproval'])
 const PERMISSIONS_APPROVAL = 'item/permissions/requestApproval'
+const MCP_ASKS = 'mcpServer/elicitation/request'
 
 /**
  * Whether signing in is what a failed turn needs. A Codex nobody signed in to does not say
@@ -195,6 +203,7 @@ export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): C
       const request = permissionsApproval(id, p)
       if (request) return [request]
     }
+    if (method === MCP_ASKS) return [mcpAsked(id, p)]
     if (method === 'item/tool/requestUserInput') {
       const questions = codexQuestions(p.questions)
       if (questions.length) return [{ kind: 'question', rpcId: id, threadId: str(p.threadId), itemId: str(p.itemId) ?? '', questions }]
@@ -544,13 +553,34 @@ function codexQuestions(raw: unknown): CodexQuestion[] {
   })
 }
 
+/** The server Codex itself keeps for the services connected to the account: its requests name the service. */
+const CODEX_APPS_SERVER = 'codex_apps'
+
+/**
+ * What an MCP server asks through Codex. Codex asks the same way whether a tool of the server may
+ * run: a request with a mark and nothing to fill in. One that has fields is the server's own form,
+ * whatever it is marked as, and only Codex's own server is shown by another name than its own.
+ */
+function mcpAsked(id: RpcId, p: Record<string, unknown>): CodexServerEvent {
+  const meta = isRecord(p._meta) ? p._meta : {}
+  const server = (p.serverName === CODEX_APPS_SERVER && shortLine(meta.connector_name)) || shortLine(p.serverName) || 'MCP'
+  const fields = isRecord(p.requestedSchema) && isRecord(p.requestedSchema.properties) ? Object.keys(p.requestedSchema.properties) : null
+  if (meta.codex_approval_kind !== 'mcp_tool_call' || p.mode !== 'form' || fields?.length !== 0) return { kind: 'mcp-unanswered', rpcId: id, server, asked: p.mode === 'url' ? 'link' : 'form' }
+  const tool = shortLine(meta.tool_name)
+  if (!tool) return { kind: 'mcp-unanswered', rpcId: id, server, asked: 'permission' }
+  const given = meta.tool_params
+  const nothing = given == null || (isRecord(given) && !Object.keys(given).length)
+  const persist = Array.isArray(meta.persist) ? meta.persist : [meta.persist]
+  return { kind: 'mcp-approval', rpcId: id, threadId: str(p.threadId), server, tool, detail: nothing ? '' : clip(JSON.stringify(given, null, 2)), forSession: persist.includes('session') }
+}
+
 /** The status event a protocol event stands for, in the shape the hooks report (see claudeStream.ts). */
 export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent | null {
   // An agent it started ending its turn leaves the conversation's own turn going.
   if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) return null
   if (event.kind === 'turn-start') return { name: 'UserPromptSubmit' }
   if (event.kind === 'turn-end') return { name: event.status === 'interrupted' ? 'Interrupt' : event.status === 'failed' ? 'StopFailure' : 'Stop', ...(event.usageLimit ? { usageLimit: true as const } : {}) }
-  if (event.kind === 'approval' || event.kind === 'permissions') return { name: 'Notification', notificationType: 'permission_prompt' }
+  if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'mcp-approval') return { name: 'Notification', notificationType: 'permission_prompt' }
   if (event.kind === 'question') return { name: 'Notification', notificationType: 'elicitation_dialog' }
   return null
 }
@@ -559,7 +589,7 @@ export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent 
 
 const ALLOW_FOR_SESSION: PermissionSuggestion = { label: "Yes, and don't ask again this session", update: { codexDecision: 'acceptForSession' } }
 
-export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'permissions' | 'question' }>
+export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'permissions' | 'mcp-approval' | 'question' }>
 
 // A server without a decision list keeps the older session option.
 function choicesFor(ask: Extract<CodexServerAsk, { kind: 'approval' }>): CommandChoice[] {
@@ -578,6 +608,12 @@ function commandSuggestion(choice: CommandChoice): PermissionSuggestion {
 export function codexServerApproval(id: string, sessionId: string, ask: CodexServerAsk): ApprovalRequest {
   if (ask.kind === 'permissions') {
     return { id, sessionId, toolName: 'Additional permissions', summary: '', detail: ask.reason, suggestions: [], answerInTerminal: false, viaStream: true, turnPermissions: ask.preview }
+  }
+  if (ask.kind === 'mcp-approval') {
+    // Named as its row in the chat is (see codexToolSummary).
+    const toolName = `${ask.server} ${ask.tool}`
+    const update = { type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName }] }
+    return { id, sessionId, toolName, summary: '', detail: ask.detail, suggestions: ask.forSession ? [{ label: suggestionLabel(update) ?? '', update }] : [], answerInTerminal: false, viaStream: true }
   }
   if (ask.kind === 'question') {
     const questions: AskQuestion[] = ask.questions.map((q) => ({
@@ -600,6 +636,13 @@ export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswe
   if (ask.kind === 'permissions') {
     const permissions = answer?.behavior === 'allow' && answer.suggestion === undefined ? ask.permissions : {}
     return JSON.stringify({ id: ask.rpcId, result: { permissions, scope: 'turn' } })
+  }
+  if (ask.kind === 'mcp-approval') {
+    if (!answer) return codexMcpLetGoLine(ask.rpcId)
+    const once = answer.behavior === 'allow' && answer.suggestion === undefined
+    const session = answer.behavior === 'allow' && answer.suggestion === 0 && ask.forSession
+    if (!once && !session) return JSON.stringify({ id: ask.rpcId, result: { action: 'decline', content: null, _meta: null } })
+    return JSON.stringify({ id: ask.rpcId, result: { action: 'accept', content: {}, _meta: session ? { persist: 'session' } : null } })
   }
   if (ask.kind === 'question') {
     const answers: Record<string, { answers: string[] }> = {}
@@ -628,6 +671,11 @@ export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswe
   }
   const legacyDecision = decision === 'accept' ? 'approved' : decision === 'acceptForSession' ? 'approved_for_session' : 'denied'
   return JSON.stringify({ id: ask.rpcId, result: { decision: legacy ? legacyDecision : decision } })
+}
+
+/** Lets go of what an MCP server asked. Codex and the server hear that nobody answered, not that the person said no. */
+export function codexMcpLetGoLine(id: RpcId): string {
+  return JSON.stringify({ id, result: { action: 'cancel', content: null, _meta: { codex_approval_cancellation_reason: 'interrupted' } } })
 }
 
 /** Declines a request the app does not answer. */

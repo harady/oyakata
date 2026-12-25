@@ -410,6 +410,14 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           cwd: process.cwd(), proposedExecpolicyAmendment: prefix,
           availableDecisions: ['accept', { acceptWithExecpolicyAmendment: { execpolicy_amendment: prefix } }, 'cancel'],
         } })
+      } else if (text === 'use a server tool' || text === 'fill in a form') {
+        const tool = text === 'use a server tool'
+        const id = tool ? 'mcp-tool' : 'mcp-form'
+        asked.set(id, id)
+        out({ method: 'mcpServer/elicitation/request', id, params: { threadId, turnId: turn, serverName: 'notes', environmentId: null, mode: 'form',
+          _meta: tool ? { codex_approval_kind: 'mcp_tool_call', persist: ['session', 'always'], tool_name: 'add_note', tool_params: { text: 'Buy milk' } } : null,
+          message: tool ? 'Allow the notes MCP server to run tool "add_note"?' : 'Which color?',
+          requestedSchema: { type: 'object', properties: tool ? {} : { color: { type: 'string', enum: ['Red', 'Blue'] } } } } })
       } else if (text === 'retry once' || text === 'stop retry') {
         const params = { kind: 'command', threadId, turnId: turn, itemId: 'cmd-' + turn, startedAtMs: 1,
           command: 'echo sample', cwd: process.cwd(), environmentId: null, availableDecisions: ['accept', 'cancel'] }
@@ -474,6 +482,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       }
       if (was === 'retry') await reply('Retry decision: ' + m.result?.decision + '.')
       if (was === 'run') await reply('Command decision: ' + m.result?.decision + '.')
+      if (was.startsWith('mcp-')) await reply('The server heard: ' + m.result?.action + '.')
       if (was === 'save-rule') await reply('Received the rule decision.')
       if (was === 'last') await reply('Reviewed the requests.')
       if (was === 'ask') await reply('You chose ' + (m.result?.answers?.color?.answers ?? []).join(', ') + '.')
@@ -962,6 +971,28 @@ try {
     check('the phone returns the offered rule to the waiting command', await until(() =>
       JSON.stringify(sent().find((m) => m.id === 'save-rule')?.result?.decision) ===
         JSON.stringify({ acceptWithExecpolicyAmendment: { execpolicy_amendment: ['git', 'status'] } })))
+    await settled(page)
+    // A tool of an MCP server: Codex asks for it in a way of its own.
+    await box.fill('use a server tool')
+    await box.press('Enter')
+    const forSession = "Yes, and don't ask again this session for notes add_note"
+    for (const target of [page, phone]) {
+      const card = target.locator('.composer .approval')
+      await card.getByRole('button', { name: forSession }).waitFor()
+      const words = await card.innerText()
+      check('an MCP tool is asked about by its server, its name and what it is given', words.includes('notes add_note') && words.includes('Buy milk'), words)
+    }
+    await captureCards('codex-mcp-tool')
+    await phone.locator('.composer .approval').getByRole('button', { name: forSession }).click()
+    check('a yes for the session goes back to Codex', await until(() =>
+      JSON.stringify(sent().find((m) => m.id === 'mcp-tool')?.result) === JSON.stringify({ action: 'accept', content: {}, _meta: { persist: 'session' } })))
+    await settled(page)
+    // What it has no card for is let go of, and the chat says so.
+    await box.fill('fill in a form')
+    await box.press('Enter')
+    await page.locator('.chat-list', { hasText: 'The MCP server notes asked you to fill in a form.' }).waitFor()
+    check('a form it cannot show is not answered for the person', await until(() => sent().find((m) => m.id === 'mcp-form')?.result?.action === 'cancel'))
+    await captureCards('codex-mcp-form')
     await settled(page)
   } finally {
     await phone.close()
