@@ -34,7 +34,9 @@ function runIn(env: Record<string, string>): { lines: string[]; errors: string }
   ].join('\n')
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(https?|all|no)_proxy$/i.test(k))) as Record<string, string>
   const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', powershellEncoded(probe)], { env: { ...clean, ...env }, encoding: 'utf8', windowsHide: true, timeout: 60_000 })
-  return { lines: run.stdout.trim().split(/\r?\n/), errors: run.stderr.replace(/#< CLIXML[\s\S]*?<\/Objs>/g, '').trim() }
+  // Errors come as CLIXML records with S="Error" (progress records, which are not, are let be), or as plain text.
+  const errors = [...run.stderr.matchAll(/<S S="Error">([^<]*)<\/S>/g)].map((m) => m[1]).join('') + run.stderr.replace(/#< CLIXML|<Objs[\s\S]*?<\/Objs>/g, '').trim()
+  return { lines: run.stdout.trim().split(/\r?\n/), errors }
 }
 
 const onWindows = { skip: process.platform !== 'win32' && 'Windows PowerShell is on Windows only' }
