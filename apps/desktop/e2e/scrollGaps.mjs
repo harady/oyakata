@@ -11,7 +11,7 @@ import { tempFolder } from './testData.mjs'
 import { perfTarget } from './perf-target.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const LONG = Number(process.env.GAP_MS ?? 400)
+const LONG = Number(process.env.GAP_MS ?? 60)
 // Kept with the run's pictures too.
 const kept = join(appDir, '..', '..', '.scratch', 'e2e')
 mkdirSync(kept, { recursive: true })
@@ -178,7 +178,7 @@ function report(recording, gaps) {
       t.events.sort((a, b) => a.e.ts - b.e.ts || b.e.dur - a.e.dur)
       let until = -1, wall = 0, cpu = 0
       for (const { e, inside } of t.events) if (e.ts >= until) { until = e.ts + e.dur; wall += inside; cpu += (e.tdur ?? 0) * (inside / e.dur) }
-      const long = [...t.events].sort((a, b) => b.inside - a.inside).slice(0, 7).filter((x) => x.inside > 30_000)
+      const long = [...t.events].sort((a, b) => b.inside - a.inside).slice(0, 7).filter((x) => x.inside > 15_000)
       if (wall < 5_000 && t.count < 20) continue
       log(`    ${k}: ${t.count} events, tasks ${(wall / 1000).toFixed(0)} ms, on a processor ${(cpu / 1000).toFixed(0)} ms${long.map(({ e, inside }) => `\n        ${e.name} ${(inside / 1000).toFixed(0)} ms (cpu ${e.tdur === undefined ? '?' : (e.tdur / 1000).toFixed(0)}) at ${((e.ts - zero) / 1000).toFixed(0)}${e.args?.src_func ? ` ${e.args.src_file ?? ''}:${e.args.src_func}` : e.args?.data ? ' ' + JSON.stringify(e.args.data).slice(0, 120) : ''}`).join('')}`)
     }
