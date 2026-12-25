@@ -12,6 +12,7 @@ import { requestChangesFind } from './changesFind'
 import { requestBrowserFind } from './browser'
 import { editsLines, requestEditorFind, requestMarkdownPreview } from './fileEditor'
 import { moveFocusArea, trackAreaFocus } from './focusAreas'
+import { addsCursor } from './paneFocus'
 import { shellRunsFullScreen } from './terminalPool'
 import { WorktreeCleanup } from './worktreeCleanup'
 
@@ -253,6 +254,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
       if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
       // A full-screen program in a shell (vim, say) may use F6 itself.
       if ((id === 'nextArea' || id === 'previousArea') && shellRunsFullScreen(e.target)) return
+      if (addsCursor(e, id, window.oyakata.platform) && e.target instanceof Element && e.target.closest('.monaco-editor')) return
       let key = e.key
       if (id === 'removeHoveredWorkbench') {
         if (e.target instanceof Element && e.target.closest('input, select, textarea:not(.xterm-helper-textarea), [contenteditable]:not([contenteditable=false])')) return

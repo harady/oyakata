@@ -10,7 +10,8 @@ const MODIFIERS = ['Ctrl', 'Alt', 'Shift']
 /** One combination written one way: modifiers in one order, and a Mac's Cmd as the Ctrl it stands for. */
 function combo(text: string): string {
   const parts = text.trim().split('+')
-  const key = parts.pop()!
+  // The page writes the arrow keys by their names alone (Left).
+  const key = parts.pop()!.replace(/^(?=(Left|Right|Up|Down)$)/, 'Arrow')
   const held = parts.map((p) => (p === 'Cmd' ? 'Ctrl' : p))
   return [...MODIFIERS.filter((m) => held.includes(m)), key].join('+')
 }
