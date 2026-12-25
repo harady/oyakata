@@ -10,6 +10,7 @@ const head = 'a'.repeat(40)
 const url = 'https://github.com/example/app/pull/7'
 /** `closes`: someone else closes it right after the next write. `cut`: when the connection breaks, before GitHub has the request or after it did what was asked. */
 const github = { merged: false, draft: false, closed: false, closes: false, auto: '', writes: 0, cut: '' as '' | 'before' | 'after', reads: true, error: 'read: connection reset by peer', login: 'me' }
+let related: 'base' | 'head' | 'unknown' | 'none' | undefined
 const stands = globalThis as { gh?: unknown }
 stands.gh = (args: string[], done: Done) => {
   let input = ''
@@ -22,6 +23,22 @@ stands.gh = (args: string[], done: Done) => {
     const merge = at.includes('/pulls/7/merge')
     if (!merge && !at.includes('graphql')) {
       if (!github.reads) return cut()
+      if (related) {
+        const repo = { full_name: 'example/app' }
+        const ok = (data: unknown) => done(null, JSON.stringify(data), '')
+        if (at.endsWith('repos/example/app')) return ok({ ...repo, default_branch: 'main', delete_branch_on_merge: false, permissions: { push: true } })
+        if (at.endsWith('/branches/fix')) return ok({ protected: false, commit: { sha: head } })
+        if (at.includes('/pulls?')) {
+          if (at.includes('state=open&base=fix&per_page=1')) return ok(related === 'base' ? [{ number: 8 }] : [])
+          if (at.includes('state=open&head=example%3Afix&per_page=2')) {
+            if (related === 'unknown') return cut()
+            return ok(related === 'head' ? [{ number: 7 }, { number: 9 }] : [{ number: 7 }])
+          }
+          return cut()
+        }
+        return ok({ number: 7, state: github.merged ? 'closed' : 'open', merged: github.merged, title: 'Fix', mergeable_state: 'clean',
+          head: { ref: 'fix', sha: head, repo }, base: { ref: 'main', repo } })
+      }
       return done(null, JSON.stringify({ number: 7, state: github.merged || github.closed ? 'closed' : 'open', merged: github.merged, draft: github.draft, title: 'Fix', mergeable_state: 'blocked',
         node_id: 'PR_7', head: { sha: head }, auto_merge: github.auto ? { merge_method: github.auto } : null }), '')
     }
@@ -52,7 +69,7 @@ loadAsBuilt({
   './worktrees': 'export const git = 0, skippedChanges = 0, repositoryRoot = 0, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
 })
 const { found, pullRequestsOf } = await import('./main/pullRequests.ts')
-const { autoMergePullRequest, mergePullRequest, readyPullRequest } = await import('./main/pullRequestMerge.ts')
+const { autoMergePullRequest, mergePullRequest, pullRequestMergeView, readyPullRequest } = await import('./main/pullRequestMerge.ts')
 
 const root = process.cwd()
 /** The pull request as first listed (open), with GitHub answering as given. */
@@ -94,6 +111,39 @@ test('a merge whose answer was lost is merged, and asked for once', async () => 
   await anew({ cut: 'after' })
   const reply = await merge()
   assert.ok(reply.ok && reply.pullRequest.state === 'merged', JSON.stringify(reply))
+  assert.equal(github.writes, 1)
+})
+
+for (const use of ['base', 'head', 'unknown'] as const) {
+  test('check for another open pull request before offering deletion and again after merging: ' + use, async () => {
+    try {
+      related = use
+      await anew()
+      const blocked = await pullRequestMergeView(root, 'fix', url)
+      assert.ok(blocked.ok && !blocked.canDeleteBranch && blocked.branchNotice)
+      const reason = use === 'unknown' ? /could not check/ : /another open pull request/
+      assert.match(blocked.branchNotice.before, reason)
+      // Only this pull request is open when the person checks the box.
+      related = 'none'
+      const offered = await pullRequestMergeView(root, 'fix', url)
+      assert.ok(offered.ok && offered.canDeleteBranch && !offered.branchNotice)
+      related = use
+      const reply = await mergePullRequest(root, 'fix', url, 'merge', head, 'me', true)
+      assert.ok(reply.ok && reply.pullRequest.state === 'merged')
+      assert.equal(reply.branchIssue, blocked.branchNotice.after)
+      assert.match(reply.branchIssue ?? '', reason)
+      assert.equal(github.writes, 1)
+    } finally {
+      related = undefined
+    }
+  })
+}
+
+test('a missing permission after the merge is reported separately and leaves the branch alone', async () => {
+  await anew()
+  const reply = await mergePullRequest(root, 'fix', url, 'merge', head, 'me', true)
+  assert.ok(reply.ok && reply.pullRequest.state === 'merged', JSON.stringify(reply))
+  assert.match(reply.branchIssue ?? '', /branch was kept/)
   assert.equal(github.writes, 1)
 })
 

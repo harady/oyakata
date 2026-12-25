@@ -1477,6 +1477,8 @@ export function App() {
       statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
       autoFixOn: (id: string) => autoFixIds.has(id),
       onFix: (s: Session, url: string) => fixChecks(s, pullRequestsOf(s).find((o) => o.pr?.url === url)),
+      deleteMergedIn: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.deleteMergedIn,
+      onDeleteMergedIn: (root: string, deleteMergedIn?: string) => update((s) => setRepositoryPreference(s, root, { deleteMergedIn }, window.oyakata.platform)),
       mergeMethodOf: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.mergeMethod,
       onMergeMethod: (root: string, mergeMethod: MergeMethod) => update((s) => setRepositoryPreference(s, root, { mergeMethod }, window.oyakata.platform)),
       onChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => changePullRequest(root, branch, was, now),
