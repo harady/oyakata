@@ -2,7 +2,7 @@
 // A push that names a commit of it that is only here says so first.
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -103,6 +103,15 @@ try {
   // The library's own commit is made, and the shop is moved to it. Only the shop is pushed.
   git(join(shop, 'libs', 'ui'), 'add', '.')
   git(join(shop, 'libs', 'ui'), 'commit', '-qm', 'A wide button')
+  writeFileSync(join(shop, 'libs', 'ui', 'draft.txt'), 'not committed yet\n')
+  await row('ui').locator('.changes-file-row').first().click()
+  await file('draft.txt').waitFor()
+  await file('button.txt').waitFor()
+  check('moved to another commit with more not committed in it, its row opens to both', await inside.locator('.changes-file').count() === 3, await inside.innerText())
+  await page.screenshot({ path: join(shots, 'changes-submodules-both.png') })
+  await row('ui').locator('.changes-file-row').first().click()
+  await inside.waitFor({ state: 'detached' })
+  rmSync(join(shop, 'libs', 'ui', 'draft.txt'))
   git(shop, 'commit', '-qam', 'Use the newer library')
   const committed = side.getByRole('region', { name: 'Committed' }).locator('.changes-file', { hasText: 'ui' }).first()
   await committed.locator('.changes-file-row').first().click()

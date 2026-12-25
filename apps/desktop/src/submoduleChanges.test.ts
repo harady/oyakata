@@ -58,6 +58,26 @@ test('moved to another commit: the files between the two, uncommitted, staged an
   assert.deepEqual(committed && [committed.files.map((f) => f.path), committed.before, committed.after], [['moved.txt'], before, after])
 })
 
+test('moved to another commit with more not committed in it: both are in the one list, and in the lines of a file with both', async () => {
+  const w = opened()
+  const before = git(w.lib, 'rev-parse', 'HEAD')
+  writeFileSync(join(w.lib, 'file.txt'), 'one\ncommitted\n')
+  writeFileSync(join(w.lib, 'done.txt'), 'done\n')
+  git(w.lib, 'add', '.')
+  git(w.lib, 'commit', '-qm', 'Part of it')
+  const after = git(w.lib, 'rev-parse', 'HEAD')
+  writeFileSync(join(w.lib, 'file.txt'), 'one\ncommitted\nstill open\n')
+  writeFileSync(join(w.lib, '.gitignore'), '*.local\n*.tmp\n')
+  writeFileSync(join(w.lib, 'fresh.txt'), 'fresh\n')
+  for (const scope of [undefined, 'unstaged']) {
+    const found = await submoduleChanges(w.path, 'uncommitted', NAME, scope)
+    assert.deepEqual(found?.files.map((f) => [f.path, f.added, f.removed]).sort(), [['.gitignore', 1, 0], ['done.txt', 1, 0], ['file.txt', 2, 0], ['fresh.txt', 1, 0]])
+    assert.deepEqual([found?.before, found?.after], [before, after])
+    assert.deepEqual(lines(await submoduleDiff(w.path, 'uncommitted', NAME, 'file.txt', undefined, scope)), ['add committed', 'add still open'])
+    assert.deepEqual(lines(await submoduleDiff(w.path, 'uncommitted', NAME, 'fresh.txt', undefined, scope)), ['add fresh'])
+  }
+})
+
 test('one it does not have checked out, a link in its place or a path that is no submodule has nothing to list', async () => {
   const w = opened()
   assert.equal(await submoduleChanges(w.path, 'uncommitted', 'file.txt'), null)
