@@ -29,6 +29,7 @@ test('the changes from another machine keep only paths inside the folder, and co
   const file = (path: unknown, more = {}) => ({ path, added: 1, removed: 0, ...more })
   assert.deepEqual(changesFromElsewhere({ uncommitted: [file('a.txt', { note: 'x', binary: 1 }), file('/etc/passwd'), file('../x'), file('C:\\x'), file(3), file('b.txt', { oldPath: '/x' }), file('c.txt', { added: -4, removed: '9' })], committed: [], base: 'origin/main', unread: 1, message: '/home/me' }),
     { uncommitted: [{ path: 'a.txt', added: 1, removed: 0 }, { path: 'c.txt', added: 0, removed: 0 }], committed: [], base: 'origin/main' })
+  assert.deepEqual(changesFromElsewhere({ uncommitted: [], committed: [], base: null, outside: true }), { uncommitted: [], committed: [], base: null, outside: true })
   assert.equal(changesFromElsewhere({ uncommitted: [] }), null)
   assert.equal(changesFromElsewhere(null), null)
 })
