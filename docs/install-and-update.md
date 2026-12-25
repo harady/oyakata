@@ -42,6 +42,7 @@ On Windows, Oyakata puts its files in these places, all of them your user's own:
 | `%APPDATA%\Oyakata` | Your sessions, settings and logs | Stays |
 | `Oyakata\scratch` in your home folder | Folders of sessions with **No project** | Stays: your work is in it |
 | The worktrees you had made | Your work | Stay |
+| `~/.oyakata` inside WSL, and on each machine you reach over SSH, if you ran sessions there | The program that runs those sessions, about 130 MB | Stays: see [What Oyakata puts there](another-machine.md#what-oyakata-puts-there) for how to remove it |
 
 - In the registry it adds its entry in the list of installed apps and the `oyakata:` links, removed when you uninstall it, and an entry for its notifications, which stays and does nothing then. Windows also keeps a few records of its own about any app that was there.
 - It adds no service or scheduled task to Windows and does not change `PATH`. It starts with Windows only if you turn on **Open at login**.
