@@ -212,7 +212,12 @@ try {
   const moved = await cursorIn()
   check('with lines added and not saved, F12 goes to the definition where it is now', moved.includes('export function ¦handler0('), moved)
   // The two lines taken back, one undo at a time until the file is as it was (the editor may join them).
-  const asItWas = async () => (await lines.innerText()).replace(/\u00a0/g, ' ').startsWith('import { openFile }')
+  // The top of the file in view (an undo may scroll), its first line as it was.
+  const asItWas = async () => {
+    await page.keyboard.press('Control+Home')
+    await page.waitForTimeout(150)
+    return (await lines.innerText()).replace(/\u00a0/g, ' ').startsWith('import { openFile }')
+  }
   for (let i = 0; i < 4 && !(await asItWas()); i++) {
     await page.keyboard.press('Control+Z')
     await until(asItWas, 1500)
