@@ -54,6 +54,7 @@ writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const movedPrompt = join(userData, 'moved-prompt.txt')
+const resumedInputs = join(userData, 'resumed-inputs.txt')
 const midTurnPrompt = join(userData, 'mid-turn-prompt.txt')
 const imagesLog = join(userData, 'images.log')
 const finishHello = join(userData, 'finish-hello')
@@ -169,7 +170,9 @@ if (args.includes('--no-session-persistence')) {
     while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
   }
   const reply = async (text, waitAfterOpening) => {
-    const mid = 'msg_' + ++n
+    // Two messages can arrive together. Keep each reply's identity across awaits.
+    const serial = ++n
+    const mid = 'msg_' + serial
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     const words = text.split(/(?<= )/)
     for (const [index, w] of words.entries()) {
@@ -180,7 +183,7 @@ if (args.includes('--no-session-persistence')) {
     }
     // What it thought, written out only when it was asked to (with no text otherwise, as Claude Code keeps it).
     const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
-    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
+    record({ type: 'assistant', uuid: 'a' + serial, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: text.includes('switch model please') ? 'claude-fallback-model' : 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     const now = Math.floor(Date.now() / 1000)
@@ -324,6 +327,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       const images = m.message.content.filter((c) => c.type === 'image').length
+      if (images || text === 'Describe the picture') appendFileSync(${JSON.stringify(resumedInputs)}, images + ':' + text + '\\n')
       for (const c of m.message.content.filter((c) => c.type === 'image'))
         appendFileSync(${JSON.stringify(imagesLog)}, c.source.media_type + ' ' + createHash('sha256').update(Buffer.from(c.source.data, 'base64')).digest('hex') + '\\n')
       if (text.endsWith('Read the moved file')) appendFileSync(${JSON.stringify(movedPrompt)}, text)
@@ -1990,6 +1994,7 @@ await page.evaluate(() => {
   })
 
   // Refuse the first queued picture once, before the agent receives it.
+  writeFileSync(resumedInputs, '')
   await box.fill('slow')
   await box.press('Enter')
   await page.locator('.chat-streaming').filter({ hasText: 'Thinking for a long while' }).waitFor()
@@ -2033,14 +2038,17 @@ await page.evaluate(() => {
     (await queuedTexts.allTextContents()).join('|') === 'Attachments (1)|Describe the picture')
   await queuePictures('refused')
   await resumeQueue.click()
-  check('resuming delivers the picture and the next message once each, in order', await until(async () => {
+  const bothReplies = await until(async () => {
     const log = await page.locator('.chat-list').innerText()
     const picture = '(with 1 image). This reply came in pieces.'
     const answer = 'Got it: Describe the picture. This reply came in pieces.'
     return log.split(picture).length === 2 && log.split(answer).length === 2 &&
-      log.indexOf(picture) < log.indexOf(answer) && !await resumeQueue.isVisible() && !await queuedTexts.count()
-  }))
+      !await resumeQueue.isVisible() && !await queuedTexts.count()
+  })
   await turnEnded()
+  const delivered = readFileSync(resumedInputs, 'utf8')
+  check('resuming delivers the picture and the next message once each, in order', delivered === '1:\n0:Describe the picture\n', delivered)
+  check('both replies appear and the queue clears', bothReplies, (await page.locator('.chat-list').innerText()).slice(-260))
   await queuePictures('resumed')
 
   // Unsent files and pasted images are restored from snapshots, even if the original is gone.
