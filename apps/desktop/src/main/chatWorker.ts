@@ -7,8 +7,9 @@ import { readFile } from 'node:fs/promises'
 import { parentPort } from 'node:worker_threads'
 import type { ChatEntry } from '@oyakata/core'
 import { chatImageFile, imagesWritten, pruneChatImages, setChatImageFolder, setChatImageMachine } from './chatImages'
-import { newReading, readConversation, readingAt, readNew, readCodexInfo, readNewer, readOlder, readPart, readToolDetail, claudeWrote, setCarriedRecords, type ChatVendor, type FromEnd, type Reading } from './chatRead'
+import { newReading, readConversation, readingAt, readNew, readCodexInfo, readExportPart, readNewer, readOlder, readPart, readToolDetail, claudeWrote, setCarriedRecords, type ChatVendor, type FromEnd, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
+import type { ExportPart } from './chatExport'
 import { outlineConversation } from './chatOutline'
 import { codexOver } from './codexHandOver'
 import { readGlimpses, type TurnLines } from './chatGlimpse'
@@ -35,6 +36,7 @@ export type ChatWorkerRequest =
   | { kind: 'older'; id: number; vendor: ChatVendor; vendorSessionId: string; before: number; light?: boolean }
   | { kind: 'part'; id: number; vendor: ChatVendor; vendorSessionId: string; at: number }
   | { kind: 'newer'; id: number; vendor: ChatVendor; vendorSessionId: string; after: number }
+  | { kind: 'export'; id: number; vendor: ChatVendor; vendorSessionId: string; from: number; pending: ExportPart['pending'] }
   /** `key`: whose search it is; a newer one with the same key replaces it. */
   | { kind: 'find'; id: number; key: string; vendor: ChatVendor; vendorSessionId: string; query: string; ranges: ChatRange[] }
   | { kind: 'outline'; id: number; vendor: ChatVendor; vendorSessionId: string }
@@ -219,6 +221,9 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
       return
     case 'part':
       void answer(m.id, () => readPart(m.vendor, m.vendorSessionId, m.at))
+      return
+    case 'export':
+      void answer(m.id, () => readExportPart(m.vendor, m.vendorSessionId, m.from, m.pending))
       return
     case 'newer':
       void answer(m.id, () => readNewer(m.vendor, m.vendorSessionId, m.after))
