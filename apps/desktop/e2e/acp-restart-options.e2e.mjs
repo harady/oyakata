@@ -45,7 +45,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
         out({ id: m.id, result: {} })
       }, 100)
     } else if (m.method === 'session/prompt') {
-      const text = m.params.prompt.map((p) => p.text ?? '').join('').split('\\n').pop()
+      // The first message carries the app's own note beside what was typed.
+      const text = m.params.prompt.map((p) => p.text ?? '').join('').replace(/<oyakata-note>[^]*<\\/oyakata-note>/, '').trim()
       keep('user', text)
       const said = 'Ran ' + text + ' with ' + options.model + ' at ' + options.thought_level + '.'
       keep('agent', said)
