@@ -118,9 +118,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; background: var(--bg); }
-button, input, select, textarea { font: inherit; color: inherit; }
-/* The browser's own choice for these is a bitmap font on a Japanese Windows. */
-code, pre, kbd, samp { font-family: 'Cascadia Mono', Consolas, monospace; }
+button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 
 .loading { padding: 24px; color: var(--muted); }

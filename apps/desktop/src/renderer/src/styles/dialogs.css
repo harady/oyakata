@@ -166,7 +166,7 @@ textarea.pr-text-field { resize: vertical; }
 .review-comment-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .review-comment-path { overflow-wrap: anywhere; min-width: 0; color: var(--muted); }
 .review-comment-form { margin-top: 8px; }
-.review-comment-form textarea { width: 100%; box-sizing: border-box; }
+.review-comment-form textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .pr-activity-section time, .github-budget-rows small { color: var(--muted); }
 .github-issue-filters { display: flex; gap: 8px; margin: 10px 0; }
 .github-issue-filters :is(input, select) { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); }
