@@ -169,8 +169,10 @@ export function parseClaudeResetTime(text: string, now: number): number | null {
     return at === null || at > now ? at : zoneTime(zone, now, today.getUTCFullYear() + 1, month, day, hour, minute)
   }
   const at = zoneTime(zone, now, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), hour, minute)
+  // If the clock skipped this time today, only look at tomorrow once the jump has happened.
+  if (at === null && today.getUTCHours() * 60 + today.getUTCMinutes() < hour * 60 + minute) return null
   // Tomorrow at the same time of day, which is not 24 hours later when the clocks change between.
-  return at === null || at > now ? at : zoneTime(zone, now, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1, hour, minute)
+  return at !== null && at > now ? at : zoneTime(zone, now, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1, hour, minute)
 }
 
 /**

@@ -413,6 +413,14 @@ test('a reset in the repeated hour uses the next occurrence before moving to ano
   assert.equal(parseClaudeResetTime('Mar 8, 2:30am (America/Los_Angeles)', Date.parse('2026-03-08T09:10Z')), null)
 })
 
+test('after a skipped hour a reset without a date can still mean tomorrow morning', () => {
+  const time = '2:30am (America/Los_Angeles)'
+  const tomorrow = Date.parse('2026-03-09T09:30Z')
+  assert.equal(parseClaudeResetTime(time, Date.parse('2026-03-08T09:10Z')), null)
+  assert.equal(parseClaudeResetTime(time, Date.parse('2026-03-08T19:00Z')), tomorrow)
+  assert.equal(parseClaudeResetTime(time, Date.parse('2026-03-09T04:00Z')), tomorrow)
+})
+
 test('a claude window with no reset time is carried only so long', () => {
   const old = { vendor: 'claude' as const, state: 'ok' as const, readAt: NOW, windows: [
     { label: '5h', usedPercent: 100, resetsAt: null }, { label: 'Week', usedPercent: 40, resetsAt: null }] }
