@@ -70,7 +70,7 @@ export interface CommitEverything {
   revision: string
   /** `isNew`: git does not have it yet. */
   files: { path: string; oldPath?: string; isNew?: true }[]
-  /** Submodules with changes inside them, which no commit here takes in. */
+  /** Submodules with changes not committed in them, which no commit here takes in: also of one listed for its newer commit. */
   submodules?: string[]
 }
 

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { lstat } from 'node:fs/promises'
+import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { gitFailureLines } from '@oyakata/core'
-import { branchChanges, folderOk, gitIn, NO_INDEX_HOOKS, repoOf, type Repo } from './changes'
+import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
 import { heldWhile } from './folderHold'
@@ -265,11 +265,21 @@ export function undoLastCommit(folder: unknown, revision: unknown): Promise<Publ
 /** Every path of the files, a moved one's old one too. */
 const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
 
+/** The submodules with changes to files of theirs that are not committed in them, whichever commit they are at; null when Git cannot tell. */
+async function changedInside(repo: Repo): Promise<string[] | null> {
+  if (!await lstat(join(repo.top, '.gitmodules')).catch(() => null)) return []
+  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=no', '--ignore-submodules=untracked'])
+  if (!out.ok || out.partial) return null
+  // "1 .M SCM. <three modes> <two ids> <path>": M in the third place of the submodule's field is a file changed in it.
+  return out.out.split('\0').flatMap((entry) => /^1 \S\S S.M. (?:\S+ ){5}([^]+)$/.exec(entry)?.[1] ?? [])
+}
+
 /** All the changes of a checkout, or why they are not offered as one commit: only what the person can look through is. */
 async function everythingIn(repo: Repo, folder: unknown, revision: string): Promise<CommitEverything | 'conflict' | 'unlisted' | 'submodules'> {
   const { uncommitted, more, unread, untrusted } = await branchChanges(folder)
   if (unread || untrusted || more || !uncommitted.length) return 'unlisted'
-  const submodules = uncommitted.filter((f) => f.insideOnly).map((f) => f.path)
+  const submodules = await changedInside(repo)
+  if (!submodules) return 'unlisted'
   const taken = uncommitted.filter((f) => !f.insideOnly)
   if (!taken.length) return 'submodules'
   const files = taken.map((f) => ({ path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}), ...(f.untracked || f.created ? { isNew: true as const } : {}) }))
@@ -401,18 +411,29 @@ async function stageAndCommit(repo: Repo, message: unknown, paths: readonly stri
   }
   // A stash put back can clash with no merge going on: its conflict markers are not committed from here.
   if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
-  const before = await readStaged(repo)
-  if ('failure' in before) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(before.failure) }
-  const named = paths.map((p) => `:(top,literal)${p}`)
-  const done = await stageShownAndCommit(repo, message, paths, named, timeout)
-  // Nothing was staged before, so nothing is after a commit that was not made. What was staged in part cannot be told apart again.
-  if (!done.ok && !before.files.length) await gitIn(repo, [...NO_INDEX_HOOKS, 'reset', '--quiet', '--no-refresh', '--', ...named])
+  const index = join(repo.gitDir, 'index')
+  const [head, before] = await Promise.all([headOf(repo), readFile(index).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : undefined))])
+  const done = await stageShownAndCommit(repo, message, paths, timeout)
+  // What was staged is as it was again after a commit that was not made: a stopped one may have been.
+  if (!done.ok && before !== undefined && head && (await headOf(repo))?.oid === head.oid) await putIndexBack(index, before)
   return done
 }
 
-async function stageShownAndCommit(repo: Repo, message: string, paths: readonly string[], named: readonly string[], timeout: number): Promise<PublishResult> {
+/** Under Git's own lock, so never in the middle of another write; left as it is when one goes on. Null: there was none yet. */
+async function putIndexBack(index: string, before: Buffer | null): Promise<void> {
+  const lock = index + '.lock'
+  try {
+    await writeFile(lock, before ?? '', { flag: 'wx' })
+  } catch {
+    return
+  }
+  if (before) return rename(lock, index).catch(() => rm(lock, { force: true }))
+  await rm(index, { force: true }).finally(() => rm(lock, { force: true }))
+}
+
+async function stageShownAndCommit(repo: Repo, message: string, paths: readonly string[], timeout: number): Promise<PublishResult> {
   // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
-  const staged = await writeGit(repo, ['add', '-A', '--', ...named])
+  const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
   if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
   const index = await readStaged(repo)
   if ('failure' in index) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(index.failure) }

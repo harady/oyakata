@@ -16,7 +16,7 @@ loadAsBuilt({
   './draftAgent': 'export const askAgentOnce = 0, DRAFT_AGENTS = [], isDraftAgent = () => false',
 })
 const { setSessionFolders } = await import('./main/changes.ts')
-const { changesPublishState, commitAllChanges } = await import('./main/changePublish.ts')
+const { changesPublishState, commitAllChanges, commitEverything } = await import('./main/changePublish.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-commit-all-'))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }))
@@ -137,11 +137,11 @@ test('what changed inside a submodule stays out of the commit, and the rest goes
   git('-C', 'libs/ui', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-a', '-m', 'Inside')
   write('libs/ui/a.txt', 'and again\n')
   const moved = (await state())?.everything
-  assert.deepEqual([moved?.files, moved?.submodules], [[{ path: 'libs/ui' }], undefined])
+  assert.deepEqual([moved?.files, moved?.submodules], [[{ path: 'libs/ui' }], ['libs/ui']], 'both are told')
   assert.ok((await commitAllChanges(root, moved?.revision, 'Newer library')).ok)
 })
 
-test('a commit that a hook refuses leaves nothing staged', async () => {
+test('a commit that a hook refuses leaves what was staged as it was', async () => {
   const { root, git, write, state } = repository('refused')
   mkdirSync(join(root, 'hooks'))
   writeFileSync(join(root, 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
@@ -151,4 +151,10 @@ test('a commit that a hook refuses leaves nothing staged', async () => {
   const before = git('status', '--porcelain')
   assert.ok(!(await commitAllChanges(root, (await state())?.everything?.revision, 'All of it')).ok)
   assert.equal(git('status', '--porcelain'), before)
+  // Staged in part: that part is told from the rest again.
+  git('add', 'a.txt')
+  write('a.txt', 'edited since\n')
+  const part = git('status', '--porcelain')
+  assert.ok(!(await commitEverything(root, 'All of it', ['a.txt', 'gone.txt'])).ok)
+  assert.deepEqual([git('status', '--porcelain'), git('show', ':a.txt')], [part, 'edited\n'])
 })

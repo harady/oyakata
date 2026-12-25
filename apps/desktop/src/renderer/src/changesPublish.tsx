@@ -445,7 +445,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
             <ul className="changes-publish-files">{everything.files.map(({ path, oldPath, isNew }) => (
               <li key={path}>{oldPath ? `${oldPath} → ${path}` : path}{isNew && <> <span className="changes-tag">{t('New')}</span></>}</li>
             ))}</ul>
-            {everything.submodules && <p>{t('Not in this commit: {names}. Changes inside a submodule are committed in its own folder.', { names: inOneLine(everything.submodules) })}</p>}
+            {everything.submodules && <p>{t('Changes not committed inside {names} stay out of this commit. Commit them in the submodule\'s own folder.', { names: inOneLine(everything.submodules) })}</p>}
           </> : <>
             {state.notEverything && <p>{t(whyNotCommit(state, inOperation))}</p>}
             {history && <p>{t('Enter a new message to amend the last commit.')}</p>}

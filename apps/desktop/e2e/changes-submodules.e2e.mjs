@@ -64,7 +64,7 @@ try {
   await next.getByText('Commit', { exact: true }).waitFor()
   await side.getByRole('button', { name: 'Commit…', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Stage all and commit' })
-  await dialog.getByText('Not in this commit: libs/ui.').waitFor()
+  await dialog.getByText('Changes not committed inside libs/ui stay out of this commit.').waitFor()
   check('and the commit lists only the rest', (await dialog.locator('.changes-publish-files').innerText()).trim().startsWith('page.txt') &&
     await dialog.locator('.changes-publish-files li').count() === 1)
   await dialog.getByRole('textbox', { name: 'Commit message' }).fill('Use the wide button')
