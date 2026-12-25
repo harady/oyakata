@@ -79,10 +79,15 @@ export interface RepositoryToAgree { repository: string; machine: string; path: 
 /** The message asking an agent to fix failing checks; or why there is none, or what to agree to first. */
 export type FixChecksReply = { ok: true; text: string } | { ok: false; error: string; agree?: RepositoryToAgree }
 
+/** The repository a folder is in (its main folder) and the branch checked out there. */
+export interface FolderBranch { root: string; branch: string }
+
 /** What the window can ask for and is told of pull requests and issues on GitHub. */
 export interface PullRequestsApi {
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
+  /** For each of these folders on this computer, its repository and the branch checked out now; none for one outside git, with no branch checked out, or on the default branch. */
+  folderBranches(folders: string[]): Promise<Record<string, FolderBranch>>
   /** What a person typed to link to a session (a number or a page's address): a pull request as found in that repository, or an issue's address. */
   checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: true; issue: string } | { ok: false; error: string; number?: number }>
   /** Every repository's together: as read a moment ago, or read now when `again`. */
