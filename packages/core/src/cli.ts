@@ -17,6 +17,7 @@ import { cleanStartingPoint, worktreeNameFrom, type SessionWorktree } from './wo
 import type { BranchFile } from './branchChanges.ts'
 import { canStartAsChat, newSessionViewFields, permissionFolderKey, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
+import { minuteRefusal } from './minuteLimit.ts'
 import { parseSecretCommand, type SecretCommand } from './secretRequest.ts'
 import { parseBrowserCommand, type BrowserCommand } from './browserCommand.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
@@ -863,12 +864,7 @@ export const SESSION_NEW_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 
 
 /** Why another session may not be started now (too many just now), or null when it may. */
 export function sessionNewRefusal(recent: readonly { at: number; by: string }[], by: string, now: number): string | null {
-  const lately = recent.filter((r) => now - r.at < SESSION_NEW_LIMITS.withinMs)
-  if (lately.filter((r) => r.by === by).length >= SESSION_NEW_LIMITS.perSession) {
-    return `oyakata: this session has started ${SESSION_NEW_LIMITS.perSession} sessions in the last minute; try again shortly`
-  }
-  if (lately.length >= SESSION_NEW_LIMITS.overall) return `oyakata: ${SESSION_NEW_LIMITS.overall} sessions were started in the last minute; try again shortly`
-  return null
+  return minuteRefusal(recent, by, now, SESSION_NEW_LIMITS, { own: `this session has started ${SESSION_NEW_LIMITS.perSession} sessions`, all: `${SESSION_NEW_LIMITS.overall} sessions were started` })
 }
 
 /** The panes a workbench may have for `--split` to add one: with more, each is too small to read, and agents could go on splitting. */

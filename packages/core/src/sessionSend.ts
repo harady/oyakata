@@ -7,6 +7,7 @@
 import { allVendors, vendorById, type AppState, type Session, type VendorId } from './index.ts'
 import { firstValues, readFlags } from './flags.ts'
 import { vendorsWith } from './vendorAbilities.ts'
+import { aboutSeconds, minuteRefusal, type Counted } from './minuteLimit.ts'
 import { isBotId } from './bots.ts'
 import { STATUS_LABEL, type SessionStatus, type TurnEnd } from './status.ts'
 import type { PastTurn } from './history.ts'
@@ -66,8 +67,10 @@ export interface SessionMailAct {
 export const SESSION_SEND_MESSAGE_MAX = 20000
 /** The biggest file `--file` reads (a message is at most SESSION_SEND_MESSAGE_MAX characters). */
 export const SESSION_SEND_FILE_MAX_BYTES = 128 * 1024
-/** How many messages may be sent in a minute: from one session, and from all. */
-export const SESSION_SEND_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 } as const
+/** How many messages go out in a minute: from one session, and from all. More wait for their turn. */
+export const SESSION_SEND_LIMITS = { perSession: 3, overall: 20, withinMs: 60_000 } as const
+/** How many messages of one session may wait for their turn: more are refused, so a loop ends. */
+export const SESSION_SEND_WAITING_MAX = 5
 
 /** `oyakata terminal read`: the latest lines of a session's terminal, as it shows them. */
 export interface TerminalReadRequest {
@@ -326,14 +329,23 @@ export function sessionSendRefusal(caller: Session, target: Session, status: Ses
   return null
 }
 
-/** Why another message may not be sent now (too many just now), or null when it may. */
-export function sessionSendRateRefusal(recent: readonly { at: number; by: string }[], by: string, now: number): string | null {
-  const lately = recent.filter((r) => now - r.at < SESSION_SEND_LIMITS.withinMs)
-  if (lately.filter((r) => r.by === by).length >= SESSION_SEND_LIMITS.perSession) {
-    return `oyakata: this session has sent ${SESSION_SEND_LIMITS.perSession} messages in the last minute; try again shortly`
-  }
-  if (lately.length >= SESSION_SEND_LIMITS.overall) return `oyakata: ${SESSION_SEND_LIMITS.overall} messages were sent in the last minute; try again shortly`
-  return null
+/**
+ * Why a compaction, or a message to a bot, may not go now (too many just now), or null when it may.
+ * A message to a session is not refused: it waits for its turn (see sessionSendQueueRefusal).
+ */
+export function sessionSendRateRefusal(recent: readonly Counted[], by: string, now: number): string | null {
+  return minuteRefusal(recent, by, now, SESSION_SEND_LIMITS, { own: `this session has sent ${SESSION_SEND_LIMITS.perSession} messages`, all: `${SESSION_SEND_LIMITS.overall} messages were sent` })
+}
+
+/** Why a session's message may not wait for its turn in the minute's number: it has as many waiting as it may. `waits`: how long till the first of them goes. */
+export function sessionSendQueueRefusal(waiting: number, waits: number): string | null {
+  if (waiting < SESSION_SEND_WAITING_MAX) return null
+  return `oyakata: ${waiting} messages of this session wait for their turn already (at most ${SESSION_SEND_LIMITS.perSession} a minute go out from one session and ${SESSION_SEND_LIMITS.overall} from all together); not sent; try again in ${aboutSeconds(waits)}`
+}
+
+/** What the sender of a message over the minute's number is told: held, when it goes, and that it is not to be sent again. */
+export function sessionSendWaitsText(to: Pick<Session, 'title'>, waits: number, told: boolean): string {
+  return `Held for "${to.title}": goes in ${aboutSeconds(waits)}, or once it can take it after that (at most ${SESSION_SEND_LIMITS.perSession} messages a minute go out from one session and ${SESSION_SEND_LIMITS.overall} from all together); no need to send it again${told ? '; this session is told when it is typed in' : ''}`
 }
 
 /**
