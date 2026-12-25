@@ -120,6 +120,8 @@ export type SwitchBranchResult = { ok: true } | { ok: false; error: string; deta
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 /** `pullRequest`: the one made, to show in the app. */
 export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
+/** Of a push or a pull. `why`: what stopped it, where it is known: origin has commits that are not here, or it was cut off part way. */
+export type PushResult = PublishResult & { why?: 'diverged' | 'stopped' }
 
 /** Why a pull request was not made, where more is known than the sentence says. `open`: the branch has this one already, as GitHub gave it. `unknown`: it may have been made. */
 export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }
@@ -180,13 +182,13 @@ export interface GitApi {
   /** Stages every change and commits it, only while they are the ones `revision` was given for (see CommitEverything). */
   commitAllChanges(folder: string, revision: string, message: string): Promise<PublishResult>
   /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
-  pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  pushChangesBranch(folder: string, revision: string): Promise<PushResult>
   /** Stops the push under way in a folder, with the hooks it runs. False when none runs there. */
   stopChangesPush(folder: string): Promise<boolean>
   /** How long the push under way in a folder has run, and the last line it or its hooks wrote; null when none runs. */
   changesPushProgress(folder: string): Promise<{ seconds: number; last: string } | null>
   /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
-  pullChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  pullChangesBranch(folder: string, revision: string): Promise<PushResult>
   /** The account, base and default title a new pull request would use. */
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */

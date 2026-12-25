@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestCheck } from '@oyakata/core'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
+import { canLeaveEdit, type EditState } from './pullRequestDescription'
 import { PullRequestConversation } from './pullRequestConversation'
 import { PullRequestCommits, PullRequestFiles, useParts } from './pullRequestParts'
 import { ReviewForm, useReviewDraft } from './pullRequestReview'
@@ -49,6 +50,8 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   const title = useId()
   const closeButton = useRef<HTMLButtonElement>(null)
   const [tab, setTab] = useState<PullRequestTab>('conversation')
+  const [headline, setHeadline] = useState(pr.title)
+  const [edit, setEdit] = useState<EditState>('reading')
   const [shown, setShown] = useState<ReadonlySet<PullRequestTab>>(() => new Set(['conversation']))
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
   const canReview = pr.state === 'open' || pr.state === 'draft'
@@ -73,6 +76,7 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     setTab('conversation')
   }, [sentReviews])
   const close = () => {
+    if (!canLeaveEdit(edit)) return
     dialog.current?.close()
     onClose()
   }
@@ -89,15 +93,15 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   >
     <header className="modal-head">
       <h1 id={title}>{t('Pull request #{number}', { number: pr.number })}</h1>
-      {canReview && <button type="button" className="mini" aria-expanded={reviewing} onClick={() => setReviewing((on) => !on)}>
+      {canReview && <button type="button" className="mini" disabled={edit !== 'reading'} aria-expanded={reviewing} onClick={() => setReviewing((on) => !on)}>
         {comments ? t('Write a review ({n})', { n: comments }) : t('Write a review')}
       </button>}
       <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
       <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
-    {pr.title && <p className="pr-view-title">{pr.title}</p>}
+    {headline && <p className="pr-view-title">{headline}</p>}
     {sentReviews > 0 && !reviewing && <p className="pr-review-sent" role="status">{t('Review sent.')}</p>}
-    {canReview && reviewing && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
+    {canReview && reviewing && edit === 'reading' && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
       onReadAgain={() => { setFilesRound((n) => n + 1); choose('files') }} />}
     <div className="pr-view-tabs" role="tablist" aria-label={t('Pull request #{number}', { number: pr.number })}
       onKeyDown={(event) => {
@@ -114,7 +118,8 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     </div>
     {PULL_REQUEST_TABS.filter((x) => shown.has(x.id)).map((x) => <div key={x.id} role="tabpanel" id={`${title}-${x.id}-panel`}
       aria-labelledby={`${title}-${x.id}`} className="pr-view-panel" hidden={tab !== x.id}>
-      {x.id === 'conversation' ? <PullRequestConversation key={sentReviews} root={root} pr={pr} />
+      {x.id === 'conversation' ? <PullRequestConversation key={sentReviews} root={root} pr={pr}
+        onTitle={setHeadline} onState={setEdit} editing={edit !== 'reading'} />
         : x.id === 'checks' ? <PullRequestChecks root={root} pr={pr} />
         : x.id === 'commits' ? <PullRequestCommits root={root} pr={pr} />
         : <PullRequestFiles reply={files} pr={pr} notes={canReview ? draft.notesOn : undefined} />}
