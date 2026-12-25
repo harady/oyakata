@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { elapsedText } from './chatFormat'
 import { commandKey, isHere } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
+import { readingChanges } from './changesPace'
 import { t } from './i18n'
 import { nextStep, type NextStep } from './publishNext'
 
@@ -40,7 +41,7 @@ function usePublishState(folder: string, refresh: unknown, turn: unknown, again:
   const [pullRequest, setPullRequest] = useState<{ folder: string; branch: string; exists: boolean } | null>(null)
   useEffect(() => {
     let live = true
-    window.oyakata.changesPublishState(folder).then(
+    readingChanges(folder, window.oyakata.changesPublishState(folder)).then(
       (current) => { if (live) setState({ folder, state: current }) },
       () => { if (live) setState({ folder, state: null }) })
     return () => { live = false }

@@ -13,6 +13,7 @@ import { t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
+import { changesRestMs, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
 import { BranchSwitch } from './branchSwitch'
 import { HtmlComparison } from './htmlComparison'
@@ -56,13 +57,6 @@ const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
 const askedAgain = new Set<string>()
 const lookedAt = new Map<string, number>()
-/** When the last look ended, and how long it had taken. */
-const lastLook = new Map<string, { end: number; took: number }>()
-/**
- * As files change, a folder is looked at again only after this many times what a look takes, so that in
- * a large repository, or on a busy computer, Git is not kept at it while an agent or a build writes.
- */
-const REST = 4
 /** The window coming back looks again at most this often (it can come back many times a minute). */
 const BACK_GAP_MS = 5000
 const COMMIT_OPTION = 'commit:'
@@ -86,8 +80,6 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
   lookedAt.set(key, Date.now())
   const done = () => {
     looking.delete(key)
-    const start = lookedAt.get(key)
-    if (start !== undefined) lastLook.set(key, { end: Date.now(), took: Date.now() - start })
     if (askedAgain.delete(key)) refreshChanges(folder, 0, scope)
   }
   const keep = (changes: BranchChanges) => {
@@ -96,7 +88,7 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
     found.set(key, changes)
     for (const notify of listeners) notify()
   }
-  void window.oyakata.branchChanges(folder, scope).then((changes) => {
+  void readingChanges(folder, window.oyakata.branchChanges(folder, scope), scope === 'all').then((changes) => {
     keep(changes)
     done()
   }, () => {
@@ -104,14 +96,6 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
     if (!found.has(key)) keep({ ...NONE, unread: true })
     done()
   })
-}
-
-/** How long to leave a folder before looking at it again because its files changed. */
-function restMs(folder: string): number {
-  const key = `${folder}\0all`
-  if (looking.has(key)) return Math.max(250, REST * (Date.now() - (lookedAt.get(key) ?? 0)))
-  const last = lastLook.get(key)
-  return last ? Math.max(0, last.end + REST * last.took - Date.now()) : 0
 }
 
 function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChanges {
@@ -126,7 +110,6 @@ function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChan
       readers.delete(key)
       found.delete(key)
       lookedAt.delete(key)
-      lastLook.delete(key)
       askedAgain.delete(key)
     }
   }, [key])
@@ -160,7 +143,7 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
         missed = true
         return
       }
-      const rest = restMs(folder)
+      const rest = changesRestMs(folder)
       if (rest) timer = setTimeout(follow, rest)
       else refreshChanges(folder)
     }
@@ -892,7 +875,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   useEffect(() => {
     if (!shown || file.untracked || props.group !== 'uncommitted') return setConflict(undefined)
     let live = true
-    void window.oyakata.changeConflict(props.folder, file.path).then(
+    void readingChanges(props.folder, window.oyakata.changeConflict(props.folder, file.path)).then(
       (versions) => { if (live) setConflict(versions ?? undefined) },
       () => { if (live) setConflict(undefined) },
     )
@@ -923,7 +906,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       // Read the same again, it is the one there: nothing is drawn or searched anew.
       if (live) setDiff((was) => ({ requestKey, file, result: was?.requestKey === requestKey && JSON.stringify(was.result) === JSON.stringify(result) ? was.result : result }))
     }
-    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).then(settle, () => settle(null))
+    void readingChanges(props.folder, window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison)).then(settle, () => settle(null))
     return () => {
       live = false
     }
