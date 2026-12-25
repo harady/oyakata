@@ -87,8 +87,9 @@ try {
   const boldColor = () => page.evaluate(() => { const s = [...document.querySelectorAll('.pane .xterm-rows span')].find((s) => s.textContent.startsWith('BOLDPROBE')); return s ? getComputedStyle(s).color : '' })
   check('bold red text is drawn in bright red', await until(async () => /^rgb\(2\d\d, [2-6]\d, [2-6]\d\)$/.test(await boldColor())), await boldColor())
 
-  // PowerShell types a command in pale yellow and light gray, whatever is behind them.
-  writeFileSync(join(work, 'colors.txt'), '\x1b[93mPALE\x1b[0m \x1b[37mGRAY\x1b[0m \x1b[90mDARK\x1b[0m \x1b[7mREVERSED\x1b[0m\n\x1b[93m  \u2588\u2588\u2588 \u2502BOXED\x1b[0m\n')
+  // PowerShell types a command in pale yellow and light gray, whatever is behind them. The mark at the start
+  // has it read the file as UTF-8.
+  writeFileSync(join(work, 'colors.txt'), '\ufeff\x1b[93mPALE\x1b[0m \x1b[37mGRAY\x1b[0m \x1b[90mDARK\x1b[0m \x1b[7mREVERSED\x1b[0m\n\x1b[93m  \u2588\u2588\u2588 \u2502BOXED\x1b[0m\n')
   await page.keyboard.type('cat colors.txt')
   await page.keyboard.press('Enter')
   const contrasts = () => page.evaluate(() => {

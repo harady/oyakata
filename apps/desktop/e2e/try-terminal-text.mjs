@@ -23,7 +23,7 @@ writeFileSync(join(home, '.claude/settings.json'), JSON.stringify({ env: { ANTHR
 const work = join(home, 'my-app'); mkdirSync(work, { recursive: true })
 const app$ = async (theme, use) => {
   const userData = tempFolder()
-  writeFileSync(join(home, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, theme, projects: { [work]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } } }))
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, theme, projects: { [work.replaceAll('\\', '/')]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true }, [work]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } } }))
   writeFileSync(join(home, '.codex/config.toml'), `model_provider = "standin"\n[model_providers.standin]\nname = "Stand-in"\nbase_url = "${models.url}/v1"\nwire_api = "responses"\nexperimental_bearer_token = "stand-in"\n[projects.'${work}']\ntrust_level = "trusted"\n`)
   writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: [{ id: 's_1', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 1 }],
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_1' } }], activeWorkbenchId: 'wb', settings: { theme } }))
@@ -39,10 +39,10 @@ const show = async (page, app, line, name) => {
 }
 for (const on of [false, true]) {
   keep(on); const tag = on ? 'after' : 'before'
-  for (const theme of ['light', 'dark']) for (const agent of ['claude', 'codex']) await app$(theme, (page, app) => show(page, app, agent, `${agent}-${theme}-${tag}`)).catch((e) => console.log('STOP', agent, theme, tag, e.message.split('\n')[0]))
+  for (const theme of ['light', 'dark']) for (const agent of ['claude', 'login']) await app$(theme, async (page, app) => { if (agent === 'claude') return show(page, app, agent, `${agent}-${theme}-${tag}`); await page.keyboard.type(`$env:CLAUDE_CONFIG_DIR='${join(work, 'new-' + theme + tag)}'; claude`); await page.keyboard.press('Enter'); await sleep(12000); for (let i = 1; i < 3; i++) { await captureWindow(app, join(out, `login-${theme}-${tag}-${i}.png`)); await page.keyboard.press('Enter'); await sleep(4000) } }).catch((e) => console.log('STOP', agent, theme, tag, e.message.split('\n')[0]))
 }
 const times = { before: [], after: [] }
-for (let round = 0; round < 5; round++) for (const on of round % 2 ? [true, false] : [false, true]) {
+for (let round = 0; round < 0; round++) for (const on of round % 2 ? [true, false] : [false, true]) {
   keep(on)
   await app$('light', async (page) => {
     const cdp = await page.context().newCDPSession(page); await cdp.send('Performance.enable')
@@ -55,5 +55,5 @@ for (let round = 0; round < 5; round++) for (const on of round % 2 ? [true, fals
   })
 }
 const mid = (a) => [...a].sort((x, y) => x - y)[a.length >> 1].toFixed(2)
-for (const [k, v] of Object.entries(times)) console.log(`RESULT ${k}: to the end ${mid(v.map((t) => t.s))} s, script ${mid(v.map((t) => t.script))} s, busy ${mid(v.map((t) => t.busy))} s | ${JSON.stringify(v.map((t) => [t.s.toFixed(1), t.busy.toFixed(2)]))}`)
+if (times.before.length) for (const [k, v] of Object.entries(times)) console.log(`RESULT ${k}: to the end ${mid(v.map((t) => t.s))} s, script ${mid(v.map((t) => t.script))} s, busy ${mid(v.map((t) => t.busy))} s | ${JSON.stringify(v.map((t) => [t.s.toFixed(1), t.busy.toFixed(2)]))}`)
 models.close(); process.exit(0)
