@@ -564,7 +564,11 @@ try {
 
   // A new session from the phone: an agent, a folder worked in lately, and the first message.
   const before = saved().sessions.length
+  await phoneSize(180)
+  check('a short page still offers New session outside a chat', await until(() => phone.evaluate(() => innerHeight <= 180 && !!document.querySelector('.phone-head .phone-new')?.getClientRects().length)))
   await phone.getByRole('button', { name: 'New session' }).click()
+  check('Back stays available on the short New session page', await phone.getByRole('button', { name: 'Back', exact: true }).isVisible())
+  await phoneSize(844)
   check('a new session is asked for on the phone with an agent and a recent folder to pick', await phone.locator('.phone-new-form select').count() === 2 && (await phone.locator('.phone-new-form select').nth(1).innerText()).trim().length > 0)
   check('and cannot be started with no message', await phone.getByRole('button', { name: 'Start', exact: true }).isDisabled())
   await phone.locator('.phone-new-form textarea').fill('hello from a new phone session')

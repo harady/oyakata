@@ -196,7 +196,7 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-chat .composer-box textarea { max-height: min(200px, 100dvh - 180px); }
 .phone-chat .composer:has(.approval, .question-card) .composer-box textarea { max-height: clamp(24px, 100dvh - 290px, 200px); }
 @media (max-height: 180px) {
-  .phone > .phone-head, .phone-chat > :is(.phone-changes, .phone-files-line) { display: none; }
+  .phone-chat > :is(.phone-head, .phone-changes, .phone-files-line) { display: none; }
   .phone-chat .chat-list { padding-block: 0; }
   .phone-chat .composer-box textarea { max-height: max(24px, 100dvh - 48px); }
 }
