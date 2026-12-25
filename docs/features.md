@@ -222,6 +222,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - A Claude Code chat can open a page in a tab of its own, read it, press and fill things. A card asks you for each site first; see [Privacy](privacy.md) for what it can and cannot do there.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
 - Press **Adjust** on a note to try an element's text size, weight, colors and padding on the page. The values you tried go with the note, and the page is put back when it is sent or deleted.
+- Choose **Browser options → Copy visible area as image** to copy the current viewport at the selected page size, without the toolbar.
 - Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
 - Click the speaker on a tab to mute just that tab.
 - [Memory Saver](settings.md#built-in-browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.

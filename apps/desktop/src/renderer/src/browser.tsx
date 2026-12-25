@@ -21,6 +21,7 @@ import { leavingPageName } from '../../shared/leavingPage'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
+import { useForAWhile } from './forAWhile'
 import { loadJson, saveJson } from './storage'
 import { moveFocusArea } from './focusAreas'
 import { isPaneMove } from '../../shared/api/browser'
@@ -1110,6 +1111,12 @@ export function BrowserBar(props: {
   tools?: ReactNode
 }) {
   const nav = useNav(props.pageId)
+  const [copyStatus, sayCopy] = useForAWhile<string>(2500)
+  const copyImage = async () => {
+    const view = shownPageView(props.pageId)
+    const copied = view && await window.oyakata.copyPageImage(view.webContentsId).catch(() => false)
+    sayCopy(copied ? t('Copied') : t('Could not copy the image.'))
+  }
   const origin = browserOrigin(nav.url)
   const viewport = useViewportSize(props.pageId)
   const shrinks = useShrinks(origin)
@@ -1298,6 +1305,7 @@ export function BrowserBar(props: {
               {t('{percent}%', { percent: Math.round(pageZoom * 100) })}
             </button>
           )}
+          {copyStatus && <span role="status" className="web-copy-status">{copyStatus}</span>}
           {expanded && (
             <div
               ref={results}
@@ -1350,6 +1358,9 @@ export function BrowserBar(props: {
             <MenuList>
               <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); openFind() }}>
                 {t('Find in page')}
+              </button>
+              <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); void copyImage() }}>
+                {t('Copy visible area as image')}
               </button>
               {props.onDraw && (
                 <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); props.onDraw?.() }}>

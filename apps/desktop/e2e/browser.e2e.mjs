@@ -532,6 +532,14 @@ try {
   check('the custom size is shown for its own tab and does not reload it', await resetSize.isVisible() &&
     (await inPage(cached, 'window.viewportMark')) === true &&
     (await inPage(home, 'window.innerWidth')) === otherWidth && (await inPage(home, 'window.innerHeight')) === otherHeight)
+  const copiedSize = () => app.evaluate(() => globalThis.oyakataTestImageSize)
+  await widthButton.click()
+  check('opening the menu alone leaves the clipboard alone', !(await copiedSize()))
+  await widthMenu.getByRole('menuitem', { name: 'Copy visible area as image' }).click()
+  check('copying takes the page at its chosen size without the toolbar', await until(win, async () => {
+    const size = await copiedSize()
+    return size?.width === 360 && size.height === 240 && await cachedPane.getByRole('status').filter({ hasText: 'Copied' }).isVisible()
+  }))
   await openSizeDialog()
   check('editing a custom size starts with the applied dimensions', (await widthField.inputValue()) === '360' && (await heightField.inputValue()) === '240')
   await heightField.fill('1200')

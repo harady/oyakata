@@ -1,7 +1,8 @@
-import { app, type IpcMain } from 'electron'
+import { app, clipboard, type IpcMain, webContents } from 'electron'
+import { hiddenWindow } from '../mainContext'
 import { saveAttachment } from '../attachments'
 import { savedSettings } from '../appState'
-import { clearBrowserStorage, clearBrowserSiteData, forgetBrowserProfile, forgetComputer, picturePart } from '../browser'
+import { clearBrowserStorage, clearBrowserSiteData, forgetBrowserProfile, forgetComputer, isBrowserSession, picturePart } from '../browser'
 import { agentUsesGuest, tabOpened } from '../agentBrowser'
 import { browserPageInUse, idleBrowserPosition } from '../browserMemory'
 import { leavePage, pagesWithDrafts } from '../pageLeaving'
@@ -20,6 +21,17 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
     const s = (size && typeof size === 'object' ? size : {}) as Record<string, unknown>
     const png = await picturePart(webContentsId, { x: 0, y: 0, width: s.width, height: s.height })
     return png ? `data:image/png;base64,${png.toString('base64')}` : null
+  })
+  // Capture the guest's viewport only, including the chosen page size, without saving a file.
+  ipcMain.handle('browser:copy-page-image', async (event, id: unknown) => {
+    const page = typeof id === 'number' ? webContents.fromId(id) : undefined
+    if (!page || page.isDestroyed() || page.hostWebContents !== event.sender || page.getType() !== 'webview' || !isBrowserSession(page.session)) return false
+    const url = page.getURL()
+    const image = await page.capturePage().catch(() => null)
+    if (!image || image.isEmpty() || page.isDestroyed() || page.hostWebContents !== event.sender || page.getURL() !== url) return false
+    if (hiddenWindow) (globalThis as { oyakataTestImageSize?: Electron.Size }).oyakataTestImageSize = image.getSize()
+    else clipboard.writeImage(image)
+    return true
   })
   ipcMain.on('agentbrowser:opened', (_e, id: unknown, guestId: unknown) => tabOpened(id, guestId))
   ipcMain.handle('browser:idle-position', (e, id: unknown, url: unknown) => idleBrowserPosition(e.sender, id, url, agentUsesGuest))
