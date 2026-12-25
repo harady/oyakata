@@ -41,7 +41,15 @@ export function PageSignInPanel(props: { guestId: number; ask: PageSignIn; shown
   const name = useRef<HTMLInputElement>(null)
   const password = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => {
-    if (props.shown && keyboardIsFree(view)) name.current?.focus()
+    if (!props.shown || !keyboardIsFree(view)) return
+    name.current?.focus()
+    // An address typed in the bar gives the keyboard to the page, which may take it only now.
+    const again = setTimeout(() => {
+      if (name.current?.value || password.current?.value || (document.activeElement !== name.current && !keyboardIsFree(view))) return
+      name.current?.blur()
+      name.current?.focus()
+    }, 100)
+    return () => clearTimeout(again)
   }, [props.shown, view])
   const answer = (given: boolean) => {
     if (given) window.oyakata.answerBrowserSignIn(guestId, ask.id, name.current?.value ?? '', password.current?.value ?? '')

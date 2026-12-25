@@ -91,10 +91,11 @@ let app = await launch('en')
 try {
   let page = await app.firstWindow()
   await page.waitForSelector('.web-frame', { timeout: 40000 })
-  const text = () => app.evaluate(async ({ webContents }) => {
+  // A page on its way to another answers only once it is there.
+  const text = () => Promise.race([rest(2000).then(() => ''), app.evaluate(async ({ webContents }) => {
     const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview')
     return guest ? guest.executeJavaScript('document.body.innerText') : ''
-  })
+  })])
   const go = async (address) => {
     const field = page.locator('.web-address input')
     await field.fill(address)
@@ -129,8 +130,19 @@ try {
   await go(`http://${elsewhere}/locked`)
   check('another site is asked for apart', await named(elsewhere))
   check('and was not given what was typed for the first', heard.filter((h) => h.name === 'second').every((h) => !h.authorization))
+  await rest(150)
   await page.keyboard.press('Escape')
   check('cancelled, the page says what it says without', await until(async () => (await text()).includes('Refused by second')) && await gone())
+
+  let answered = 0
+  for (let i = 0; i < 5; i++) {
+    await go(`http://${elsewhere}/locked?${i}`)
+    if (!(await named(elsewhere))) break
+    await rest(150)
+    await page.keyboard.press('Escape')
+    if (await gone()) answered++
+  }
+  check('each time an address is typed, the keyboard is in the panel', answered === 5, String(answered))
 
   await go(`http://${site}/away`)
   check('led to another site, the panel names that one', await named(elsewhere))

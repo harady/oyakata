@@ -18,7 +18,7 @@ interface Ask extends PageSignIn {
 
 interface Guest {
   asks: Ask[]
-  /** The tab is on its way to another page. */
+  /** The tab is on its way to another page. So is a new one, whose first load may begin before it is watched. */
   going: boolean
   /** Sites the person did not answer for this page: what else it loads from there does not ask again. */
   refused: Set<string>
@@ -43,18 +43,18 @@ function siteAsking(address: string, auth: { host: string; port: number }, page:
   const url = new URL(address)
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
   if (bare(url.hostname) !== bare(auth.host) || Number(url.port || (url.protocol === 'https:' ? 443 : 80)) !== auth.port) return null
-  return page || (URL.canParse(shown) && new URL(shown).origin === url.origin) ? url : null
+  return page || shown === url.origin ? url : null
 }
 
 /** Watches a page of the browser; `tell` shows the panel, or takes it down. */
 export function watchPageSignIn(guest: WebContents, tell: (ask: PageSignIn | null) => void): void {
-  const state: Guest = { asks: [], going: false, refused: new Set(), tell, told: null, waiting: new Set() }
+  const state: Guest = { asks: [], going: true, refused: new Set(), tell, told: null, waiting: new Set() }
   guests.set(guest, state)
   guest.on('login', (event, details, auth, answer) => {
     // A proxy is answered from the environment, if at all (see index.ts).
     if (auth.isProxy || event.defaultPrevented) return
     const page = state.going && details.isRequestForNavigation
-    const url = siteAsking(details.url, auth, page, guest.getURL())
+    const url = siteAsking(details.url, auth, page, guest.mainFrame.origin)
     if (!url || (!page && state.refused.has(url.origin))) return
     event.preventDefault()
     const same = state.asks.find((a) => a.site === url.host && a.page === page)
@@ -72,7 +72,7 @@ export function watchPageSignIn(guest: WebContents, tell: (ask: PageSignIn | nul
   guest.on('did-navigate', () => { state.going = false })
   // Stopped while it waited.
   guest.on('did-stop-loading', () => {
-    state.going = false
+    if (guest.getURL()) state.going = false
     drop(state, (a) => a.page)
   })
   guest.once('destroyed', () => drop(state, () => true))
