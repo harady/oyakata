@@ -131,6 +131,8 @@ test('activity asks GitHub for one recent page of each collection on the pull re
   const args = pullRequestActivityArgs(pr)
   assert.ok(args)
   assert.deepEqual(args.slice(0, 4), ['api', 'graphql', '--hostname', 'github.example.com'])
+  assert.match(args[5]!, /viewer \{ login \}.*title viewerCanUpdate body/)
+  assert.match(args.at(-1)!, /viewerCanUpdate, login: \$login/)
   assert.match(args[5]!, /comments\(last:\$limit\).*reviews\(last:\$limit\)/)
   assert.deepEqual(args.slice(6, 14), ['-f', 'owner=Owner', '-f', 'repo=repo', '-F', 'number=42', '-F', 'limit=30'])
   assert.ok(!args.includes('--paginate'))

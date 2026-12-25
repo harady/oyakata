@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { elapsedText } from './chatFormat'
 import { commandKey, isHere, type PullRequest } from '@oyakata/core'
+import { PullRequestFields } from './pullRequestFields'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
 import { t } from './i18n'
@@ -170,8 +171,9 @@ const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string 
     : state.staged.length ? 'Finish the current Git operation before committing.'
       : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
 
-function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
+export function PublishDialog({ folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
   folder: string
+  expectedBranch?: string
   action: PublishAction
   inOperation: boolean
   draftSessionId?: string
@@ -209,6 +211,10 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
           setError('Open a local Git branch to use these actions.')
           return
         }
+        if (expectedBranch && current.branch !== expectedBranch) {
+          setError('The branch or its changes changed. Review the current state and try again.')
+          return
+        }
         setState(current)
         if (action === 'repository') {
           const prepared = await window.oyakata.previewChangesRepository(folder, current.revision)
@@ -235,7 +241,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     }
     void load()
     return () => { live = false }
-  }, [folder, action])
+  }, [folder, action, expectedBranch])
   /** Nothing is staged: all the changes are listed, to be staged and committed together. */
   const everything = action === 'commit' ? state?.everything : undefined
   const canSubmit = state && (action === 'commit' ? !!(state.commitRevision || everything) && !!message.trim()
@@ -408,14 +414,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         <p>{t('This will be posted to GitHub as @{login} using gh.', { login: draft.login })}</p>
         <p>{t('From {branch} into {base} in {repository}', { branch: draft.branch, base: draft.base, repository: draft.repository })}</p>
         {draftButton}
-        <label>{t('Pull request title')}
-          <input autoFocus value={draft.title} disabled={busy || drafting} maxLength={256}
-            onChange={(event) => setDraft({ ...draft, title: event.currentTarget.value })} />
-        </label>
-        <label>{t('Pull request description')}
-          <textarea rows={6} value={draft.body} disabled={busy || drafting} maxLength={65000}
-            onChange={(event) => setDraft({ ...draft, body: event.currentTarget.value })} />
-        </label>
+        <PullRequestFields value={draft} disabled={busy || drafting} onChange={setDraft} />
         <label className="changes-publish-draft">
           <input type="checkbox" checked={!!draft.draft} disabled={busy} onChange={(event) => setDraft({ ...draft, draft: event.currentTarget.checked })} />
           {t('Create as draft')}
