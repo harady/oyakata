@@ -7,7 +7,27 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { nextItemNumber } from '@oyakata/core'
 import { allItems, changeKeptItem, changeSavedItem, startItems } from './main/items.ts'
+
+test('large lists reserve every number without exceeding the function argument limit', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
+  try {
+    const count = 150_000
+    const items = Array.from({ length: count }, (_, i) => ({ n: count - i }))
+    assert.equal(nextItemNumber(items), count + 1)
+    assert.equal(nextItemNumber(items, count + 5), count + 6)
+    // Only the first item is readable. The others still have their numbers reserved.
+    const known = { n: 1, title: 'Known', owner: 'person', state: 'planned', createdAt: 1 }
+    writeFileSync(join(dir, 'items.json'), JSON.stringify({ items: [known, ...items.slice(0, -1)] }))
+    startItems(dir, () => false)
+    assert.equal(allItems().length, 1)
+    assert.ok(changeKeptItem(0, { kind: 'add', title: 'New' }, 'person').ok)
+    assert.ok(allItems().some((item) => item.n === count + 1))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('what a newer version saved of the items is written back as it was', () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
