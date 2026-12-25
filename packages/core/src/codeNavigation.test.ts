@@ -393,3 +393,62 @@ test('the lines that define a name in C#', () => {
   const atShapes = (word: string) => shapes.flatMap((line, i) => definesSymbolAt(shapes, i, word, 'cs') ? [i + 1] : [])
   for (const [word, lines] of [['Entry', [2]], ['Name', [6]], ['Count', [8]], ['Index', [9]], ['Changed', [10]], ['grid', [11]], ['Find', [12]], ['Label', [17]], ['local', []], ['TKey', []], ['IDisposable', []], ['Serializable', []]] as const) assert.deepEqual(atShapes(word), lines, word)
 })
+
+test('the lines that define a name in Java', () => {
+  assert.equal(symbolLanguage('Store.java'), 'java')
+  const defines = (line: string, word: string) => definesSymbol(line, word, 'java')
+  for (const [line, word] of [
+    ['public class Store {', 'Store'],
+    ['public final class Store<T extends Item> extends Base implements Closeable {', 'Store'],
+    ['abstract sealed class Shape permits Circle {', 'Shape'],
+    ['public record Point(int x, int y) {}', 'Point'],
+    ['interface Repository<T> {', 'Repository'],
+    ['enum Color { RED, GREEN }', 'Color'],
+    ['public @interface Audit {', 'Audit'],
+    ['    public boolean open(String path) {', 'open'],
+    ['    @Override public String toString() {', 'toString'],
+    ['    public static <T> List<T> listOf(T... items) {', 'listOf'],
+    ['    private Map<String, List<Integer>> counts() {', 'counts'],
+    ['    int[] values() { return new int[0]; }', 'values'],
+    ['    void run();', 'run'],
+    ['    public Store(String name) {', 'Store'],
+    ['    @Test(timeout = 100) void opensFiles() throws IOException {', 'opensFiles'],
+    ['    default void close() {}', 'close'],
+  ] as [string, string][]) assert.ok(defines(line, word), line)
+  for (const [line, word] of [
+    ['        return open(path);', 'open'],
+    ['        Store s = new Store("a");', 'Store'],
+    ['        store.open("x");', 'open'],
+    ['        open("x");', 'open'],
+    ['        // public boolean open(String path) {', 'open'],
+    ['        if (open(x)) {', 'open'],
+    ['        throw new IllegalStateException(name);', 'IllegalStateException'],
+    ['        yield compute(x);', 'compute'],
+    ['        assert check(x);', 'check'],
+    ['import java.util.List;', 'List'],
+    ['        x = count;', 'count'],
+    ['        } else if (ready(x)) {', 'ready'],
+  ] as [string, string][]) assert.ok(!defines(line, word), line)
+  // A field is one only in a type: not a variable in a method.
+  const file = [
+    'package app;',
+    'public class Store {',
+    '    private final int count;',
+    '    private String name = "a", label;',
+    '    static final List<String> NAMES = List.of();',
+    '    public int total() {',
+    '        int count = 0;',
+    '        String label = name;',
+    '        return count;',
+    '    }',
+    '}',
+  ]
+  const at = (index: number, word: string) => definesSymbolAt(file, index, word, 'java')
+  assert.ok(at(2, 'count'))
+  assert.ok(at(3, 'name'))
+  assert.ok(at(3, 'label'))
+  assert.ok(at(4, 'NAMES'))
+  assert.ok(!at(6, 'count'))
+  assert.ok(!at(7, 'label'))
+  assert.ok(!at(8, 'count'))
+})

@@ -250,7 +250,7 @@ export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): v
   }
   // Python's stub files are Python to the editor too (its own list has .py and a few others, not .pyi).
   api.languages.register({ id: 'python', extensions: ['.pyi'] })
-  for (const language of ['typescript', 'javascript', 'python', 'go', 'rust', 'csharp']) {
+  for (const language of ['typescript', 'javascript', 'python', 'go', 'rust', 'csharp', 'java']) {
     api.languages.registerDefinitionProvider(language, { provideDefinition: (model, position, token) => lookup('definitions', model, position, token) })
     api.languages.registerReferenceProvider(language, { provideReferences: (model, position, _context, token) => lookup('references', model, position, token) })
   }
