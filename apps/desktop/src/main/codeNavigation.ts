@@ -3,8 +3,9 @@
 // background (it reads a large repository in well under a second, and leaves out what git
 // ignores), bounded in time and in what it gives back.
 
-import { relative, sep } from 'node:path'
-import { definesSymbol, isSymbolWord, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage, type SymbolHit } from '@oyakata/core'
+import { readFile, stat } from 'node:fs/promises'
+import { dirname, join, relative, sep } from 'node:path'
+import { definesSymbol, definesSymbolAt, isSymbolWord, mayDefineInBlock, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage, type SymbolHit } from '@oyakata/core'
 import type { SymbolSearch } from '../shared/api'
 import { sessionFolderHolding } from './changes'
 import { git } from './gitRun'
@@ -28,6 +29,35 @@ export function stopFindSymbol(id: string): void {
   if (!search) return
   search.stopped = true
   search.stop?.()
+}
+
+/** The largest file read for the lines above a hit. */
+const READ_MAX = 4 * 1024 * 1024
+
+/**
+ * The hits that define the name. An indented line of Go defines one only in a block opened above it
+ * (var ( … ), a struct): for such a line its file is read, once.
+ */
+async function definitionsOf(folder: string, hits: SymbolHit[], word: string, language: NonNullable<ReturnType<typeof symbolLanguage>>): Promise<SymbolHit[]> {
+  const files = new Map<string, Promise<string[] | null>>()
+  const linesOf = (path: string) => {
+    let read = files.get(path)
+    if (!read) {
+      const at = join(folder, ...path.split('/'))
+      read = stat(at).then((s) => s.size <= READ_MAX ? readFile(at, 'utf8').then((text) => text.replace(/\r/g, '').split('\n')) : null).catch(() => null)
+      files.set(path, read)
+    }
+    return read
+  }
+  const out: SymbolHit[] = []
+  for (const hit of hits) {
+    if (definesSymbol(hit.text, word, language)) out.push(hit)
+    else if (mayDefineInBlock(hit.text, word, language)) {
+      const lines = await linesOf(hit.path)
+      if (lines && definesSymbolAt(lines, hit.line - 1, word, language)) out.push(hit)
+    }
+  }
+  return out
 }
 
 /** Where `word` is defined (`definitions`) and used (`references`, the definitions among them), from the file `path`. */
@@ -75,7 +105,11 @@ async function find(path: unknown, word: unknown, kind: unknown, search: Running
   const hits = parseGrepLines(written)
   const perFile = new Map<string, number>()
   for (const hit of hits) perFile.set(hit.path, (perFile.get(hit.path) ?? 0) + 1)
-  const definitions = rankHits(hits.filter((h) => definesSymbol(h.text, word, language)), from)
+  const defined = await definitionsOf(folder, hits, word, language)
+  if (search.stopped) return null
+  // In Go a name that starts with a small letter is seen only in its own folder (its package).
+  const seen = language === 'go' && /^[a-z_]/.test(word) ? defined.filter((h) => dirname(h.path) === dirname(from)) : defined
+  const definitions = rankHits(seen, from)
   const references = kind === 'references' ? rankHits(hits, from) : []
   const limited = definitions.length > HITS_MAX || references.length > HITS_MAX || !!found.stopped || [...perFile.values()].some((n) => n >= PER_FILE)
   const out = (list: SymbolHit[]) => list.slice(0, HITS_MAX).map((h) => ({ ...h, text: h.text.slice(0, 300) }))
