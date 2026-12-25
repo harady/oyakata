@@ -2,7 +2,7 @@ import { attentionOf, folderName, isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL,
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
 import { inOneLine, t } from './i18n'
-import { useReconnecting } from './reconnecting'
+import { useReadsReconnecting } from './reconnecting'
 import { ReconnectingBadge } from './reconnectingBadge'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { quietText } from './quietText'
@@ -62,7 +62,7 @@ function useStatusTitle(session: string | undefined, status: ShownStatus): strin
 
 /** A session's own status, or that it is being reconnected. */
 export function SessionStatusBadge(props: { sessionId: string; status: SessionStatus }) {
-  return useReconnecting(props.sessionId) ? <ReconnectingBadge /> : <StatusBadge status={props.status} session={props.sessionId} short />
+  return useReadsReconnecting(props.sessionId) ? <ReconnectingBadge /> : <StatusBadge status={props.status} session={props.sessionId} short />
 }
 
 /** Status in words, color and a shape, so it never relies on color alone. `session`: whose it is, to say too how its last turn ended. */
@@ -175,7 +175,7 @@ export function AttentionBadge(props: { summary: AttentionSummary }) {
 export function TabStatus(props: { status: SessionStatus; session: string }) {
   const status = terminals.useShownStatus(props.session, props.status)
   const title = useStatusTitle(props.session, status)
-  const reconnecting = useReconnecting(props.session)
+  const reconnecting = useReadsReconnecting(props.session)
   const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   if (reconnecting) return <span className="tab-status ts-exited" title={t('Reconnecting…')} aria-label={t('Reconnecting…')}>↻</span>
   if (status === 'not-started' || status === 'running') return null
