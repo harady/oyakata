@@ -4,23 +4,14 @@
 // also when the view is closed.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { parseUnifiedDiff, REVIEW_COMMENTS_MAX, REVIEW_TEXT_MAX, REVIEW_VERDICTS, reviewHasContent, type DiffLine, type PullRequest, type ReviewVerdict } from '@oyakata/core'
+import { parseUnifiedDiff, REVIEW_COMMENTS_MAX, REVIEW_TEXT_MAX, REVIEW_VERDICTS, reviewHasContent, type DiffLine, type PullRequest } from '@oyakata/core'
 import type { PullRequestPartsReply, PullRequestReviewView } from '../../shared/api'
 import type { DiffLineNotes } from './chatDiff'
 import { NoteEditor } from './diffNotes'
 import { t } from './i18n'
+import { afterReviewSent, hasWords, type Draft, type DraftComment, type Unsaved } from './reviewDraft'
 import { VERDICT_LABEL } from './reviewState'
 import { loadJson, saveJson } from './storage'
-
-/** A comment on a line, with the line's words when it was written: how it is known that the line is still the same. */
-interface DraftComment { id: string; path: string; line: number; text: string; body: string }
-/** What is in a comment's box and was not saved: a new comment, or other words for one of the review (`of`). */
-interface Unsaved extends DraftComment { of?: string }
-interface Draft { verdict: ReviewVerdict; body: string; comments: DraftComment[]; unsaved: Unsaved[] }
-const EMPTY: Draft = { verdict: 'comment', body: '', comments: [], unsaved: [] }
-
-/** Whether leaving it out would lose anything: an empty box, or one with the words as they were, holds nothing. */
-const hasWords = ({ comments }: Draft, u: Unsaved): boolean => u.of ? u.body !== comments.find((c) => c.id === u.of)?.body : !!u.body.trim()
 
 const DRAFTS_KEY = 'oyakata.reviewDrafts'
 /** Drafts of this many pull requests are kept; the one longest left goes first. */
@@ -95,11 +86,12 @@ const follow = (listener: () => void) => {
   return () => { followers.delete(listener) }
 }
 /** What was sent goes from the draft; a comment added or changed meanwhile stays, for the next review. */
-function dropSent(url: string, was: Draft): void {
+function dropSent(url: string, was: Draft, stored: string | undefined): void {
   const { draft, sent } = heldFor(url)
-  const comments = draft.comments.filter((c) => !was.comments.some((s) => s.id === c.id && s.body === c.body))
-  const unsaved = draft.unsaved.filter((u) => !u.of || comments.some((c) => c.id === u.of))
-  hold(url, { draft: { ...EMPTY, body: draft.body === was.body ? '' : draft.body, comments, unsaved }, sent: sent + 1 })
+  // The other window's write may already be visible before its storage event arrives.
+  const latest = drafts()[url]
+  const current = latest && JSON.stringify(latest) !== stored ? readDraft(url) : draft
+  hold(url, { draft: afterReviewSent(current, was), sent: sent + 1 })
 }
 
 export interface ReviewDraft extends Draft {
@@ -121,10 +113,11 @@ export function useReviewDraft(url: string): ReviewDraft {
   const change = (to: Partial<Draft>) => changeDraft(url, () => to)
   const send: ReviewDraft['send'] = async (submit) => {
     const was = heldFor(url).draft
+    const stored = JSON.stringify(drafts()[url])
     hold(url, { sending: true })
     try {
       const reply = await submit(was)
-      if (reply.ok) dropSent(url, was)
+      if (reply.ok) dropSent(url, was, stored)
       return reply
     } finally {
       hold(url, { sending: false })
