@@ -20,9 +20,10 @@ function buildCommit(): string {
 }
 
 /**
- * On Windows, builds the `oyakata` command's launcher (launcher/oyakata.cs) beside the main
- * process's code, with the C# compiler that comes with Windows. A build without it fails: the app
- * would fall back to a batch file, which lets cmd read what a command is given.
+ * On Windows, builds the `oyakata` command's launcher (launcher/oyakata.cs) and the program that sets
+ * agents' pace (launcher/pace.cs) beside the main process's code, with the C# compiler that comes with
+ * Windows. A build without the launcher fails: the app would fall back to a batch file, which lets
+ * cmd read what a command is given.
  */
 function windowsLauncher() {
   return {
@@ -32,7 +33,8 @@ function windowsLauncher() {
       const framework = ['Framework64', 'Framework'].map((f) => join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', f, 'v4.0.30319', 'csc.exe'))
       const compiler = framework.find((path) => existsSync(path))
       if (!compiler) throw new Error(`The C# compiler of the .NET Framework was not found (${framework.join(', ')})`)
-      execFileSync(compiler, ['/nologo', '/target:exe', '/optimize+', `/out:${resolve(output.dir, 'oyakata.exe')}`, resolve(__dirname, 'launcher', 'oyakata.cs')], { stdio: 'inherit', windowsHide: true })
+      for (const [program, source] of [['oyakata.exe', 'oyakata.cs'], ['oyakata-pace.exe', 'pace.cs']] as const)
+        execFileSync(compiler, ['/nologo', '/target:exe', '/optimize+', `/out:${resolve(output.dir, program)}`, resolve(__dirname, 'launcher', source)], { stdio: 'inherit', windowsHide: true })
     },
   }
 }

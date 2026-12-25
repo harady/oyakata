@@ -58,8 +58,10 @@ import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, u
 import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
+import { ClaudeSettingsNote } from './claudeSettingsNote'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { CodexHooksNote } from './codexHooksNote'
+import { useStreamMessagesStuck } from './streamingReplies'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
 import { hostSlowWords, useHostSlow, wantsHost } from './hostSlow'
@@ -1019,6 +1021,24 @@ export function Composer(props: {
     props.onDropSent(m.id)
     ref.current?.focus()
   }
+  const stuck = useStreamMessagesStuck(session.id)
+  // They leave the queue first, so that none goes as well once Codex answers.
+  const takeBackWaiting = async () => {
+    const back = await window.oyakata.codexTakeBackWaiting(session.id).catch(() => [])
+    if (!back.length) return
+    typedInBox(session.id)
+    const words = back.map((m) => m.text).filter((words) => words.trim())
+    const now = ref.current?.value ?? ''
+    if (words.length) setText([...(now.trim() ? [now] : []), ...words].join('\n'))
+    const paths = back.flatMap((m) => m.attachments.map((a) => a.path))
+    if (paths.length) props.onAddPaths(paths)
+    const cards = props.sent.filter((m) => !m.lost)
+    for (const m of back) {
+      const at = cards.findIndex((card) => card.text === m.text.trim())
+      if (at >= 0) props.onDropSent(cards.splice(at, 1)[0]!.id)
+    }
+    ref.current?.focus()
+  }
   const firstQueued = props.sent.find((m) => !m.lost)
   // Answering a card with the keyboard (Enter on Yes) removes the button that had the keyboard, and
   // the keyboard is then nowhere. It goes to the message box, unless it was put somewhere else.
@@ -1144,6 +1164,7 @@ export function Composer(props: {
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
       {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
       {((failed && running) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || 'The message could not be sent. Try again in a moment.')}</div>}
+      {session.vendor === 'claude' && <ClaudeSettingsNote sessionId={session.id} cwd={session.cwd} />}
       {codex && <CodexHooksNote sessionId={session.id} />}
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
@@ -1159,6 +1180,13 @@ export function Composer(props: {
                 void props.onReleaseHeld()
               }
             }}>{t('Resume')}</button>
+        </div>
+      )}
+      {stuck && (
+        <div className="composer-note ask" role="alert">
+          <span>{t('Not sent yet: Codex does not answer for this conversation. Your message goes once it does.')}</span>
+          <button type="button" className="mini" onClick={() => window.oyakata.codexOpenAgain(session.id)}>{t('Try again')}</button>
+          <button type="button" className="mini" onClick={() => void takeBackWaiting()}>{t('Put back in the box')}</button>
         </div>
       )}
       {(props.sent.length > 0 || props.held.length > 0) && (
@@ -1179,7 +1207,7 @@ export function Composer(props: {
           {props.sent.map((m) => (
             <li key={m.id} className={`chat-sent-card${m.lost ? ' lost' : ''}`}>
               <span className="chat-sent-state" title={!m.lost && intoTurn && (status === 'working' || status === 'needs-approval') ? t('Handed to {agent}. It reads this when its current step ends.', { agent: vendorProgram(session.vendor) }) : undefined}>
-                {m.lost ? t('Not delivered?') : status === 'working' || status === 'needs-approval' ? t('Waiting to be read') : m.unsure ? t('Not known yet whether it arrived') : t('Sending…')}
+                {m.lost ? t('Not delivered?') : stuck ? t('Not sent yet') : status === 'working' || status === 'needs-approval' ? t('Waiting to be read') : m.unsure ? t('Not known yet whether it arrived') : t('Sending…')}
               </span>
               <span className="chat-sent-text">{[m.files ? t('{count} attached', { count: m.files }) : '', m.text].filter(Boolean).join(' · ')}</span>
               {m.lost && (

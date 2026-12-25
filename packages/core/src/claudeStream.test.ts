@@ -379,6 +379,8 @@ test('gives the status events the hooks leave out', () => {
   assert.equal(status(TEXT_DELTA), null)
   assert.deepEqual(status(JSON.stringify({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } })), { name: 'TurnGoesOn' })
   assert.deepEqual(status(JSON.stringify({ type: 'system', subtype: 'status', status: 'requesting', session_id: 's' })), { name: 'TurnGoesOn' })
+  // The mode it changed to as it runs, as once a plan is approved.
+  assert.deepEqual(one(JSON.stringify({ type: 'system', subtype: 'status', status: null, permissionMode: 'acceptEdits', session_id: 's' })), { kind: 'mode', permissionMode: 'acceptEdits' })
   const asks = (tool_name: string, more = {}) => status(JSON.stringify({ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name, input: {}, ...more } }))
   assert.deepEqual(asks('Bash'), { name: 'PermissionRequest' })
   assert.deepEqual(asks('Bash', { agent_id: 'a1' }), { name: 'PermissionRequest', agentId: 'a1' })
@@ -740,6 +742,13 @@ test('an answer that puts the session in another permission mode says which', ()
   assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow', suggestion: auto }), 'acceptEdits')
   assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true, mode: 'acceptEdits' }), 'acceptEdits')
   assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true, mode: 'default' }), 'manual')
+  // The mode it ran in before planning, only where the card offered it.
+  for (const mode of ['auto', 'bypassPermissions'] as const) {
+    const answer = { behavior: 'plan', approve: true, mode } as const
+    const sent = (request: typeof p): string => JSON.parse(claudeStreamAnswerLine(plan, request, answer)).response.response.updatedPermissions[0].mode
+    assert.deepEqual([sent({ ...p, planMode: mode }), claudeStreamAnswerMode(plan, { ...p, planMode: mode }, answer)], [mode, mode])
+    assert.deepEqual([sent(p), claudeStreamAnswerMode(plan, p, answer)], ['default', 'manual'])
+  }
   // Answers that leave the mode as it is.
   assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow' }), undefined)
   assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow', suggestion: rule }), undefined)
@@ -938,6 +947,26 @@ test('a folder is added through the stream, and the folders it has are read firs
   assert.deepEqual(read([]), [])
   // An answer that lists no sources says nothing of the folders.
   assert.equal(read(undefined), undefined)
+})
+
+test('each settings file it leaves out is told once, and none once they are right', () => {
+  const read = (response: unknown) => parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 's1', response } }))
+    .find((event) => event.kind === 'settings-problems')
+  const project = 'C:\\work\\.claude\\settings.json'
+  assert.deepEqual(read({ sources: [], errors: [
+    { file: project, path: 'hooks.PreToolUse', message: 'Hook event "PreToolUse" must be an array of matchers' },
+    { file: project, path: 'hooks.PreToolUse', message: 'Expected array, but received string' },
+    { file: '/home/me/.claude/settings.local.json', path: '', message: 'Invalid or malformed JSON' },
+    { file: '/etc/claude-code/managed-settings.json', path: 'model', message: 'Expected string' },
+    { file: '/work/.mcp.json', path: '', message: 'Invalid or malformed JSON' },
+    { path: 'model', message: 'Expected string' },
+  ] }), { kind: 'settings-problems', problems: [
+    { file: project, path: 'hooks.PreToolUse', message: 'Hook event "PreToolUse" must be an array of matchers' },
+    { file: '/home/me/.claude/settings.local.json', message: 'Invalid or malformed JSON' },
+  ] })
+  assert.deepEqual(read({ sources: [] }), { kind: 'settings-problems', problems: [] })
+  // An answer to something else says nothing of them.
+  assert.equal(read({ mcpServers: [] }), undefined)
 })
 
 test('MCP servers are asked about and changed through the stream, and its answer is read', () => {

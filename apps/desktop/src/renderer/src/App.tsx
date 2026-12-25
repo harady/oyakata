@@ -1951,7 +1951,7 @@ export function App() {
       window.alert(t('Its folder is not there.'))
       return
     }
-    if (!as && (await window.oyakata.conversationOpenElsewhere(c.vendor, c.id).catch(() => false))) {
+    if (!as && (await window.oyakata.conversationOpenElsewhere(c.vendor, c.id, c.cwd).catch(() => false))) {
       setOpenElsewhere({ conversation: c, view: destination })
       return
     }

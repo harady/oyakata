@@ -104,6 +104,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Answer a prompt
 
 - Answer permission requests in the chat. Claude Code also shows questions and plans for you to approve.
+- Approve a plan in a Claude Code chat with no terminal and it goes on in the mode it ran in before planning, when that was **Auto** or **Bypass permissions**. Its card says which.
 - When Codex asks to edit files, the card shows which files and the diff.
 - What you have picked or written on a card stays while you look at another tab or workbench, until the request is answered or taken back.
 - When a subagent asks for permission, an answer or a plan review, its name appears at the top of the card if known. You can see it in chat, in **Your turn** and on your phone.
@@ -111,6 +112,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With the chat focused and no draft, press 1 through 9 outside a text field to pick a question card option. If several answers are allowed, each key toggles a choice.
 - Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
 - A Codex [chat](chat.md) shows warnings for its conversation and project once, leaving out notices about computer-wide settings.
+- When Claude Code leaves out a settings file because of a mistake in it, its chat names the file and says what is wrong. See [A mistake in Claude Code's settings](chat.md#a-mistake-in-claude-codes-settings).
 - When Codex leaves out a hook until you review it, its chat says so, and **Review hooks** shows what each one runs, with **Trust** beside it. See [Hooks in a Codex chat](chat.md#hooks-in-a-codex-chat).
 - In a Claude Code chat, **Save securely** on a private request saves a secret to a temporary file. The agent receives its path.
 
@@ -223,6 +225,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
 - An agent can run `oyakata search "<words>"` to find how something was decided in an earlier conversation of the project. See the [command guide](cli.md#oyakata-search-words-options).
+- While a machine (WSL or over SSH) is connected, **History** lists the conversations you had there without Oyakata too. See [Searching past conversations](history.md#conversations-on-another-machine).
 - A conversation on another machine stays in **History** after you remove its session, and resuming it connects to that machine. See [Searching past conversations](history.md#conversations-on-another-machine).
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 
@@ -427,6 +430,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - After a restart, Claude Code and Codex can resume their conversations. An agent interrupted mid-turn is asked to carry on.
 - If Claude Code or Codex has no record of a conversation, its pane says so and offers **New conversation** in the same tab.
 - Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
+- On Windows, agents also run on the fast cores of a processor that has fast and slow ones, except while Windows says that its battery saver is on (looked at every few minutes while Oyakata is open). The builds and tests they start run where Windows puts them.
 - The **Resource manager** in the View menu lists the running sessions by the memory each takes with everything it started, and its share of the processors. **Stop** in a row ends that session alone; its conversation can be resumed.
 - On Windows and Linux, while the computer is about to run out of memory, a line under the top bar says so and opens the Resource manager. Oyakata stops nothing by itself.
 - If a session's program is still running a while after it was stopped or removed, a notice says so and offers **Stop again**. The Resource manager lists it until it ends, also after Oyakata was closed and opened again.

@@ -7,7 +7,8 @@
 // machine, a repository found in it, or what is in one. There, the worker has the same list
 // (FarAllowed) and checks each request against it as one is here, following links before it reads;
 // and it has only the calls of the tables in farCalls. The worktrees of a repository are the exception:
-// they are looked for before a session is there, in a folder the person picked (see askMachine).
+// they are looked for before a session is there, in a folder the person picked (see askMachine). So is
+// the list of the agents' past conversations there, which names no folder (see askHistory).
 
 import { parsePlace, placeText } from '@oyakata/core'
 import { eachLine, FAR_ANSWER } from '../shared/farJobs'
@@ -253,12 +254,19 @@ export async function askFar<T>(place: string, call: string, args: (path: string
 export async function askMachine<T>(place: string, call: `worktrees:${string}`, args: (path: string) => unknown[]): Promise<FarAnswer<T>> {
   const at = parsePlace(place)
   if (!at?.machine) return { ok: false, why: 'failed', message: 'Not a folder on another machine' }
-  const key = machineName(at.machine)
-  const far = machines.get(key) ?? new FarFolders(at.machine)
+  return askWithNoSession(at.machine, call, args(at.path))
+}
+
+/** Asks about the agents' past conversations on a machine: only what farCalls/history.ts has. */
+export const askHistory = <T>(machine: Machine, call: `history:${string}`, args: unknown[]): Promise<FarAnswer<T>> => askWithNoSession(machine, call, args)
+
+async function askWithNoSession<T>(machine: Machine, call: string, args: unknown[]): Promise<FarAnswer<T>> {
+  const key = machineName(machine)
+  const far = machines.get(key) ?? new FarFolders(machine)
   machines.set(key, far)
   far.picking++
   try {
-    return (await far.ask(call, args(at.path))) as FarAnswer<T>
+    return (await far.ask(call, args)) as FarAnswer<T>
   } finally {
     far.picking--
   }

@@ -10,7 +10,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers. In a Codex chat it has the skills Codex lists for the folder: the project's, your own, its bundled ones and those of plugins. A pick writes `$` and the name, as Codex runs them, and typing `$` lists the skills alone.
 - The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code or Codex session it also adds a working folder (for Claude Code in a terminal, while the box is empty), as it does for another agent that says it takes more folders. [Features](features.md#while-the-agent-works) says when the agent gets it.
-- To have the agent plan first, type `/plan` and your request, in a Claude Code, Codex, Antigravity or Grok Build chat with no terminal on this computer. The request goes once the agent is in plan mode; if the switch fails, it stays in the box.
+- To have the agent plan first, type `/plan` and your request, in a Claude Code, Codex, Antigravity or Grok Build chat with no terminal on this computer. The request goes once the agent is in plan mode; if the switch fails, it stays in the box. When Claude Code shows its plan, approve it with edits accepted automatically, approve it and be asked about each edit, or keep planning. If the chat was in **Auto** or **Bypass permissions** before planning, the first choice goes back to that mode, unless the settings no longer allow it.
 - To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). A copy of the conversation answers, and goes on answering: ask a follow-up, and it knows what was said in the side chat before.
   - For Codex, and for Claude Code in a session started as a chat, the copy is temporary. Antigravity answers in plan mode and keeps the copy in its conversation history. For a session on [another machine](another-machine.md), the copy is made and answers there.
   - In these chats, **Ctrl+;** (**Cmd+;** on a Mac) opens the side chat in the **Side chat** tab at the right (over the message box when the window is too narrow for that), and **Ask in side chat** beside text selected in a reply opens it with that text quoted.
@@ -117,6 +117,10 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 
 A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
+
+## A mistake in Claude Code's settings
+
+While a `settings.json` or `settings.local.json` has a mistake in it, none of its settings have effect, hooks and permissions included. A Claude chat with no terminal then shows a line above the message box that names the file and says what is wrong, in Claude Code's own words. Fix the file and the line goes within a few seconds, or for a chat on another machine after its next turn. **×** hides it until the file is right and has a mistake again.
 
 ## Have Codex review your changes
 

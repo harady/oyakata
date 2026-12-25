@@ -3,6 +3,7 @@ import { appState, keepState, statePath, writeStateNow } from './appState'
 import { forgetRepositoriesOn } from './farRepositories'
 import { isUnread } from './fileInPlace'
 import { send, sendStatePatch } from './mainContext'
+import { forgetPastOn } from './pastThere'
 import { forgetCommandsOn } from './repoSetup'
 import { forgetUsageOn } from './usageElsewhere'
 
@@ -14,6 +15,7 @@ export function machineReplaced(name: string): boolean {
   const agreements = forgetRepositoriesOn(name)
   const commands = forgetCommandsOn(name)
   forgetUsageOn(name)
+  forgetPastOn(name)
   // Before the settings: what a page still holds of its own goes too, also when nothing was saved.
   send('machines:replaced', name)
   const before = appState() as AppState | null

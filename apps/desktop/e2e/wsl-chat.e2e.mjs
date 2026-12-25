@@ -284,9 +284,9 @@ try {
 
   // Removed, its conversation stays there, and the History tab resumes it.
   const record = (id) => `${home}/.claude/projects/e2e-project/${id}.jsonl`
-  await checkHistoryThere(page, check, until, {
-    title: 'Chat in WSL', machine: there.name, said: answer,
-    readRecord: (id) => there.run('cat', record(id)), deleteRecord: (id) => there.run('rm', '--', record(id)),
+  await checkHistoryThere(app, page, check, until, {
+    folder, title: 'Chat in WSL', machine: there.name, said: answer,
+    writeRecord: (id, text) => there.write(record(id), text), readRecord: (id) => there.run('cat', record(id)), deleteRecord: (id) => there.run('rm', '--', record(id)),
     moveFolder: (away) => there.run('mv', '--', ...(away ? [folder, `${folder}-away`] : [`${folder}-away`, folder])),
   })
 } finally {

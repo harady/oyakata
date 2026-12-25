@@ -13,7 +13,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, resolvedLanguage, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
+import { allowsSkippingPermissions, applyStatePatch, createInitialState, resolvedLanguage, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -51,6 +51,7 @@ import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
+import { keepAgentPace } from './keepAgentPace'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
 import { conversationSearchCommand } from './cliSearch'
@@ -85,7 +86,7 @@ import { startUpdater } from './updater'
 import { reconnecting, takenUpSoon } from './machineBack'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, setBrowserAsk, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
+import { isStreamSession, setBrowserAsk, setMayBypass, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
 import { chatKind } from './sessionKind'
 import {
   codexServerStartMail,
@@ -128,6 +129,7 @@ import { describeSubagent, noteSubagentStarted, stopEndedSubagents, watchedSubag
 //   OYAKATA_HOST_SCRIPT=<file>  the session host started is this one, an earlier version's say, not this build's own
 //   OYAKATA_HOST_AS_INSTALLED=1  go on with a session host of an earlier version as an installed app does (see hostRenewal.ts)
 //   OYAKATA_HOST_RUNTIME=0   the session host runs on the app's own runtime, from its files (as on a system it makes no copy for)
+//   OYAKATA_AGENT_PACE=usual  agents' programs run at the pace they have while Windows' battery saver is on (see agentPace.ts)
 //   OYAKATA_HIDDEN=1     automated tests: the window stays invisible, out of the taskbar, and never takes focus;
 //                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard;
 //                        no icon is put in the notification area (globalThis.oyakataTestTray stands in for it)
@@ -592,6 +594,7 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error('Could not install the oyakata command:', err)
   }
+  keepAgentPace(app.getPath('userData'))
   setupSecrets(() => join(app.getPath('userData'), 'secrets'), {
     // The session is the person's turn while the card is open, as with a question: marked in the
     // sidebar and tabs, and given back the status it had when the card goes.
@@ -652,6 +655,7 @@ app.whenReady().then(async () => {
     },
   })
   setBrowserAsk(askForUse, givenOwnTools)
+  setMayBypass(() => allowsSkippingPermissions(savedSettings()))
   onApprovals({
     request: (request) => {
       send('approval:request', request)

@@ -34,6 +34,9 @@ import { claudePermissionFromHook } from './agentInfo.ts'
 import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
+/** A settings file that Claude Code leaves out as a whole, and what it says is wrong: in the setting `path`, or with none in the file. */
+export interface ClaudeSettingsProblem { file: string; path?: string; message: string }
+
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
   | ClaudeTaskEvent
@@ -80,6 +83,8 @@ export type ClaudeStreamEvent =
   | { kind: 'prompt-suggestion'; text: string }
   /** It sent a request to the model: a turn goes on. A short reply comes whole, long after this. */
   | { kind: 'requesting' }
+  /** The permission mode it runs in changed as it runs, as when a plan is approved. */
+  | { kind: 'mode'; permissionMode: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string; at?: number }
   /**
@@ -88,8 +93,8 @@ export type ClaudeStreamEvent =
    */
   | { kind: 'reply-cut'; threadId: string; turnId?: string }
   | { kind: 'text-delta'; index: number; text: string }
-  /** Chat input held at the transport until a regular Codex turn can start. */
-  | { kind: 'send-queued'; pending: boolean }
+  /** Chat input held at the transport until a regular Codex turn can start. `stuck`: Codex does not answer for the conversation. */
+  | { kind: 'send-queued'; pending: boolean; stuck?: true }
   | { kind: 'thinking-delta'; index: number; text: string }
   /**
    * A question the user has to answer, asked through `can_use_tool`. `agentId`, here and below:
@@ -152,6 +157,8 @@ export type ClaudeStreamEvent =
    * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
    */
   | { kind: 'commands'; commands: CommandItem[] }
+  /** The settings files it leaves out; none once they are all right. */
+  | { kind: 'settings-problems'; problems: ClaudeSettingsProblem[] }
 
 const MAX_LINE = 4_000_000
 
@@ -165,7 +172,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       if (o.subtype === 'compact_boundary') return compactedEvent(o)
       if (o.subtype === 'api_retry') return retryingEvent(o)
       if (o.subtype === 'informational') return modelRefused(o.model_restriction)
-      if (o.subtype === 'status' && o.status === 'requesting' && !o.parent_tool_use_id) return [{ kind: 'requesting' }]
+      if (o.subtype === 'status') return o.parent_tool_use_id ? [] : statusEvent(o)
       return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
@@ -231,6 +238,11 @@ function initEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const version = str(o.claude_code_version)
   if (version) event.version = version
   return [event]
+}
+
+function statusEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
+  const permissionMode = str(o.permissionMode)
+  return [...(permissionMode ? [{ kind: 'mode', permissionMode } as const] : []), ...(o.status === 'requesting' ? [{ kind: 'requesting' } as const] : [])]
 }
 
 function streamEvent(e: unknown): ClaudeStreamEvent[] {
@@ -361,9 +373,28 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
       ...(backgrounded !== undefined ? { backgrounded } : {}),
     }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
+    if (flagDirectories && isRecord(r.response)) answered.push({ kind: 'settings-problems', problems: settingsProblems(Array.isArray(r.response.errors) ? r.response.errors : []) })
     return [...answered, ...open]
   }
   return [{ kind: 'control-response', requestId, ok: false, error: str(r.error) ?? 'Failed' }, ...open]
+}
+
+/**
+ * The settings files Claude Code leaves out, as `get_settings` answers. One error is enough: checked
+ * with 2.1.358, nothing else in that file has effect either. The first one of each file is kept, as
+ * the same mistake can be told twice. What an organization manages is not the person's to mend, and
+ * other files, such as `.mcp.json`, are not left out as a whole.
+ */
+function settingsProblems(errors: unknown[]): ClaudeSettingsProblem[] {
+  const found = new Map<string, ClaudeSettingsProblem>()
+  for (const e of errors) {
+    const file = isRecord(e) ? str(e.file) : undefined
+    const message = isRecord(e) ? str(e.message) : undefined
+    if (!file || !message || found.has(file) || !/(^|[\\/])settings(\.local)?\.json$/.test(file)) continue
+    const path = isRecord(e) ? str(e.path) : undefined
+    found.set(file, { file, ...(path ? { path } : {}), message: message.slice(0, DESCRIPTION_LIMIT) })
+  }
+  return [...found.values()]
 }
 
 /** At most this many are kept, and so much of each one's description. */
@@ -1007,6 +1038,10 @@ export function claudeStreamApproval(id: string, sessionId: string, ask: ClaudeS
  */
 export const CLAUDE_NOT_ANSWERED = 'Nobody answered this in Oyakata before the turn or the session ended, so it did not go ahead. The user did not decline it. Ask again if it is still needed.'
 
+/** The mode a plan is approved in. The looser two only as offered for this one (see ApprovalRequest.planMode); without that, asking each time. */
+const planApprovedIn = (request: ApprovalRequest, mode: string | undefined): string | undefined =>
+  (mode === 'auto' || mode === 'bypassPermissions') && mode !== request.planMode ? 'default' : mode
+
 /** The line that gives the user's answer back to the stream. No answer allows nothing, and says that nobody answered. */
 export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string {
   if (!answer) return claudeDenyLine(ask.requestId, CLAUDE_NOT_ANSWERED)
@@ -1016,7 +1051,8 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
   }
   if (ask.kind === 'plan') {
     if (answer.behavior !== 'plan') return claudeDenyLine(ask.requestId, 'Keep planning.')
-    return claudePlanAnswerLine(ask, answer.approve ? { approve: true, ...(answer.mode ? { mode: answer.mode } : {}) } : { approve: false, feedback: answer.feedback })
+    const mode = answer.approve ? planApprovedIn(request, answer.mode) : undefined
+    return claudePlanAnswerLine(ask, answer.approve ? { approve: true, ...(mode ? { mode } : {}) } : { approve: false, feedback: answer.feedback })
   }
   if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, denialMessage())
   const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
@@ -1030,7 +1066,7 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
  */
 export function claudeStreamAnswerMode(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string | undefined {
   let mode: unknown
-  if (ask.kind === 'plan' && answer?.behavior === 'plan' && answer.approve) mode = answer.mode
+  if (ask.kind === 'plan' && answer?.behavior === 'plan' && answer.approve) mode = planApprovedIn(request, answer.mode)
   else if (ask.kind === 'permission' && answer?.behavior === 'allow' && answer.suggestion !== undefined) {
     const update = request.suggestions[answer.suggestion]?.update
     if (update?.type === 'setMode') mode = update.mode

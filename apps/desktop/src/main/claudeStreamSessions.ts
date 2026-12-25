@@ -14,6 +14,8 @@
 // What the user sends is written to it as lines: a message (with its images), an interrupt.
 
 import { randomBytes } from 'node:crypto'
+import { statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import {
   JsonLineSplitter,
   chatInput,
@@ -52,6 +54,7 @@ import {
   type CommandItem,
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
+import { fromHome } from '../shared/homePath.ts'
 import { dropApproval, holdStreamApproval, releaseApproval, releaseSession } from './approvals.ts'
 import { pictureData } from './attachedPicture.ts'
 import { ClaudeInput } from './claudeInput.ts'
@@ -92,10 +95,16 @@ interface StreamSession {
   tellRefused: (refused: OptionRefused) => void
   /** The model its settings last refused, said once. */
   refusedModel?: string
+  /** Set while a settings file is left out: looks whether it has changed. */
+  settingsWatch?: ReturnType<typeof setInterval>
+  /** Takes back what was said of its settings files. */
+  forgetSettings: () => void
   /** The mode last told so. */
   permission?: string
-  /** A change of its mode not answered yet, and the mode it goes back to when refused. */
-  changing?: { before: string | undefined } | undefined
+  /** The mode it ran in last, other than planning. */
+  beforePlan?: string
+  /** A change of its mode not answered yet, and what it goes back to when refused: its mode, and `beforePlan`. */
+  changing?: { before: string | undefined; beforePlan: string | undefined } | undefined
   /** Its version, once known: a chat on another machine or taken up says it as its next turn begins. */
   version?: string | undefined
   /** Whether it was last set to write its thoughts as summaries; unset while that is not known (see streamShowThoughts). */
@@ -151,13 +160,30 @@ export function setBrowserAsk(ask: BrowserAsk, given: (sessionId: string) => boo
   hasOwnTools = given
 }
 
+let mayBypass: () => boolean = () => true
+/** `may`: whether a mode that never asks may be chosen now (see AppSettings.allowSkippingPermissions). */
+export function setMayBypass(may: () => boolean): void {
+  mayBypass = may
+}
+
 const sessions = new Map<string, StreamSession>()
 
 /** How long a chat's first count waits for the size it is of. It mostly comes within a second. */
 const SIZE_WAIT_MS = 2000
+const SETTINGS_LOOK_MS = 3000
+
+/** Tells one state of a file from another; the same for any file that cannot be looked at. */
+function fileStamp(file: string): string {
+  try {
+    const { mtimeMs, size } = statSync(file)
+    return `${mtimeMs} ${size}`
+  } catch {
+    return ''
+  }
+}
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
-const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands'])
+const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands', 'settings-problems'])
 
 /** The permission mode a running stream-mode session is in now; undefined until it says. */
 export function streamPermission(sessionId: string): string | undefined {
@@ -187,12 +213,17 @@ export function streamStarted(
   tasks.setVendorSession(vendorSessionId)
   const tellPermission = (permission: string) => {
     s.permission = permission
+    if (permission !== 'plan') s.beforePlan = permission
     page('agent:info', sessionId, { permission })
   }
   /** The mode it says it runs in. Said before it answered a change, it is the one before that change. */
   const heardPermission = (permission: string) => {
-    if (s.changing) s.changing.before = permission
-    else tellPermission(permission)
+    if (!s.changing) return tellPermission(permission)
+    s.changing.before = permission
+    if (permission === 'plan') return
+    s.changing.beforePlan = permission
+    // Planning was chosen before it said so: its settings may have started it in another mode than asked for.
+    if (s.permission === 'plan') s.beforePlan = permission
   }
   const tellRefused = (refused: OptionRefused) => {
     // Said again as its next turn begins.
@@ -200,7 +231,7 @@ export function streamStarted(
     if (refused.option === 'model') s.refusedModel = refused.asked
     page('stream:event', sessionId, refused)
   }
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, unheard: [], input: new ClaudeInput(), commands: [], tellPermission, tellModelSet: (modelSet) => page('agent:info', sessionId, { modelSet }), tellRefused, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, unheard: [], input: new ClaudeInput(), commands: [], tellPermission, tellModelSet: (modelSet) => page('agent:info', sessionId, { modelSet }), tellRefused, forgetSettings: () => page('stream:event', sessionId, { kind: 'settings-problems', problems: [] }), waiting: new Map(), asked: new Map(), browserAsked: new Map() }
   const as = starting.get(sessionId)
   starting.delete(sessionId)
   if (as) Object.assign(s, { version: as.version ?? undefined, summaries: as.summaries })
@@ -241,14 +272,31 @@ export function streamStarted(
             break
           case 'commands':
             s.commands = event.commands
+            void askStream(s, 'settings', claudeGetSettingsLine, 10_000)
             break
+          // A file left out is asked about again once it has changed, so that it is seen to be mended
+          // without a message. Not on a timer: each answer goes into what the session host keeps.
+          case 'settings-problems': {
+            clearInterval(s.settingsWatch)
+            s.settingsWatch = undefined
+            const files = event.problems.map((problem) => problem.file)
+            const before = files.map(fileStamp).join()
+            if (files.length) s.settingsWatch = setInterval(() => {
+              const current = sessions.get(sessionId) === s
+              if (current && files.map(fileStamp).join() === before) return
+              clearInterval(s.settingsWatch)
+              if (current) void askStream(s, 'settings', claudeGetSettingsLine, 10_000)
+            }, SETTINGS_LOOK_MS)
+            break
+          }
         }
         if (tasksOnly) continue
         s.input.saw(event)
-        if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
-        if (event.kind === 'init') {
+        if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event.kind !== 'settings-problems' ? event
+          : { ...event, problems: event.problems.map((problem) => ({ ...problem, file: fromHome(problem.file, homedir(), '.claude') })) })
+        if (event.kind === 'init' || event.kind === 'mode') {
           const mode = claudePermissionFromHook(event.permissionMode)
-          if (mode) heardPermission(mode)
+          if (mode && (event.kind === 'init' || mode !== s.permission)) heardPermission(mode)
         }
         // Its answer to the hello names the mode it runs in before anything is sent: its own
         // settings and the flags of the command it was started with may differ from what was chosen.
@@ -275,6 +323,8 @@ export function streamStarted(
           for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
           for (const [requestId, { agentId }] of [...s.browserAsked]) if (!agentId) dropBrowserAsk(s, requestId, true)
           streamStillAsks(sessionId)
+          // Settings changed meanwhile hold for the chat at once.
+          void askStream(s, 'settings', claudeGetSettingsLine, 10_000)
         }
         // Ask for the full window and compaction threshold once per model, even if the ring stays closed;
         // again after the next turn while it has not answered, or the ring would keep the wrong size.
@@ -305,12 +355,16 @@ export function streamStarted(
             p.write(claudeDenyLine(event.requestId, 'Oyakata could not show this.') + '\n')
             continue
           }
+          // A plan approved goes on in the mode it was made from, as in Claude Code's own prompt.
+          if (event.kind === 'plan' && (s.beforePlan === 'auto' || (s.beforePlan === 'bypassPermissions' && mayBypass()))) request.planMode = s.beforePlan
           // Its hook says nothing of the session's state for these (see index.ts), as the site's card may have been the answer.
           if (event.kind === 'permission' && isBrowserToolName(event.toolName)) p.statusHook({ name: 'PermissionRequest', sessionId: '', ...(event.agentId ? { agentId: event.agentId } : {}) })
           s.asked.set(event.requestId, { approvalId: request.id, ...(event.agentId ? { agentId: event.agentId } : {}) })
           holdStreamApproval(request, (answer) => {
             s.asked.delete(event.requestId)
             if (sessions.get(sessionId) !== s) return
+            // Turned off while its card was open: asking each time instead.
+            if (request.planMode === 'bypassPermissions' && !mayBypass()) delete request.planMode
             p.write(claudeStreamAnswerLine(event, request, answer) + '\n')
             // "Yes, and auto-accept edits", or a plan approved in a mode: it runs in that one now.
             const mode = claudeStreamAnswerMode(event, request, answer)
@@ -372,6 +426,10 @@ export function streamEnded(sessionId: string, p: Terminal): GivenMessage[] {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return []
   sessions.delete(sessionId)
+  if (s.settingsWatch) {
+    clearInterval(s.settingsWatch)
+    s.forgetSettings()
+  }
   s.tasks.end()
   for (const requestId of [...s.browserAsked.keys()]) dropBrowserAsk(s, requestId)
   releaseSession(sessionId)
@@ -482,7 +540,7 @@ export async function streamSetOptions(sessionId: string, change: { model?: stri
     : null
   const { permission } = rest
   if (permission && claudeStreamLiveChangeLines({ permission }, () => 'x').length) {
-    const changing: NonNullable<StreamSession['changing']> = { before: s.permission }
+    const changing: NonNullable<StreamSession['changing']> = { before: s.permission, beforePlan: s.beforePlan }
     s.changing = changing
     void askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ permission }, () => id)[0]!, MODE_WAIT_MS).then((reply) => {
       if (s.changing === changing) s.changing = undefined
@@ -492,6 +550,9 @@ export async function streamSetOptions(sessionId: string, change: { model?: stri
       // One chosen after it, not answered yet, goes back to a mode it runs in, not to this one.
       const later = s.changing
       if (later && later.before === mode) later.before = before
+      // Nor is a plan made meanwhile offered to go on in it.
+      if (later && later.beforePlan === mode) later.beforePlan = changing.beforePlan
+      if (s.beforePlan === mode) s.beforePlan = changing.beforePlan
       if (before && s.permission === mode) s.tellPermission(before)
       s.tellRefused(refused)
     })
