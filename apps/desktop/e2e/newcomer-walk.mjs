@@ -26,7 +26,7 @@ if (part === 'site') {
   await context.route(/cloudflareinsights\.com/, (r) => { stopped++; return r.abort() })
   let page = await context.newPage()
   const on = () => page
-  const go = async (link) => { const [to] = await Promise.all([page.waitForURL((u) => u.href !== page.url(), { timeout: 15000 }).then(() => page.url()), link.click()]); await page.waitForLoadState(); return to }
+  const go = async (link) => { const was = page.url(); const [to] = await Promise.all([page.waitForURL((u) => u.href !== was, { timeout: 15000 }).then(() => page.url()), link.click()]); await page.waitForLoadState(); return to }
   const inView = () => page.evaluate(() => [...document.querySelectorAll('a,button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.top < innerHeight && r.bottom > 0 }).map((e) => e.innerText.trim().replace(/\s+/g, ' ') + ' → ' + (e.getAttribute('href') ?? 'button')).join(' | '))
   const landing = ja ? '/ja/claude-code-multiple-projects/' : '/claude-code-with-codex/'
   await step(on, 'A page a search leads to: ' + landing, async () => { await page.goto('https://oyakata.pages.dev' + landing); return `title: ${await page.title()} · in view: ${await inView()}` })
