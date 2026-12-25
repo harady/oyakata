@@ -50,6 +50,7 @@ import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
+import { keepAgentPace } from './keepAgentPace'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
 import { conversationSearchCommand } from './cliSearch'
@@ -124,6 +125,7 @@ import { describeSubagent, noteSubagentStarted, stopEndedSubagents, watchedSubag
 //   OYAKATA_HOST_SCRIPT=<file>  the session host started is this one, an earlier version's say, not this build's own
 //   OYAKATA_HOST_AS_INSTALLED=1  go on with a session host of an earlier version as an installed app does (see hostRenewal.ts)
 //   OYAKATA_HOST_RUNTIME=0   the session host runs on the app's own runtime, from its files (as on a system it makes no copy for)
+//   OYAKATA_AGENT_PACE=usual  agents' programs run at the pace they have while Windows' battery saver is on (see agentPace.ts)
 //   OYAKATA_HIDDEN=1     automated tests: the window stays invisible, out of the taskbar, and never takes focus;
 //                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard;
 //                        no icon is put in the notification area (globalThis.oyakataTestTray stands in for it)
@@ -584,6 +586,7 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error('Could not install the oyakata command:', err)
   }
+  keepAgentPace(app.getPath('userData'))
   setupSecrets(() => join(app.getPath('userData'), 'secrets'), {
     // The session is the person's turn while the card is open, as with a question: marked in the
     // sidebar and tabs, and given back the status it had when the card goes.
