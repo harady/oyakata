@@ -14,6 +14,7 @@ import {
   keysForPlatform,
   lowersAgentPriority,
   keepsProcessorsFree,
+  checksSpelling,
   installsUpdatesOnQuit,
   updateChannelOf,
   updateModeOf,
@@ -132,6 +133,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
     'editor-format-on-save': ['Format on save', 'JSON', 'CSS', 'HTML', 'JavaScript', 'TypeScript'],
+    'spell-check': ['Spell check', 'spelling', 'spellcheck'],
     'chat-text-size': 'Chat text size',
     'chat-width': 'Chat width',
     'send-key': 'Send messages with',
@@ -429,6 +431,13 @@ function GeneralGroup(props: { state: AppState; settings: AppSettings | undefine
         note={keysForPlatform(t('For JSON, CSS, HTML, JavaScript and TypeScript, with the editor’s own formatters. It formats when you press Ctrl+S or Save; auto save leaves the text as it is.'))}
         checked={props.settings?.editorFormatOnSave === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFormatOnSave: on }))} />
+      <SwitchRow {...settingTarget('spell-check')} name={t('Spell check')}
+        note={t('Underlines misspelled words in what you write, here and in the built-in browser.')}
+        checked={checksSpelling(props.settings)}
+        onChange={(on) => {
+          props.update((s) => updateSettings(s, { spellCheck: on }))
+          window.oyakata.setSpellCheck(on)
+        }} />
       <SwitchRow {...settingTarget('show-bots')} name={t('Show Bots in the sidebar')}
         note={t('Turn off to hide the group until you make one.')}
         checked={!hidesBotsSection(props.settings)}
