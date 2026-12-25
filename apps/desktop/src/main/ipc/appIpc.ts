@@ -5,7 +5,7 @@ import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parsePlace, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, CodexMcpChange, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -22,6 +22,7 @@ import { codexInfoOf } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
 import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
+import { rewindFilesThere } from '../claudeRewind'
 import { cliAnswered } from '../cli'
 import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
@@ -817,6 +818,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // session stopped first: see the renderer's onRewind). What it said is returned.
   ipcMain.handle('claude:rewind-files', async (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
     const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
+    const there = parsePlace(req.cwd)
+    if (rewind && there?.machine) return rewindFilesThere(there.machine, req.cwd, there.path, req.command.trim() || 'claude', rewind)
     if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
     const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
     if (!(await folderTrusted(savedSettings(), 'claude', req.cwd, env))) return { ok: false, output: TRUST_FIRST }

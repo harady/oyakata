@@ -221,13 +221,13 @@ export async function machineProgram(machine: Machine, words: readonly string[],
 
 /**
  * How `command` runs in `cwd` on `machine` beside the sessions there, spoken to from here (see
- * sideProgram.ts), with the environment of the person's programs; null while it is not reached.
+ * sideProgram.ts), with the environment of the person's programs and `more`; null while it is not reached.
  */
-export async function machineSide(machine: Machine, command: string, cwd: string): Promise<StartPiped | null> {
+export async function machineSide(machine: Machine, command: string, cwd: string, more: Record<string, string> = {}): Promise<StartPiped | null> {
   const r = reached.get(machineName(machine))
   if (!r || !askedAtThis(r)) return null
   const env = await r.asked.catch(() => null)
-  return env && sideProgramThere(r.start, r.far, command, cwd, env)
+  return env && sideProgramThere(r.start, r.far, command, cwd, { ...env, ...more })
 }
 
 /**

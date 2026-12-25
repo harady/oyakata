@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { changedRepository, checkChangesThere } from './farChanges.mjs'
 import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
 import { checkHistoryThere } from './farHistory.mjs'
+import { CHANGES_FILE, checkCodePutBackThere, PUTS_BACK } from './farRewind.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 import { unixThere } from './unixThere.mjs'
 
@@ -52,7 +53,7 @@ const args = process.argv.slice(2)
 // The priority a chat's program was started at, and that of what it starts.
 if (args.includes('--settings')) appendFileSync('priority.log', getPriority() + ' ' + execFileSync(process.execPath, ['-p', 'os.getPriority()'], { encoding: 'utf8' }).trim() + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
-const id = value('--session-id') ?? value('--resume') ?? 'none'
+${PUTS_BACK}const id = value('--session-id') ?? value('--resume') ?? 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', 'e2e-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
@@ -126,7 +127,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     }
     hook('UserPromptSubmit')
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
-    const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
+${CHANGES_FILE}    const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
       // A file it was given comes first, by its path.
       + (existsSync(said.split('\\n')[0]) ? ' | read ' + readFileSync(said.split('\\n')[0]).length : '')
     const mid = 'msg_' + n
@@ -252,6 +253,7 @@ try {
   check('by the path it has there', /\.oyakata\/data\/[0-9a-f]+\/sessions\/s_chat\/attached-[0-9a-f]+\/pasted-/.test(await said()), (await said()).slice(-600))
 
   await nameFileInChat(page, check, until)
+  await checkCodePutBackThere(page, check, until, { read: readThere, write: (name, text) => there.write(`${folder}/${name}`, text), remove: (name) => there.run('rm', '-f', '--', `${folder}/${name}`) })
 
   // Closed (its session ends), and opened again: the conversation, read from its file there.
   check('the app closes by itself', await closeApp(app, 'first'))
