@@ -79,8 +79,11 @@ try {
   await card.getByRole('button', { name: /^Folder over SSH/ }).click()
   await panel.getByRole('radio', { name: new RegExp(`^${there.name.replaceAll('.', '\\.')}`) }).click()
   await panel.getByRole('button', { name: 'Connect', exact: true }).click()
-  await panel.getByRole('button', { name: 'Put them there and connect' }).click({ timeout: 90_000 })
+  const agree = panel.getByRole('button', { name: 'Put them there and connect' })
   const path = panel.getByLabel(`Folder on ${there.name}`)
+  // Another check may have put them there before.
+  await until(async () => (await agree.isVisible()) || (await path.isVisible()), 90_000)
+  if (await agree.isVisible()) await agree.click()
   await path.waitFor({ timeout: 240_000 })
   await path.fill(`${folder}/work`)
   await path.press('Enter')
