@@ -444,7 +444,7 @@ try {
   await question.waitFor({ state: 'detached', timeout: 5_000 })
   assert.equal(await opened(), note)
   await page.locator('.md a', { hasText: 'No app' }).click()
-  const none = page.locator('dialog', { hasText: 'No app on this computer opens this link' })
+  const none = page.locator('dialog', { hasText: /No app on this (?:computer|Mac) opens this link/ })
   await none.getByText('check-none://open', { exact: true }).waitFor({ timeout: 5_000 })
   assert.equal(await none.getByRole('button', { name: 'Open', exact: true }).count(), 0)
   await captureWindow(app, join(shots, 'app-link-none.png'))
