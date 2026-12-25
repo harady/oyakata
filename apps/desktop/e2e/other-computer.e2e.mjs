@@ -305,6 +305,19 @@ try {
   // A row clicked opens that chat in the tab, as it is, even one that waits in "Your turn".
   await inTab('history.back()')
   check('back at the list', await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2))
+  await inTab("document.querySelector('.phone-new').click()")
+  await until(() => inTab("!!document.querySelector('#phone-first-message')"))
+  await inTab(`{
+    const field = document.querySelector('#phone-first-message')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'Draft from the notebook')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }`)
+  await rows.first().click()
+  check('a sidebar session opens over New session', await until(() => inTab("!!document.querySelector('.phone-chat .approval')")))
+  await inTab('history.back()')
+  check('back from the sidebar session restores the draft', await until(() => inTab("!document.querySelector('.phone-chat') && document.querySelector('#phone-first-message')?.value === 'Draft from the notebook'")))
+  await inTab("document.querySelector('.phone-back').click()")
+  await until(() => inTab("!!document.querySelector('.phone-sessions')"))
   await rows.first().click()
   check('a row clicked opens its chat', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 10_000), (await text()).slice(0, 300))
 

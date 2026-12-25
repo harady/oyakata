@@ -1,5 +1,5 @@
 import { app, type IpcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, vendorCommand, vendorEnv, vendorStart } from '@oyakata/core'
+import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, vendorCommand, vendorEnv, vendorStart } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideReply, SideExchange } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
@@ -241,9 +241,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     if (kind === 'move' && (by === -1 || by === 1)) return editCodexFollowUp(sessionId, { kind, id, by })
     return false
   })
-  ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
-    const base = branch === null ? null : cleanStartingPoint(branch)
-    if (typeof sessionId !== 'string' || base === undefined || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'failed'
-    return codexServerReview(sessionId, base)
+  ipcMain.handle('codex:review', (_e, sessionId: unknown, scope: unknown) => {
+    if (typeof sessionId !== 'string' || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'failed'
+    return codexServerReview(sessionId, scope)
   })
 }
