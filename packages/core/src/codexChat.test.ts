@@ -101,6 +101,20 @@ test('tool calls get their output, matched by call ID', () => {
   ])
 })
 
+test('the edit row and its diff point to the destination of a moved file', () => {
+  const patch = '*** Begin Patch\n*** Update File: src/old.ts\n*** Move to: src/new name.ts\n@@\n-old\n+new\n*** End Patch'
+  for (const call of [
+    { type: 'custom_tool_call', input: patch },
+    { type: 'custom_tool_call', name: 'exec', input: 'await tools.apply_patch(' + JSON.stringify(patch) + ')' },
+    { type: 'function_call', arguments: JSON.stringify({ input: patch }) },
+  ]) {
+    const [edit] = read(item({ name: 'apply_patch', ...call, call_id: 'edit' }))
+    assert.ok(edit?.kind === 'tool')
+    assert.equal(edit.edits?.[0]?.path, 'src/new name.ts')
+    assert.equal(edit.summary, 'src/new name.ts')
+  }
+})
+
 test('a literal code-mode patch shows its file and the lines to change', () => {
   const patch = '*** Begin Patch\n*** Update File: colors.js\n@@\n-gray\n+teal\n*** End Patch'
   const direct = item({ type: 'custom_tool_call', name: 'apply_patch', input: patch, call_id: 'p' })
