@@ -180,6 +180,8 @@ test('a phone asks only for what the chat does: a message, keys, or Esc', () => 
   assert.deepEqual(parseMobileAct({ kind: 'limit-wait', on: true, limit: { stoppedAt: 1 } }), { kind: 'limit-wait', on: true }, 'the limit is the app’s to say')
   assert.equal(parseMobileAct({ kind: 'limit-wait' }), null)
   assert.deepEqual(parseMobileAct({ kind: 'hand-off', vendor: 'codex', limit: { stoppedAt: 1 } }), { kind: 'hand-off', vendor: 'codex' })
+  assert.deepEqual(parseMobileAct({ kind: 'hand-off', vendor: 'codex', account: 'a1b2' }), { kind: 'hand-off', vendor: 'codex', account: 'a1b2' })
+  for (const account of ['', 7, 'x'.repeat(101)]) assert.equal(parseMobileAct({ kind: 'hand-off', vendor: 'codex', account }), null)
   for (const vendor of ['shell', 'no-such-agent', undefined]) assert.equal(parseMobileAct({ kind: 'hand-off', vendor }), null)
   assert.deepEqual(parseMobileAct({ kind: 'unarchive', session: 'x' }), { kind: 'unarchive' })
   // Photos are named by the ids the app gave, up to four, with words or without; never a path.
