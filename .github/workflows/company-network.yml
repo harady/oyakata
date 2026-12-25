@@ -67,6 +67,9 @@ jobs:
           $direct = curl.exe -s -o NUL -w '%{http_code}' --max-time 15 --noproxy '*' https://github.com
           $through = curl.exe -s -o NUL -w '%{http_code}' --max-time 30 -x http://127.0.0.1:8080 https://github.com
           "| Way out | Answer |`n| --- | --- |`n| Directly to github.com | $direct |`n| Through the proxy | $through |" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "The proxy is running: $([bool](Get-Process mitmdump -ErrorAction SilentlyContinue))" | Add-Content $env:GITHUB_STEP_SUMMARY
+          # A way out that is closed is what is wanted here, not a failure of the step.
+          exit 0
       - name: The trial
         shell: pwsh
         env:
