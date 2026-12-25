@@ -479,11 +479,11 @@ try {
   check('checks list each one with its state', await activity.getByRole('tabpanel').getByText('1 passed', { exact: true }).isVisible() &&
     await activity.getByRole('tabpanel').getByText('Passed', { exact: true }).isVisible())
   await tab('Files changed').click()
-  const loader = activity.getByRole('button', { name: /src\/loader\.ts/ })
-  await loader.waitFor()
+  const loaderFile = activity.getByRole('button', { name: /src\/loader\.ts/ })
+  await loaderFile.waitFor()
   check('files show their status and counts, diffs folded', await activity.getByText('2 files').isVisible() &&
-    await loader.getAttribute('aria-expanded') === 'false' && await activity.locator('.diff-box').count() === 0)
-  await loader.click()
+    await loaderFile.getAttribute('aria-expanded') === 'false' && await activity.locator('.diff-box').count() === 0)
+  await loaderFile.click()
   await activity.locator('.diff-box').getByText('const c = 4').waitFor()
   check('a file opens its diff in place', await activity.locator('.diff-box').count() === 1)
   await activity.getByRole('button', { name: /assets\/logo\.png/ }).click()
