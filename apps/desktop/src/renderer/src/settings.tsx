@@ -430,11 +430,11 @@ function GeneralGroup(props: { state: AppState; settings: AppSettings | undefine
         checked={props.settings?.editorFormatOnSave === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFormatOnSave: on }))} />
       <SwitchRow {...settingTarget('show-bots')} name={t('Show Bots in the sidebar')}
-        note={t('Shown with no bot made too, so there is a way in. Turn off to hide the group until you make one.')}
+        note={t('Turn off to hide the group until you make one.')}
         checked={!hidesBotsSection(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { hideBotsSection: !on }))} />
       <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
-        note={t('Hiding an agent removes it from the bar. Oyakata may still check its usual account’s usage, to keep an active bot within its limit.')}>
+        note={t('The agents shown in the bar.')}>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
           {USAGE_VENDORS.map((vendor) => (
             <label className="check" key={vendor}>
@@ -627,7 +627,7 @@ function MemorySettings() {
           <p>{t('Computer memory: {free} GiB free of {total} GiB', { free: gib(sample.freeBytes), total: gib(sample.totalBytes) })}</p>
           {sample.appWorkingSetBytes !== null && <>
             <p>{t('Oyakata windows and services: {amount} MiB', { amount: Math.round(sample.appWorkingSetBytes / 1024 ** 2) })}</p>
-            <p className="hint">{t('The sum of Electron’s working sets; shared memory can be counted more than once. Agents and the session host are not included.')}</p>
+            <p className="hint">{t('Agents and the session host are not included.')}</p>
           </>}
         </div>}>
         <button type="button" className="mini" disabled={busy} onClick={() => void measure()}>
