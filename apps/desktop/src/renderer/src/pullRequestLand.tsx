@@ -100,12 +100,16 @@ export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedI
       return readAgain()
     }
     let deleteAfterMerge = false
+    let kept: string | undefined
     if (action === 'merge') {
       // The dialog may have been open for long, and GitHub lets some people merge past what holds others back.
       const now = await look(true).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
       // Closed meanwhile: nothing was asked of GitHub yet, and nothing is.
       if (!open.current) return
-      if (remove && now.ok && now.canDeleteBranch) deleteAfterMerge = true
+      if (remove && now.ok) {
+        deleteAfterMerge = !!now.canDeleteBranch
+        kept = now.branchNotice?.after
+      }
       const stood = (as: typeof view) => ({ ...as.merge, base: as.merge.base ?? '', failing: as.merge.failing || undefined, login: as.login })
       const changed = now.ok ? pullChangedSince({ act: action, ...stood(view) }, stood(now)) : now.error
       if (changed) {
@@ -122,7 +126,7 @@ export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedI
     if (!reply.ok) return setError(reply.error)
     onChanged(reply.pullRequest)
     if (reply.branchIssue) return setBranchIssue(reply.branchIssue)
-    if (action === 'merge' && remove && !deleteAfterMerge) return setBranchIssue('Merged. The branch was kept because its details or permissions could not be confirmed.')
+    if (action === 'merge' && remove && !deleteAfterMerge) return setBranchIssue(kept ?? 'Merged. The branch was kept because its details or permissions could not be confirmed.')
     onClose()
   }
   if (branchIssue) return <PullRequestDialog title={t('Pull request #{number} merged', { number: pr.number })} className="pr-merge" onClose={onClose}>
@@ -166,6 +170,7 @@ export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedI
           {merge.behind && <p className="hint">{t('Its base branch has moved on since. It can still be merged.')}</p>}
           {methods}
           <p className="hint">{t('This will merge it on GitHub as @{login} using gh.', { login: view.login })}</p>
+          {view.branchNotice && <p className="hint">{t(view.branchNotice.before)}</p>}
           {repo && <label title={t('Your local branch and worktrees stay.')}>
             <input type="checkbox" checked={remove} disabled={sending} onChange={(event) => onDeleteMergedIn(event.target.checked ? repo : undefined)} />
             {beforeBranch}<bdi className="pr-land-title" title={branch}>{branch}</bdi>{afterBranch}

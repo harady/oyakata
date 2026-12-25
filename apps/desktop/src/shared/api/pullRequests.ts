@@ -16,7 +16,7 @@ export type PullRequestPartsReply =
   | { ok: false; error: string }
 
 /** A pull request as it stands for merging, and the account the merge would be made as. */
-export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string; canDeleteBranch?: true } | { ok: false; error: string }
+export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string; canDeleteBranch?: true; branchNotice?: { before: string; after: string } } | { ok: false; error: string }
 
 /** An open pull request as it stands for the person's own review: its latest commit, the account it would be sent as, and whether it is that account's own. */
 export type PullRequestReviewView = { ok: true; head: string; login: string; own: boolean } | { ok: false; error: string }

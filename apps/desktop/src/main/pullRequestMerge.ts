@@ -84,7 +84,8 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
     const offer = merge && !merge.blocker && !merge.autoMerge &&
       canDeleteMergedBranch(current, settings, target.repo.slice(6), target.pr.number, target.branch, merge.head) &&
       (stand || await unprotected(target, merge.head))
-    return merge ? { ok: true, merge, login: login.login, ...(offer ? { canDeleteBranch: true as const } : {}) } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const branchNotice = offer && !stand ? await otherPulls(target) : undefined
+    return merge ? { ok: true, merge, login: login.login, ...(branchNotice ? { branchNotice } : offer ? { canDeleteBranch: true as const } : {}) } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
@@ -156,6 +157,30 @@ async function unprotected(target: MergeTarget, head: string): Promise<boolean> 
   return info?.protected === false && info.commit?.sha === head
 }
 
+/** Deleting a branch can close a pull request stacked on it or one aimed at another base. */
+async function otherPulls(target: MergeTarget) {
+  const unknown = {
+    before: 'The branch will be kept because Oyakata could not check for other open pull requests.',
+    after: 'Merged. The branch was kept because Oyakata could not check for other open pull requests.',
+  }
+  const used = {
+    before: 'The branch will be kept because another open pull request uses it.',
+    after: 'Merged. The branch was kept because another open pull request uses it.',
+  }
+  const read = async (filter: string) => {
+    const reply = await ghRead(target.root, target.repo + '/pulls?state=open&' + filter).catch(() => null)
+    return reply?.ok && Array.isArray(reply.value) ? reply.value : null
+  }
+  // One base match is enough. The head query can also return the pull request being merged.
+  const owner = target.repo.split('/')[1]
+  const [bases, heads] = await Promise.all([
+    read('base=' + encodeURIComponent(target.branch) + '&per_page=1'),
+    read('head=' + encodeURIComponent(owner + ':' + target.branch) + '&per_page=2'),
+  ])
+  if (bases?.length || heads?.some((pr) => Number.isSafeInteger(pr?.number) && pr.number !== target.pr.number)) return used
+  if (!bases || !heads || heads.length > 1 || heads.some((pr) => pr?.number !== target.pr.number)) return unknown
+}
+
 const BRANCH_KEPT = 'Merged. The branch was kept because its details or permissions could not be confirmed.'
 const CHECK_BRANCH = 'Merged. GitHub did not confirm deletion. Check the branch on GitHub.'
 
@@ -176,6 +201,8 @@ async function removeAfterMerge(target: MergeTarget, head: string, token: string
       return
     }
     if (!token || !await unprotected(target, head)) return BRANCH_KEPT
+    const notice = await otherPulls(target)
+    if (notice) return notice.after
     if (!await deleteGitHubBranch(repo, target.branch, head, token)) return CHECK_BRANCH
   } catch {
     return CHECK_BRANCH
