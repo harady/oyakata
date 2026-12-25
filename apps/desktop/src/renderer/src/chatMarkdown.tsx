@@ -3,7 +3,7 @@
 import { Fragment, isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { githubMarkdown } from '../../shared/markdownFlavor'
 import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
 import { mayNameWindowsPath, remarkWindowsPaths } from './remarkWindowsPaths'
@@ -398,8 +398,8 @@ function MessageTable({ children }: { children: ReactNode }) {
   )
 }
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkLineBreaks, remarkFilePaths]
-const REMARK_PLUGINS_WITH_PATHS = [remarkGfm, remarkMath, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS = [githubMarkdown, remarkMath, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS_WITH_PATHS = [githubMarkdown, remarkMath, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
 
 /**
  * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the

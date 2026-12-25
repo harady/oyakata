@@ -3,13 +3,22 @@
 
 import type { AgentHookEvent } from './status.ts'
 import { offersUpdate } from './cliUpdate.ts'
-import type { VendorId } from './index.ts'
+import type { Session, VendorId } from './index.ts'
+import { sameAccountFolder } from './accounts.ts'
+import { machineKey } from './place.ts'
 import { vendorById } from './vendors.ts'
 
 export type SignInNeed = 'expired' | 'signing-in' | 'signed-in'
 
+interface Notice {
+  vendor: VendorId
+  machine: string | null
+  folder?: string
+  state: SignInNeed
+}
+
 /** The sessions whose sign-in there is something to say about, by session ID. */
-export type SignInNeeds = Readonly<Record<string, { vendor: VendorId; state: SignInNeed }>>
+export type SignInNeeds = Readonly<Record<string, Notice>>
 
 /**
  * What happened to a session's sign-in: a turn `failed` on it, one `worked`, the person is
@@ -27,22 +36,27 @@ export function signInNews(event: AgentHookEvent): SignInNews | null {
 }
 
 /**
- * The states after a session's news. One sign-in serves all of an agent's sessions: once the
+ * The states after a session's news. One sign-in serves the same account on the same machine: once the
  * person has signed in, or one of them works again, the others that failed are told they may go
  * on. The same object when nothing changes.
  */
-export function signInAfter(all: SignInNeeds, sessionId: string, vendor: VendorId, news: SignInNews): SignInNeeds {
+export function signInAfter(all: SignInNeeds, session: Pick<Session, 'id' | 'vendor' | 'cwd' | 'account'>, news: SignInNews): SignInNeeds {
+  const { id: sessionId, vendor } = session
   const mine = all[sessionId]
+  if (!mine && news === 'tried-again') return all
+  const machine = machineKey(session.cwd)?.toLowerCase() ?? null
+  const folder = session.account?.folder
+  const shares = (s: Notice) => s.vendor === vendor && s.machine === machine && sameAccountFolder(s.folder, folder)
   if (news === 'failed' || news === 'signing-in') {
     const state = news === 'failed' ? 'expired' : 'signing-in'
-    return mine?.state === state ? all : { ...all, [sessionId]: { vendor, state } }
+    return mine?.state === state && shares(mine) ? all : { ...all, [sessionId]: { vendor, machine, folder, state } }
   }
-  const next: Record<string, { vendor: VendorId; state: SignInNeed }> = { ...all }
+  const next: Record<string, Notice> = { ...all }
   let changed = false
   if (news !== 'tried-again') {
     for (const [id, s] of Object.entries(all)) {
-      if (s.vendor !== vendor || s.state === 'signed-in') continue
-      next[id] = { vendor, state: 'signed-in' }
+      if (s.state === 'signed-in' || !shares(s)) continue
+      next[id] = { ...s, state: 'signed-in' }
       changed = true
     }
   }
