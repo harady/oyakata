@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setChatTerminal, type ChatTerminal } from './renderer/src/chatTerminal.ts'
-import { heldOf, holdMessage, keepWhileMoving, noteQueueState, noteWorking, pauseStopped, queuePause, releaseHeld, sendHeld } from './renderer/src/heldMessages.ts'
+import { heldOf, holdMessage, keepWhileMoving, noteQueueState, noteWorking, pauseStopped, queuePause, releaseHeld, sendHeld, setReleaser } from './renderer/src/heldMessages.ts'
 
 const settled = () => new Promise((done) => setTimeout(done, 0))
 
@@ -33,6 +33,40 @@ test('a kept message that is refused stays, with those after it, and goes once t
   await settled()
   assert.deepEqual(taken, ['first', 'second', 'third'])
   assert.equal(heldOf('a').length, 0)
+})
+
+test('a visible chat keeps a refused attachment and everything after it until resumed', async () => {
+  for (const vendor of ['claude', 'grok', 'antigravity']) {
+    const file = { path: 'sample.png', image: true }
+    const shown: string[] = []
+    const attempted: string[] = []
+    let refuse = true
+    const taken = hidden((text) => {
+      attempted.push(text)
+      if (!refuse || text) return true
+      if (vendor === 'grok') throw new Error('Disconnected')
+      return false
+    })
+    const off = setReleaser(vendor, (m) => shown.push(m.text || m.attachments![0]!.path))
+    holdMessage(vendor, 'first', vendor)
+    holdMessage(vendor, '', vendor, [file])
+    holdMessage(vendor, 'last', vendor)
+    await sendHeld(vendor)
+    assert.deepEqual(shown, ['first'])
+    assert.deepEqual(heldOf(vendor).map((m) => [m.text, m.attachments]), [['', [file]], ['last', undefined]])
+    assert.equal(queuePause(vendor), 'refused')
+    // A render checks again even though the status has not changed.
+    releaseHeld(vendor, 'waiting')
+    await settled()
+    assert.deepEqual(attempted, ['first', ''])
+    refuse = false
+    await sendHeld(vendor)
+    assert.deepEqual(taken, ['first', '', 'last'])
+    assert.deepEqual(shown, ['first', file.path, 'last'])
+    assert.equal(queuePause(vendor), null)
+    assert.equal(heldOf(vendor).length, 0)
+    off()
+  }
 })
 
 test('nothing kept is handed over while the session moves to another folder', async () => {

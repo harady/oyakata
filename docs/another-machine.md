@@ -2,7 +2,7 @@
 
 An Oyakata session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 
-> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL), and on Windows and macOS (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL), and on Windows and macOS (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, once with a real OpenCode, on Linux over SSH and in WSL, and once with a real Claude Code signed in on a Windows machine over SSH; not yet with a real Claude Code on Linux, on macOS or in WSL, nor with a real Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 To see the sessions the Oyakata on another computer already has, open that computer in a tab instead: see [Open it on another computer](phone.md#open-it-on-another-computer).
 

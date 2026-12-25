@@ -261,7 +261,7 @@
 .prompt-source { flex: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: var(--chat-text, 13px); font-weight: 600; }
 .approval-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--chat-text, 13px); }
 .approval-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ask); color: var(--on-accent); font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
-.approval-summary { color: var(--muted); }
+.approval-summary { color: var(--muted); overflow-wrap: anywhere; }
 .browser-site-title { min-width: 0; overflow-wrap: anywhere; }
 .approval-summary.browser-site-own { color: var(--warn); }
 .schedule-here-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }

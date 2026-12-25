@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   activateTab,
+  canSplit,
   clearSession,
   closePane,
   closeTab,
@@ -326,4 +327,12 @@ test('the border past a collapsed pane moves the open panes on both sides of it'
   const moved = resizeSplit(layout, layout.id, 0, 0.1, 2)
   assert.ok(moved.kind === 'split')
   assert.deepEqual(moved.sizes.map((s) => Math.round(s * 100)), [43, 33, 23])
+})
+
+test('a pane is split only while both halves keep room', () => {
+  assert.equal(canSplit(400, 300, 'right'), true)
+  assert.equal(canSplit(286, 300, 'right'), true)
+  assert.equal(canSplit(285, 900, 'right'), false)
+  assert.equal(canSplit(900, 285, 'bottom'), false)
+  assert.equal(canSplit(0, 292, 'right'), false)
 })

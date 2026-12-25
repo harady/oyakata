@@ -20,6 +20,8 @@ import type { AgentHookEvent } from './status.ts'
 import type { LaunchOptions } from './launch.ts'
 import type { CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
+import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
+export { CodexEditPreviews } from './codexEditPreview.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
 type RpcId = number | string
@@ -63,7 +65,7 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; choices?: CommandChoice[] }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[] }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; threadId?: string; itemId: string; questions: CodexQuestion[] }
@@ -98,7 +100,6 @@ const MAX_LINE = 4_000_000
 export const CODEX_OVERLONG_LINE = '\u0000codex-overlong-line'
 // Keep at most one small snapshot of the turn, even when a large rewrite is reported.
 const MAX_TURN_DIFF = 512 * 1024
-const DETAIL_LIMIT = 4000
 const rpcId = (v: unknown): RpcId | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.length <= 200 ? v : undefined)
 
 const APPROVALS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'execCommandApproval', 'applyPatchApproval'])
@@ -117,9 +118,12 @@ function needsSignIn(error: Record<string, unknown>): boolean {
 }
 
 /** Reads one line from `codex app-server`. Lines the app has no use for give nothing. */
-export function parseCodexServerLine(line: string): CodexServerEvent[] {
+export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): CodexServerEvent[] {
   if (!line) return []
-  if (line === CODEX_OVERLONG_LINE || line.length > MAX_LINE) return [{ kind: 'line-too-large' }]
+  if (line === CODEX_OVERLONG_LINE || line.length > MAX_LINE) {
+    edits?.clear()
+    return [{ kind: 'line-too-large' }]
+  }
   const o = recordOfLine(line)
   if (!o) return []
   const method = str(o.method)
@@ -132,7 +136,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
   const p = isRecord(o.params) ? o.params : {}
   // A request from the server: it waits for the app's answer.
   if (id !== undefined) {
-    if (APPROVALS.has(method)) return approval(id, method, p)
+    if (APPROVALS.has(method)) return approval(id, method, p, edits)
     if (method === PERMISSIONS_APPROVAL) {
       const request = permissionsApproval(id, p)
       if (request) return [request]
@@ -168,6 +172,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       return [{ kind: 'turn-diff', threadId, turnId, diff: diff.length <= MAX_TURN_DIFF ? diff : null }]
     }
     case 'turn/completed': {
+      edits?.read(method, p)
       const turn = isRecord(p.turn) ? p.turn : null
       const turnId = turn ? str(turn.id) : undefined
       const threadId = str(p.threadId)
@@ -186,7 +191,11 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     }
     case 'item/started':
     case 'item/completed':
+      edits?.read(method, p)
       return itemEvents(method === 'item/completed', p)
+    case 'item/fileChange/patchUpdated':
+      edits?.read(method, p)
+      return []
     case 'item/commandExecution/outputDelta': {
       const threadId = str(p.threadId)
       const itemId = str(p.itemId)
@@ -344,15 +353,20 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
   return events
 }
 
-function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexServerEvent[] {
+function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?: CodexEditPreviews): CodexServerEvent[] {
   const threadId = str(p.threadId)
   const itemId = str(p.itemId) ?? str(p.callId) ?? ''
   const edit = method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval'
   if (edit) {
     const reason = str(p.reason)
     const root = str(p.grantRoot)
-    const detail = [reason, root ? `Write access to ${root}` : undefined].filter(Boolean).join('\n') || 'Apply the changes it made'
-    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: root ?? 'File changes', detail: clip(detail) }]
+    const preview = method === 'item/fileChange/requestApproval' ? edits?.read(method, p) : undefined
+    const detail = [root ? `Write access to ${root}` : undefined, reason, preview?.detail].filter(Boolean).join('\n') || 'Apply the changes it made'
+    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: preview?.summary || root || 'File changes', detail: clip(detail, preview?.omitted),
+      ...(root && preview ? { grantRoot: root } : {}),
+      ...(preview?.moreFiles ? { moreFiles: preview.moreFiles } : {}),
+      ...(!preview ? { diffUnavailable: true as const } : {}),
+      ...(preview?.file ? { file: preview.file } : {}) }]
   }
   const raw = p.command
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
@@ -386,7 +400,14 @@ function commandChoices(decisions: unknown[], proposed: unknown): CommandChoice[
   return choices
 }
 
-const clip = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
+const clip = (text: string, omitted?: number) => {
+  const more = text.length + (omitted ?? 0) - DETAIL_LIMIT
+  if (more <= 0) return text
+  const prefix = text.slice(0, DETAIL_LIMIT)
+  const notice = '… (' + more + ' more characters)'
+  // On an edit card the end of the diff is below the scroll area.
+  return omitted === undefined ? prefix + '\n' + notice : notice + '\n' + prefix
+}
 
 type PermissionPath = { access: 'read' | 'write'; path: { type: 'path'; path: string } }
 type CodexPermissionGrant = {
@@ -502,7 +523,10 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
   }
   const suggestions = choicesFor(ask).map(commandSuggestion)
-  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, suggestions, answerInTerminal: false, viaStream: true }
+  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}),
+    ...(ask.grantRoot ? { grantRoot: ask.grantRoot } : {}),
+    ...(ask.moreFiles ? { moreFiles: ask.moreFiles } : {}),
+    ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}), suggestions, answerInTerminal: false, viaStream: true }
 }
 
 /** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */

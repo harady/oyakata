@@ -55,6 +55,7 @@ const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prom
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
 const finishHelper = join(userData, 'finish-helper')
 const finishRest = join(userData, 'finish-rest')
+const recordSlow = join(userData, 'record-slow')
 const sendThirdApproval = join(userData, 'send-third-approval')
 const sendFourthApproval = join(userData, 'send-fourth-approval')
 const sendHeldApproval = join(userData, 'send-held-approval')
@@ -104,7 +105,7 @@ mkdirSync(dir, { recursive: true })
 const rollout = (id) => join(dir, 'rollout-2026-11-30T09-00-00-' + id + '.jsonl')
 let threadId = process.cwd() === ${JSON.stringify(helperFolder)} ? randomUUID() : '${THREAD}'
 let file = rollout(threadId)
-const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
+const record = (payload, at = Date.now()) => appendFileSync(file, JSON.stringify({ timestamp: new Date(at).toISOString(), type: 'response_item', payload }) + '\\n')
 const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 const rateLimits = (usedPercent) => ({ limitId: 'codex', primary: { usedPercent, windowDurationMins: 10080, resetsAt: ${usageReset} }, secondary: null })
@@ -261,9 +262,19 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       if (text === 'hello') appendFileSync(file, JSON.stringify({ type: 'turn_context', payload: { model: 'stand-in' } }) + '\\n')
       recordEvent({ type: 'task_started', turn_id: turn })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
+      // The preceding turn was minutes ago. Let the next turn start before the file has its prompt.
+      if (text === 'slow') await waitForSignal(${JSON.stringify(recordSlow)})
       // The turn ID stays unique when a new stand-in resumes the conversation.
-      record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
-      if (lateStart) {
+      record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] }, text === 'rest' ? Date.now() - 120_000 : undefined)
+      if (text === 'Change the accent color') {
+        const itemId = 'edit-color'
+        const patch = '*** Begin Patch\\n*** Update File: colors.js\\n@@\\n-const accent = "gray"\\n+const accent = "teal"\\n*** End Patch'
+        record({ type: 'custom_tool_call', name: 'exec', call_id: itemId, input: 'text(await tools.apply_patch(' + JSON.stringify(patch) + '))' })
+        const changes = [{ path: 'colors.js', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\\n-const accent = "gray"\\n+const accent = "teal"\\n' }]
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { id: itemId, type: 'fileChange', changes } } })
+        asked.set(itemId, 'edit-color')
+        out({ method: 'item/fileChange/requestApproval', id: itemId, params: { threadId, turnId: turn, itemId } })
+      } else if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
       } else if (text === 'Show recorded changes') {
@@ -415,6 +426,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           startedAtMs: 2, approvalId: randomUUID(), reason: 'command failed; retry without sandbox?' } })
         out({ method: 'serverRequest/resolved', params: { threadId, requestId: m.id } })
         continue
+      }
+      if (was === 'edit-color') {
+        record({ type: 'custom_tool_call_output', call_id: m.id, output: 'Script failed: declined' })
+        out({ method: 'item/completed', params: { threadId, turnId: turn, item: { id: m.id, type: 'fileChange', status: 'declined' } } })
+        await reply('Edit decision: ' + m.result?.decision + '.')
       }
       if (was === 'retry') await reply('Retry decision: ' + m.result?.decision + '.')
       if (was === 'run') await reply('Command decision: ' + m.result?.decision + '.')
@@ -845,8 +861,36 @@ try {
     void w.loadURL(url)
   }, address)
   const phone = await opening
+  const captureCards = async (name) => {
+    for (const [target, file] of [[page, name + '.png'], [phone, name + '-phone.png']]) {
+      const window = await app.browserWindow(target)
+      try {
+        const png = await window.evaluate(async (w) => {
+          w.webContents.invalidate()
+          await new Promise((done) => setTimeout(done, 300))
+          return (await w.webContents.capturePage()).toPNG().toString('base64')
+        })
+        writeFileSync(join(shotsDir, file), Buffer.from(png, 'base64'))
+      } finally {
+        await window.dispose()
+      }
+    }
+  }
   try {
     await phone.locator('.phone-session', { hasText: 'Codex chat only' }).click()
+    await box.fill('Change the accent color')
+    await page.locator('.composer button.send:not(.stop)').click()
+    for (const target of [page, phone]) {
+      const card = target.locator('.composer .approval')
+      await card.locator('.approval-summary').filter({ hasText: 'colors.js' }).waitFor()
+      const detail = await card.locator('.approval-detail').innerText()
+      check('the edit shows both changed lines', detail.includes('- const accent = "gray"') && detail.includes('+ const accent = "teal"'))
+      await target.locator('.chat-tool .tool-summary').filter({ hasText: /^colors\.js$/ }).first().waitFor()
+    }
+    await captureCards('codex-edit')
+    await phone.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
+    check('declining the edit answers its request', await until(async () => (await page.locator('.chat-list').innerText()).includes('Edit decision: decline.')))
+    await settled(page)
     await box.fill('save rule')
     await box.press('Enter')
     const label = /don't ask again for commands that start with “git status” \(saved in Codex settings across chats and folders\)/
@@ -855,16 +899,7 @@ try {
     check('both cards name the exact prefix and say where it will be saved',
       await allow.getByRole('button', { name: label }).isVisible() &&
       await save.evaluate((b) => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth))
-    for (const [target, name] of [[page, 'codex-command-prefix.png'], [phone, 'codex-command-prefix-phone.png']]) {
-      const window = await app.browserWindow(target)
-      const png = await window.evaluate(async (w) => {
-        w.webContents.invalidate()
-        await new Promise((done) => setTimeout(done, 300))
-        return (await w.webContents.capturePage()).toPNG().toString('base64')
-      })
-      await window.dispose()
-      writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
-    }
+    await captureCards('codex-command-prefix')
     await save.click()
     check('the phone returns the offered rule to the waiting command', await until(() =>
       JSON.stringify(sent().find((m) => m.id === 'save-rule')?.result?.decision) ===
@@ -1032,6 +1067,11 @@ try {
 
   await box.fill('slow')
   await box.press('Enter')
+  const elapsed = page.locator('.chat-working-time')
+  const time = await elapsed.innerText({ timeout: 10000 }).catch(() => '')
+  check('before the new prompt is recorded, its timer excludes the preceding turn', /^\d+s$/.test(time), time)
+  await captureWindow(app, join(shotsDir, 'codex-turn-start.png'))
+  writeFileSync(recordSlow, '')
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
   const rewindButton = (prompt) => page.locator('.chat-user').filter({ has: page.getByText(prompt, { exact: true }) }).getByRole('button', { name: 'Rewind to here' })
   check('rewind is unavailable while Codex is working', await until(() => rewindButton('slow').isDisabled({ timeout: 1500 })))
