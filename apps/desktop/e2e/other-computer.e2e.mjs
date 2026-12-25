@@ -288,6 +288,20 @@ try {
   check('with its state, and how many wait there beside its name', (await rows.first().locator('.status').innerText()).includes('Needs you') && (await page.locator('.computer-sessions .wb-badge').innerText()) === '! 1', await sidebarText())
   check('its names are written nowhere here', !readFileSync(join(bookData, 'state.json'), 'utf8').includes('s_build'))
   await picture('other-computer-7-sidebar.png')
+  const past = await page.locator('.computer-sessions').evaluate((section) => {
+    const body = section.closest('.app').querySelector('.body')
+    const was = body.style.gridTemplateColumns
+    body.style.gridTemplateColumns = '180px 1fr'
+    const names = [...section.querySelectorAll('.s-project')].map((e) => [e, e.textContent])
+    for (const [e] of names) e.textContent = 'a-project-with-a-long-name'
+    return new Promise((done) => setTimeout(() => {
+      const more = [...section.querySelectorAll('.s-line')].map((e) => e.scrollWidth - e.clientWidth)
+      for (const [e, name] of names) e.textContent = name
+      body.style.gridTemplateColumns = was
+      done(more)
+    }, 300))
+  })
+  check('its rows stay inside the narrowest sidebar', past.length === 2 && past.every((n) => n <= 0), JSON.stringify(past))
   // A row clicked opens that chat in the tab, as it is, even one that waits in "Your turn".
   await inTab('history.back()')
   check('back at the list', await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2))

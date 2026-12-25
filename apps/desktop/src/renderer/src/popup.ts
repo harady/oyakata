@@ -25,6 +25,9 @@ export function useMenuDismiss(ref: RefObject<HTMLElement | null>, onClose: (by:
   }, [ref, onClose, keyboardFrom])
 }
 
+/** The keys that open a row's menu: a Mac has no other way to than these, so each row answers them itself. */
+export const isMenuKey = (e: { key: string; shiftKey: boolean }): boolean => (e.key === 'F10' && e.shiftKey) || (e.key === 'ContextMenu' && !e.shiftKey)
+
 /**
  * Where a menu opened at a point goes so that it stays inside the window: moved back from the right
  * and bottom edges by `room` (its width and height, with a little space), and kept `margin` from the
