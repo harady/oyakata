@@ -16,6 +16,7 @@ const { documentImage, folderEntries, folderStatus, localImage, namedFile, readI
 const { filesWithText, findFileContents, findFileContentsIn, foldersElsewhere } = await import('./main/folderSearch.ts')
 const { diskOnce, LeadsElsewhere, realPlace } = await import('./main/drivePath.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
+const { heldWhile } = await import('./main/folderHold.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -145,12 +146,18 @@ test('an image outside the folders is given when it is asked for, by what is in 
 
 test('a text file outside the folders is given to read when it is asked for, and no other', async (t) => {
   const put = (name: string, data: string | Buffer) => { writeFileSync(join(outside, name), data); return join(outside, name) }
-  const why = async (...ask: Parameters<typeof readOutsideText>) => { const got = await readOutsideText(...ask); return 'error' in got ? got.error : got.text }
+  const why = async (...ask: Parameters<typeof readOutsideText>) => { const got = await readOutsideText(...ask); return 'error' in got ? got.error : 'same' in got ? 'same' : got.text }
   const plan = put('plan.md', '\uFEFF# Plan\n')
   const real = realpathSync.native(plan)
-  assert.deepEqual(await readOutsideText(plan), { path: plan, real, text: '# Plan\n' })
+  const first = await readOutsideText(plan)
+  assert.ok('stamp' in first)
+  const { stamp } = first
+  assert.deepEqual(first, { path: plan, real, stamp, text: '# Plan\n' })
+  // The one shown is not read again until it is written to; where it leads is looked at each time.
+  assert.equal(await why(plan, undefined, real, stamp), 'same')
+  assert.equal(await why(plan, undefined, join(outside, 'other.md'), stamp), 'moved')
   // As a chat names it: from the session's folder.
-  assert.deepEqual(await readOutsideText('../outside/plan.md', root), { path: plan, real, text: '# Plan\n' })
+  assert.deepEqual(await readOutsideText('../outside/plan.md', root), { path: plan, real, stamp, text: '# Plan\n' })
   assert.equal(await why(put('bin.txt', Buffer.from([1, 0]))), 'binary')
   assert.equal(await why(put('sjis.txt', Buffer.from([0x82, 0xa0]))), 'encoding')
   assert.equal(await why(put('large.txt', Buffer.alloc(5 * 1024 * 1024 + 1, 97))), 'large')
@@ -159,6 +166,8 @@ test('a text file outside the folders is given to read when it is asked for, and
   // Where it led when it was asked for is where it must lead still.
   assert.equal(await why(plan, undefined, real), '# Plan\n')
   assert.equal(await why(plan, undefined, join(outside, 'other.md')), 'moved')
+  put('plan.md', '# Plan, longer\n')
+  assert.equal(await why(plan, undefined, real, stamp), '# Plan, longer\n')
   if (process.platform === 'win32') {
     writeFileSync(plan + ':more', 'more')
     assert.equal(await why(plan + ':more'), 'unreadable')
@@ -185,6 +194,31 @@ test('a change in a listed folder is told, until it is not watched', async () =>
   await new Promise((r) => setTimeout(r, 400))
   assert.equal(told, before)
   assert.equal(watchShown(join(base, 'gone'), () => told++), false)
+})
+
+test('while a branch is put in a checkout its changes are kept back, and told once as it ends, even when it fails', async (t) => {
+  const held = join(root, 'held')
+  mkdirSync(join(held, 'inner'), { recursive: true })
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+  let top = 0
+  let inner = 0
+  assert.ok(watchShown(held, () => top++) && watchShown(join(held, 'inner'), () => inner++))
+  t.after(() => [held, join(held, 'inner')].forEach(unwatchShown))
+  await heldWhile(held, async () => {
+    for (let i = 0; i < 4; i++) {
+      writeFileSync(join(held, 'inner', `${i}.txt`), 'x')
+      await wait(200)
+    }
+    assert.deepEqual([top, inner], [0, 0], 'nothing is told half way')
+  })
+  assert.deepEqual([top, inner], [1, 1], 'both are told as it ends')
+  await assert.rejects(heldWhile(held, async () => { throw new Error('refused') }), /refused/)
+  assert.deepEqual([top, inner], [2, 2], 'one that failed is over too')
+  await heldWhile(join(root, 'another'), async () => {
+    writeFileSync(join(held, 'inner', 'later.txt'), 'x')
+    for (const end = Date.now() + 8000; Date.now() < end && inner < 3; await wait(50));
+  })
+  assert.ok(inner >= 3, 'another checkout keeps nothing of this one back')
 })
 
 test('outside git there is nothing to say of the files', async () => {

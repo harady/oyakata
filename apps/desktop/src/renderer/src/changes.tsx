@@ -13,6 +13,9 @@ import { dateLocale, t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { someNames } from './someNames'
+import { shortPath } from './chatFormat'
+import { FilesBeforeNote } from './filesBeforeNote'
+import { changesOwner, FILES_KEPT_DAYS, type FilesBefore, type Unkept } from '../../shared/filesBefore'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { changesRestMs, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
@@ -23,7 +26,8 @@ import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
 import { keptWords } from './keptWords'
 import { loadJson, saveJson } from './storage'
-import { readMarks, stillViewed, viewedKey, viewedLinesHash, viewedSignature, withMark, type ViewedMark, type ViewedMarks } from './changesViewed'
+import { stillViewed, viewedKey, viewedLinesHash, viewedSignature } from './changesViewed'
+import { viewedStore } from './viewedMarks'
 import type { AtOnceResult, ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ConflictPlaces, GitOperation, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
@@ -35,30 +39,21 @@ const LOADING_DELAY_MS = 300
 
 // ---- The files marked "viewed": folded, and unmarked once they change ------------------------
 
-const VIEWED_KEY = 'oyakata.changes.viewed'
-let viewedMarks: ViewedMarks | undefined
-const viewedListeners = createListeners()
-
-function currentMarks(): ViewedMarks {
-  return (viewedMarks ??= readMarks(loadJson(VIEWED_KEY)))
-}
-
-/** Keeps a mark for a file, or forgets it (null). */
-function setViewed(key: string, mark: ViewedMark | null): void {
-  viewedMarks = withMark(currentMarks(), key, mark)
-  saveJson(VIEWED_KEY, viewedMarks)
-  viewedListeners.tell()
-}
-
-function useViewedMarks(): ViewedMarks {
-  return useSyncExternalStore(viewedListeners.subscribe, currentMarks)
-}
+const { use: useViewedMarks, set: setViewed } = viewedStore('oyakata.changes.viewed')
 const found = new Map<string, BranchChanges>()
 const readers = new Map<string, Set<() => void>>()
 const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
 const askedAgain = new Set<string>()
 const lookedAt = new Map<string, number>()
+/** What was told and what was looked at, in the order it happened: a look begun after a telling has seen what was told. */
+let happened = 0
+const lookedAfter = new Map<string, number>()
+const toldOf = new Map<string, number>()
+/** Whether what a folder's files were last told to have done has been looked at, or is being. */
+const seen = (folder: string): boolean => (lookedAfter.get(`${folder}\0all`) ?? 0) > (toldOf.get(folder) ?? 0)
+/** A branch switched to is told as the folder's change just before it is said to be done. */
+const SWITCHED_MS = 300
 /** The window coming back looks again at most this often (it can come back many times a minute). */
 const BACK_GAP_MS = 5000
 const COMMIT_OPTION = 'commit:'
@@ -80,6 +75,7 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
   }
   looking.add(key)
   lookedAt.set(key, Date.now())
+  lookedAfter.set(key, ++happened)
   const done = () => {
     looking.delete(key)
     if (askedAgain.delete(key)) refreshChanges(folder, 0, scope)
@@ -112,6 +108,7 @@ function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChan
       readers.delete(key)
       found.delete(key)
       lookedAt.delete(key)
+      lookedAfter.delete(key)
       askedAgain.delete(key)
     }
   }, [key])
@@ -124,6 +121,11 @@ export function refreshAllChanges(which: (folder: string) => boolean = () => tru
     const [folder, scope] = key.split('\0') as [string, UncommittedScope]
     if (which(folder)) refreshChanges(folder, 0, scope)
   }
+}
+
+/** Looks at a folder once another branch is in it, unless what it was told began that already. */
+function refreshSwitched(folder: string): void {
+  refreshChanges(folder, seen(folder) ? SWITCHED_MS : 0)
 }
 
 /** Looks again at those on another machine, once it is connected or cut off. */
@@ -141,6 +143,7 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
     let missed = false
     const follow = () => {
       timer = undefined
+      if (seen(folder)) return
       if (document.hidden) {
         missed = true
         return
@@ -149,7 +152,10 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
       if (rest) timer = setTimeout(follow, rest)
       else refreshChanges(folder)
     }
-    const stop = watchFolder(folder, () => { if (!timer) follow() })
+    const stop = watchFolder(folder, () => {
+      toldOf.set(folder, ++happened)
+      if (!timer) follow()
+    })
     const onBack = () => {
       if (document.hidden) return
       refreshChanges(folder, missed ? 0 : BACK_GAP_MS)
@@ -171,6 +177,8 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
 }
 
 // ---- The pieces --------------------------------------------------------------------------------
+
+const OUTSIDE = 'This folder is not in a Git repository, so it has no changes to show.'
 
 /** Why a folder's changes are not shown, or not all of them. */
 function WhyUnread({ changes, folder }: { changes: BranchChanges; folder: string }) {
@@ -237,6 +245,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const branches = localBranches?.folder === folder ? localBranches.branches : []
   const commits = recentCommits?.folder === folder ? recentCommits.commits : []
   const all = useChanges(props.folder)
+  const branchRefresh = all !== NONE && !all.unread && (all.base || all.uncommitted.length || branches.length || commits.length) ? all : undefined
   const comparisonRefresh = typeof comparison === 'string' || sinceCommit ? all : undefined
   const changes = useChanges(props.folder, scope)
   const operation = gitState?.folder === folder ? gitState.operation : null
@@ -313,6 +322,17 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       setIndexPending(false)
     }
   }
+  /** Whether a discard of edited files can be undone: nothing of another machine's files is copied here. */
+  const keptWords = () => (here ? t('What the files hold now is kept on this computer for {n} days, so you can undo this.', { n: FILES_KEPT_DAYS }) : t('This cannot be undone.'))
+  /** Discards; when what files hold could not be kept first, only after another yes. Null after a no. */
+  const keptFirst = async <T,>(run: (unkeptToo?: boolean) => Promise<T | Unkept>): Promise<T | null> => {
+    const unkept = (result: T | Unkept): result is Unkept => typeof result === 'object' && !!result && 'unkept' in result
+    const first = await run()
+    if (!unkept(first)) return first
+    if (!confirm([t('What these files hold now could not be kept, so it cannot be brought back:'), someNames(first.unkept.map((path) => shortPath(path, folder)), 10, '\n'), t('Discard the changes anyway?')].join('\n\n'))) return null
+    const second = await run(true)
+    return unkept(second) ? null : second
+  }
   const discard = async (file: BranchFile, hunk?: SelectedHunk): Promise<boolean> => {
     if (indexPending || scope !== 'unstaged') return false
     const question = file.untracked
@@ -324,9 +344,10 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     try {
       // The file as it is while the question is open: saved meanwhile, it is not what was asked about.
       const [stamp] = hunk ? [] : await window.oyakata.changeStamps(folder, [file.path]).catch(() => [])
-      if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), ...(file.untracked && here ? [] : [t('This cannot be undone.')])].join('\n\n'))) return false
-      const result = await (hunk ? window.oyakata.discardDiffHunk(folder, file.path, hunk.revision, hunk.index)
-        : window.oyakata.discardChangeFile(folder, file.path, file.untracked === true, stamp ?? '')).catch(() => 'failed' as const)
+      if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), ...(file.untracked && here ? [] : [...(hunk || file.untracked ? [] : [t('Changes made before the agent began go too.')]), keptWords()])].join('\n\n'))) return false
+      const result = await keptFirst((unkeptToo) => (hunk ? window.oyakata.discardDiffHunk(folder, file.path, hunk.revision, hunk.index, unkeptToo)
+        : window.oyakata.discardChangeFile(folder, file.path, file.untracked === true, stamp ?? '', unkeptToo)).catch(() => 'failed' as const))
+      if (result === null) return false
       if (result !== 'ok') {
         const message = result === 'filtered' ? t('Use the terminal to discard this file because it has a Git filter.')
           : result === 'stale' ? t('The diff changed. Review it and try again.')
@@ -375,9 +396,11 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           ? fresh.length === 1 ? '1 new file, not in Git yet, will be moved to the trash:' : '{n} new files, not in Git yet, will be moved to the trash:'
           : fresh.length === 1 ? '1 new file, not in Git yet, will be deleted permanently:' : '{n} new files, not in Git yet, will be deleted permanently:', { n: fresh.length }),
         someNames(fresh.map((file) => file.path), 10, '\n')].join('\n')] : []),
-        ...(!fresh.length || !here ? [t('This cannot be undone.')] : edited ? [t('Only what is in the trash can be put back.')] : []),
+        ...(edited ? [t('Changes made before the agent began go too.'), keptWords()] : here ? [] : [t('This cannot be undone.')]),
       ].join('\n\n'))) return
-      settleAll(await window.oyakata.discardChangeFiles(folder, files.map(({ path, untracked }, i) => ({ path, stamp: stamps[i] ?? '', ...(untracked ? { untracked } : {}) }))).catch(() => 'failed' as const), false)
+      const asked = files.map(({ path, untracked }, i) => ({ path, stamp: stamps[i] ?? '', ...(untracked ? { untracked } : {}) }))
+      const result = await keptFirst((unkeptToo) => window.oyakata.discardChangeFiles(folder, asked, unkeptToo).catch(() => 'failed' as const))
+      if (result !== null) settleAll(result, false)
     } finally {
       setIndexPending(false)
     }
@@ -500,8 +523,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
-        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
-          onSwitched={() => { refreshChanges(folder); requestOptions() }} />
+        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders} refresh={branchRefresh}
+          onSwitched={() => { refreshSwitched(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
           folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} turn={props.busy} onAskAgent={props.onAskAgent} disabled={indexPending} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
@@ -521,18 +544,19 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           </button>
         </div>}
         {operationError?.folder === folder && <p className="changes-note" role="alert">{operationError.message}</p>}
-        <label className="changes-review">
+        {!changes.outside && <label className="changes-review">
           {t('Show uncommitted changes')}
-            <select value={scope} onChange={(e) => { setSelectedChange(undefined); setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
+          <select value={scope} onChange={(e) => { setSelectedChange(undefined); setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
             <option value="all">{t('All uncommitted changes')}</option>
             <option value="staged">{t('Staged changes')}</option>
             <option value="unstaged">{t('Unstaged changes')}</option>
           </select>
-        </label>
+        </label>}
         {reading && <ReadingChanges key={folder + ':' + scope} />}
-        {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
+        {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t(changes.outside ? OUTSIDE : 'No changes')}</p>}
         {!gitHint && <WhyUnread changes={changes} folder={folder} />}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
+        {here && <FilesBeforeNote key={`kept-${folder}`} owner={changesOwner(folder)} folder={folder} busy={indexPending} discarded onDone={() => refreshChanges(folder)} />}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
           conflicts={operation?.conflicts}
@@ -563,7 +587,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onOpenFile={here ? props.onOpenFile : undefined}
         />}
         {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
-        {!reading && !gitHint && !comparison && !changes.base && !changes.unread && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+        {!reading && !gitHint && !comparison && !changes.base && !changes.unread && !changes.outside && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
   )
@@ -600,14 +624,25 @@ function FolderChanges(props: { folder: string; name: string; busy: boolean; onF
       <h2><button type="button" title={t('Show only {folder}', { folder })} onClick={() => props.onFolder(folder)}>{props.name}</button></h2>
       <ChangesTotal folder={folder} />
       {changes === NONE ? <ReadingChanges /> : changes.untrusted || changes.apart || changes.unread ? <WhyUnread changes={changes} folder={props.folder} />
-        : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
+        : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t(changes.outside ? OUTSIDE : 'No changes')}</p>}
       <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={open} />
       <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={open} />
     </section>
   )
 }
 
-function LastTurnChanges({ sessionId, folder, busy }: { sessionId: string; folder: string; busy: boolean }) {
+function LastTurnChanges(props: { sessionId: string; folder: string; busy: boolean }) {
+  const { sessionId, folder, busy } = props
+  // Undefined until it is known.
+  const [kept, setKept] = useState<FilesBefore | null>()
+  return <>
+    {isHere(folder) && <FilesBeforeNote owner={sessionId} folder={folder} busy={busy} turn onKept={setKept} onDone={() => refreshChanges(folder)} />}
+    <RecordedTurn {...props} kept={kept} />
+  </>
+}
+
+/** `kept`: what an undone turn's files held, with a way to redo it: that turn is not to be undone again meanwhile. */
+function RecordedTurn({ sessionId, folder, busy, kept }: { sessionId: string; folder: string; busy: boolean; kept?: FilesBefore | null }) {
   const [turn, setTurn] = useState<CodexTurnDiff | null>()
   useEffect(() => {
     let live = true
@@ -626,12 +661,44 @@ function LastTurnChanges({ sessionId, folder, busy }: { sessionId: string; folde
   }, [sessionId])
   const diff = turn?.status === 'ready' ? turn.diff : null
   const parsed = useMemo(() => diff ? turnDiffFiles(diff) : null, [diff])
+  const [undoing, setUndoing] = useState(false)
+  const [said, setSaid] = useState<{ turnId: string; words: string } | null>(null)
+  const undo = async (turnId: string, files: readonly BranchFile[]) => {
+    const names = (paths: readonly string[]) => someNames(paths, 10, '\n')
+    if (!confirm([t('Undo the changes of the last turn?'), names(files.map((file) => file.path)), t('Only the lines Codex edited go back. Other changes stay, and what shell commands changed is not undone.'),
+      t('What the files hold now is kept on this computer for {n} days, so you can undo this.', { n: FILES_KEPT_DAYS })].join('\n\n'))) return
+    setUndoing(true)
+    setSaid(null)
+    let words = ''
+    try {
+      let result = await window.oyakata.undoCodexTurn(sessionId, turnId)
+      if (typeof result === 'object' && 'unkept' in result) {
+        if (!confirm([t('What these files hold now could not be kept, so it cannot be brought back:'), names(result.unkept.map((path) => shortPath(path, folder))), t("Undo the turn's changes anyway?")].join('\n\n'))) return
+        result = await window.oyakata.undoCodexTurn(sessionId, turnId, true)
+      }
+      if (result === 'nothing') words = t("The turn's changes are already undone.")
+      else if (result === 'gone') words = t('The last turn is not the one shown any more. Nothing was undone.')
+      else if (result === 'failed') words = t("The turn's changes could not be undone.")
+      else if ('clashing' in result) words = `${t('Nothing was undone. These files were changed in the same places after the turn:')} ${someNames(result.clashing, 10, ', ')}`
+      else if ('cannot' in result) words = `${t('Nothing was undone. The record does not hold enough to undo these files:')} ${someNames(result.cannot, 10, ', ')}`
+    } catch {
+      words = t("The turn's changes could not be undone.")
+    } finally {
+      setUndoing(false)
+      if (words) setSaid({ turnId, words })
+      refreshChanges(folder)
+    }
+  }
   if (busy || turn?.status === 'working') return <p className="changes-note" role="status">{t('Wait for the current turn to finish.')}</p>
   if (turn === undefined) return <p className="changes-note" role="status">{t('Loading…')}</p>
   if (!turn || turn.status === 'unavailable') return <p className="changes-note">{t('No recorded diff for this turn.')}</p>
   if (turn.status === 'too-large') return <p className="changes-note">{t('The recorded turn diff is too large to show.')}</p>
   if (!diff) return <p className="changes-none">{t('No changes')}</p>
   return <>
+    {parsed && isHere(folder) && kept !== undefined && kept?.turnId !== turn.turnId && <div className="turn-undo">
+      <button type="button" className="mini" disabled={undoing} onClick={() => void undo(turn.turnId, parsed.files)}>{t("Undo this turn's changes…")}</button>
+    </div>}
+    {said?.turnId === turn.turnId && <p className="changes-note" role="alert">{said.words}</p>}
     {parsed && <ChangeGroupList key={turn.turnId} folder={folder} group="committed" title={t('Last turn')} files={parsed.files} patches={parsed.patches} operations={parsed.operations} />}
     {parsed?.more && <p className="changes-note">{t('Some changes in this turn cannot be shown.')}</p>}
   </>

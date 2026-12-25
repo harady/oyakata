@@ -4,7 +4,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [0.3.6] - 2026-12-26
+## [0.3.6] - 2026-12-25
 
 ### Added
 - **Pull requests from draft to merge, in the app.** **Open the pull request** opens the app's own view: the description, the comments under the lines they are about, and conversations you can resolve. A draft has **Ready for review** in its merge window, and a merge done by hand can delete the branch on GitHub.
@@ -29,7 +29,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Changed
 - **A message that was not read before Oyakata closed** is told of when it opens again: the session is marked unread and its chat says so at once, even with its tab closed before. The question before quitting says so too.
 - Before it closes for an update, Oyakata checks the downloaded file on Windows and Linux, and the free space on Windows and for an AppImage kept on another disk. When something is missing, it stays open and says what.
-- A search of the project's files covers a whole Git repository, and finds again what it was left with.
+- A search of the project's files no longer leaves out part of a large Git repository, and finds again what it was left with.
 - The **Changes** panel follows the files as they are written.
 - **Generate with AI** drafts a commit message in the form of the latest commits, and a pull request in the repository's template.
 - A request typed after `/plan` in a chat on this computer is sent once the agent is in planning mode.

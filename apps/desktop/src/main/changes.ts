@@ -553,7 +553,7 @@ export async function checkedOutBranch(folder: unknown): Promise<string | undefi
   return ref.ok ? ref.out.trim() : undefined
 }
 
-/** The changes of a session's folder. None outside git; marked unread when the folder or git cannot tell. */
+/** The changes of a session's folder. None outside git, marked so; marked unread when the folder or git cannot tell. */
 export async function branchChanges(folder: unknown, scope?: unknown, comparison?: unknown): Promise<BranchChanges> {
   // A folder named by its share is not looked at (see isNetworkPath): that says nothing of its changes.
   if (typeof folder === 'string' && isHere(folder) && isNetworkPath(folder)) return { ...NONE, unread: true }
@@ -561,7 +561,7 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   // Gone: looking up from it would find a repository around it, and tell its changes as these.
   if (!(await stat(folder).catch(() => null))) return { ...NONE, unread: true }
   const repo = await repoOf(folder)
-  if (!repo) return NONE
+  if (!repo) return { ...NONE, outside: true }
   if (comparison !== undefined) return { uncommitted: [], ...await committedChanges(repo, comparison) }
   const head = await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)
   // Status 1 is "no commit yet"; any other failure says nothing, and comparing with nothing would list every file as new.

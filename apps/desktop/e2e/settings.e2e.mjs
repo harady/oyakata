@@ -234,8 +234,8 @@ try {
   await modal.locator('.settings-nav').getByRole('button', { name: 'General', exact: true }).click()
   const search = modal.getByRole('searchbox', { name: 'Search settings' })
   await search.fill('privacy')
-  await modal.getByRole('button', { name: 'Share usage counts General' }).click()
-  const usageCounts = modal.getByRole('checkbox', { name: 'Share usage counts' })
+  await modal.getByRole('button', { name: 'Share usage data General' }).click()
+  const usageCounts = modal.getByRole('checkbox', { name: 'Share usage data' })
   check('sharing defaults on while a test run never collects', await usageCounts.isChecked()
     && !existsSync(join(userData, 'telemetry-counts.json')))
   await usageCounts.uncheck()
@@ -751,7 +751,7 @@ try {
     check('and the page is given the theme and draws dark from the start', start.asked === 'dark' && start.theme === 'dark' && brightness(start.background) < 48, JSON.stringify(start))
     // Reloading from the ☰ menu tells the page the theme in use then, not the one it started with.
     await first.getByRole('button', { name: 'Settings' }).click()
-    check('the opt-out survives a restart', !await first.getByRole('checkbox', { name: 'Share usage counts' }).isChecked())
+    check('the opt-out survives a restart', !await first.getByRole('checkbox', { name: 'Share usage data' }).isChecked())
     check('both font choices survive an app restart', (await first.getByRole('textbox', { name: 'Interface font' }).inputValue()) === 'Arial' &&
       (await first.getByRole('textbox', { name: 'Editor font' }).inputValue()) === 'Courier New')
     check('both appearance choices survive an app restart', (await first.getByLabel('Accent color').inputValue()) === 'blue' &&

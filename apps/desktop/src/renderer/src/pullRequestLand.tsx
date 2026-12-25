@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { canAutoMerge, pullChangedSince, pullRequestAsked, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
 import { t } from './i18n'
-import { PublishDialog } from './changesPublish'
+import { mergeNotice, PublishDialog } from './changesPublish'
 import { BLOCKER_TEXT, METHOD_LABEL } from './mergeWords'
 
 interface Target { root: string; branch: string; pr: PullRequest }
@@ -80,7 +80,7 @@ export function PullRequestMergeDialog({ root, branch, pr, checkout, method, del
     return () => { open.current = false }
   }, [])
   const merge = view?.ok ? view.merge : undefined
-  const [updated, setUpdated] = useState<number>()
+  const [updated, setUpdated] = useState<{ base: string; conflicts: number }>()
   const [pushing, setPushing] = useState(false)
   const update = async () => {
     if (!checkout || !merge?.base || sending) return
@@ -90,18 +90,16 @@ export function PullRequestMergeDialog({ root, branch, pr, checkout, method, del
       .catch(() => ({ ok: false as const, error: 'Git could not merge the base branch. Check Changes before trying again.' }))
     setSending(false)
     if (!done.ok) return setError(done.error)
-    setUpdated(done.conflicts)
+    setUpdated({ base: merge.base, conflicts: done.conflicts })
   }
   if (pushing && checkout) return <PublishDialog folder={checkout.folder} expectedBranch={branch} action="push" inOperation={false}
-    onClose={() => setPushing(false)} onDone={onClose} />
-  if (updated !== undefined && checkout && merge?.base) return <PullRequestDialog key="updated" title={t('Update branch')} className="pr-merge" onClose={onClose}>
-    <p role="status">{updated
-      ? t(updated === 1 ? 'Merging {base} caused a conflict in one file.' : 'Merging {base} caused conflicts in {count} files.', { base: merge.base, count: updated })
-      : t('Merged {base} locally. Nothing has been pushed yet.', { base: merge.base })}</p>
-    {!!updated && <p>{t('Resolve the conflicts in Changes, then commit and push.')}</p>}
+    onMerged={(base, conflicts) => { setPushing(false); setUpdated({ base, conflicts }) }} onClose={() => setPushing(false)} onDone={onClose} />
+  if (updated && checkout) return <PullRequestDialog key="updated" title={t('Update branch')} className="pr-merge" onClose={onClose}>
+    <p role="status">{mergeNotice(updated.base, updated.conflicts)}</p>
+    {!!updated.conflicts && <p>{t('Resolve the conflicts in Changes, then commit and push.')}</p>}
     <div className="pr-land-actions">
-      {!updated && <button type="button" className="primary" onClick={() => setPushing(true)}>{t('Push…')}</button>}
-      <button type="button" className={updated ? 'primary' : 'mini'} onClick={() => { onClose(); checkout.show() }}>{t('Open Changes')}</button>
+      {!updated.conflicts && <button type="button" className="primary" onClick={() => setPushing(true)}>{t('Push…')}</button>}
+      <button type="button" className={updated.conflicts ? 'primary' : 'mini'} onClick={() => { onClose(); checkout.show() }}>{t('Open Changes')}</button>
       <button type="button" className="mini" onClick={onClose}>{t('Close')}</button>
     </div>
   </PullRequestDialog>
@@ -259,7 +257,7 @@ export function PullRequestReviewersDialog({ root, branch, pr, onClose }: Target
         <label className="pr-reviewer-typed">{t('Someone else')}
           <input type="text" value={typed} disabled={sending} spellCheck={false} placeholder={t('GitHub user name')}
             onChange={(event) => setTyped(event.currentTarget.value)}
-            onKeyDown={(event) => { if (event.key === 'Enter') void send() }} />
+            onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) void send() }} />
         </label>
         <p className="hint">{t('This will ask on GitHub as @{login} using gh.', { login: view.login })}</p>
         {error && <p role="alert">{t(error)}</p>}

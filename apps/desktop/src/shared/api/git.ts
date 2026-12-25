@@ -1,7 +1,8 @@
 // The part of the bridge (see ../api.ts) that is about repositories, their branches and changes.
 
 import type { BranchChanges, ChangeGroup, PullRequest } from '@oyakata/core'
-import type { ChangePatch } from '../api'
+import type { ChangePatch, UpdateBranchResult } from '../api'
+import type { Unkept } from '../filesBefore'
 
 /**
  * What a folder has checked out: a branch, or no branch (a detached HEAD) at a commit, with
@@ -60,6 +61,9 @@ export type HistoryChange =
   | { kind: 'amend'; revision: string; head: string; author: string; subject: string }
   | { kind: 'lease'; revision: string; head: string; expected: string; replaced: number }
 
+/** The last commit, while it can be undone: made here and not on a remote. `revision` binds the exact commit under review. */
+export interface UndoCommit { revision: string; head: string; subject: string; message: string }
+
 /** Every change of a checkout, for the person to look through before all of it is staged and committed. */
 export interface CommitEverything {
   /** Binds the files listed and what is in them. */
@@ -78,6 +82,10 @@ export interface ChangesPublishState {
   /** In the commit dialog, why that is not offered: a clash is not resolved, or not every file can be shown. */
   notEverything?: 'conflict' | 'unlisted'
   history?: HistoryChange
+  /** In the commit dialog: the last commit could be amended, but this may be the default branch of origin, which is not recorded here. */
+  defaultUnknown?: true
+  /** In the commit dialog. */
+  undo?: UndoCommit
   noRemotes: boolean
   origin?: string
   github?: string
@@ -119,7 +127,7 @@ export type SwitchBranchResult = { ok: true } | { ok: false; error: string; deta
 /** `pullRequest`: the one made, to show in the app. */
 export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
 /** Of a push or a pull. `why`: what stopped it, where it is known: origin has commits that are not here, or it was cut off part way. */
-export type PushResult = PublishResult & { why?: 'diverged' | 'stopped' }
+export type PushResult = PublishResult & { why?: 'diverged' | 'stopped'; canMerge?: true }
 
 /** Why a pull request was not made, where more is known than the sentence says. `open`: the branch has this one already, as GitHub gave it. `unknown`: it may have been made. */
 export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }
@@ -171,6 +179,8 @@ export interface GitApi {
   /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
   changesPublishState(folder: string, dialog?: 'commit' | 'push'): Promise<ChangesPublishState | null>
   confirmHistoryChange(folder: string, change: HistoryChange, message: string): Promise<PublishResult>
+  /** Takes the last commit back, only while it is the one `revision` was given for (see UndoCommit). Its changes stay, staged. */
+  undoLastCommit(folder: string, revision: string): Promise<PublishResult>
   previewChangesRepository(folder: string, revision: string): Promise<RepositoryDraftResult>
   publishChangesRepository(folder: string, revision: string, draft: RepositoryDraft): Promise<PublishResult>
   /** `owner/name` of the folder's origin when it is on GitHub, whatever is checked out. */
@@ -187,6 +197,7 @@ export interface GitApi {
   changesPushProgress(folder: string): Promise<{ seconds: number; last: string } | null>
   /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
   pullChangesBranch(folder: string, revision: string): Promise<PushResult>
+  mergeChangesBranch(folder: string, revision: string): Promise<UpdateBranchResult>
   /** The account, base and default title a new pull request would use. */
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */
@@ -194,12 +205,13 @@ export interface GitApi {
   /** Ask the session's agent (Claude Code) to draft a commit message or a pull request's text from the changes. */
   draftChangesText(folder: string, revision: string, kind: 'commit' | 'pr', sessionId: string, base?: string): Promise<ChangesTextDraftResult>
   /** Discard a file's uncommitted changes. A new file goes to the trash; on another machine it is deleted for good.
-   * `stamp`: that of the file as the person was asked (see changeStamps); 'stale' once it was saved again. */
-  discardChangeFile(folder: string, path: string, untracked: boolean, stamp: string): Promise<OperationResult>
+   * `stamp`: that of the file as the person was asked (see changeStamps); 'stale' once it was saved again.
+   * On this computer what an edited file holds is kept first (see filesBefore.ts); 'unkept' when it could not be, `unkeptToo` to go on all the same. */
+  discardChangeFile(folder: string, path: string, untracked: boolean, stamp: string, unkeptToo?: boolean): Promise<OperationResult | Unkept>
   /** Which writing of each file is there now, asked for before the person is asked whether to discard them. */
   changeStamps(folder: string, paths: string[]): Promise<string[]>
   /** The same for the files shown, at once. */
-  discardChangeFiles(folder: string, files: { path: string; untracked?: true; stamp: string }[]): Promise<AtOnceResult | 'failed'>
+  discardChangeFiles(folder: string, files: { path: string; untracked?: true; stamp: string }[], unkeptToo?: boolean): Promise<AtOnceResult | Unkept | 'failed'>
   /** Stage the files shown, or take them out of what is staged, at once. */
   stageChangeFiles(folder: string, stage: boolean, files: { path: string; oldPath?: string }[]): Promise<AtOnceResult | 'failed'>
   gitOperation(folder: string): Promise<GitOperation | null>
@@ -209,7 +221,7 @@ export interface GitApi {
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
   stageDiffHunk(folder: string, scope: 'staged' | 'unstaged', path: string, revision: string, hunk: number): Promise<StageHunkResult>
   /** Take one unstaged hunk of the displayed revision out of the file; what is staged stays. */
-  discardDiffHunk(folder: string, path: string, revision: string, hunk: number): Promise<StageHunkResult>
+  discardDiffHunk(folder: string, path: string, revision: string, hunk: number, unkeptToo?: boolean): Promise<StageHunkResult | Unkept>
   /** The pages before and after a changed HTML file, or 'unchanged' when they are still `known`. */
   openChangePreviews(folder: string, group: ChangeGroup, path: string, oldPath: string | undefined, scope: import('@oyakata/core').UncommittedScope | undefined,
     comparison: ChangesComparison | undefined, known: string | undefined): Promise<ChangePreviews | 'unchanged' | null>

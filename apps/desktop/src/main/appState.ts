@@ -10,9 +10,10 @@ import { nameCarriedFiles } from './carriedFiles'
 import { setSessionFolders } from './changes'
 import { setFarFolders } from './farFolder'
 import { noteTrustSettings } from './folderTrust'
-import { isDiskFull, isUnread, keepBackup, readInTime, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
+import { isDiskFull, isUnread, keepBackup, readInTime, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
+import { LatestFile } from './latestFile'
 import { noteAgentsWorking } from './telemetry'
 import { send, statuses } from './mainContext'
 import { mobileChanged } from './mobile'
@@ -270,9 +271,9 @@ export function isWorkingStatus(status: SessionStatus | undefined): boolean {
   return status === 'working' || status === 'needs-approval'
 }
 
-// Sessions whose agent is in the middle of a turn (working, or waiting for an answer), written at
-// once on every change, so the list outlives a quit or a crash: each is asked to continue when it
-// is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
+// Sessions whose agent is in the middle of a turn (working, or waiting for an answer), written as
+// soon as that changes (off the main thread, see latestFile.ts), so the list outlives a quit or a
+// crash: each is asked to continue when it is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
 export const workingNow = new Set<string>()
 /**
  * Likewise those whose turn is over and that wait for work they left in the background: it stops
@@ -290,6 +291,7 @@ interface CutOff { background: boolean; waits: boolean }
 let cutOff: Map<string, CutOff> | undefined
 let cutOffUnknown = false
 const workingFile = () => join(app.getPath('userData'), 'working-sessions.json')
+const workingList = new LatestFile(workingFile)
 function cutOffSessions(): Map<string, CutOff> {
   if (cutOff) return cutOff
   cutOff = new Map()
@@ -380,10 +382,18 @@ export function noteWorkingState(state: unknown): void {
   if (changed) saveWorking()
 }
 export function saveWorking(): void {
+  const waiting = [...cutOffSessions()].flatMap(([id, { background, waits }]) =>
+    workingNow.has(id) || backgroundNow.has(id) ? [] : [background ? { background: id, waits } : waits ? { waits: id } : id])
+  workingList.save(JSON.stringify([...workingNow, ...[...backgroundNow].map((id) => ({ background: id })), ...waiting]))
+}
+/** A write of that list on its way, for quitting to wait for. */
+export function workingWriteOnItsWay(): Promise<void> | null {
+  return workingList.onItsWay()
+}
+/** Writes that list at once, as the app ends with a change not written yet. */
+export function writeWorkingNow(): void {
   try {
-    const waiting = [...cutOffSessions()].flatMap(([id, { background, waits }]) =>
-      workingNow.has(id) || backgroundNow.has(id) ? [] : [background ? { background: id, waits } : waits ? { waits: id } : id])
-    writeFileInPlaceSync(workingFile(), JSON.stringify([...workingNow, ...[...backgroundNow].map((id) => ({ background: id })), ...waiting]))
+    workingList.writeNow()
   } catch {
     // Without the file, a turn cut off by a restart is simply not continued.
   }

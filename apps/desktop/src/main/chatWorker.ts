@@ -8,7 +8,7 @@ import { parentPort } from 'node:worker_threads'
 import type { ChatEntry } from '@oyakata/core'
 import { chatImageFile, imagesWritten, pruneChatImages, setChatImageFolder, setChatImageMachine } from './chatImages'
 import { newReading, readConversation, readingAt, readNew, readCodexInfo, readExportPart, readNewer, readOlder, readPart, readToolDetail, claudeWrote, setCarriedRecords, type ChatVendor, type FromEnd, type Reading } from './chatRead'
-import type { ChatRange } from './chatSearch'
+import type { ChatSearchArea } from './chatSearch'
 import type { ExportPart } from './chatExport'
 import { outlineConversation } from './chatOutline'
 import { codexOver } from './codexHandOver'
@@ -38,7 +38,7 @@ export type ChatWorkerRequest =
   | { kind: 'newer'; id: number; vendor: ChatVendor; vendorSessionId: string; after: number }
   | { kind: 'export'; id: number; vendor: ChatVendor; vendorSessionId: string; from: number; pending: ExportPart['pending'] }
   /** `key`: whose search it is; a newer one with the same key replaces it. */
-  | { kind: 'find'; id: number; key: string; vendor: ChatVendor; vendorSessionId: string; query: string; ranges: ChatRange[] }
+  | { kind: 'find'; id: number; key: string; vendor: ChatVendor; vendorSessionId: string; query: string; ranges: ChatSearchArea }
   | { kind: 'outline'; id: number; vendor: ChatVendor; vendorSessionId: string }
   | { kind: 'glimpse'; id: number; vendor: ChatVendor; vendorSessionId: string; turns: TurnLines[] }
   /** On another machine: what the record there says of a Codex conversation's latest turn (see readCodexInfo). */
