@@ -9,14 +9,28 @@ import { idleImports, loadAsBuilt } from './mainImports.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-stopped-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
+const exits: (() => void)[] = []
+let working = () => {}
+const terminal = {
+  onData() {},
+  onStatus(report: (status: { status: 'working'; source: 'hooks' }) => void) {
+    working = () => report({ status: 'working', source: 'hooks' })
+  },
+  onExit(done: (event: { exitCode: number }) => void) { exits.push(() => done({ exitCode: 0 })) },
+  kill() {},
+}
+Object.assign(globalThis, { terminal })
 const { idle, besides } = idleImports(['sessionRuntime', 'appState'], ['./appState', './mainContext', './fileInPlace'])
 loadAsBuilt({
   ...idle,
   electron: `export const app = { getVersion: () => '0', getPath: () => ${JSON.stringify(dir)} }`,
-  './sessionHooks': besides('./sessionHooks', { lastContext: 'new Map()', lastStatusLine: 'new Map()' }),
+  './sessionHooks': besides('./sessionHooks', { AGENT_VENDORS: 'new Set(["claude"])', lastContext: 'new Map()', lastStatusLine: 'new Map()' }),
+  './sessionHost': besides('./sessionHost', { adoptTerminal: 'async () => ({ terminal, source: "hooks" })' }),
+  './startOnMachine': besides('./startOnMachine', { createStartsOnMachine: '() => ({})' }),
+  './startParts': besides('./startParts', { stopsFromNow: '() => ({ ends: () => false })' }),
 })
-const { noteWorking, waitsToGoOn } = await import('./main/appState.ts')
-const { endSession } = await import('./main/sessionRuntime.ts')
+const { noteWorking, waitsToGoOn, workingNow } = await import('./main/appState.ts')
+const { createSessionRuntime, endSession } = await import('./main/sessionRuntime.ts')
 const { statuses } = await import('./main/mainContext.ts')
 
 test('only work interrupted by quitting is kept after stopping sessions in the Resource manager', async () => {
@@ -31,4 +45,20 @@ test('only work interrupted by quitting is kept after stopping sessions in the R
   for (const id of ['busy', 'ask', 'tasks', 'pending']) assert.equal(await endSession(id), true)
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), ['other'])
   assert.equal(waitsToGoOn('pending'), null)
+})
+
+test('a late working status after Stop and before exit cannot put the session back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const sessionId = 'late'
+  const { adoptSession } = createSessionRuntime()
+  const reply = await adoptSession({ sessionId, vendor: 'claude', cwd: dir, command: '', cols: 80, rows: 24, adopt: true })
+  assert.ok(reply.ok)
+  working()
+  assert.ok(workingNow.has(sessionId))
+  const stopped = endSession(sessionId)
+  working()
+  for (const exit of exits) exit()
+  assert.ok(await stopped)
+  assert.ok(!workingNow.has(sessionId))
+  assert.ok(!JSON.parse(readFileSync(join(dir, 'working-sessions.json'), 'utf8')).includes(sessionId))
 })
