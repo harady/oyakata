@@ -197,11 +197,19 @@ export function savedImageFile(text: string): string {
   return /Generated images? (?:is|are) saved to .+? as (.+?\.(?:png|jpe?g|webp|gif)) by default/i.exec(text)?.[1]?.trim() ?? ''
 }
 
-/** A failed run: a nonzero exit code, or a script or call that says it failed. */
+/**
+ * Codex's words for a call that did not run, in place of its output: a hook or the person refused it,
+ * it was stopped, or the patch did not fit the file (checked with 0.177.3 and its source).
+ */
+const DID_NOT_RUN = /^((Command|Tool call) blocked by PreToolUse hook:|(exec command|patch) rejected\b|aborted by user\b|apply_patch verification failed:)/
+
+/** A failed run: a nonzero exit code, a script or call that says it failed, or one that did not run. */
 function failed(text: string): boolean {
+  const said = text.trimStart()
+  if (DID_NOT_RUN.test(said)) return true
   const code = /^Exit code: (-?\d+)/m.exec(text.slice(0, 400))?.[1]
   if (code !== undefined) return code !== '0'
-  return /^(Script failed|execution error|error:)/i.test(text.trimStart())
+  return /^(Script failed|execution error|error:)/i.test(said)
 }
 
 // eslint-disable-next-line no-control-regex

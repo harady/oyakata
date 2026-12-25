@@ -106,6 +106,16 @@ test('only the first user message of a known Codex turn can be used to rewind', 
   ])
 })
 
+test('a call that did not run is a failed one', () => {
+  const isError = (output: string) => read(
+    item({ type: 'custom_tool_call', name: 'apply_patch', input: '*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch', call_id: 'c1' }),
+    item({ type: 'custom_tool_call_output', call_id: 'c1', output }),
+  ).some((entry) => entry.kind === 'tool' && entry.isError)
+  for (const output of ['Command blocked by PreToolUse hook: use the test script', 'Tool call blocked by PreToolUse hook: no. Tool: mcp__docs__write', 'patch rejected by user', 'exec command rejected by user',
+    'aborted by user after 3.2s', 'apply_patch verification failed: Failed to find expected lines in a.txt']) assert.equal(isError(output), true, output)
+  for (const output of ['Exit code: 0\nWall time: 0 seconds\nOutput:\nCommand blocked by PreToolUse hook: as a test prints it', 'Success. Updated the following files:\nA a.txt']) assert.equal(isError(output), false, output)
+})
+
 test('tool calls get their output, matched by call ID', () => {
   const items = read(
     item({ type: 'function_call', name: 'shell_command', arguments: '{"command":"git status","workdir":"/w"}', call_id: 'c1' }),
