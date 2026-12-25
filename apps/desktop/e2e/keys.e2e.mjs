@@ -161,6 +161,18 @@ try {
   await page.keyboard.press(command('Control+Shift+KeyW'))
   await settle(page)
   check('the last pane stays', panes(mainPane()).length === 1)
+  // Split over and over: the new pane takes the focus and is split again, until it has no room left.
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press(command('Control+Backslash'))
+    await settle(page)
+  }
+  const widths = await page.locator('.pane').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().width)))
+  check('splitting again and again stops while each pane has room to type in', widths.length > 1 && widths.length < 9 && widths.every((w) => w >= 140), widths.join(', '))
+  for (let i = 0; i < 8 && panes(mainPane()).length > 1; i++) {
+    await page.keyboard.press(command('Control+Shift+KeyW'))
+    await settle(page)
+  }
+  check('and closing them leaves one', await until(() => panes(mainPane()).length === 1))
 
   // New session, and closing a tab.
   await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })

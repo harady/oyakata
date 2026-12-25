@@ -46,8 +46,8 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 
 | Keys | What happens |
 | --- | --- |
-| Ctrl+\\ | Split right |
-| Ctrl+Shift+\\ | Split down |
+| Ctrl+\\ | Split right (nothing happens when the pane is too narrow to halve) |
+| Ctrl+Shift+\\ | Split down (nothing happens when the pane is too low to halve) |
 | Ctrl+Shift+W | Close the pane |
 | Ctrl+Shift+B | Make the panes the same size |
 | Ctrl+\` | Go to a tab that shows a terminal, or back (nothing happens when there is none) |
