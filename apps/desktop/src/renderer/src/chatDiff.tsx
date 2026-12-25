@@ -68,6 +68,8 @@ export interface DiffLineNotes {
   under: (line: DiffLine) => ReactNode
   /** A note begun on a line (one in the file as changed: kept or added). */
   onAdd: (line: DiffLine) => void
+  /** Whether one can be left on a line; on every line of the file as changed when not said. */
+  takes?: (line: DiffLine) => boolean
   /** What the + says, when it is not a note for the agent. */
   addLabel?: (line: number) => string
 }
@@ -115,6 +117,7 @@ export function DiffView(props: {
   const mark = useRef<HTMLElement>(null)
   const [chosen, setAt] = useState(-1)
   const hasNotes = !!props.notes
+  const takes = (l: DiffLine) => l.newNo !== undefined && (props.notes?.takes?.(l) ?? true)
   const lineKeys = useMemo(() => {
     if (!hasNotes) return undefined
     const occurrences = new Map<string, number>()
@@ -204,7 +207,7 @@ export function DiffView(props: {
   const body = (l: DiffLine, i: number, side?: 'left' | 'right', controls = true) => (
     <>
       {controls && props.lineControls?.get(i)}
-      {props.notes && l.newNo !== undefined && side !== 'left' && (
+      {props.notes && takes(l) && l.newNo !== undefined && side !== 'left' && (
         <button
           type="button"
           className="diff-note-add"
@@ -304,7 +307,7 @@ export function DiffView(props: {
           )
           if (props.notes && e.target === e.currentTarget && noteKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             const run = current ?? runs[0]
-            const line = run ? props.lines.slice(run.start, run.end).find((l) => l.newNo !== undefined) : props.lines.find((l) => l.newNo !== undefined)
+            const line = run ? props.lines.slice(run.start, run.end).find(takes) : props.lines.find(takes)
             if (line) {
               e.preventDefault()
               props.notes.onAdd(line)

@@ -26,6 +26,7 @@ import {
   limitChecks,
   logTail,
   parseGitHubBudget,
+  parseCommitsBetween,
   parsePullRequestActivity,
   parsePullRequestChecks,
   parseChecksAnswer,
@@ -79,7 +80,7 @@ import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { headOfOurs, type WatchRead } from './pullRequestWatches'
-import { GITHUB_REACTIONS, type FixChecksReply, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type PullRequestMade, type PullRequestNotMade, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type CommitsBetween, type FixChecksReply, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type PullRequestMade, type PullRequestNotMade, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -480,8 +481,9 @@ const PARTS_LIMIT = 100
  * request already found for the repository. The isolated test serves them from a file (only in
  * a hidden run).
  */
-export async function pullRequestParts(root: unknown, number: unknown, part: unknown): Promise<PullRequestPartsReply> {
+export async function pullRequestParts(root: unknown, number: unknown, part: unknown, since?: unknown): Promise<PullRequestPartsReply> {
   const target = reviewResource(root, number)
+  if (target && part === 'files' && since) return filesBetween(target, since)
   if (!target || (part !== 'commits' && part !== 'files')) return { ok: false, error: 'There is no such pull request.' }
   try {
     const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_PULL_REQUEST_PARTS : undefined
@@ -498,6 +500,31 @@ export async function pullRequestParts(root: unknown, number: unknown, part: unk
     return part === 'commits'
       ? { ok: true, part, commits: parsePullRequestCommits(list.slice(0, PARTS_LIMIT)), more }
       : { ok: true, part, files: parsePullRequestFiles(list.slice(0, PARTS_LIMIT)), more, head: filesHead(list) }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  }
+}
+
+/** The files changed after one commit of a pull request up to another: what is new since the person last looked. */
+async function filesBetween(target: NonNullable<ReturnType<typeof reviewResource>>, since: unknown): Promise<PullRequestPartsReply> {
+  const { from, to } = (typeof since === 'object' ? since : {}) as Partial<Record<keyof CommitsBetween, unknown>>
+  const commit = (sha: unknown): sha is string => typeof sha === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)
+  if (!commit(from) || !commit(to)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  try {
+    const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_PULL_REQUEST_PARTS : undefined
+    let answer: unknown
+    if (stand) {
+      answer = (JSON.parse(readFileSync(stand, 'utf8')) as { compare?: Record<string, unknown> }).compare?.[`${from}...${to}`]
+    } else {
+      const result = await gh(target.root, ['api', '--hostname', 'github.com', `${target.repository}/compare/${from}...${to}?per_page=${PARTS_LIMIT}`], 16 * 1024 * 1024)
+      // A commit of a branch written anew may be gone altogether.
+      if (result.failed) return result.kind === 'not-found' ? { ok: true, part: 'files', files: [], more: false, rewritten: true } : { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+      answer = JSON.parse(result.out)
+    }
+    const between = parseCommitsBetween(answer)
+    if (!between) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    return { ok: true, part: 'files', files: between.files.slice(0, PARTS_LIMIT), more: between.files.length > PARTS_LIMIT, head: to,
+      ...(between.rewritten ? { rewritten: true } : {}), ...(between.merged ? { merged: true } : {}) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }

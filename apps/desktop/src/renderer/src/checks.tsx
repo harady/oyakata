@@ -122,7 +122,7 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
         onTitle={setHeadline} onState={setEdit} editing={edit !== 'reading'} />
         : x.id === 'checks' ? <PullRequestChecks root={root} pr={pr} />
         : x.id === 'commits' ? <PullRequestCommits root={root} pr={pr} />
-        : <PullRequestFiles reply={files} pr={pr} notes={canReview ? draft.notesOn : undefined} />}
+        : <PullRequestFiles root={root} reply={files} pr={pr} notes={canReview ? draft.notesOn : undefined} sent={sentReviews} />}
     </div>)}
   </dialog>
 }
