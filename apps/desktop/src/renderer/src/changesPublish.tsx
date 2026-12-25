@@ -370,7 +370,9 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         setError(result?.error ?? 'The Git operation failed.')
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
-        if (result && 'why' in result && result.why === 'diverged') setDiverged(result.canMerge ? 'merge' : 'ask')
+        if (result && 'why' in result && result.why === 'diverged') {
+          setDiverged('canMerge' in result && result.canMerge ? 'merge' : 'ask')
+        }
         // Stopped part way, the branch is read again before it is pushed or committed again.
         if (stopAsked.current) {
           const now = await window.oyakata.changesPublishState(folder, pushing ? 'push' : 'commit').catch(() => null)
