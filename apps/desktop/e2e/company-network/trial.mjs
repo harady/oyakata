@@ -82,8 +82,8 @@ const tls = createTlsServer({ cert: readFileSync(join(out, 'relay.pem')), key: r
   socket.on('error', () => inner.destroy())
   inner.on('error', () => socket.destroy())
 })
-await new Promise((done) => tls.listen(relayPort, '0.0.0.0', done))
-// The relay is on this machine: closed to programs other than the proxy only if this does not reach it.
+await new Promise((done) => tls.listen(relayPort, '127.0.0.1', done))
+// Only the proxy knows the relay's name (see the workflow): directly, the name is not found.
 const relayDirect = await runAside('curl.exe', ['-s', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '15', '--noproxy', '*', '-k', `https://relay.test:${relayPort}/`])
 const relayThrough = await runAside('curl.exe', ['-s', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '30', '-k', `https://relay.test:${relayPort}/`])
 note('the stand-in relay is reached only through the proxy', relayDirect.text === '000' && relayThrough.text !== '000', `directly ${relayDirect.text}, through the proxy ${relayThrough.text}`)
@@ -156,6 +156,22 @@ try {
     run('reg.exe', ['add', key, '/v', 'ProxyServer', '/t', 'REG_SZ', '/d', process.env.TRIAL_SYSTEM_PROXY, '/f'])
     await tryInstall('the proxy also in the system settings', '4-install-system.png')
   }
+
+  // Signing in, once installed: what the agent's own sign-in shows (its addresses left out of the record).
+  try {
+    await page.getByRole('button', { name: 'New session', exact: true }).click()
+    await page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /Claude/ }).click()
+    const signIn = page.locator('.new-page .agent-next').getByRole('button', { name: 'Sign in', exact: true })
+    if (await until(async () => (await signIn.count()) === 1, 30_000)) {
+      await signIn.click()
+      await sleep(45_000)
+      const said = (await screen()).replace(/https?:\/\/\S+/g, '<address>').slice(-500)
+      note('the sign-in of Claude Code starts', !/error|failed|could not|unable|ECONN|certificate/i.test(said), said)
+    } else note('the sign-in of Claude Code', null, 'no Sign in button')
+  } catch (err) {
+    note('the sign-in of Claude Code', false, err.message)
+  }
+  note('the first answer and the usage', null, 'not tried: they need an account signed in, which this machine has none of')
 
   // The phone's relay, from Settings.
   try {

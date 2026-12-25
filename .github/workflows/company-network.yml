@@ -3,12 +3,13 @@
 # certificate of its own (trusted as a company's is, in the system's store), and the app is put
 # through installing, the Install button of an agent, the check for updates and the phone's relay.
 # What each step showed is in the run's summary and its pictures. Nothing outside this machine is
-# changed: the relay is a stand-in on it.
+# changed: the relay is a stand-in on it, which only the proxy knows the name of (relay.test), as a
+# relay out on the internet is reached only through the proxy.
 name: Company network trial
 
 on:
   push:
-    branches: [test/company-network]
+    branches: [test/company-network, test/company-network-*]
   workflow_dispatch:
 
 permissions:
@@ -42,28 +43,23 @@ jobs:
           $openssl = 'C:\Program Files\Git\usr\bin\openssl.exe'
           & $openssl req -x509 -newkey rsa:2048 -nodes -keyout trial/relay-ca.key -out trial/relay-ca.pem -days 2 -subj '/CN=Trial relay CA' 2>$null
           & $openssl req -newkey rsa:2048 -nodes -keyout trial/relay.key -out trial/relay.csr -subj '/CN=relay.test' 2>$null
-          Set-Content trial/relay.cnf 'subjectAltName=DNS:relay.test'
+          Set-Content trial/relay.cnf 'subjectAltName=DNS:relay.test,IP:127.0.0.1'
           & $openssl x509 -req -in trial/relay.csr -CA trial/relay-ca.pem -CAkey trial/relay-ca.key -CAcreateserial -out trial/relay.pem -days 2 -extfile trial/relay.cnf 2>$null
           $bundle = python -c "import certifi; print(certifi.where())"
           Get-Content $bundle, trial/relay-ca.pem | Set-Content trial/upstream.pem
-          # The stand-in relay answers on this machine's own address, under a name of its own.
-          $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress
-          Add-Content C:\Windows\System32\drivers\etc\hosts "`n$ip relay.test"
       # In one step: a program a step starts is stopped when the step ends, and the proxy must outlive none of it.
       - name: The trial
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          Start-Process mitmdump -ArgumentList '--listen-host','127.0.0.1','-p','8080','--set','confdir=trial/mitm','--set','ssl_verify_upstream_trusted_ca=trial/upstream.pem','-s','apps/desktop/e2e/company-network/log-flows.py' -RedirectStandardOutput trial/proxy.log -RedirectStandardError trial/proxy-err.log -NoNewWindow
+          Start-Process mitmdump -ArgumentList '--listen-host','127.0.0.1','-p','8080','--set','confdir=trial/mitm','--set','ssl_verify_upstream_trusted_ca=trial/upstream.pem','--set','connection_strategy=lazy','--map-remote','|//relay.test:8443|//127.0.0.1:8443','-s','apps/desktop/e2e/company-network/log-flows.py' -RedirectStandardOutput trial/proxy.log -RedirectStandardError trial/proxy-err.log -NoNewWindow
           for ($i = 0; $i -lt 60 -and -not (Test-Path trial/mitm/mitmproxy-ca-cert.cer); $i++) { Start-Sleep 1 }
           certutil -addstore -f Root trial/mitm/mitmproxy-ca-cert.cer | Out-Null
           # Closed to all but the proxy and this runner's own programs.
           $allowed = @((Get-Command python).Source, (Get-Command mitmdump).Source) + (Get-ChildItem -Recurse -Filter *.exe (Split-Path (Get-Process Runner.Worker).Path -Parent | Split-Path -Parent) -ErrorAction SilentlyContinue).FullName
           foreach ($exe in $allowed | Select-Object -Unique) { netsh advfirewall firewall add rule name="trial allow" dir=out action=allow program="$exe" enable=yes | Out-Null }
           netsh advfirewall firewall add rule name="trial dns" dir=out action=allow protocol=UDP remoteport=53 | Out-Null
-          # The stand-in relay takes the proxy in.
-          netsh advfirewall firewall add rule name="trial relay" dir=in action=allow protocol=TCP localport=8443 | Out-Null
           netsh advfirewall set allprofiles firewallpolicy blockinbound,blockoutbound | Out-Null
           $direct = curl.exe -s -o NUL -w '%{http_code}' --max-time 15 --noproxy '*' https://github.com
           $through = curl.exe -s -o NUL -w '%{http_code}' --max-time 30 -x http://127.0.0.1:8080 https://github.com
