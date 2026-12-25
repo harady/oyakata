@@ -96,7 +96,8 @@
 .pr-view-tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 .pr-view-panel .checks-rows { padding: 0; }
 .pr-view-panel .check-log-view pre { max-height: 40vh; }
-.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin: 0 0 10px; }
+/* Only the form: the mark on a session's row is a .pr-review too. */
+section.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin: 0 0 10px; }
 .pr-review > textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
 .pr-review > .hint { margin: 6px 0 0; }
 .pr-review-comments { margin-top: 6px; font-size: 12px; max-height: 30vh; overflow: auto; }

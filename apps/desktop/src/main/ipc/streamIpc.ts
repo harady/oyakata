@@ -6,7 +6,7 @@ import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
 import { appState, savedSettings } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
@@ -150,6 +150,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('stream:add-directory', (_e, sessionId: unknown, folder: unknown) =>
     typeof sessionId === 'string' && chatKind(sessionId) === 'stream' && typeof folder === 'string' && isFullPath(folder) ? streamAddDirectory(sessionId, folder) : false)
+  ipcMain.handle('stream:files-to-restore', (_e, sessionId: unknown, messageId: unknown) =>
+    typeof sessionId === 'string' && isValidVendorSessionId(messageId) ? streamFilesToRestore(sessionId, messageId) : null)
   ipcMain.handle('stream:context', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamContext(sessionId) : null)
 
   // A running Claude chat's MCP servers, and reconnecting or turning one on or off (see streamMcp).

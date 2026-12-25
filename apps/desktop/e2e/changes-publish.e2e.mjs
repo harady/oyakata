@@ -351,6 +351,10 @@ try {
   check('it is no draft unless chosen, and then its button says so', !(await asDraft.isChecked()) &&
     await asDraft.check().then(() => pr.getByRole('button', { name: 'Create draft pull request' }).isVisible()))
   await capture('draft')
+  const rowMark = page.locator('.sidebar .session', { hasText: 'Work checkout' }).locator('.s-pr')
+  const unmarked = (await rowMark.count()) === 0
+  // What GitHub lists once it is made.
+  writeFileSync(pulls, JSON.stringify([{ number: 42, title: 'Publish selected changes', url: 'https://github.com/example/test-app/pull/42', state: 'OPEN', isDraft: true, headRefName: branch, headRepositoryOwner: { login: 'example' }, updatedAt: '2026-12-01T00:00:00Z' }]))
   await pr.getByRole('button', { name: 'Create draft pull request' }).click()
   await pr.waitFor({ state: 'hidden', timeout: 10_000 }).catch(async (error) => {
     throw new Error(`The pull request form stayed open: ${await pr.getByRole('alert').allTextContents()}`, { cause: error })
@@ -359,6 +363,9 @@ try {
   check('the approved title and description reach the stand-in for the exact repo and account', reads().length === 1 &&
     reads()[0].login === 'fixture-author' && reads()[0].repo === 'example/test-app' && reads()[0].head === branch &&
     reads()[0].title === 'Publish selected changes' && reads()[0].draft === true && reads()[0].body.includes('\n\nThe second paragraph.'))
+  await until('the pull request just made on its row', async () => (await rowMark.count()) === 1 && (await rowMark.textContent()).includes('#42'))
+  check('its session shows it at once, with no wait for the next look at GitHub', unmarked)
+  writeFileSync(pulls, '[]')
   const madeView = page.getByRole('dialog', { name: /^Pull request #\d+$/ })
   await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
   await madeView.waitFor()

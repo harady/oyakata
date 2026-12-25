@@ -7,6 +7,7 @@ import { readingChanges } from './changesPace'
 import { t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
+import { PULL_REQUEST_MADE_EVENT } from './gitHead'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
 /** A push is said to take a while once it has run this long. */
@@ -160,6 +161,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       close()
       setAgain((n) => n + 1)
       onChanged()
+      if (action === 'pr') window.dispatchEvent(new Event(PULL_REQUEST_MADE_EVENT))
     }} />}
   </>
 }
