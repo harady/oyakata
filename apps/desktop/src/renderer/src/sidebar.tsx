@@ -1827,7 +1827,7 @@ function SidebarLists(props: {
         props.onSuggestionChange(folder, file)
       }}>
         <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />
-      </ShowSuggestionChange.Provider>
+      </ShowSuggestionChange.Provider>}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
         onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
