@@ -1,7 +1,7 @@
 // End-to-end check of scheduled runs that are finished: the agent of one that nobody has open is
 // stopped after a while (an hour; seconds here), its row says "Sleeping", and once opened it goes on
 // with the same conversation. One that asks something, failed, still has work in the background,
-// watches another session or is open in a pane is left running, and so is a session nobody scheduled. Drives a build of the app
+// planned to go on later by itself or did not say whether it did, watches another session or is open in a pane is left running, and so is a session nobody scheduled. Drives a build of the app
 // with Playwright.
 //
 //   pnpm build && node e2e/finished-runs.e2e.mjs
@@ -36,7 +36,7 @@ const until = async (fn, ms = 20_000) => {
 
 const log = join(userData, 'agents.jsonl')
 const fakeClaude = join(userData, 'fake-claude.mjs')
-writeFileSync(fakeClaude, `import { appendFileSync } from 'node:fs'
+writeFileSync(fakeClaude, `import { appendFileSync, readFileSync } from 'node:fs'
 import { exec } from 'node:child_process'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
@@ -48,6 +48,14 @@ const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : un
 const resumed = after('--resume')
 const session_id = resumed ?? after('--session-id')
 const out = (o) => process.stdout.write(JSON.stringify({ session_id, ...o }) + '\\n')
+// Its turns begin and end with the hooks it was given, as Claude Code's do.
+const hooks = JSON.parse(readFileSync(after('--settings'), 'utf8')).hooks ?? {}
+const hook = async (name, extra = {}) => {
+  const h = hooks[name]?.[0]?.hooks?.[0]
+  const headers = { 'content-type': 'application/json' }
+  for (const [k, v] of Object.entries(h?.headers ?? {})) headers[k] = v.replace(/\\$\\{?([A-Z_][A-Z0-9_]*)\\}?/g, (all, name) => ((h.allowedEnvVars ?? []).includes(name) ? process.env[name] ?? '' : all))
+  if (h?.url) await fetch(h.url, { method: 'POST', headers, body: JSON.stringify({ hook_event_name: name, session_id, ...extra }) }).catch(() => {})
+}
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line)
@@ -55,10 +63,12 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.type !== 'user') return
   const said = typeof m.message.content === 'string' ? m.message.content : m.message.content.map((c) => c.text ?? '').join('')
   appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pid: process.pid, session: session_id, resumed: !!resumed, said }) + '\\n')
+  await hook('UserPromptSubmit', { prompt: said })
   if (said.includes('Ask first')) return out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'a.txt', content: 'a' }, tool_use_id: 'toolu_a' } })
   if (said.includes('Watch it')) await new Promise((done) => exec('oyakata session watch "By hand"', (err, stdout, stderr) => { appendFileSync(${JSON.stringify(log + '.watch')}, String(err ?? '') + stdout + stderr); done() }))
   if (said.includes('Build on')) out({ type: 'system', subtype: 'task_started', task_id: 'build', task_type: 'local_bash', description: 'Long build', is_backgrounded: true })
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Heard: ' + said }] } })
+  if (!said.includes('Fail')) await hook('Stop', { background_tasks: [], ...(said.includes('Tell nothing') ? {} : { session_crons: said.includes('Plan ahead') ? [{ id: 'cron-1', schedule: '7 9 * * *', recurring: false, prompt: 'Look again' }] : [] }) })
   out({ type: 'result', subtype: said.includes('Fail') ? 'error_during_execution' : 'success', is_error: said.includes('Fail'), result: 'done' })
 })
 `)
@@ -77,7 +87,7 @@ const runs = (said) => {
 
 const created = tomorrowAt(9, 30)
 const task = (id, name, prompt) => ({ id, name, enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: work, prompt, createdAt: created })
-const tasks = [{ ...task('t-done', 'Morning notes', 'Write notes'), reuseSession: true }, task('t-ask', 'Asking run', 'Ask first'), task('t-fail', 'Failing run', 'Fail now'), task('t-build', 'Building run', 'Build on'), task('t-watch', 'Watching run', 'Watch it'), task('t-open', 'Opened run', 'Read along')]
+const tasks = [{ ...task('t-done', 'Morning notes', 'Write notes'), reuseSession: true }, task('t-ask', 'Asking run', 'Ask first'), task('t-fail', 'Failing run', 'Fail now'), task('t-build', 'Building run', 'Build on'), task('t-watch', 'Watching run', 'Watch it'), task('t-plan', 'Planning run', 'Plan ahead'), task('t-quiet', 'Quiet run', 'Tell nothing'), task('t-open', 'Opened run', 'Read along')]
 writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks, runs: {}, checkedAt: {} }))
 writeFileSync(
   join(userData, 'state.json'),
@@ -126,6 +136,8 @@ try {
   check('one that failed runs on', runs('Fail now') && !(await sleeping('Failing run')))
   check('one with work in the background runs on', runs('Build on') && !(await sleeping('Building run')))
   check('one that watches another session runs on', runs('Watch it') && !(await sleeping('Watching run')))
+  check('one that planned to go on later runs on', runs('Plan ahead') && !(await sleeping('Planning run')))
+  check('and so does one that did not say whether it did', runs('Tell nothing') && !(await sleeping('Quiet run')))
   check('one open in a pane runs on', runs('Read along') && !(await sleeping('Opened run')))
   check('a session started by hand runs on', runs('Hello by hand') && !(await sleeping('By hand')))
 

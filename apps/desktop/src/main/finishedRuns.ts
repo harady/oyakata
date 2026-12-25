@@ -20,11 +20,21 @@ const LOOK_AGAIN_MS = Math.min(SLEEP_AFTER_MS, 10 * 60_000)
 
 const resting = new Map<string, ReturnType<typeof setTimeout>>()
 
+/** Whether each Claude Code session's agent planned to go on by itself, as it said when its last turn ended. */
+const planned = new Map<string, boolean>()
+
+/** What the end of a turn said of that: undefined when it did not say (an earlier Claude Code, or a session host of an earlier version). */
+export function runPlanned(sessionId: string, plans: boolean | undefined): void {
+  if (plans === undefined) planned.delete(sessionId)
+  else planned.set(sessionId, plans)
+}
+
 /** What a session's agent is at now: the hour begins as its turn ends, and is over with the next one. */
 export function runStatus(sessionId: string, status: SessionStatus): void {
   if (status === 'waiting' && resting.has(sessionId)) return
   clearTimeout(resting.get(sessionId))
   resting.delete(sessionId)
+  if (status === 'exited') planned.delete(sessionId)
   // Whether a task started it is looked at then: one that ends at once may do so before its row is saved.
   if (status === 'waiting') lookIn(sessionId, SLEEP_AFTER_MS)
 }
@@ -35,6 +45,7 @@ function lookIn(sessionId: string, ms: number): void {
     // Gone, or stopped another way: it starts anew when it next comes to rest.
     if (!runsHere(sessionId) || statuses.get(sessionId)?.status !== 'waiting' || !sessionById(sessionId)?.scheduledTask) return
     if (!mayStop(sessionId)) return lookIn(sessionId, LOOK_AGAIN_MS)
+    planned.delete(sessionId)
     killSession(sessionId)
     send('pty:worktree-slept', [sessionId])
   }, ms)
@@ -50,6 +61,8 @@ function mayStop(id: string): boolean {
   if (!continuesConversation(session, state.sessions) || session.limitWait) return false
   // Word of another session, or of its pull request (Auto-fix), goes only to an agent that runs.
   if (wordToCome(id) || pullRequestWatches()?.sessionIds().includes(id)) return false
+  // What it planned ("look again in two hours") is kept in its process, and would not run. Not known, it may have.
+  if (session.vendor === 'claude' && planned.get(id) !== false) return false
   // Its row says that it failed, or is at its limit: nothing else does.
   if (statuses.get(id)?.end) return false
   // Open: in a workbench that is not asleep, a window of its own, or on a phone.

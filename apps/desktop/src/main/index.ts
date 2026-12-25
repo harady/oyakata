@@ -33,6 +33,7 @@ import { machineReplaced } from './machineReplaced'
 import { onMachineKnown } from './machineReady'
 import { startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
+import { runPlanned } from './finishedRuns'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { startFarDownloads } from './farDownload'
@@ -448,6 +449,7 @@ app.whenReady().then(async () => {
       if (event.name === 'Stop' && !machine && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
       send('agent:event', event)
       if (event.sessionId) noteHookMoved(event.sessionId, event.name)
+      if (event.sessionId && event.name === 'Stop' && !event.agentId) runPlanned(event.sessionId, event.planned)
       // A chat's turns are told by its stream (see sessionRuntime.ts).
       if (event.sessionId && !event.agentId && !isStreamSession(event.sessionId) && !isCodexServerSession(event.sessionId)) botTurnHook(event.sessionId, event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
