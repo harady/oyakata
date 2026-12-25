@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "What the host does for its sessions and what it says to the app are the same as in 0.3.5: its own code has not changed. Only names and readers in the parts it shares with the app are new, so running sessions stay in the hosts they are in.",
-  "script": "895066e14602d1ce",
+  "why": "What the host does for its sessions and what it says to the app are the same as in 0.3.6: its own code has not changed. The readers of agents' lines it shares with the app know a few more kinds, which it passes over when it tells how an agent stands, so running sessions stay in the hosts they are in.",
+  "script": "e9977e8bd6a363e7",
   "terminalLibrary": "1.1.0, patch 491bb2d15e76121a, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

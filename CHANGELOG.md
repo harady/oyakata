@@ -4,6 +4,60 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-26
+
+### Added
+- **Undo for what was put back or discarded.** After **Restore code** in a Claude Code chat, a note offers **Undo file changes**. After a discard in **Changes**, **Undo** brings back what the edited files held. Copies stay on this computer for 7 days at most.
+- **Undo this turn's changes…** in a Codex chat on this computer takes the last turn's edits out of the files and leaves your own lines. If the same lines changed since, nothing is undone and the files are named.
+- **Undo last commit** in the commit dialog, while the commit has not been pushed. Its changes stay staged and its message comes back.
+- **Pull requests:** comment on several lines at once and add a suggestion, and mark files as viewed on this computer. The branch's pull request opens from **Changes** instead of an offer to make another.
+- **Since your last review** in a pull request's **Files changed** shows only what the commits after your review changed. **Merge pull request…** is in the header of the view too.
+- When switching branches would overwrite your changes, **Commit work in progress and switch** or **Open in a worktree** takes you on, with your work kept.
+- When a push or a pull stops because both sides have commits, **Merge from origin** brings them together in a clean working tree.
+- **Python, Go and Rust:** **F12** goes to a definition and **Shift+F12** finds the uses. In every language it knows, a function's own parameters and variables are found inside that function alone.
+- An agent that ends by itself in the middle of a turn is told of, on the computer and on the phone, and the session waits in **Your turn**.
+- An agent at work that has not moved for 30 minutes says for how long, as **Quiet 34m**.
+- A passage found in **History** opens its chat at that message.
+- Codex: the skills of the folder are listed in the message box.
+- Codex: a line in the chat says when Codex leaves out a hook, and **Review hooks** shows what each one runs before you trust it.
+- Codex: `/new` and `/init` work in a chat with no terminal.
+- The short notes Claude Code writes between its calls show in the chat.
+- A mistake in a Claude Code settings file is named in the chat, with the file it is in.
+- A picture of the session's folder shows in the reply that names it.
+- **Save as…** in the menu of a file in **Files**.
+- On another machine: **Ctrl+P** and the search of the project's files, **Restore code** in a chat there, and the folder's menu opens it in VS Code or Cursor (and, for WSL, in File Explorer). **Clone from URL…** makes a clone there, and **History** lists the conversations agents had there without Oyakata.
+
+### Changed
+- Agents use the fast cores of a Windows computer too. What you do yourself still goes first.
+- A plan approved in a Claude Code chat can go on in **Bypass permissions**, when the chat ran in it before.
+- A long chat and the changes of a folder open sooner.
+- A link in a chat that another app opens asks first, with the whole address and the app's name.
+- **Restart:** a message from your phone or from another session that the agent had not read is told of too.
+- Large repositories: a new search ends the one before it, the branch menu draws the first 200 branches, and the changes are read once after a branch switch.
+- An answer given in **Your turn** marks the session as read.
+- A folder that is not in a Git repository says so in **Changes**, without choices that do nothing there.
+- A chat with an ACP agent shows the files it changed, with the diff.
+- A text file outside the session's folder follows what is written to it while it shows.
+- A past conversation is listed under the name you gave its session.
+- The pull requests of ordinary folders are listed too, and open in the app.
+- Claude Code's models can be picked by name on another machine.
+- **Usage data** is the name of what the app sends about its use, and the setting says in two sentences what it holds.
+
+### Fixed
+- Codex: a message sent right after an update, while Codex was slow to answer, is sent once it answers.
+- **Restore code** is offered in a menu opened right after a reply.
+- A session pressed right after one was started in a new worktree is the one shown.
+- Codex: changing a chat's permission to **Workspace** keeps the network access of your own Codex settings.
+- The windows go on answering while the app saves its state and the list of working sessions.
+- The branch can be switched again after **Changes** missed it once.
+- **Amend last commit** is offered in a repository that was not cloned, and says why when it is not.
+- The list of pull requests is read again after a review.
+- The phone connects again sooner once the computer is back online.
+- Japanese, Chinese and Korean: Enter that ends a conversion sends nothing when a reviewer or a link is typed.
+- Text boxes of the Git windows have the font of the app.
+- A message that the GitHub CLI is needed names the computer it is needed on.
+- A chat that goes back says that files stay when there is no code to put back.
+
 ## [0.3.6] - 2026-12-25
 
 ### Added
