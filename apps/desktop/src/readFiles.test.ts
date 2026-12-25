@@ -3,7 +3,7 @@
 
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -286,6 +286,13 @@ test('in a repository git finds the files: new ones too, ignored ones not, whate
   assert.deepEqual(await files('call', { wholeWord: true }), ['src/kept.ts', 'src/new.ts'])
   assert.deepEqual(await files('Call', { matchCase: true, wholeWord: true }), ['src/kept.ts'])
   assert.deepEqual(await files('-e'), [])
+  mkdirSync(join(repo, 'lots'))
+  for (let i = 0; i < 3000; i++) put(`lots/one-of-many-files-${i}.txt`, 'a very common word\n')
+  const some = await filesWithText(realpathSync(repo), 'common word', { enough: 200 })
+  assert.ok(some.more && some.files.length >= 200 && some.files.every((f) => existsSync(join(repo, f))), `${some.more} ${some.files.length}`)
+  const common = await findFileContents(repo, 'common word')
+  assert.deepEqual([common.matches.length, common.partial], [100, true])
+  assert.equal((await filesWithText(realpathSync(repo), 'common word')).files.length, 3000)
 })
 
 test('git is not sent into a folder that leads to another computer', { skip: process.platform !== 'win32' }, async (t) => {

@@ -60,6 +60,8 @@ export interface WordsLookedFor {
   matchCase?: boolean
   /** Not inside a longer word. */
   wholeWord?: boolean
+  /** So many files are enough: git is stopped once it has found them. */
+  enough?: number
 }
 
 /**
@@ -95,20 +97,35 @@ export async function foldersElsewhere(root: string, disk: Disk): Promise<string
 
 /**
  * The files of a folder (its real path) that may have the words, relative to it: in a git repository
- * those git finds them in, elsewhere every file (`looked` says which). Who asks reads them, and
- * checks where each one leads first.
+ * those git finds them in, elsewhere every file (`looked` says which). `more`: git was stopped with
+ * enough of them. Who asks reads them, and checks where each one leads first.
  */
-export async function filesWithText(root: string, words: string, look: WordsLookedFor = {}, disk: Disk = diskOnce()): Promise<{ files: string[]; looked: boolean }> {
+export async function filesWithText(root: string, words: string, look: WordsLookedFor = {}, disk: Disk = diskOnce()): Promise<{ files: string[]; looked: boolean; more?: true }> {
   const away = await foldersElsewhere(root, disk)
   if (away && away.length <= LEFT_OUT_MOST) {
+    let stop = () => {}
+    let named = 0
+    const untilEnough = look.enough && {
+      started: (stopGit: () => void) => (stop = stopGit),
+      output: (text: string) => {
+        named += text.split('\0').length - 1
+        if (named >= look.enough!) stop()
+      },
+    }
     // Said outright, so that the person's own configuration of grep does not change what it answers.
     const found = await git(root, ['grep', '-l', '-z', '-I', '--untracked', '--no-recurse-submodules', '--no-textconv', '--no-full-name', '--no-color',
-      ...grepWords(words, look), '--', '.', ...away.map((folder) => `:(exclude,literal)${folder}`)], 30_000, undefined, { optional: true })
+      ...grepWords(words, look), '--', '.', ...away.map((folder) => `:(exclude,literal)${folder}`)], 30_000, undefined, { optional: true, ...untilEnough })
+    // Each name ends with a zero: one cut short by the stop is left out.
+    const files = () => [...new Set(found.out.split('\0').slice(0, -1))]
+    if (found.stopped && named >= (look.enough ?? Infinity)) return { files: files(), looked: true, more: true }
     // Git ends with 1 when nothing has them.
-    if (found.ok || found.code === 1) return { files: [...new Set(found.out.split('\0').filter(Boolean))], looked: true }
+    if (found.ok || found.code === 1) return { files: files(), looked: true }
   }
   return { files: [...new Set(await folderFiles(root))], looked: false }
 }
+
+/** Lines shown at most. */
+const MATCHES_MOST = 100
 
 /** Find literal words in ordinary files of one session's folder. Keep the work and the reply bounded. */
 export async function findFileContents(folder: unknown, query: unknown): Promise<FileContentSearch> {
@@ -119,14 +136,14 @@ export async function findFileContents(folder: unknown, query: unknown): Promise
   const root = await realpath(folder)
   if (isNetworkPath(await onItsDrive(folder, root))) return { matches, partial: false }
   const disk = diskOnce()
-  const { files, looked } = await filesWithText(root, query, {}, disk)
+  const { files, looked, more } = await filesWithText(root, query, { enough: MATCHES_MOST * 2 }, disk)
   // Those git found end with the lines shown; without git, so many files are read and no more.
   const limit = looked ? files.length : 2_000
   const maxFileBytes = 512 * 1024
   const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const pattern = new RegExp(escape(query), 'iu')
   let bytesLeft = 32 * 1024 * 1024
-  let partial = files.length > limit
+  let partial = !!more || files.length > limit
   for (const path of files.slice(0, limit)) {
     if (!insidePath(path)) continue
     let data: Buffer | null
@@ -157,7 +174,7 @@ export async function findFileContents(folder: unknown, query: unknown): Promise
       revision ??= createHash('sha256').update(source).digest('hex')
       matches.push({ path, line: line + 1, column: hit.index + 1, text: hit[0], revision,
         excerpt: (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : '') })
-      if (matches.length === 100) return { matches, partial: true }
+      if (matches.length === MATCHES_MOST) return { matches, partial: true }
     }
   }
   return { matches, partial }
