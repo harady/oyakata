@@ -134,12 +134,18 @@ export function indexPath(path: unknown): path is string {
 // descendants after a file becomes a directory, whereas this matches only the file itself.
 export const exactIndexPathspec = (file: string, ignoreCase = false) =>
   `:(top,glob${ignoreCase ? ',icase' : ''})${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
+/** Those of the paths that are a folder here: a repository of its own, a submodule as a rule. */
+export async function repositoriesAmong(repo: Repo, paths: readonly string[]): Promise<Set<string>> {
+  const folders = await Promise.all(paths.map((path) => lstat(join(repo.top, path)).then((found) => found.isDirectory(), () => false)))
+  return new Set(paths.filter((_, i) => folders[i]))
+}
 export const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 
 async function indexFilterOptions(repo: Repo, paths: string[], checkout = false): Promise<string[] | 'filtered' | 'failed'> {
   const attrs = await gitIn(repo, ['check-attr', '-z', '--stdin', 'filter'], undefined, paths.join('\0') + '\0')
   if (!attrs.ok) return 'failed'
   if (attrs.out.split('\0').some((value, i) => i % 3 === 2 && value !== 'unspecified' && value !== 'unset')) return 'filtered'
+  if (!checkout && (await repositoriesAmong(repo, paths)).size && await ownFiltersBeforeTrust(repo.top)) return 'filtered'
   return disabledFilters(repo, checkout)
 }
 
