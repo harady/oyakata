@@ -133,6 +133,8 @@ export interface Session {
   personReply?: true
   /** With `personReply`: its agent ended by itself in the middle of the turn, so there may be no answer. */
   endedMidway?: true
+  /** Its last turn was stopped by its usage limit: taken up again after a restart, its agent's host only knows that the turn failed. */
+  limitEnded?: true
   /** With `unread`: what it finished was a turn another agent asked for (see delegatedTurns.ts), not one of the person's. */
   unreadForAgent?: true
   /**
@@ -150,6 +152,8 @@ export interface Session {
   startedBy?: string
   /** The ID of that session, to list it under it while that one is in the same list. */
   startedById?: string
+  /** The scheduled task whose run it was made for (its ID): each run may make one, all named after the task. */
+  scheduledTask?: string
   /**
    * The conversation (its vendor session ID) another agent app launched this one from: read from the head
    * of its record when it was opened from the history. It is listed under that one while it is in the list.
@@ -221,7 +225,9 @@ export * from './mcpServers.ts'
 export * from './codexMcp.ts'
 export * from './claudeTasks.ts'
 export * from './pipeCommand.ts'
+export * from './windowsEnvProxy.ts'
 export * from './codexAppServer.ts'
+export * from './codexFolderSettings.ts'
 export * from './goal.ts'
 export * from './acp.ts'
 export * from './acpAgents.ts'
@@ -1292,7 +1298,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, limitEnded, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1317,6 +1323,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (personPending === true) out.personPending = true
       const wait = parseLimitWait(limitWait)
       if (wait) out.limitWait = wait
+      if (limitEnded === true) out.limitEnded = true
       if (pinned === true) out.pinned = true
       if (unread === true) {
         out.unread = true
@@ -1335,6 +1342,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
     if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
     if (typeof startedById === 'string' && /^[\w-]{1,100}$/.test(startedById) && out.startedBy) out.startedById = startedById
+    if (typeof scheduledTask === 'string' && /^[\w-]{1,100}$/.test(scheduledTask)) out.scheduledTask = scheduledTask
     if (isValidVendorSessionId(launchedFrom)) out.launchedFrom = launchedFrom
     if (Array.isArray(earlierVendorSessionIds)) {
       const earlier = earlierVendorSessionIds.filter((v): v is string => isValidVendorSessionId(v)).slice(-20)

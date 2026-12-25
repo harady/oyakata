@@ -242,7 +242,8 @@ const checking = new Map<string, MailCheck>()
 let ranOn: Set<string> | undefined
 
 function forgetChecks(to: string): void {
-  if (going) return
+  // Ending with the session host: what it was given mid-turn is looked for once the host is back (see mailHostRestarted).
+  if (going || restarting.has(to)) return
   const before = checking.size
   for (const m of checking.values()) if (m.to === to) checking.delete(m.id)
   if (checking.size !== before) keep()
@@ -1326,6 +1327,8 @@ export function mailHostRestarted(): void {
   const ran = [...restarting]
   restarting.clear()
   if (going) return
+  // Each ended without finishing its turn, maybe before reading what it was given in it.
+  void checkRead(ran.flatMap((to) => [...checking.values()].filter((m) => m.to === to)))
   for (const id of ran) if (held.has(id)) waitsForStart.add(id)
   expireLater()
   // One started again already goes on as usual; the others wait to.
@@ -1673,9 +1676,15 @@ function takeBack(files: unknown[], sides: string[]): void {
 
 /** Never declare a message lost while its original agent can still read it. */
 async function checkAfterRestart(checks: MailCheck[]): Promise<void> {
+  if (going || !ranOn) return
+  const ran = ranOn
+  await checkRead(checks.filter((m) => !ran.has(m.to)))
+}
+
+/** Looks for each in its session's conversation, which has ended; the sender of one not there is told. */
+async function checkRead(checks: MailCheck[]): Promise<void> {
   for (const to of new Set(checks.map((m) => m.to))) {
-    if (going || !ranOn) return
-    if (ranOn.has(to)) continue
+    if (going) return
     const target = parts?.state()?.sessions.find((s) => s.id === to)
     const batch = checks.filter((m) => m.to === to)
     const missing = target ? await missingMail(target, batch) : []

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import Markdown from 'react-markdown'
-import { githubMarkdown } from '../../shared/markdownFlavor'
+import { breakTags, githubMarkdown } from '../../shared/markdownFlavor'
 import { t } from './i18n'
 
 type RecordValue = Record<string, unknown>
@@ -37,7 +37,7 @@ function Cell({ cell }: { cell: unknown }) {
   const outputs = Array.isArray(cell.outputs) ? cell.outputs : []
   return <section className="notebook-cell">
     {cell.cell_type === 'markdown'
-      ? <div className="md"><Markdown remarkPlugins={[githubMarkdown]} skipHtml components={{ a: ({ children }) => <>{children}</>, img: ({ alt }) => <>{alt}</> }}>{source}</Markdown></div>
+      ? <div className="md"><Markdown remarkPlugins={[githubMarkdown, breakTags]} skipHtml components={{ a: ({ children }) => <>{children}</>, img: ({ alt }) => <>{alt}</> }}>{source}</Markdown></div>
       : <pre>{source}</pre>}
     {cell.cell_type === 'code' && outputs.length > 0 && <div className="notebook-output" aria-label={t('Cell output')}>
       {outputs.slice(0, 100).map((output: unknown, index: number) => <Output key={index} output={output} />)}

@@ -72,6 +72,7 @@ const api: OyakataApi = {
   setUpdateMode: (mode) => ipcRenderer.send('update:mode', mode),
   setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
   setInstallUpdatesOnQuit: (on) => ipcRenderer.send('update:installOnQuit', on),
+  setSpellCheck: (on) => ipcRenderer.send('spelling:check', on),
   setUpdateChannel: (channel) => ipcRenderer.send('update:channel', channel),
   setKeepAwake: (mode) => ipcRenderer.send('awake:mode', mode),
   keepAwakeStatus: () => ipcRenderer.invoke('awake:status'),
@@ -143,6 +144,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('host:slow', handler)
   },
   reconnecting: () => ipcRenderer.invoke('machine:reconnecting'),
+  machineConnected: (place) => ipcRenderer.invoke('machine:connected', place),
   onReconnecting: (listener) => {
     const handler = (_e: IpcRendererEvent, sessions: Parameters<typeof listener>[0]) => listener(sessions)
     ipcRenderer.on('machine:reconnecting', handler)
@@ -349,6 +351,11 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
+  },
+  onKeysNotSent: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string) => listener(id)
+    ipcRenderer.on('pty:keys-not-sent', handler)
+    return () => ipcRenderer.removeListener('pty:keys-not-sent', handler)
   },
   onTerminalSize: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, size: TerminalSize) => listener(id, size)

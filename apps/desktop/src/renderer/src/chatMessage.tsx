@@ -355,11 +355,20 @@ export function ChatMessage(props: { item: ChatItem }) {
           </div>
         )
       }
-      const handoff = item.images.length === 0 ? parseHandoff(item.text) : null
+      // The pictures given in the conversation go with a brief (see handoff.tsx).
+      const handoff = parseHandoff(item.text)
+      const images = item.images.length > 0 && (
+        <div className={`chat-images${item.images.length > 1 ? ' many' : ''}`}>
+          {item.images.map((src, i) => (
+            <ChatImage key={i} src={src} name={t('Pasted image {n}', { n: i + 1 })} />
+          ))}
+        </div>
+      )
       if (handoff) {
         return (
           <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
             <SessionMailCard mail={handoff} handoff />
+            {images}
           </div>
         )
       }
@@ -375,13 +384,7 @@ export function ChatMessage(props: { item: ChatItem }) {
         <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`} data-chat-find-current={findCurrent ? '' : undefined}>
           <SentMessage item={item}>
             {sentNow.has(item.id) && <span className="chat-sent-now-label">{t('Sent now')}</span>}
-            {item.images.length > 0 && (
-              <div className={`chat-images${item.images.length > 1 ? ' many' : ''}`}>
-                {item.images.map((src, i) => (
-                  <ChatImage key={i} src={src} name={t('Pasted image {n}', { n: i + 1 })} />
-                ))}
-              </div>
-            )}
+            {images}
             {item.parts
               ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text" dir="auto">{part.text}</div>))
               : item.text && <div className="chat-user-text" dir="auto">{item.text}</div>}

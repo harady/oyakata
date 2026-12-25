@@ -1,11 +1,29 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsUnseenCommand, SCHEDULED_RUNS_KEPT, whyUnreachedLine, type ScheduledRun, type Schedule } from './index.ts'
+import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsSkippedFor, runsUnseenCommand, SCHEDULED_RUNS_KEPT, whyUnreachedLine, type ScheduledRun, type Schedule } from './index.ts'
 import { toldPermission } from './settings.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
 const show = (t: number | null) => (t === null ? null : new Date(t).toString().slice(0, 21))
+
+test('the runs skipped while the last one is still going are counted for its session alone', () => {
+  const run = (status: ScheduledRun['status'], sessionId?: string): ScheduledRun => ({ taskId: 't', dueAt: 1, at: 1, status, ...(sessionId ? { sessionId } : {}) })
+  const skips = (list: ScheduledRun[], id: string, since = 1) => runsSkippedFor(list, id, since)
+  const runs = [run('started', 's_1'), run('skipped-running'), run('started', 's_2'), run('skipped-running'), run('skipped-missed'), run('skipped-running')]
+  assert.deepEqual(skips(runs, 's_2'), { count: 2, more: false }, 'not one missed while the app was closed')
+  assert.equal(skips(runs, 's_1'), undefined, 'an earlier run’s session')
+  assert.deepEqual(skips([...runs, run('started', 's_3')], 's_3'), { count: 0, more: false })
+  assert.equal(skips([], 's_1'), undefined)
+  assert.equal(skips([...runs, { ...run('skipped-running'), at: 5 }], 's_2', 5)!.count, 1, 'those before it asked are left out')
+  const busy = Array.from({ length: 60 }, (_, i) => run('started', `d_${i}`)).concat(run('skipped-running'), run('skipped-running'), run('skipped-running')).reduce((all, r) => addRuns(all, [r]), [] as ScheduledRun[])
+  assert.deepEqual(skips(busy, 'd_59'), { count: 3, more: false }, 'a full list with none of these gone')
+  // However many are skipped, the one that started stays, and its session is still known to be going.
+  const long = Array.from({ length: 200 }, () => run('skipped-running')).reduce((all, r) => addRuns(all, [r]), runs)
+  assert.equal(long.length, SCHEDULED_RUNS_KEPT)
+  assert.equal(long[0]!.sessionId, 's_2')
+  assert.deepEqual(skips(long, 's_2'), { count: SCHEDULED_RUNS_KEPT - 1, more: true })
+})
 
 test('the usual schedules come due at their next minute, never at the one asked from', () => {
   assert.equal(show(nextDue({ kind: 'hourly', minute: 15 }, at(2026, 12, 7, 9, 10))), show(at(2026, 12, 7, 9, 15)))

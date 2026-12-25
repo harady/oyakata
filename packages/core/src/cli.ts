@@ -44,6 +44,11 @@ export const CLI_RUNTIME_VAR = 'OYAKATA_CLI_RUNTIME'
  * still, as one the session was given before (see CLI_TOKENS_DIR). The port is no secret.
  */
 export const CLI_PORT_FILE_VAR = 'OYAKATA_CLI_PORT_FILE'
+/**
+ * Set by Codex for the process it keeps running and shares between its terminals, and so for each
+ * command run there: with the variables of the terminal that started it, whichever one asked.
+ */
+export const CODEX_SHARED_VAR = 'CODEX_DAEMON_SHUTDOWN_SOCKET'
 /** The file of the app's data folder holding that port. */
 export const CLI_PORT_FILE = 'cli-port'
 /**
@@ -880,11 +885,12 @@ export const SPLIT_PANES_MAX = 6
  * `split`: shown in an empty pane of that workbench, or one split off the caller's; a tab, as without it, where the
  * workbench has its fill of panes. `shown` says which came of it: undefined when no workbench shows the caller.
  * `account`: the one it starts with when it is of another agent than its caller.
+ * `scheduledTask`: the task whose run it is for, when it is.
  */
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean; account?: VendorAccount },
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean; account?: VendorAccount; scheduledTask?: string },
 ): { state: AppState; session: Session; shown?: 'pane' | 'tab' } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
@@ -899,6 +905,7 @@ export function addStartedSession(
     unread: true,
     ...newSessionViewFields(state.settings, input.vendor, input.view),
     ...(caller ? { startedBy: caller.title, startedById: caller.id } : {}),
+    ...(input.scheduledTask ? { scheduledTask: input.scheduledTask } : {}),
     // One of the same agent stays with its caller's account: work kept on one is not moved to another.
     // On another machine it runs on the account of that machine.
     ...(account && isHere(input.cwd) ? { account } : {}),
@@ -1022,6 +1029,7 @@ const fail = (message, code = 1) => {
   process.stderr.write(message + '\\n')
   process.exit(code)
 }
+if (process.env.${CODEX_SHARED_VAR}) fail('oyakata: cannot tell which session this was run in, as this Codex runs its commands in a process its terminals share. To use oyakata from Codex, start it in a session of Oyakata with: codex --no-daemon')
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
 const args = process.argv.slice(2)
 const waitSend = args[0] === 'session' && args[1] === 'send' && args.includes('--wait')
@@ -1213,6 +1221,8 @@ export function withCliEnv(
     [CLI_RUNTIME_VAR]: input.runtime,
     ...(input.portFile ? { [CLI_PORT_FILE_VAR]: input.portFile } : {}),
   }
+  // The app's own, when it was started from such a Codex: the session is not run there.
+  delete out[CODEX_SHARED_VAR]
   const key = Object.keys(out).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
   const rest = (out[key] ?? '').split(input.delimiter).filter((p) => p && p !== input.binDir)
   out[key] = [input.binDir, ...rest].join(input.delimiter)

@@ -122,3 +122,59 @@ test('a path out of the repository is left for the discard to refuse', async () 
   assert.equal(await keptBeforeDiscard(repo, ['../out.txt'], false, () => discardChangeFile(repo, '../out.txt', false, ''), changed), 'failed')
   assert.deepEqual(readdirSync(join(base, 'kept')), [])
 })
+
+test('what an agent writes while a discard runs is not put back over without asking', async () => {
+  put('a.txt', 'start\nagent before\n')
+  const [stamp] = await changeStamps(repo, ['a.txt'])
+  await keptBeforeDiscard(repo, ['a.txt'], false, async () => {
+    const done = await discardChangeFile(repo, 'a.txt', false, stamp!)
+    // The agent, still at work, writes the file once it was discarded, before the discard is over.
+    put('a.txt', 'start\nagent after\n')
+    return done
+  }, changed)
+  const kept = await filesBeforeOf(changesOwner(repo))
+  assert.deepEqual(await bringFilesBack(kept!.id, false, never), { changed: [join(repo, 'a.txt')] })
+  assert.equal(text('a.txt'), 'start\nagent after\n')
+})
+
+test('a file Git writes with other line ends is still as the discard left it, so undo asks nothing', async () => {
+  put('.gitattributes', 'a.txt text eol=crlf\n')
+  git('add', '.gitattributes')
+  git('-c', 'user.name=E', '-c', 'user.email=e@example.com', 'commit', '-qm', 'crlf')
+  put('a.txt', 'start\r\nmine\r\n')
+  const [stamp] = await changeStamps(repo, ['a.txt'])
+  assert.equal(await keptBeforeDiscard(repo, ['a.txt'], false, () => discardChangeFile(repo, 'a.txt', false, stamp!), changed), 'ok')
+  assert.equal(text('a.txt'), 'start\r\n')
+  const kept = await filesBeforeOf(changesOwner(repo))
+  assert.deepEqual(await bringFilesBack(kept!.id, false, never), { left: [] })
+  assert.equal(text('a.txt'), 'start\r\nmine\r\n')
+})
+
+test('a file committed with Windows line ends, under core.autocrlf, is still as the discard left it, so undo asks nothing', async () => {
+  put('d.txt', 'start\r\n')
+  git('add', 'd.txt')
+  git('-c', 'user.name=E', '-c', 'user.email=e@example.com', 'commit', '-qm', 'as it is')
+  git('config', 'core.autocrlf', 'true')
+  put('d.txt', 'start\r\nmine\r\n')
+  put('a.txt', 'mine too\n')
+  const stamps = await changeStamps(repo, ['d.txt', 'a.txt'])
+  await keptBeforeDiscard(repo, ['d.txt', 'a.txt'], false, () => discardChangeFiles(repo, [{ path: 'd.txt', stamp: stamps[0]! }, { path: 'a.txt', stamp: stamps[1]! }]), changed)
+  assert.equal(text('d.txt'), 'start\r\n')
+  const kept = await filesBeforeOf(changesOwner(repo))
+  assert.deepEqual(await bringFilesBack(kept!.id, false, never), { left: [] })
+  assert.equal(text('d.txt'), 'start\r\nmine\r\n')
+  assert.equal(text('a.txt'), 'mine too\n')
+})
+
+test('a file the discard passed over, as the agent had written it since it was shown, is not put back without asking', async () => {
+  put('a.txt', 'one\n')
+  put('b.txt', 'two\n')
+  const stamps = await changeStamps(repo, ['a.txt', 'b.txt'])
+  // The agent writes b.txt after the list was shown: its stamp no longer holds, and the discard leaves it.
+  put('b.txt', 'two, and the agent again\n')
+  await keptBeforeDiscard(repo, ['a.txt', 'b.txt'], false, () => discardChangeFiles(repo, [{ path: 'a.txt', stamp: stamps[0]! }, { path: 'b.txt', stamp: stamps[1]! }]), changed)
+  assert.equal(text('b.txt'), 'two, and the agent again\n')
+  const kept = await filesBeforeOf(changesOwner(repo))
+  if (kept?.files.includes(join(repo, 'b.txt'))) assert.deepEqual(await bringFilesBack(kept.id, false, never), { changed: [join(repo, 'b.txt')] })
+  assert.equal(text('b.txt'), 'two, and the agent again\n')
+})

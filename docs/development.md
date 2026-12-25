@@ -63,7 +63,7 @@ Through 1.x, data a version saved opens in every later version. It also opens wh
 
 ## Comparing performance
 
-`pnpm perf:compare --previous <release-tag>` builds the tag and `HEAD` in temporary Git working trees. Use `--candidate <ref>` to choose another commit or `--runs <count>` to change the default of two samples per build. To compare unpacked Windows distributions, give `--previous-exe <path>` and `--candidate-exe <path>` instead, pointing to the two executables in their unpacked directories. The comparison drives them through Node's debugger, which release builds do not open, so pack both with `-c.electronFuses.enableNodeCliInspectArguments=true`.
+`pnpm perf:compare --previous <release-tag>` builds the tag and `HEAD` in temporary Git working trees. Use `--candidate <ref>` to choose another commit or `--runs <count>` to change the default of two samples per build. Each sample measures the idle app once its agents have run for over 30 seconds, and starts the app 13 times, as a single start swings too much to compare. To compare unpacked Windows distributions, give `--previous-exe <path>` and `--candidate-exe <path>` instead, pointing to the two executables in their unpacked directories. The comparison drives them through Node's debugger, which release builds do not open, so pack both with `-c.electronFuses.enableNodeCliInspectArguments=true`.
 
 The comparison drives both builds through the same hidden fixtures, alternating previous and candidate samples. Before each sample, the test gate waits for 30 seconds below 35% CPU with enough free memory (8 GiB by default, or a quarter of memory on smaller machines). The table shows the medians and percentage changes. It leaves the saved performance baselines in place.
 
@@ -77,6 +77,8 @@ The CPU of growing conversations differs from run to run by more than a release 
 - **Stop and look**: the low end of the 95% range is above +3%, since the previous release or since the one that stays the same.
 - **Grew a little**: the low end of one of them is above 0, but not above +3%. It does not hold up a release; its cause is looked for after.
 - **No growth found**: neither is above 0.
+
+A second table says how much of the time goes to scripts, to working out styles and to layout: these swing less than their total, so one can show a rise the total hides, and where to look for it. It does not decide.
 
 ## Layout
 

@@ -550,6 +550,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
   setInstallUpdatesOnQuit(on: boolean): void
+  /** Whether misspelled words are marked, in every window and in the built-in browser. */
+  setSpellCheck(on: boolean): void
   /** Which releases on GitHub to update to (the Update channel setting). */
   setUpdateChannel(channel: UpdateChannel): void
   /** Keep the computer awake: always, while agents work, or never. */
@@ -627,6 +629,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onHostSlow(listener: (slow: boolean) => void): () => void
   /** The sessions whose connection to their machine went, those being reconnected and those left to the person. */
   reconnecting(): Promise<Record<string, CutSession>>
+  /** Whether the machine a place is on is connected to now; true for a folder of this computer. */
+  machineConnected(place: string): Promise<boolean>
   onReconnecting(listener: (sessions: Record<string, CutSession>) => void): () => void
   /** Has a session being reconnected tried at once; answers when that try is over. */
   reconnectNow(sessionId: string): Promise<ReconnectNow>
@@ -636,6 +640,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onTakenUp(listener: (sessionIds: string[]) => void): () => void
   detachedTerminalIds(): Promise<string[]>
   onDetachedTerminalIds(listener: (sessionIds: string[]) => void): () => void
+  /** What was typed in a terminal before it connected was not given to it. */
+  onKeysNotSent(listener: (sessionId: string) => void): () => void
   /** Another window set the size of a terminal this one draws too. */
   onTerminalSize(listener: (sessionId: string, size: TerminalSize) => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void

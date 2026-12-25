@@ -93,9 +93,10 @@ import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
 import { ArchivedWorkbenches } from './archivedWorkbenches'
+import { runTimes } from './runTimes'
 import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { itemsOf, useItems } from './items'
 import { ShowSuggestionChange } from './reviewSuggestion'
 import { ChecksMark, PullRequestActivityDialog, type SeenCommit } from './checks'
@@ -308,6 +309,8 @@ function SidebarLists(props: {
   const menuBot = botMenu ? props.bots.find((b) => b.id === botMenu.botId) : undefined
   const menuBotHome = menuBot ? props.state.sessions.find((s) => s.id === menuBot.homeSessionId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
+  const locale = dateLocale()
+  const ranAt = useMemo(() => runTimes(props.state.sessions, locale), [props.state.sessions, locale])
   const openItems = useItems().filter((i) => !isClosed(i)).length
   // The subagent whose conversation is open to read.
   const [readingChild, setReadingChild] = useState<{ sessionId: string; child: AgentChild } | null>(null)
@@ -1528,6 +1531,7 @@ function SidebarLists(props: {
                               <span className="s-line" ref={rowWidth}>
                                 <AgentMark vendor={s.vendor} size={14} />
                                 <span className="s-title">{s.title}</span>
+                                {ranAt.has(s.id) && <time className="s-day" dateTime={new Date(s.createdAt).toISOString()} title={new Date(s.createdAt).toLocaleString(dateLocale())}>{ranAt.get(s.id)}</time>}
                                 {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
                                 {props.linkedPullRequestsOf(s).length ? (
                                   <RowPullRequests of={[

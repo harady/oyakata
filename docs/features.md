@@ -105,7 +105,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Answer permission requests in the chat. Claude Code also shows questions and plans for you to approve.
 - Approve a plan in a Claude Code chat with no terminal and it goes on in the mode it ran in before planning, when that was **Auto** or **Bypass permissions**. Its card says which.
-- When an [MCP server](settings.md) asks you something in a Claude Code chat with no terminal, its card names the server and takes your answer, or shows the address of the page it wants opened. You can also decline, or close the card without an answer.
+- When an [MCP server](settings.md) asks you something in a Codex chat, or a Claude Code chat with no terminal, its card names the server and takes your answer, or shows the address of the page it wants opened. You can also decline, or close the card without an answer.
 - When Codex asks to edit files, the card shows which files and the diff.
 - What you have picked or written on a card stays while you look at another tab or workbench, until the request is answered or taken back.
 - When a subagent asks for permission, an answer or a plan review, its name appears at the top of the card if known. You can see it in chat, in **Your turn** and on your phone.
@@ -114,6 +114,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
 - A Codex [chat](chat.md) shows warnings for its conversation and project once, leaving out notices about computer-wide settings.
 - When Claude Code leaves out a settings file because of a mistake in it, its chat names the file and says what is wrong. See [A mistake in Claude Code's settings](chat.md#a-mistake-in-claude-codes-settings).
+- A Codex chat uses the settings of a folder you trust (`.codex/config.toml`), such as its MCP servers, within the permission chosen for the chat. See [A folder's settings in a Codex chat](chat.md#a-folders-settings-in-a-codex-chat).
 - When Codex leaves out a hook until you review it, its chat says so, and **Review hooks** shows what each one runs, with **Trust** beside it. See [Hooks in a Codex chat](chat.md#hooks-in-a-codex-chat).
 - In a Claude Code chat, **Save securely** on a private request saves a secret to a temporary file. The agent receives its path.
 
@@ -137,7 +138,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - In Antigravity, `/fork` copies the conversation into a new tab. Grok Build cannot copy a conversation.
 - In a Claude Code chat, **Undo** after `/clear` restores the conversation until you start the next one.
 - Under **Project tools** in the settings, a folder's instruction files (`AGENTS.md`, `CLAUDE.md` and the like), those for every project and Claude Code's memory for the folder open from one list. [Settings](settings.md#agents) has the details.
-- **Hand off** sends the conversation so far from Claude Code, Codex, Grok Build, an Antigravity chat, or any chat run over the Agent Client Protocol (ACP) to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
+- **Hand off** sends the conversation so far, with the latest images you gave in it (up to five), from Claude Code, Codex, Grok Build, an Antigravity chat, or any chat run over the Agent Client Protocol (ACP) to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
 
 ## Terminal
 
@@ -170,6 +171,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Drag tabs to reorder them or choose **Pin tab** to keep one on the left. Pinned tabs stay open when you close the other tabs.
 - Press Ctrl+Shift+T to reopen the last closed tab. Repeat to go back through earlier tabs.
 - Press Ctrl+J to jump to a session by its title, branch or pull request (number or title), with those waiting for you first, or to a workbench by its name. Ctrl+/ lists [keyboard shortcuts](keyboard-shortcuts.md) and lets you change many of them.
+- **View → Agent activity…** in the **☰** menu lists the sessions that are at work, wait for you or have something unread. Type to filter them.
 - Press Ctrl+Alt with an arrow key (Cmd+Option on a Mac) to go to the pane on that side and write there at once.
 - Press F6 (Shift+F6 to go back) to move the keyboard between the sidebar, the conversation, its message box and the side panel, as in a browser. A dialog keeps the keyboard, and so does a full-screen program in a shell.
 - The lower left of the pane shows the folder, worktree and branch, and the name of the machine when it is [another one](another-machine.md). Click the folder to copy its path, show it in the file manager or open a terminal there.
@@ -221,8 +223,9 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Drop or paste an image into a Markdown file in the editor to save it beside the file and link it.
 - Find and replace in the file you edit with Ctrl+F and Ctrl+H, by case, whole word or regular expression. Comment, move, copy and delete lines, and type in several places at once, with [the keys most code editors share](keyboard-shortcuts.md#panes-search-and-changes).
 - With **Format on save** turned on in Settings, Ctrl+S formats JSON, CSS, HTML, JavaScript and TypeScript files.
+- Turn **Spell check** off in Settings to write without underlined words, in Oyakata and in the built-in browser.
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
-- Go to where a name is defined, or see where it is used, in TypeScript, JavaScript, Python, Go, Rust and C# files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
+- Go to where a name is defined, or see where it is used, in TypeScript, JavaScript, Python, Go, Rust, C# and Java files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
@@ -237,6 +240,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - To run a dev server from `.claude/launch.json`, right-click a chat tab, choose **Terminal → Quick commands…** and select a preview. In a folder you have not trusted yet, it shows the command and asks first. Return to that chat to see each running preview and its address: the `url` of its configuration, or its port on localhost. A configuration with a `url` on this computer and no command opens the server you already run, and starts nothing. One that cannot be used is left out, with the reason; the others still work.
 - For a running preview, choose **Open in browser**, **Stop** or, with several, **Stop all previews**. If you open a local preview before its server is listening, the tab retries a refused connection for up to ten seconds after launch. Stopping one closes its terminal and leaves other programs on the requested port alone.
 - A page with unsaved changes asks before you leave it, close its tab or quit, as in other browsers. An agent working in the tab is told instead, and the page stays as it is.
+- A site that asks for a user name and password itself (HTTP authentication) gets them from a panel that names the site. Oyakata keeps neither, and an agent working in the tab waits for you to answer.
 - A Claude Code chat can open a page in a tab of its own, read it, press and fill things. A card asks you for each site first; see [Privacy](privacy.md) for what it can and cannot do there.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
 - Press **Adjust** on a note to try an element's text size, weight, colors and padding on the page. The values you tried go with the note, and the page is put back when it is sent or deleted.
@@ -288,7 +292,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - **Stage all**, **Unstage all** and **Discard all…** act on every file listed, except those that still conflict. Discarding asks first and moves new files to the trash; **Undo** brings the other changes back for 7 days (on another machine nothing can be brought back).
 - With **Last turn** chosen in a Codex chat on this computer, **Undo this turn's changes…** takes back the lines Codex edited and leaves yours; if you changed the same lines since, nothing is undone and the files are named. What shell commands changed is not undone, and **Redo** brings them back for 7 days.
 - The description of a new pull request starts with the repository's template, if it has one, and **Open the pull request** shows the one just made in Oyakata.
-- **Commit** with nothing staged lists every change, new files marked, for you to look through before **Stage all and commit**. If a file changes meanwhile, nothing is committed and the list is shown again. Changes not committed inside a submodule stay out of it: the dialog names the submodule, and you commit them in its own folder. If the commit is not made, what was staged is as it was.
+- **Commit** with nothing staged lists every change, new files marked, for you to look through before **Stage all and commit**. If a file changes meanwhile, nothing is committed and the list is shown again. Changes not committed inside a submodule stay out of it: the dialog names the submodule, and you commit them in its own folder. **Push** names a submodule whose new commit is on no remote of it, as far as your copy knows, since nobody else could get it from the branch; you can push anyway. If the commit is not made, what was staged is as it was.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
 - Once the branch has an open pull request, **Create pull request…** is **Open the pull request**, and shows it in the app.
 - On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original. When it cannot be told which branch is the default one, the dialog says how to record it.
@@ -387,6 +391,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Schedule a task
 
 - In **Scheduled**, choose an agent, a folder, a prompt and times on the computer's clock. Oyakata needs to be running.
+- A run waits for the one before it: while that asks you something, the next ones are skipped, and its row in **Your turn** says how many. Where several runs share a name in the sidebar, each says the day it ran, or the time for those of one day.
 - On Windows, saving a task that runs a command in the background, or has a check before each run, asks whether you trust its folder if you have not yet. Tasks you already have keep running.
 - Choose a bot instead of an agent to give it the prompt at each run: it wakes as for anything else that comes in for it (after thirty seconds, within its wake and usage limits) rather than a session starting.
 - If a task's time passed while Oyakata was not running or the computer slept, and it is too late to run it (its **Catch up within**), one notification says so for all such tasks. Its history lists the times missed.
@@ -458,8 +463,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Export your settings and workbenches to a file, and import it on another computer or to go back. You see [what will change](settings.md#settings-file) first, and keys, commands and folders are never in it.
 - In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors. Text in a color too close to what is behind it is drawn darker or lighter, so that it can be read.
 - Under **Agents → Project tools**, check, add, remove, turn off or sign in to the MCP servers of Claude Code and Codex. [How each agent's servers are listed and changed](settings.md#agents).
-- Oyakata uses the system proxy for update checks, usage data, the usage bar and the in-app browser.
-- On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass.
+- Oyakata uses the system proxy for update checks, usage data, the usage bar, the in-app browser, the phone's relay and notifications to the phone. See [On a company network](troubleshooting.md#on-a-company-network).
+- On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass; **Install** follows them too.
 - Turn off [usage data](telemetry.md) under **General → Privacy**. To opt out before the first launch, set `DO_NOT_TRACK=1` before starting Oyakata.
 - If a pane or sidebar fails to load, use **Retry** there.
 - For a [problem report](troubleshooting.md), choose **Help → Save diagnostic bundle…**.

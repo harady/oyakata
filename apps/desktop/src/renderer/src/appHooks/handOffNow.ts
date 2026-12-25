@@ -14,14 +14,15 @@ export async function handOffNow(stateRef: RefObject<AppState | null>, update: (
   let done = false
   await handingOff(session.id, async () => {
     await waitForTurnEnd(terminals.statusOf, session.id)
-    const text = await buildHandoff(session)
-    if (text === null) return null
+    const brief = await buildHandoff(session)
+    if (!brief) return null
+    const { text, attachments } = brief
     const id = newId('s')
     const made = unseen && stateRef.current ? handOffSession(stateRef.current, session.id, vendor, id)?.session : undefined
     if (unseen && !made) return null
     update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
-    if (made) terminals.startToSend(made, text, [], 'phone')
-    else terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })
+    if (made) terminals.startToSend(made, text, attachments, 'phone')
+    else terminals.sendWhenReady(id, text, undefined, { vendor, attachments, source: 'composer' })
     window.oyakata.countFeature('handoff')
     done = true
     return { id, vendor }

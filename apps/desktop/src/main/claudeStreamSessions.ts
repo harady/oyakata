@@ -26,7 +26,9 @@ import {
   claudeMcpToggleLine,
   isLiveMcpName,
   claudeDenyLine,
+  asksThePerson,
   claudeMcpAnswerLine,
+  claudeUnknownRequestLine,
   claudeBackgroundTaskLine,
   claudeInitializeLine,
   CLAUDE_NOT_ANSWERED,
@@ -69,7 +71,7 @@ import type { Terminal } from './sessionHost'
  * In place of a subagent's ID, for what an MCP server asks: that may come between two turns too, and
  * the session then goes back to what it was once it is answered (see nextStatusState).
  */
-const MCP_ASKS = 'mcp-server'
+export const MCP_ASKS = 'mcp-server'
 
 type OptionRefused = Extract<ClaudeStreamEvent, { kind: 'option-refused' }>
 
@@ -360,7 +362,15 @@ export function streamStarted(
         }
         // One it asks again (see controlResponse) that is shown already.
         if ((event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission' || event.kind === 'mcp-ask') && (s.asked.has(event.requestId) || s.browserAsked.has(event.requestId))) continue
-        if (event.kind === 'mcp-ask') askForServer(sessionId, s, event.requestId, event.ask)
+        if (event.kind === 'mcp-ask') {
+          if (!event.ask) page('stream:event', sessionId, { kind: 'ask-unanswered', what: 'elicitation', server: event.server } satisfies ClaudeStreamEvent)
+          askForServer(sessionId, s, event.requestId, event.ask)
+        }
+        if (event.kind === 'unknown-request') {
+          const letGo = claudeUnknownRequestLine(event.requestId, event.what)
+          if (letGo) s.p.write(letGo + '\n')
+          if (asksThePerson(event.what)) page('stream:event', sessionId, { kind: 'ask-unanswered', what: event.what } satisfies ClaudeStreamEvent)
+        }
         if (event.kind === 'permission' && event.browser && browserAsk && hasOwnTools(sessionId)) {
           askBrowser(sessionId, s, event.requestId, event.browser, event.input, event.agentId)
           continue

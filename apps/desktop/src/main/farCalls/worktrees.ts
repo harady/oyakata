@@ -11,7 +11,7 @@ import { isValidVendorSessionId, isWorkedIn, type PullRequestToWorkOn } from '@o
 import type { CreateWorktreeResult, MakeWorktreeAgainResult, MoveSends, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { archiveRuns, runArchive, type ArchiveEnd } from '../archiveRun'
 import { realChosenPlace } from '../drivePath'
-import { startGit } from '../gitCloneStart'
+import { startClone } from '../gitCloneStart'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
 import { claudeInOwnWorktree } from '../chatRead'
@@ -101,7 +101,7 @@ const archiving = archiveRuns()
 
 export const worktreeCalls = {
   /** A repository cloned into a folder the person picked, by the git there (see clonesThere.ts). */
-  'worktrees:clone': (parent: unknown, address: unknown, word: unknown) => cloneForApp(parent, address, word, startGit),
+  'worktrees:clone': (parent: unknown, address: unknown, word: unknown) => cloneForApp(parent, address, word, startClone),
   'worktrees:clone-progress': (word: unknown) => cloneProgressOf(word),
   'worktrees:clone-stop': (word: unknown) => stopClone(word),
   'worktrees:root': (folder: unknown) => (isLocalPath(folder) ? repositoryRoot(folder) : null),

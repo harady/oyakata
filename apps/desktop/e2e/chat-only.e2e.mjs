@@ -700,6 +700,8 @@ await page.evaluate(() => {
   check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))
   const thoughtRow = page.locator('.chat-thinking').first()
   const transcriptMenu = page.locator('.tab-menu[aria-label="Tab"]')
+  const tabHint = (await page.locator('.pane .tab').first().getAttribute('title')) ?? ''
+  check('its tab does not offer the terminal it does not have', tabHint.includes('Double-click to rename') && !tabHint.includes('as its terminal'), tabHint)
   const sessionTab = page.locator('.pane .tab, .pane .pane-title').first()
   await sessionTab.click({ button: 'right' })
   check('Normal is selected and hides the thinking rows', await transcriptMenu.getByRole('menuitemradio', { name: 'Normal', exact: true }).getAttribute('aria-checked') === 'true' && (await thoughtRow.count()) === 0)
@@ -1735,7 +1737,7 @@ await page.evaluate(() => {
   await page.locator('.chat').first().screenshot({ path: join(shotsDir, 'chat-only-rewind-others.png') })
   await restoring.sayNoTo(null)
   await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
-  check("the question names what others wrote in it, by the line", (await restoring.asked()).some((q) => q.includes('"note.txt" +2 −1')), JSON.stringify(await restoring.asked()))
+  check("the question names what others wrote in it, by the line", await until(async () => (await restoring.asked()).some((q) => q.includes('"note.txt" +2 −1'))), JSON.stringify(await restoring.asked()))
   check('the files are put back by Claude Code itself, to before that message', await until(() => !!rewound()), JSON.stringify(launches().slice(launchesBefore)))
   check('in this conversation, at that message', JSON.stringify(rewound()) === JSON.stringify(['-p', '--resume', copyId, '--rewind-files', writeRecord?.uuid]), JSON.stringify(rewound()))
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))

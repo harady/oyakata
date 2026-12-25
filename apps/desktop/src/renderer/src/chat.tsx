@@ -18,6 +18,7 @@ import {
   latestTodos,
   claudeGoal,
   steeredIn,
+  sentBeforeRead,
   undelivered,
   unshownMessages,
   vendorById,
@@ -65,7 +66,8 @@ import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
 import { blockKey, useChatWindow } from './chatWindow'
 import { chatOnPage, settleKept, useEndedBefore } from './sentBefore'
-import { keepSentCards, onPhoneSent, restoredSentCards, sentCards } from './sentCards'
+import { isGoOnWords } from './goOnWords'
+import { keepSentCards, ofConversation, onPhoneSent, restoredSentCards, sentCards } from './sentCards'
 import { useCutReplies } from './cutReplies'
 import { connectionEnded, markPassed, nextDue, settleDue } from './sentSettling'
 
@@ -200,7 +202,7 @@ export function ChatView(props: {
   // Messages sent from the box that the conversation does not show yet.
   const [sent, setSent] = useState<SentMessage[]>(() => {
     const first = waitingFirstMessage(session.id)
-    return first ? [{ id: 1, text: first.text, files: first.files, before: [] }] : (sentCards.get(session.id) ?? restoredSentCards(session.id))
+    return first ? [{ id: 1, text: first.text, files: first.files, before: [] }] : ofConversation(sentCards.get(session.id) ?? restoredSentCards(session.id), session.vendorSessionId)
   })
   useEffect(() => {
     if (sent.length) sentCards.set(session.id, sent)
@@ -236,8 +238,8 @@ export function ChatView(props: {
   // Those kept from before, of an agent that ended meanwhile, wait for nothing any more, whatever it does since.
   const endedBefore = useEndedBefore(session.id)
   useEffect(() => {
-    if (endedBefore && loaded && sent.some((m) => m.kept && !m.lost)) setSent((list) => settleKept(list, items))
-  }, [endedBefore, loaded, sent, items])
+    if (endedBefore && loaded && sent.some((m) => m.kept && !m.lost)) setSent((list) => settleKept(list, items, before > 0, isGoOnWords))
+  }, [endedBefore, loaded, sent, items, before])
   // Messages typed while the agent works, kept back by the app (heldMessages.ts) until its turn ends.
   const held = useHeld(session.id)
   const waiting = useMemo(() => unshownMessages(sent, items), [sent, items])
@@ -280,6 +282,8 @@ export function ChatView(props: {
   // lines that go on coming (background work) would keep it waiting.
   const latestItems = useRef(items)
   latestItems.current = items
+  const moreBefore = useRef(false)
+  moreBefore.current = before > 0
   const waitingCount = sent.filter((m) => !m.lost).length
   // A conversation with nothing in it yet is the agent's first start, which can take a while.
   const settleMs = items.length === 0 ? FIRST_SENT_SETTLE_MS : SENT_SETTLE_MS
@@ -288,7 +292,7 @@ export function ChatView(props: {
   useEffect(() => {
     if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
     const settle = (m: SentMessage): SentMessage => (mayBeOnItsWay && !m.gone ? { ...m, unsure: m.unsure ?? performance.now() } : { ...m, lost: true })
-    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [settle(m)] : []))), settleMs)
+    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) && !sentBeforeRead(m, latestItems.current, moreBefore.current, isGoOnWords) ? [settle(m)] : []))), settleMs)
     return () => clearTimeout(timer)
   }, [busy, firstWaiting, loaded, queuedByStream, waitingCount, settleMs, mayBeOnItsWay])
   // Over ssh, one that may still have been on its way is settled later, by its own clock
@@ -423,7 +427,13 @@ export function ChatView(props: {
     matchShown.current = null
     if (!props.historyFind.itemId) followLatest()
   }, [props.historyFind])
-  const onSent = (text: string, files: number, paths?: readonly string[]) => {
+  // Kept beyond this chat (its tab closed, say), a message is looked for later: in this conversation, from when it was
+  // sent. A phone's clock, or another machine's, tells nothing beside this one's.
+  const sentInto = (at?: number) => ({
+    ...(session.vendorSessionId && (session.vendor === 'claude' || session.vendor === 'codex') ? { conversation: session.vendorSessionId } : {}),
+    ...(at !== undefined && !chatTerminal().remote && isHere(session.cwd) ? { typedAt: at } : {}),
+  })
+  const onSent = (text: string, files: number, paths?: readonly string[], at?: number) => {
     // A freshly opened chat can accept its first prompt before it reports being at rest.
     if (!showWorking) previousPromptId.current = latestTurnPrompt(items)?.id
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
@@ -432,14 +442,14 @@ export function ChatView(props: {
     // Its place taken now, before any key goes to the agent: before what the agent then says of it.
     const order = nextNoted()
     const id = nextSent.current++
-    addSent({ id, text, files, ...(paths?.length ? { paths } : {}), before, order })
+    addSent({ id, text, files, ...sentInto(at), ...(paths?.length ? { paths } : {}), before, order })
   }
-  const showReleased = (m: HeldMessage) => {
+  const showReleased = (m: HeldMessage, at: number) => {
     const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
     const order = nextNoted()
     const id = nextSent.current++
     const paths = m.attachments?.map((a) => a.path)
-    addSent({ id, text: m.text, files: paths?.length ?? 0, ...(paths?.length ? { paths } : {}), before, order })
+    addSent({ id, text: m.text, files: paths?.length ?? 0, ...sentInto(at), ...(paths?.length ? { paths } : {}), before, order })
   }
   // One that waited on the phone for its computer went: shown as sent, wherever the person is reading.
   useEffect(() => chatTerminal().waiting?.onWent(session.id, (text) => {
@@ -450,7 +460,7 @@ export function ChatView(props: {
   }), [session.id])
   const showReleasedRef = useRef(showReleased)
   showReleasedRef.current = showReleased
-  useEffect(() => setReleaser(session.id, (message) => showReleasedRef.current(message)), [session.id])
+  useEffect(() => setReleaser(session.id, (message, at) => showReleasedRef.current(message, at)), [session.id])
   // The turn ended (the app also watches this where no chat is on the page).
   useEffect(() => {
     if (held.length) releaseHeld(session.id, status)

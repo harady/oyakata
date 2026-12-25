@@ -1,5 +1,6 @@
-import { builtInModels, modelNameFromId, permissionChoices, type ChatNotice, type ClaudeStreamEvent } from '@oyakata/core'
+import { builtInModels, modelNameFromId, permissionChoices, seenText, type ChatNotice, type ClaudeStreamEvent } from '@oyakata/core'
 import { useSyncExternalStore } from 'react'
+import { shownText } from '../../shared/shownText'
 import { t } from './i18n'
 
 /**
@@ -52,13 +53,47 @@ export function noteRefused(sessionId: string, refused: Refused): void {
   note(sessionId, 'refused', () => refusedText(refused))
 }
 
-/** An MCP server asked for something the chat cannot show: said, as the tool goes on without an answer. */
-export function noteMcpUnanswered(sessionId: string, { server, asked }: Extract<ClaudeStreamEvent, { kind: 'mcp-unanswered' }>): void {
-  note(sessionId, 'mcp-unanswered', () => asked === 'permission'
-    ? t('The MCP server {server} needs a permission that this chat cannot show. The tool was not run.', { server })
-    : asked === 'link'
-      ? t('The MCP server {server} asked you to open a link. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.', { server })
-      : t('The MCP server {server} asked you to fill in a form. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.', { server }))
+/** What was said to be unanswered in each session's turn: the same asked again in it is not said again. */
+const unanswered = new Map<string, Set<string>>()
+
+export function forgetUnanswered(sessionId: string): void {
+  unanswered.delete(sessionId)
+}
+
+/** The agent (`agent`), or an MCP server of its, asked for something the chat has no card for. */
+export function noteUnanswered(sessionId: string, agent: string, { what, server, permission }: Extract<ClaudeStreamEvent, { kind: 'ask-unanswered' }>): void {
+  // The agent's and the server's own words: kept short, with each letter that cannot be seen as its code.
+  const short = (words: string) => shownText(words.length > 60 ? words.slice(0, 60) + '…' : words)
+  const said = unanswered.get(sessionId) ?? new Set()
+  const key = JSON.stringify([what, server, permission])
+  if (said.has(key)) return
+  unanswered.set(sessionId, said.add(key))
+  note(sessionId, 'unanswered', () => server && permission
+    ? t('The MCP server {server} needs a permission that this chat cannot show. The tool was not run.', { server: short(server) })
+    : server
+    ? t('The MCP server {server} asked for something that this chat cannot show, so it was not answered. If you need it, ask for the same in a terminal.', { server: short(server) })
+    : t('{agent} asked for something that this chat cannot show ({what}), so it was not answered. If you need it, ask for the same in a terminal.', { agent, what: short(what) || '?' }))
+}
+
+/** How many settings a line names, and how much of each name: the folder chose them. */
+const SETTINGS_NAMED = 5
+const SETTING_NAME = 80
+
+/** What of its folder's own settings a Codex chat does not use. */
+export function noteFolderSettings(sessionId: string, { unused, none }: Extract<ClaudeStreamEvent, { kind: 'codex-folder-settings' }>): void {
+  note(sessionId, 'folder-settings', () => {
+    if (none === 'untrusted') return t('This chat does not use the Codex settings in this folder: the folder is not trusted.')
+    if (none === 'rules') return t('This chat does not use the Codex settings in this folder in “Read only”, as they have rules for commands that run without asking (.codex/rules).')
+    if (none === 'rules-custom') return t('This chat does not use the Codex settings in this folder with your own permission profile, as they have rules for commands that run without asking (.codex/rules).')
+    if (none === 'rules-stay') return t('In this chat, commands that the rules of this folder (.codex/rules) allow still run without asking in “Read only”. To stop that, start a new chat in “Read only”.')
+    if (none === 'rules-always') return t('In this chat, commands that the rules of this folder (.codex/rules) allow still run without asking in “Read only”.')
+    if (none === 'unread') return t('Codex did not say in time what settings this folder has, so this chat uses none of them.')
+    const named = unused.slice(0, SETTINGS_NAMED).map((name) => seenText(name.length > SETTING_NAME ? `${name.slice(0, SETTING_NAME)}…` : name)).join(', ')
+    const settings = unused.length > SETTINGS_NAMED ? t('{settings} and {n} more', { settings: named, n: unused.length - SETTINGS_NAMED }) : named
+    return none
+      ? t('This chat does not use the Codex settings in this folder, as some could widen what it may do: {settings}', { settings })
+      : t('This chat does not use the Codex settings in this folder that could widen what it may do: {settings}', { settings })
+  })
 }
 
 function refusedText({ vendor, option, asked, used, own }: Refused): string {

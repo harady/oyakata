@@ -12,7 +12,7 @@ const gitRun = readFileSync(new URL('./main/gitRun.ts', import.meta.url), 'utf8'
 test('every git the app runs, and every git run for gh, turns long paths on', () => {
   assert.match(gitRun, /const SAFE_GIT = \[[^\]]*'core\.longpaths=true'/)
   assert.match(gitRun, /SAFE_GIT_ENV[^\n]*GIT_CONFIG_KEY_1: 'core\.longpaths', GIT_CONFIG_VALUE_1: 'true'/)
-  assert.match(gitRun, /SAFE_GIT_ENV[^\n]*GIT_CONFIG_COUNT: '2'/)
+  assert.match(gitRun, /SAFE_GIT_ENV[^\n]*GIT_CONFIG_COUNT: '4'/)
 })
 
 const base = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']

@@ -34,6 +34,10 @@ if (sample && save) throw new Error('A comparison sample cannot save a baseline.
 const RUNS = 3
 const SESSIONS = 20
 const HISTORY_FILES = 3_000
+// An agent's own program is looked at once more 30 seconds after it starts (AGAIN_MS in main/agentPace.ts).
+const AGENT_SETTLES_MS = 35_000
+// A comparison starts the app in this many new data folders more: a single start swings by a quarter or more.
+const START_FOLDERS = 4
 // The long conversation's turns (OYAKATA_PERF_TURNS sets another number, to compare).
 const TURNS = Number(process.env.OYAKATA_PERF_TURNS) || 1500
 const conversationId = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
@@ -264,23 +268,57 @@ async function measureTabSwitch(page, pane) {
   return performance.now() - started
 }
 
-async function measureOnce({ work, claudeConfig, codexHome }) {
+/** Starts the app, and says how long until its sessions and a terminal are there. */
+async function startApp(userData, { claudeConfig, codexHome }) {
+  const started = Date.now()
+  const target = perfTarget(appDir, userData)
+  const app = await electron.launch({
+    ...target,
+    env: { ...target.env, CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHome, GROK_HOME: join(userData, 'grok-home'), OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home') },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 })
+    return { app, page, startMs: Date.now() - started }
+  } catch (err) {
+    await app.close()
+    throw err
+  }
+}
+
+/** Starts alone, in new data folders: the first start of each, and the two after it. */
+async function measureStarts(history) {
+  const first = []
+  const later = []
+  for (let i = 0; i < START_FOLDERS; i++) {
+    const userData = tempFolder('perf-')
+    try {
+      setUp(userData, history.work)
+      for (const times of [first, later, later]) {
+        const { app, page, startMs } = await startApp(userData, history)
+        times.push(startMs)
+        await page.waitForTimeout(3000)
+        await app.close()
+        await new Promise((ended) => setTimeout(ended, 1500))
+      }
+    } finally {
+      rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    }
+  }
+  return { first, later }
+}
+
+async function measureOnce(history) {
   const userData = tempFolder('perf-')
   let app
   try {
-    setUp(userData, work)
-    const started = Date.now()
-    const target = perfTarget(appDir, userData)
-    app = await electron.launch({
-      ...target,
-      env: { ...target.env, CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHome, GROK_HOME: join(userData, 'grok-home'), OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home') },
-    })
-    const page = await app.firstWindow()
-    await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 })
-    const startMs = Date.now() - started
+    setUp(userData, history.work)
+    const started = await startApp(userData, history)
+    app = started.app
+    const { page, startMs } = started
     // Every agent started, and things settled. Agents not shown start one at a time, about 2 s apart
     // (see START_GAP_MS), so the wait grows with them: otherwise the idle measure catches them starting.
-    await page.waitForTimeout(8000 + 2000 * SESSIONS)
+    await page.waitForTimeout(8000 + 2000 * SESSIONS + AGENT_SETTLES_MS)
     // Each process's memory, and the CPU time it has used so far (seconds; by process ID, as
     // processes come and go).
     const metrics = async () => [
@@ -374,9 +412,9 @@ async function measureOnce({ work, claudeConfig, codexHome }) {
     const resizeFrameMs = sortedFrames.length ? sortedFrames[Math.floor(sortedFrames.length * 0.9)] : Infinity
     const pane = page.locator('.pane').filter({ has: page.getByRole('tab', { name: /Long conversation/ }) })
     const switchTabMs = await measureTabSwitch(page, pane)
-    const history = await measureHistory(app, page)
+    const opened3000 = await measureHistory(app, page)
     const newSessionMs = await measureNewSession(page, pane)
-    return { startMs, memoryMb, idleCpu, openLongMs, keyMs, scrollFrameMs, resizeFrameMs, ...history, newSessionMs, switchTabMs }
+    return { startMs, memoryMb, idleCpu, openLongMs, keyMs, scrollFrameMs, resizeFrameMs, ...opened3000, newSessionMs, switchTabMs }
   } finally {
     await app?.close()
     rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
@@ -419,7 +457,12 @@ try {
       runs.push(r)
       console.log(`run ${runs.length}: ${JSON.stringify(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, round(v, k === 'idleCpu' ? 2 : 0)])))}`)
     }
-    if (sample) break
+    if (sample) {
+      const { first, later } = await measureStarts(history)
+      runs[0].startMs = median([runs[0].startMs, ...first])
+      runs[0].laterStartMs = median(later)
+      break
+    }
     verdicts = judge(summarize(runs))
     // A longest stall already over the limit cannot be reduced by more samples.
     const stalled = verdicts.some(({ key, overLimit }) => key === 'historyStallMs' && overLimit)

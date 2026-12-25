@@ -63,7 +63,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
         answer({ thread: { id: thread, cwd: params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: params.approvalPolicy ?? 'on-request' })
       }
     } else if (method === 'thread/read') answer({ thread: { id: params.threadId, cwd: process.cwd(), status: { type: 'idle' } } })
-    else if (method === 'config/read') answer({ config: {} })
+    else if (method === 'config/read') answer({ config: {}, layers: [] })
     else if (method === 'turn/start') {
       const turn = randomUUID()
       const said = params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')

@@ -49,6 +49,7 @@ else if (args.includes('stream-json')) {
   const ASKS = {
     form: FORM,
     confirm: { mode: 'form', message: 'Do you want to continue?', requested_schema: { type: 'object', properties: {} } },
+    titled: { mode: 'form', display_name: 'Payments', title: 'Allow a transfer', description: 'To the shop', message: 'Go on?', requested_schema: { type: 'object', properties: {} } },
     page: { mode: 'url', message: 'Sign in to the hosting service to go on.', url: 'https://hosting.example/connect?id=1', elicitation_id: 'e1' },
     long: { mode: 'url', message: 'Sign in\\u200b here.', url: 'https://hosting.example/connect?next=' + 'a-long-way-'.repeat(120), elicitation_id: 'e2' },
     unknown: { mode: 'form', message: 'Nested', requested_schema: { type: 'object', properties: { deep: { type: 'object', properties: {} } } } },
@@ -58,7 +59,9 @@ else if (args.includes('stream-json')) {
   const inTurn = new Set()
   const ask = (what) => {
     const rid = 'ask' + process.pid + '-' + ++n
-    out({ type: 'control_request', request_id: rid, request: { subtype: 'elicitation', mcp_server_name: 'deploy', ...ASKS[what] } })
+    // Asked twice in the turn: said once.
+    if (what === 'new') out({ type: 'control_request', request_id: rid + '-first', request: { subtype: 'ask_in_a_new_way' } })
+    out({ type: 'control_request', request_id: rid, request: what === 'new' ? { subtype: 'ask_in_a_new_way' } : { subtype: 'elicitation', mcp_server_name: 'deploy', ...ASKS[what] } })
     return rid
   }
   const say = (text) => {
@@ -72,7 +75,7 @@ else if (args.includes('stream-json')) {
       rest = rest.slice(i + 1)
       if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
       if (m.type === 'control_response' && m.response.request_id.startsWith('ask')) {
-        say('The server got ' + JSON.stringify(m.response.response) + '.')
+        say(m.response.subtype === 'error' ? 'It was let go of.' : 'The server got ' + JSON.stringify(m.response.response) + '.')
         if (inTurn.delete(m.response.request_id)) out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
       }
       if (m.type !== 'user') continue
@@ -168,6 +171,13 @@ try {
   await card.getByRole('button', { name: 'Dismiss' }).click()
   check('or closed without an answer', await until(async () => (await chat()).includes('The server got {"action":"cancel"}.')), (await chat()).slice(-300))
 
+  await send('titled one')
+  await card.waitFor()
+  const titled = await card.innerText()
+  check('the server keeps the name the person gave it, and all it says is there', titled.includes('The MCP server deploy asks') && ['Payments', 'Allow a transfer', 'To the shop', 'Go on?'].every((said) => titled.includes(said)), titled)
+  await card.getByRole('button', { name: 'Decline' }).click()
+  await until(async () => (await card.count()) === 0 && (await idle()))
+
   await send('page to open')
   await card.waitFor()
   check('a page’s address is shown, and it is not opened by itself', (await card.locator('.mcp-ask-url code').innerText()) === 'https://hosting.example/connect?id=1' && (await opened()) === undefined)
@@ -186,6 +196,11 @@ try {
 
   await send('unknown shape')
   check('what the card cannot show is set aside, and the turn ends', await until(async () => (await chat()).split('The server got {"action":"cancel"}.').length === 3 && (await idle())) && (await card.count()) === 0, (await chat()).slice(-300))
+  check('and the chat says that it was not answered', (await chat()).includes('The MCP server deploy asked for something that this chat cannot show'))
+  await send('new kind')
+  check('a request of a kind the app does not know is told so, and the turn ends', await until(async () => (await chat()).includes('It was let go of.') && (await idle())), (await chat()).slice(-300))
+  check('and said in the chat once, with what it is called', (await chat()).split('Claude asked for something that this chat cannot show (ask_in_a_new_way), so it was not answered.').length === 2)
+  await shot('mcp-asks-9-not-shown.png')
 
   // The phone, where the next ones are answered.
   await until(async () => (await fetch(base)).status === 200)

@@ -70,6 +70,8 @@ const ENDED_TOGETHER_MS = 3000
 const endedNow = new Set<string>()
 /** Of `replies`, those of a turn its agent ended in the middle of, said by now. */
 const endedMidway = new Set<string>()
+/** Sessions whose last turn their usage limit stopped, till they are at work again: kept for the next start. */
+const limitEnded = new Set<string>()
 let endedTimer: ReturnType<typeof setTimeout> | undefined
 const pendingAnnouncements = new Map<string, SessionAnnouncement['reason']>()
 let announcementTimer: ReturnType<typeof setTimeout> | undefined
@@ -132,6 +134,8 @@ export function noteState(state: unknown): void {
       delegated.restore(id, x.personPending === true && !x.archived, x.askedByAgent === true)
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
     }
+    if (!known && x.limitEnded === true) limitEnded.add(id)
+    if (x.archived === true) limitEnded.delete(id)
     // Archive clears the mark. Undo can put back the mark the session had before archiving.
     if (x.archived === true) delegated.forget(id)
     if (x.archived === true) askedOnly.delete(id)
@@ -160,6 +164,7 @@ export function noteState(state: unknown): void {
     unknownRecipient.delete(id)
     lastNotified.delete(id)
     lastActive.delete(id)
+    limitEnded.delete(id)
     delegated.forget(id)
     replies.delete(id)
     endedMidway.delete(id)
@@ -180,9 +185,22 @@ export function withAttention<T>(state: T): T {
 export function attentionMarks(): AttentionMarks {
   return {
     unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id) && !unknownRecipient.has(id)),
-    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), askedByAgent: delegated.kept(),
+    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), limitEnded: [...limitEnded], askedByAgent: delegated.kept(),
     lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
   }
+}
+
+/**
+ * How a session's turn ended, kept for the next start: taken up again then, its host says that the
+ * turn failed, not that the usage limit stopped it. At work again, it is over.
+ */
+export function endAsKept(sessionId: string, status: SessionStatus, end: TurnEnd | undefined): TurnEnd | undefined {
+  if (end === 'failed' && limitEnded.has(sessionId)) return 'limit'
+  const before = limitEnded.has(sessionId)
+  if (end === 'limit') limitEnded.add(sessionId)
+  else if (status === 'working' || status === 'exited') limitEnded.delete(sessionId)
+  if (before !== limitEnded.has(sessionId)) hooks?.changed()
+  return end
 }
 
 /** When the person's latest turn they have not looked at ended, if kept. */
@@ -253,7 +271,9 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
   // A host first reports what was already on screen. An idle prompt as the process opens
   // likewise says nothing about when the last reply arrived.
   const alreadyWaiting = after === 'waiting' && (before === 'not-started' || before === 'running')
-  if (ACTIVE.includes(after) && after !== before && !alreadyWaiting) {
+  // Nor is what it still asks, as the app takes it up again, asked now.
+  const alreadyAsking = after === 'needs-approval' && before === 'not-started' && !asks && lastActive.has(sessionId)
+  if (ACTIVE.includes(after) && after !== before && !alreadyWaiting && !alreadyAsking) {
     lastActive.set(sessionId, Date.now())
     changed = true
   }

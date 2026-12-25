@@ -20,14 +20,19 @@ test('an earlier message of the same words is not taken for it, and a command is
 
 const session = (id: string, more: Partial<Session> = {}): Session => ({ id, vendor: 'claude', cwd: '/work', title: id, createdAt: 1, ...more }) as Session
 
-function world(sessions: Session[], cards: Record<string, SentMessage[]>, items: Record<string, ChatItem[] | null>, runs: string[] = []) {
+function world(sessions: Session[], cards: Record<string, SentMessage[]>, items: Record<string, ChatItem[] | null>, runs: string[] = [], more: string[] = []) {
   const read: string[] = []
   const unread: string[] = []
   let heard = (_id: string, _status: SessionStatus): void => {}
   const parts: KeptParts = {
+    own: (text) => text === 'please go on',
     sessions: () => sessions,
     running: async (id) => runs.includes(id),
-    read: async (s) => (read.push(s.id), items[s.id] ?? null),
+    read: async (s) => {
+      read.push(s.id)
+      const list = items[s.id]
+      return list ? { items: list, more: more.includes(s.id) } : null
+    },
     waits: () => false,
     statusOf: () => 'working',
     onStatus: (listener) => { heard = listener },
@@ -82,4 +87,42 @@ test('an agent that ran on is looked at once it has been at rest for a while', a
   t.mock.timers.tick(8000)
   await new Promise((r) => setImmediate(r))
   assert.deepEqual(w.unread, ['c_on'])
+})
+
+test('an agent on another machine, not reached as the page opens, is not taken for one that ended', async () => {
+  for (const cwd of ['wsl://Ubuntu/home/me/work', 'ssh://dev-box/home/me/work']) {
+    const w = world([session('d_far', { cwd })], { d_far: [card('has it')] }, { d_far: [] })
+    await lookAtKept(w.parts, Promise.resolve(true))
+    assert.equal(w.read.length, 0, cwd)
+    assert.equal(w.cards.d_far?.[0]?.lost, undefined, cwd)
+  }
+})
+
+test('one sent into an earlier conversation is let go, unread or not looked at, unless it was said to be lost', async () => {
+  const now = (id: string) => session(id, { vendorSessionId: 'new' })
+  const w = world([now('a_cleared'), now('a_same'), now('a_old'), now('a_told')], {
+    a_cleared: [card('sent before', { conversation: 'old' })],
+    a_same: [card('sent into this', { conversation: 'new' })],
+    a_old: [card('kept by an earlier version')],
+    a_told: [card('told of already', { conversation: 'old', lost: true }), card('sent before', { id: 2, conversation: 'old' })],
+  }, { a_cleared: [], a_same: [], a_old: [], a_told: [] })
+  await lookAtKept(w.parts, Promise.resolve(true))
+  assert.deepEqual(w.unread, ['a_same', 'a_old'])
+  assert.deepEqual(w.cards.a_cleared, [])
+  assert.deepEqual(w.read, ['a_same', 'a_old'])
+  assert.deepEqual(w.cards.a_told?.map((c) => c.text), ['told of already'])
+})
+
+test('one sent before what was read of a long conversation is let go, not said to be lost', async () => {
+  const at = (id: string, text: string, time: number): ChatItem => ({ kind: 'user', id, text, images: [], at: time })
+  const sent = () => [card('sent at 100', { sentAt: 100 })]
+  const later = [at('u8', 'much later', 900), at('u9', 'later still', 950)]
+  const w = world([session('b_long'), session('b_whole'), session('b_within'), session('b_cut'), session('b_typed')],
+    { b_long: sent(), b_whole: sent(), b_within: sent(), b_cut: sent(), b_typed: [card('typed here at 100', { typedAt: 100 })] },
+    { b_long: later, b_whole: later, b_within: [at('u1', 'earlier', 50), ...later], b_cut: [at('u8', 'please go on', 900)], b_typed: later },
+    [], ['b_long', 'b_within', 'b_cut', 'b_typed'])
+  await lookAtKept(w.parts, Promise.resolve(true))
+  assert.deepEqual([w.cards.b_long, w.cards.b_typed], [[], []])
+  // All of it was read, or what was sent before and after it, or only the app's own request has come since.
+  assert.deepEqual(w.unread, ['b_whole', 'b_within', 'b_cut'])
 })

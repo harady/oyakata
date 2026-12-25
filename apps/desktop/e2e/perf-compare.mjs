@@ -22,7 +22,8 @@ const WAIT_ALL_MS = 45 * 60_000
 const MAIN_SAMPLE = 'PERF-SAMPLE\t'
 const LOAD_SAMPLE = 'PERF-LOAD-SAMPLE\t'
 const METRICS = [
-  ['startMs', 'Startup', 'ms'],
+  ['startMs', 'First startup of a data folder', 'ms'],
+  ['laterStartMs', 'Later startup', 'ms'],
   ['memoryMb', 'App memory', 'MB'],
   ['idleCpu', 'Idle CPU (whole computer)', '%'],
   ['openLongMs', 'Open the long conversation', 'ms'],
@@ -49,7 +50,7 @@ The default is two runs per build, alternating previous and candidate. Before ea
 the turn gate waits for at least 30 seconds below 35% CPU with enough free memory.
 Idle CPU is marked Heavier if its median exceeds 0.2% or, with at least five runs per build,
 every candidate reading exceeds the previous maximum. Other metrics mark changes over 20%.
-Baseline files are left as they are.
+Startup is the middle of several starts in each run. Baseline files are left as they are.
 
 On Windows it also records how much of the processors other programs used during each run.
 A run where they used more than ${BUSY_PERCENT}% for over a quarter of the time is measured again once they

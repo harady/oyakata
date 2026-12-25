@@ -5,12 +5,13 @@ import { gitFailureLines } from '@oyakata/core'
 import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
+import { submodulesToPush } from './submodulesToPush'
 import { heldWhile } from './folderHold'
 import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { pullRequestTemplate } from './pullRequestTemplate'
-import { TRUST_FIRST } from './folderTrust'
+import { repositoryTrusted, TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
 import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, BlockedSwitch, SwitchBranchResult, HistoryChange, PublishResult, UndoCommit, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
@@ -231,6 +232,8 @@ async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push')
   const counts = await gitIn(repo, ['rev-list', '--left-right', '--count', `${expected}...${head.oid}`, '--'])
   const [replaced, ahead] = counts.out.trim().split(/\s+/).map(Number)
   if (!counts.ok || !replaced || !ahead || !await rewroteTip(repo, head, expected)) return
+  // In a trusted folder, origin says whether the branch was rewritten or moved on.
+  if (!(await repositoryTrusted(repo.top))) return
   // The default can change on the server independently of origin/HEAD. Never guess its name.
   const refs = await writeGit(repo, ['-c', 'protocol.ext.allow=never', 'ls-remote', '--symref', '--', 'origin', 'HEAD', `refs/heads/${head.branch}`], undefined, 10_000)
   const currentDefault = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs.out)?.[1]
@@ -303,9 +306,10 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   if (!where) return null
   // A file that clashes (a stash put back does that with no merge going on) is among the staged ones to Git, which then refuses every commit.
   const clashes = dialog === 'commit' && !occupied && !!index && / U\0/.test(index.fingerprint)
-  const [history, undo] = await Promise.all([
+  const [history, undo, toPush] = await Promise.all([
     (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind) ? historyOf(repo, state, dialog) : undefined,
     dialog === 'commit' && !clashes ? undoOf(repo, state) : undefined,
+    dialog === 'push' && head.oid ? submodulesToPush(repo, head.oid) : [],
   ])
   const all = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length ? await everythingIn(repo, folder, revision) : undefined
   const everything = where.dirty || all === 'submodules' ? all : undefined
@@ -317,6 +321,7 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
     commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
     ...(history === 'default-unknown' ? { defaultUnknown: true as const } : { history }),
+    ...(toPush.length ? { submodulesToPush: toPush } : {}),
     ...(undo ? { undo: { revision: undo.revision, head: undo.head, subject: undo.subject, message: undo.message } } : {}),
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,

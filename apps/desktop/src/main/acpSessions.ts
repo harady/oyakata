@@ -58,6 +58,7 @@ import {
   type ChatItem,
   type CommandItem,
   type VendorId,
+  asksThePerson,
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals.ts'
 import { pictureData } from './attachedPicture.ts'
@@ -244,6 +245,8 @@ export interface AcpCallbacks {
   onCommands: (commands: CommandItem[]) => void
   /** Whether any messages wait in the main-process queue (keeps the composer card from timing out). */
   onQueued?: (pending: boolean) => void
+  /** It asked for something no card shows, and was told so. */
+  onUnanswered?: (what: string) => void
   onFailed: (message: string) => void
 }
 
@@ -525,6 +528,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           }
           case 'unsupported-request':
             write(acpDeclineLine(event.rpcId, event.method))
+            if (asksThePerson(event.method)) on.onUnanswered?.(event.method)
             break
         }
       }
