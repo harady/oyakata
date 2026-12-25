@@ -99,14 +99,14 @@ try {
     git('show', ':one.txt') === 'edited\n')
   check('the list is empty then, and nothing is said', await until(async () => await side.locator('.changes-name').count() === 0) && await side.locator('[role="alert"]').count() === 0)
 
-  // Many new files, and one that another program has open (elsewhere than on Windows, in a folder that takes no change).
+  // Many new files, and one that another program lets nobody write (elsewhere than on Windows, in a folder that takes no change).
   git('commit', '-q', '-m', 'second')
   put('two.txt', 'edited\n')
   put('held/three.txt', 'edited\n')
   for (let i = 100; i < 300; i++) put(`many-${i}.txt`, 'new\n')
   const held = join(repo, 'held', 'three.txt')
   if (process.platform === 'win32') {
-    const holder = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${held}', 'Open', 'Read', 'None'); 'held'; Start-Sleep 120`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const holder = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${held}', 'Open', 'Read', 'Read'); 'held'; Start-Sleep 120`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
     letGo = () => holder.kill()
     await new Promise((done) => holder.stdout.once('data', done))
   } else {

@@ -109,9 +109,9 @@ test('one that cannot be done keeps none of the others from it, and is told', as
   write('new-2.txt', 'new\n')
   const files = await shown('unstaged')
   const held = join(root, 'held', 'c.txt')
-  // Another program has it open for itself; elsewhere than on Windows, its folder takes no change.
+  // Another program lets nobody write it; elsewhere than on Windows, its folder takes no change.
   const holder = process.platform === 'win32'
-    ? spawnHidden('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${held}', 'Open', 'Read', 'None'); 'held'; Start-Sleep 60`], { stdio: ['ignore', 'pipe', 'ignore'] })
+    ? spawnHidden('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${held}', 'Open', 'Read', 'Read'); 'held'; Start-Sleep 60`], { stdio: ['ignore', 'pipe', 'ignore'] })
     : null
   if (holder) await new Promise((done) => holder.stdout!.once('data', done))
   else await chmod(dirname(held), 0o555)
