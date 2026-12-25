@@ -200,8 +200,10 @@ try {
   // Its hooks post to the host there, which takes them.
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(called()) && /^Stop 20\d$/m.test(called()), 30_000), called())
   // Over SSH nothing there gives way to who sits at this computer; a distribution of WSL is this computer.
+  // The usual one is not 0 everywhere: GitHub's Macs run everything above it.
   const priority = there.run('cat', `${folder}/priority.log`).trim().split('\n').pop()
-  check(`it runs ${place.startsWith('wsl:') ? 'below normal priority' : 'at the usual priority'} there, and what it starts too`, priority === (place.startsWith('wsl:') ? '10 10' : '0 0'), priority)
+  const usual = there.run('sh', '-c', 'ps -o nice= -p $$').trim()
+  check(`it runs ${place.startsWith('wsl:') ? 'below normal priority' : 'at the usual priority'} there, and what it starts too`, priority === (place.startsWith('wsl:') ? '10 10' : `${usual} ${usual}`), `${priority}, usually ${usual}`)
   const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
   await new Promise((r) => setTimeout(r, 3000))
   check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))

@@ -69,6 +69,8 @@ test('what a session taken up answers at once to what is written to it right awa
   const heard: { data: string; again: boolean }[] = []
   terminal.onData((data, again) => heard.push({ data, again: !!again }))
   await new Promise((done) => setTimeout(done, 50))
-  assert.deepEqual(asked.map((m) => m.t), ['attach', 'write'])
+  // The priority its sessions run at is told first, before any starts.
+  assert.deepEqual(asked[0], { t: 'cpu', belowNormal: false, keepProcessorsFree: false })
+  assert.deepEqual(asked.slice(1).map((m) => m.t), ['attach', 'write'])
   assert.deepEqual(heard, [{ data: 'said earlier\n', again: true }, { data: 'answer to first\n', again: false }])
 })
