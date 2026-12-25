@@ -14,6 +14,8 @@
 // What the user sends is written to it as lines: a message (with its images), an interrupt.
 
 import { randomBytes } from 'node:crypto'
+import { statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import {
   JsonLineSplitter,
   chatInput,
@@ -52,6 +54,7 @@ import {
   type CommandItem,
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
+import { fromHome } from '../shared/homePath.ts'
 import { dropApproval, holdStreamApproval, releaseApproval, releaseSession } from './approvals.ts'
 import { pictureData } from './attachedPicture.ts'
 import { ClaudeInput } from './claudeInput.ts'
@@ -92,6 +95,10 @@ interface StreamSession {
   tellRefused: (refused: OptionRefused) => void
   /** The model its settings last refused, said once. */
   refusedModel?: string
+  /** Set while a settings file is left out: looks whether it has changed. */
+  settingsWatch?: ReturnType<typeof setInterval>
+  /** Takes back what was said of its settings files. */
+  forgetSettings: () => void
   /** The mode last told so. */
   permission?: string
   /** A change of its mode not answered yet, and the mode it goes back to when refused. */
@@ -155,9 +162,20 @@ const sessions = new Map<string, StreamSession>()
 
 /** How long a chat's first count waits for the size it is of. It mostly comes within a second. */
 const SIZE_WAIT_MS = 2000
+const SETTINGS_LOOK_MS = 3000
+
+/** Tells one state of a file from another; the same for any file that cannot be looked at. */
+function fileStamp(file: string): string {
+  try {
+    const { mtimeMs, size } = statSync(file)
+    return `${mtimeMs} ${size}`
+  } catch {
+    return ''
+  }
+}
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
-const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands'])
+const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands', 'settings-problems'])
 
 /** The permission mode a running stream-mode session is in now; undefined until it says. */
 export function streamPermission(sessionId: string): string | undefined {
@@ -200,7 +218,7 @@ export function streamStarted(
     if (refused.option === 'model') s.refusedModel = refused.asked
     page('stream:event', sessionId, refused)
   }
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, unheard: [], input: new ClaudeInput(), commands: [], tellPermission, tellModelSet: (modelSet) => page('agent:info', sessionId, { modelSet }), tellRefused, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, unheard: [], input: new ClaudeInput(), commands: [], tellPermission, tellModelSet: (modelSet) => page('agent:info', sessionId, { modelSet }), tellRefused, forgetSettings: () => page('stream:event', sessionId, { kind: 'settings-problems', problems: [] }), waiting: new Map(), asked: new Map(), browserAsked: new Map() }
   const as = starting.get(sessionId)
   starting.delete(sessionId)
   if (as) Object.assign(s, { version: as.version ?? undefined, summaries: as.summaries })
@@ -241,11 +259,28 @@ export function streamStarted(
             break
           case 'commands':
             s.commands = event.commands
+            void askStream(s, 'settings', claudeGetSettingsLine, 10_000)
             break
+          // A file left out is asked about again once it has changed, so that it is seen to be mended
+          // without a message. Not on a timer: each answer goes into what the session host keeps.
+          case 'settings-problems': {
+            clearInterval(s.settingsWatch)
+            s.settingsWatch = undefined
+            const files = event.problems.map((problem) => problem.file)
+            const before = files.map(fileStamp).join()
+            if (files.length) s.settingsWatch = setInterval(() => {
+              const current = sessions.get(sessionId) === s
+              if (current && files.map(fileStamp).join() === before) return
+              clearInterval(s.settingsWatch)
+              if (current) void askStream(s, 'settings', claudeGetSettingsLine, 10_000)
+            }, SETTINGS_LOOK_MS)
+            break
+          }
         }
         if (tasksOnly) continue
         s.input.saw(event)
-        if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
+        if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event.kind !== 'settings-problems' ? event
+          : { ...event, problems: event.problems.map((problem) => ({ ...problem, file: fromHome(problem.file, homedir(), '.claude') })) })
         if (event.kind === 'init') {
           const mode = claudePermissionFromHook(event.permissionMode)
           if (mode) heardPermission(mode)
@@ -275,6 +310,8 @@ export function streamStarted(
           for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
           for (const [requestId, { agentId }] of [...s.browserAsked]) if (!agentId) dropBrowserAsk(s, requestId, true)
           streamStillAsks(sessionId)
+          // Settings changed meanwhile hold for the chat at once.
+          void askStream(s, 'settings', claudeGetSettingsLine, 10_000)
         }
         // Ask for the full window and compaction threshold once per model, even if the ring stays closed;
         // again after the next turn while it has not answered, or the ring would keep the wrong size.
@@ -372,6 +409,10 @@ export function streamEnded(sessionId: string, p: Terminal): GivenMessage[] {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return []
   sessions.delete(sessionId)
+  if (s.settingsWatch) {
+    clearInterval(s.settingsWatch)
+    s.forgetSettings()
+  }
   s.tasks.end()
   for (const requestId of [...s.browserAsked.keys()]) dropBrowserAsk(s, requestId)
   releaseSession(sessionId)

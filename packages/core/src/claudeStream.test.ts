@@ -940,6 +940,26 @@ test('a folder is added through the stream, and the folders it has are read firs
   assert.equal(read(undefined), undefined)
 })
 
+test('each settings file it leaves out is told once, and none once they are right', () => {
+  const read = (response: unknown) => parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 's1', response } }))
+    .find((event) => event.kind === 'settings-problems')
+  const project = 'C:\\work\\.claude\\settings.json'
+  assert.deepEqual(read({ sources: [], errors: [
+    { file: project, path: 'hooks.PreToolUse', message: 'Hook event "PreToolUse" must be an array of matchers' },
+    { file: project, path: 'hooks.PreToolUse', message: 'Expected array, but received string' },
+    { file: '/home/me/.claude/settings.local.json', path: '', message: 'Invalid or malformed JSON' },
+    { file: '/etc/claude-code/managed-settings.json', path: 'model', message: 'Expected string' },
+    { file: '/work/.mcp.json', path: '', message: 'Invalid or malformed JSON' },
+    { path: 'model', message: 'Expected string' },
+  ] }), { kind: 'settings-problems', problems: [
+    { file: project, path: 'hooks.PreToolUse', message: 'Hook event "PreToolUse" must be an array of matchers' },
+    { file: '/home/me/.claude/settings.local.json', message: 'Invalid or malformed JSON' },
+  ] })
+  assert.deepEqual(read({ sources: [] }), { kind: 'settings-problems', problems: [] })
+  // An answer to something else says nothing of them.
+  assert.equal(read({ mcpServers: [] }), undefined)
+})
+
 test('MCP servers are asked about and changed through the stream, and its answer is read', () => {
   assert.deepEqual(JSON.parse(claudeMcpStatusLine('m1')), { type: 'control_request', request_id: 'm1', request: { subtype: 'mcp_status' } })
   assert.deepEqual(JSON.parse(claudeMcpReconnectLine('m2', 'docs')).request, { subtype: 'mcp_reconnect', serverName: 'docs' })

@@ -40,7 +40,7 @@ function packed(system: System, entries: { name: string; folder?: boolean }[]): 
 }
 
 test('a package holds the built app only, and none of what it is built from', () => {
-  const built = ['package.json', 'out/main/index.js', 'out/main/oyakata.exe', 'out/renderer/index.html', 'out/renderer/assets/index.css']
+  const built = ['package.json', 'out/main/index.js', 'out/main/oyakata.exe', 'out/main/oyakata-pace.exe', 'out/renderer/index.html', 'out/renderer/assets/index.css']
   // Beside the app instead (extraFiles, extraResources).
   const notices = 'out/THIRD-PARTY-NOTICES.txt'
   // Everything else in the app's folder, whatever it holds by now.
