@@ -125,6 +125,9 @@ test('the only session of one opened from History takes the row with it', () => 
 
 test('Undo brings it back to its place, with its marks and what was unread and pinned', () => {
   const first = start()
+  first.sessions[0]!.unread = true
+  first.sessions[2]!.unread = true
+  first.sessions[2]!.unreadForAgent = true
   const before = workbenchBefore(first, 'wb_sale')!
   const undone = undoArchivedWorkbench(archiveWorkbench(first, 'wb_sale', undefined, 100), before, 200)
   assert.deepEqual(undone.workbenches.map((w) => w.id), ['wb_main', 'wb_sale', 'wb_shop'])

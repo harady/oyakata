@@ -63,6 +63,7 @@ import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { chatNow, reusedLooser } from './scheduledChats'
 import { setupScheduleHere } from './scheduleHere'
+import { archiveBlock } from './sessionArchive'
 import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
@@ -419,6 +420,7 @@ app.whenReady().then(async () => {
   // A request of the `oyakata` command handed to the window (see handleCli).
   const askCliWindow = (id: string, sessionId: string, request: WindowCliRequest): boolean => {
     const target = request.kind === 'file-list' ? windowHoldingSession(parseState(appState()), sessionId)
+      : request.kind === 'archive-started' ? windowHoldingSession(parseState(appState()), request.target)
       : request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId)) : undefined
     const window = target?.win ?? leadWindow()
     if (!window) return false
@@ -530,6 +532,7 @@ app.whenReady().then(async () => {
       context: contextOf,
       compactsIdle: () => compactsIdleClaude(savedSettings()),
       subagentsRunning: (id) => (watchedSubagents.get(id)?.running.size ?? 0) > 0,
+      archiveBlock,
       delegated: (id) => delegated.asked(id),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its

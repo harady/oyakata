@@ -6,10 +6,11 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, apartTryAfterMs, isHere, isOnMachine, lastLine, machineKey, decideDue, nextDue, parseTask, parsePlace, pastCatchUp, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type PullRequestSignal, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, apartTryAfterMs, isHere, isOnMachine, lastLine, machineKey, decideDue, nextDue, parseTask, parsePlace, pastCatchUp, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import type { WaitingTask } from './pullRequestWatches.ts'
 import { withDeadline } from '../shared/childEnd'
 import { botFolderNow } from './botFolders'
-import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
+import { isDiskFull, readJsonKeepingUnreadable, writeFileInPlaceSync, writeWaits } from './fileInPlace'
 import { runHidden } from './hiddenRun'
 
 /** What starting a run gave: the session it started, or why it did not (`inUse`: the bot's work conversation to be replaced is in use, so it was left as it is). */
@@ -101,7 +102,7 @@ const starting = new Set<string>()
 const reaching = new Set<string>()
 const reachedAt = new Map<string, number>()
 /** The news a task waits to run for, as last given (to tell newer news from the same given again), and why a task's machine refuses its run now. */
-const newsText = new Map<string, string>()
+const newsText = new Map<string, { text: string; restored?: boolean; expired?: boolean }>()
 const refusedNews = new Map<string, string>()
 /** What the tasks in folders on other machines need of the app. */
 export interface FarTaskParts {
@@ -159,17 +160,21 @@ function load(dataDir: string): Saved {
   }
 }
 
+function writeTasks(state: Saved, retry = true): void {
+  const { pending } = notRead
+  writeFileInPlaceSync(file, JSON.stringify({
+    ...notRead.keys, ...state, tasks: [...state.tasks.map(taskToSave), ...notRead.tasks],
+    ...(pending && {
+      waiting: { ...pending.waiting, ...state.waiting },
+      news: { ...pending.news, ...state.news },
+      apart: { ...pending.apart, ...state.apart },
+    }),
+  }), { retry })
+}
+
 function save(): void {
   try {
-    const { pending } = notRead
-    writeFileInPlaceSync(file, JSON.stringify({
-      ...notRead.keys, ...saved, tasks: [...saved.tasks.map(taskToSave), ...notRead.tasks],
-      ...(pending && {
-        waiting: { ...pending.waiting, ...saved.waiting },
-        news: { ...pending.news, ...saved.news },
-        apart: { ...pending.apart, ...saved.apart },
-      }),
-    }))
+    writeTasks(saved)
   } catch (err) {
     console.warn('Oyakata could not save the scheduled tasks:', err)
   }
@@ -378,6 +383,8 @@ function reachFor(task: ScheduledTask): void {
     if (stopping || (dueAt ?? news) === undefined || !saved.tasks.includes(task)) return void setTimer()
     if (no?.apart) {
       const now = Date.now()
+      const held = newsText.get(id)
+      if (held) held.restored = false
       // Told once, however long it waits, and though a later run takes its place meanwhile.
       if (!saved.apart?.[id]) far.waits(task, (dueAt ?? news)!)
       saved.apart = { ...saved.apart, [id]: { since: saved.apart?.[id]?.since ?? now, triedAt: now } }
@@ -392,7 +399,17 @@ function reachFor(task: ScheduledTask): void {
           saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: Date.now(), status: 'failed', detail: no.why }])
         }
       } else {
-        reachedAt.set(id, Date.now())
+        const now = Date.now()
+        // Only time waiting for a machine counts here. A connected task may have waited for a free slot.
+        if (before && dueAt !== undefined && pastCatchUp(task, dueAt, now)) {
+          notWaiting(id)
+          saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
+        }
+        // The watch gives the news again after this, possibly with newer news.
+        const held = newsText.get(id)
+        if (before && held && !held.restored && news !== undefined && pastCatchUp(task, news, now)) held.expired = true
+        refusedNews.delete(id)
+        reachedAt.set(id, now)
         // The others on that machine need not wait for their next try.
         tryApartNow(machineKey(task.cwd)!)
       }
@@ -656,6 +673,24 @@ export function scheduledTasks(): { tasks: ScheduledTask[]; runs: Record<string,
   return { tasks: saved.tasks, runs: saved.runs, apart: Object.fromEntries(apart) }
 }
 
+/** A requested edit can be refused. Leave the timer, watches and pending prompts alone until it is saved. */
+function commitEdit(next: Saved): boolean {
+  try {
+    writeTasks(next, false)
+  } catch (err) {
+    // A run recorded earlier may still need saving. Never retry the refused edit.
+    if (isDiskFull(err)) writeWaits(file, () => writeTasks(saved))
+    console.warn('Oyakata could not save the scheduled tasks:', err)
+    return false
+  }
+  saved = next
+  return true
+}
+
+function forEdit(): Saved {
+  return { ...saved, checkedAt: { ...saved.checkedAt }, waiting: { ...saved.waiting }, news: { ...saved.news }, apart: { ...saved.apart } }
+}
+
 /**
  * Adds a task, or replaces the one with its ID. It is looked at from now: nothing before it runs.
  * Pausing a task drops its place in the queue: resuming it does not start the run it was waiting for.
@@ -673,38 +708,51 @@ export function saveScheduledTask(value: unknown, editing = false): ScheduledTas
   // Going on again, it is not paused for anything.
   const { paused: _why, ...chat } = kept.chat ?? {}
   const task = kept.chat && kept.enabled ? { ...kept, chat: chat as NonNullable<ScheduledTask['chat']> } : kept
-  saved.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
-  saved.checkedAt[task.id] = Date.now()
+  const next = forEdit()
+  next.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
+  next.checkedAt[task.id] = Date.now()
   // What it waited for is not what it waits for now (or it waits for nothing): the watch is dropped.
-  if (before?.pullRequest && JSON.stringify(before.pullRequest) !== JSON.stringify(task.pullRequest)) triggerDropped(task.id)
-  if (!task.enabled || JSON.stringify(before?.pullRequest) !== JSON.stringify(task.pullRequest)) noNews(task.id)
+  const watchChanged = JSON.stringify(before?.pullRequest) !== JSON.stringify(task.pullRequest)
+  if (!task.enabled || watchChanged) delete next.news?.[task.id]
   // The run it waits for belongs to its old schedule: paused, or with another schedule, it is dropped.
-  if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) notWaiting(task.id)
+  if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) delete next.waiting[task.id]
   // In another folder, its machine is asked anew.
+  if ((before && before.cwd !== task.cwd) || (next.waiting[task.id] === undefined && next.news?.[task.id] === undefined)) delete next.apart?.[task.id]
+  if (!commitEdit(next)) return null
+  if (before?.pullRequest && watchChanged) triggerDropped(task.id)
+  if (!task.enabled || watchChanged) noNews(task.id)
   if (before && before.cwd !== task.cwd) {
-    if (saved.apart) delete saved.apart[task.id]
     reachedAt.delete(task.id)
     refusedNews.delete(task.id)
   }
   // Nor does one that waits for its session go in once the task is paused.
   if (before?.enabled && !task.enabled) cancelWaitingPrompt(task.id)
-  save()
+  setTimer()
+  changed()
   return task
 }
 
-export function removeScheduledTask(id: unknown): void {
-  if (typeof id !== 'string') return
-  dropPrompts(id)
+export function removeScheduledTask(id: unknown): boolean {
+  if (typeof id !== 'string') return false
+  const next = forEdit()
+  const watched = saved.tasks.some((t) => t.id === id && t.pullRequest)
   // Its run may still be at work: it keeps its place until it ends, though the task is gone.
   const last = saved.runs[id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
-  if (last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))) saved.orphans = { ...saved.orphans, [last.sessionId]: last.at }
-  if (saved.tasks.some((t) => t.id === id && t.pullRequest)) triggerDropped(id)
-  saved.tasks = saved.tasks.filter((t) => t.id !== id)
+  if (last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))) next.orphans = { ...saved.orphans, [last.sessionId]: last.at }
+  next.tasks = saved.tasks.filter((t) => t.id !== id)
+  next.runs = { ...saved.runs }
+  delete next.runs[id]
+  delete next.checkedAt[id]
+  delete next.news?.[id]
+  delete next.apart?.[id]
+  delete next.waiting[id]
+  if (!commitEdit(next)) return false
+  dropPrompts(id)
+  if (watched) triggerDropped(id)
   noNews(id)
-  notWaiting(id)
-  delete saved.runs[id]
-  delete saved.checkedAt[id]
-  save()
+  setTimer()
+  changed()
+  return true
 }
 
 /** Runs a task now, apart from its schedule (unless its previous run is still going). */
@@ -743,14 +791,21 @@ function justStarted(task: ScheduledTask): boolean {
   return !!last?.sessionId && Date.now() - last.at < SETTLE_MS
 }
 
-/** Whether a task exists (a pull request is watched for it only while it does). */
-export function scheduledTaskExists(id: string): boolean {
-  return saved.tasks.some((t) => t.id === id)
+/** Keep a watch for a task only a newer version can read, without looking at it in this version. */
+export function scheduledTaskExists(id: string): boolean | 'unread' {
+  if (saved.tasks.some((t) => t.id === id)) return true
+  return notRead.tasks.some((t) => (t as { id: string }).id === id) ? 'unread' : false
 }
 
-/** The tasks in folders here that wait for a pull request, paused ones too: their watch goes on for when they are resumed. */
-export function tasksWaitingForPullRequest(): { id: string; cwd: string; number: number; signals?: PullRequestSignal[] }[] {
-  return saved.tasks.flatMap((t) => (t.pullRequest && isHere(t.cwd) ? [{ id: t.id, cwd: t.cwd, ...t.pullRequest }] : []))
+/** Local watches can be rebuilt from the folder. For a task elsewhere, only its saved watch identifies the repository. */
+export function tasksWaitingForPullRequest(): WaitingTask[] {
+  return saved.tasks.flatMap((t) => {
+    if (!t.pullRequest) return []
+    const task = { id: t.id, cwd: t.cwd, ...t.pullRequest }
+    if (isHere(t.cwd)) return [task]
+    const newsAt = saved.news?.[t.id]
+    return newsAt === undefined ? [] : [{ ...task, pending: { createdAt: t.createdAt, newsAt } }]
+  })
 }
 
 /**
@@ -768,12 +823,14 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
   if (!task || !task.enabled) return true
   if (stopping || goingOn(task) || (!last && justStarted(task))) return false
   const now = Date.now()
-  if (!last && !isHere(task.cwd) && !reachedLately(id)) {
+  if (!last && !isHere(task.cwd)) {
     const refused = refusedNews.get(id)
-    const newer = newsText.has(id) && newsText.get(id) !== news
+    const held = newsText.get(id)
+    const newer = held && held.text !== news
     const cameAt = newer ? now : (saved.news?.[id] ?? now)
     // The first time after a start its machine is tried before anything is let go: what came while the app was closed may be new.
-    const late = refused === undefined && newsText.has(id) && !!saved.apart?.[id] && pastCatchUp(task, cameAt, now)
+    // Check again after the machine answers, even though it is no longer marked apart.
+    const late = refused === undefined && held && !held.restored && !newer && (held.expired || (saved.apart?.[id] && pastCatchUp(task, cameAt, now)))
     if (refused !== undefined || late) {
       if (refused !== undefined) tellStopped(task, refused)
       saved.runs[id] = addRuns(saved.runs[id] ?? [], [refused !== undefined
@@ -783,13 +840,16 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
       save()
       return true
     }
-    newsText.set(id, news)
-    if (saved.news?.[id] !== cameAt) {
-      saved.news = { ...saved.news, [id]: cameAt }
-      save()
+    if (!reachedLately(id)) {
+      // Only the time survived a restart. Until a connection fails, it may belong to older news.
+      if (!held || newer) newsText.set(id, { text: news, restored: !held && saved.news?.[id] !== undefined })
+      if (saved.news?.[id] !== cameAt) {
+        saved.news = { ...saved.news, [id]: cameAt }
+        save()
+      }
+      reachFor(task)
+      return false
     }
-    reachFor(task)
-    return false
   }
   noNews(id)
   // A run that could not start is in the task's history as failed; the news is not held for it again and again.

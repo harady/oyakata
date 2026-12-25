@@ -89,6 +89,12 @@ const api: OyakataApi = {
     ipcRenderer.on('disk:full', handler)
     return () => ipcRenderer.removeListener('disk:full', handler)
   },
+  memoryIsLow: () => ipcRenderer.invoke('memory:is-low'),
+  onLowMemory: (listener) => {
+    const handler = (_e: unknown, low: boolean) => listener(low)
+    ipcRenderer.on('memory:low', handler)
+    return () => ipcRenderer.removeListener('memory:low', handler)
+  },
   newPagesFromBefore: () => ipcRenderer.invoke('state:new-pages-before'),
   rememberModel: (vendor, model) => ipcRenderer.send('settings:remember-model', vendor, model),
   firstRun: () => ipcRenderer.invoke('first-run:get'),
@@ -366,7 +372,7 @@ const api: OyakataApi = {
     ipcRenderer.on('codex:goal-changed', receive)
     return () => ipcRenderer.removeListener('codex:goal-changed', receive)
   },
-  codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
+  codexReview: (sessionId, scope) => ipcRenderer.invoke('codex:review', sessionId, scope),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
   streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),

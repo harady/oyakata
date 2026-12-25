@@ -39,8 +39,11 @@ export function PhoneReview(props: { sessionId: string; pull: MobilePull; onChan
     // Noted before it goes: this page may close before it hears.
     keepDraft(key, { ...draft, verdict, again: true })
     const done = await sendPhoneReview(sessionId, { number, login: pull.login, verdict, body: draft.text, head: pull.head, ...(draft.again ? { again: true } : {}) })
-    if (done.ok) keepDraft(key, null)
-    else if (!gone.current) change({ ...draft, verdict, ...(done.unanswered || draft.again ? { again: true } : { again: undefined }) })
+    // A review opened again while this one was sent may have other words or another verdict.
+    if (done.ok) {
+      const kept = draftOf(key)
+      if (kept?.text === draft.text && kept.verdict === verdict) keepDraft(key, null)
+    } else if (!gone.current) change({ ...draft, verdict, ...(done.unanswered || draft.again ? { again: true } : { again: undefined }) })
     onChanged()
     if (gone.current) return
     setSending(false)
