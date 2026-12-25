@@ -278,8 +278,8 @@ const TERMINAL_CODES = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)
  * elsewhere, so it is left out.
  */
 const REPORTING_COMMANDS: ReadonlySet<string> = new Set(['recap', 'context', 'agents', 'compact', 'config', 'fast', 'mcp', 'output-style', 'reload-plugins', 'reload-skills', 'usage'])
-/** What these print that answers nothing: a screen of the terminal was closed, or a compaction the chat tells itself. */
-const NO_ANSWER = /^(?:\w+ dialog dismissed|Compacted\b.*)$/
+/** What these print that answers nothing: that a screen of the terminal was closed, or `Compacted (ctrl+o …)`, which the chat tells itself. Lines after it, such as what a hook printed, are kept. */
+const NO_ANSWER = /^(?:\w+ dialog dismissed|Compacted(?: \([^)\n]*\))?) *(?:\n|$)/
 
 /** How much of a report in Markdown is kept (its tables can be long; the rest is cut). */
 const REPORT_LIMIT = 20000
@@ -636,9 +636,13 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       if (!output) return []
       // Claude Code marks a command that did nothing: one that needs its terminal, or that failed.
       const outcome = str((entry.commandOutcome as { kind?: unknown } | undefined)?.kind)
-      const needsTerminal = outcome === 'unavailable_headless' ? /^\/(\S+) /.exec(output.text)?.[1] : undefined
-      if (needsTerminal) return [{ ...output, command: needsTerminal, needsTerminal: true }]
-      return outcome === 'failed' || (REPORTING_COMMANDS.has(command) && !NO_ANSWER.test(output.text)) ? [{ ...output, command }] : []
+      if (outcome === 'unavailable_headless') {
+        const named = /^\/(\S+) /.exec(output.text)?.[1] ?? command
+        return [named ? { ...output, command: named, needsTerminal: true } : output]
+      }
+      if (outcome !== 'failed' && !REPORTING_COMMANDS.has(command)) return []
+      const answer = output.text.replace(NO_ANSWER, '').trim()
+      return answer ? [{ ...output, text: answer, command }] : []
     }
     const e = userText(uuid, content)
     return e ? withCleared([e], uuid) : []
