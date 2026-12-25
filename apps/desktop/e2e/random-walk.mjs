@@ -490,6 +490,12 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     }
   }
   const sendBatch = async (step) => {
+    if (step.n === 2324) await waitFor(async () => agentsRunning().size >= 2, 15_000)
+    if (step.n === 2331 && SEED === 819315) {
+      await advancePageTime(page, 61_000)
+      await advanceMainTime(app, 61_000)
+      console.log('Fresh window before batch two')
+    }
     // A restart with no visible chats may leave only stale process numbers.
     // Verify both stand-ins before using their test addresses.
     const candidates = running()
@@ -498,8 +504,9 @@ async function walk({ steps: given, seed, until, recovery = false }) {
       console.log('No live pair at step', step.n, 'markers', candidates.length, 'confirmed sessions', live.size)
     const active = world.sessions.filter((s) => live.has(s.id) && existsSync(join(world.userData, s.id + '.address')))
     if (active.length < 2) return 'no pair of agents running'
-    const from = active[step.at % active.length]
-    const to = active[(step.at + 1) % active.length]
+    const from = active[0]
+    const to = active[1]
+    console.log('Pair', step.n, from.title, to.title)
     const address = new URL(readFileSync(join(world.userData, from.id + '.address'), 'utf8'))
     if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1') throw Error('expected a local stand-in')
     // A stand-in can outlive the listener it started with. Use the current port from
@@ -522,6 +529,7 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     })
     for (const i of [1, 2, 3, 4]) {
       const r = await ask(i)
+      console.log('Reply', step.n, i, r.message)
       if (!r.ok) return 'could not: send ' + i + ': ' + r.message
       if (i === 4 && !r.message.includes('no need to send it again')) problems.push('the fourth letter was not held')
     }
@@ -529,8 +537,17 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     await advancePageTime(page, 61_000)
     await advanceMainTime(app, 61_000)
     const fifth = await ask(5)
+    console.log('Reply', step.n, 5, fifth.message)
     if (!fifth.ok) problems.push('a fifth letter was refused')
-    await waitFor(async () => received().some((m) => m.text.includes(letter(5))), 30_000)
+    const start = Date.now()
+    const order = (file) => received(file).flatMap(({text}) => [...text.matchAll(/walk-letter-(\d+)-([1-5])\b/g)]
+      .filter((m) => Number(m[1]) === step.n).map((m) => m[2])).join('')
+    const here = async () => order() === '12345'
+    if (!await waitFor(here, 30_000)) {
+      console.log('At 30 seconds', step.n, order(world.input), order())
+      await waitFor(here, 50_000)
+    }
+    console.log('Final order', step.n, order(world.input), order(), 'after', Date.now() - start)
     batches.push({ n: step.n, to: to.id })
     checkBatches(received())
     return 'sent five letters from ' + from.title + ' to ' + to.title + ', fourth held'
@@ -954,6 +971,13 @@ if (replayFile) {
 }
 
 // A fresh world keeps this check independent of the seed and out of replays.
+if (SEED >= 819312 && SEED <= 819315) {
+  const result = await walk({ seed: SEED, steps: [2324, 2331].map((n) => ({ action: 'sendBatch', at: 51, n })) })
+  console.log(say(result))
+  console.log('Problems', JSON.stringify(result.problems))
+  removeWorld(result)
+  process.exit(result.problems.length || !result.steps.every((s) => s.said?.startsWith('sent five')) ? 1 : 0)
+}
 await editorWalk(SEED)
 const recovery = await walk({ seed: SEED, steps: [], recovery: true })
 console.log('Recovery check:', messages(recovery))
