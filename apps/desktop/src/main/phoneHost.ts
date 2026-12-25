@@ -44,6 +44,7 @@ import { writeFoundTerminal, type RecentOutput } from './sessionHost'
 import { chatsShownChanged, phoneChats } from './viewers'
 import { appState, keepState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
+import { codexSkills } from './codexAppServerSessions'
 import { discoveredCommands } from './composerSources'
 import { farAll, isFar } from './farFiles'
 import { folderFiles } from './folderSearch'
@@ -385,7 +386,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
           if (session.draft || session.archived || !folder) return []
           return quickCommandsFor(savedSettings(), folder, process.platform).map(([, { name, command }]) => ({ name, command }))
         }
-        return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
+        return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder, codexSkills(sessionId))]
       },
       changes: (sessionId, file, phone, anew) => {
         const session = sessionById(sessionId)
