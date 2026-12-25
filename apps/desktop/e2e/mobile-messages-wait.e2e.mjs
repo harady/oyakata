@@ -200,7 +200,15 @@ try {
   const wide = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   check('nothing is wider than the phone', wide <= 0, String(wide))
   check('nothing went meanwhile', typed('words') === 0)
+  // The computer forgets which chats a phone shows when its connection goes away.
+  let shownAgain = false
+  const shown = (r) => {
+    if (new URL(r.url()).pathname === '/api/shown' && r.postDataJSON().sessions.includes('s_build')) shownAgain = true
+  }
+  phone.on('request', shown)
   await reach()
+  check('the chat left open is reported again so the next prompt can appear there', await until(async () => shownAgain))
+  phone.off('request', shown)
   check('reached again, they go in order, each once', await until(async () => order('First words', 'Second words, better')), typed('words'))
   check('and the cards go', await until(async () => (await cards.count()) === 0))
   await phone.waitForTimeout(500)
