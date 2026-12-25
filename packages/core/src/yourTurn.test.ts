@@ -22,6 +22,16 @@ test('a question waits whether read or not; a finished turn only until it is loo
   assert.deepEqual([isPersonsTurn('exited', true), isPersonsTurn('exited', false), isPersonsTurn('exited', true, true)], [true, false, false])
 })
 
+test('one whose agent ended in the middle of its turn says so until it is started again', () => {
+  const ended = session('ended', { unread: true, personReply: true, endedMidway: true, lastActiveAt: 5 })
+  assert.equal(statusWithReply(ended, 'not-started'), 'exited')
+  assert.equal(statusWithReply(ended, 'running'), 'waiting')
+  assert.equal(statusWithReply(ended, 'working'), 'working')
+  const [row] = mobileSnapshot(stateOf([ended]), () => 'not-started', 'en').sessions
+  assert.deepEqual([row!.status, row!.replyWaits, row!.endedMidway], ['exited', undefined, true])
+  assert.deepEqual(phoneTurns([row!]).length, 1)
+})
+
 test('lists the longest waiting first, leaving out shells, drafts, archived sessions and those at work', () => {
   const statuses: Record<string, SessionStatus> = { late: 'waiting', early: 'needs-approval', busy: 'working', shell: 'waiting', draft: 'waiting', away: 'waiting', read: 'waiting' }
   const state = stateOf([

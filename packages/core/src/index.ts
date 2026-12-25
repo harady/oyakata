@@ -131,6 +131,8 @@ export interface Session {
   personPending?: true
   /** The unread reply came from a person's turn, or was marked unread by hand. */
   personReply?: true
+  /** With `personReply`: its agent ended by itself in the middle of the turn, so there may be no answer. */
+  endedMidway?: true
   /** With `unread`: what it finished was a turn another agent asked for (see delegatedTurns.ts), not one of the person's. */
   unreadForAgent?: true
   /**
@@ -1287,7 +1289,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1316,6 +1318,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (unread === true) {
         out.unread = true
         if (personReply === true) out.personReply = true
+        if (personReply === true && endedMidway === true) out.endedMidway = true
         if (unreadForAgent === true && !out.personReply) out.unreadForAgent = true
         else if (typeof yourTurnAt === 'number' && Number.isFinite(yourTurnAt) && yourTurnAt > 0) out.yourTurnAt = yourTurnAt
       }

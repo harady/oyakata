@@ -340,6 +340,7 @@ test('agents that end in the middle of a turn are said once, all together, and w
   mock.timers.tick(3000)
   assert.deepEqual(told.splice(0), ['phone mid-a: A - Claude stopped before finishing | In shop', 'pc mid-a: A - Claude stopped before finishing | In shop'])
   assert.deepEqual(waits(), ['mid-a'])
+  assert.deepEqual(attentionMarks().endedMidway, ['mid-a'])
   assert.deepEqual(attentionMarks().personPending?.filter((id) => id.startsWith('mid-')), [])
 
   // Their host went: one note for all. A muted project's is only marked.
@@ -360,6 +361,8 @@ test('agents that end in the middle of a turn are said once, all together, and w
   noteStatus('mid-again', 'not-started', 'running')
   end('stopped', 'working', true)
   end('gone')
+  noteStatus('mid-b', 'not-started', 'working')
+  assert.equal(attentionMarks().endedMidway?.includes('mid-b'), false, 'started again, it is at work')
   noteState({ sessions: all.filter((s) => s.id !== 'mid-gone'), settings: quiet })
   mock.timers.tick(3000)
   assert.deepEqual([told, waits().length], [[], 4])
