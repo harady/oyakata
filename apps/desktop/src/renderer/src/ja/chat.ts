@@ -127,6 +127,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Restore code': 'コードだけ戻す',
   'Restore code and conversation?': '会話とコードを戻しますか？',
   'Restore code?': 'コードだけ戻しますか？',
+  'Other files may go back too.': 'ここに無いファイルも戻ることがあります。',
   'These files go back to how they were before this message:': '次のファイルが、このメッセージの手前の内容に戻ります：',
   'Changes you or other sessions made to them since then will be lost too. Files the agent created since then will be deleted.': '同じファイルに、あなたやほかのセッションがあとから加えた変更も失われます。エージェントがあとから作成したファイルは削除されます。',
   'The files could not be put back.': 'ファイルを戻せませんでした。もう一度お試しください。',

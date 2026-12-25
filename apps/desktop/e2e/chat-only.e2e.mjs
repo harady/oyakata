@@ -238,6 +238,8 @@ if (args.includes('--no-session-persistence')) {
       }
       // Which files putting the code back would change: one it edited earlier too, changed by hand since.
       if (m.type === 'control_request' && m.request.subtype === 'rewind_files' && m.request.dry_run) {
+        // An older one gives no answer.
+        if (existsSync(${JSON.stringify(join(userData, 'no-files-answer'))})) continue
         const filesChanged = [join(process.cwd(), 'note.txt'), join(process.cwd(), 'earlier.txt')]
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { canRewind: true, filesChanged, insertions: 1, deletions: 1 } } })
         continue
@@ -1568,11 +1570,15 @@ await page.evaluate(() => {
   await restoring.clear()
   await restoring.sayNoTo('Restore code')
   for (const name of ['Restore code and conversation', 'Restore code']) {
+    // The second time Claude Code does not say which files change.
+    if (name === 'Restore code') writeFileSync(join(userData, 'no-files-answer'), '')
     await rewindMenu.getByRole('menuitem', { name, exact: true }).click()
     await until(async () => (await restoring.asked()).some((q) => q.startsWith(name + '?')) && (await rewindMenu.getByRole('menuitem', { name, exact: true }).isEnabled()))
   }
   const said = await restoring.asked()
-  check('either way of putting the code back asks once, naming the files and what is lost', said.length === 2 && said.every((q) => q.includes('note.txt') && q.includes('earlier.txt') && q.includes('you or other sessions')), JSON.stringify(said))
+  check('either way of putting the code back asks once, naming the files and what is lost', said.length === 2 && said.every((q) => q.includes('note.txt') && q.includes('you or other sessions')) && said[0].includes('earlier.txt'), JSON.stringify(said))
+  check('only when Claude Code did not name them does it say that other files may go back too', !said[0]?.includes('Other files may') && !!said[1]?.includes('Other files may'), JSON.stringify(said))
+  rmSync(join(userData, 'no-files-answer'))
   check('and nothing is put back after a no', !rewound() && (await rewindMenu.count()) === 1, JSON.stringify(rewound()))
   await restoring.sayNoTo(null)
   await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()

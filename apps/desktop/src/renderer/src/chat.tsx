@@ -142,7 +142,11 @@ export function ChatView(props: {
   const rewind = useMemo(
     () =>
       onRewind && session.chatOnly && session.vendorSessionId && (session.vendor === 'claude' || codexRewind)
-        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesToRestore: async (messageId: string) => codexRewind ? [] : filesToRestore(itemsNow.current, messageId, await window.oyakata.streamFilesToRestore(session.id, messageId).catch(() => null)) }
+        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesToRestore: async (messageId: string) => {
+            if (codexRewind) return { files: [], all: true }
+            const told = await window.oyakata.streamFilesToRestore(session.id, messageId).catch(() => null)
+            return { files: filesToRestore(itemsNow.current, messageId, told), all: !!told }
+          } }
         : null,
     [onRewind, session.id, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy, edits],
   )

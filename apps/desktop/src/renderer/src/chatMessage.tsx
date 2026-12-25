@@ -134,16 +134,17 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
     if (open) return setOpen(false)
     // Asked before it opens, so that what it offers does not change under the pointer.
     setDoing(true)
-    setFiles(await rewind.filesToRestore(item.id))
+    setFiles((await rewind.filesToRestore(item.id)).files)
     setDoing(false)
     setOpen(true)
   }
   /** Putting the code back takes the person's own later changes with it: they are asked first, with the files as they are now. */
   const sure = async (mode: 'both' | 'code') => {
-    const now = await rewind.filesToRestore(item.id)
+    const { files: now, all } = await rewind.filesToRestore(item.id)
     return confirm([
       t(mode === 'both' ? 'Restore code and conversation?' : 'Restore code?'),
       ...(now.length ? [[t('These files go back to how they were before this message:'), someNames(now.map((file) => shortPath(file.path, folder)), 10, '\n')].join('\n')] : []),
+      ...(all ? [] : [t('Other files may go back too.')]),
       t('Changes you or other sessions made to them since then will be lost too. Files the agent created since then will be deleted.'),
       t('This cannot be undone.'),
     ].join('\n\n'))
