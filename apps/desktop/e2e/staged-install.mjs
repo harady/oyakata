@@ -38,7 +38,7 @@ function patch(name, pattern, value) {
       return [
         'ReadEnvStr $R8 "RUNNER_ENVIRONMENT"', 'StrCmp $R8 "github-hosted" +2', '  Abort',
         'ReadEnvStr $R8 "TRIAL_POINT"', 'StrCmp $R8 "control" 0 stagedRun',
-        original, 'Goto registration', 'stagedRun:', swap, 'registration:',
+        original.replace('!insertmacro installApplicationFiles', 'Goto installPayload'), 'stagedRun:', swap, 'registration:',
       ].join('\n')
     }
     if (name === 'include/extractAppPackage.nsh') {

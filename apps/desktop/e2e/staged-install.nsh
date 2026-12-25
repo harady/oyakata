@@ -21,7 +21,10 @@ newStage:
 ClearErrors
 SetOutPath "$INSTDIR.next"
 IfErrors failedStage
+installPayload:
 !insertmacro installApplicationFiles
+ReadEnvStr $R8 "TRIAL_POINT"
+StrCmp $R8 "control" registration
 SetOutPath "$TEMP"
 ReadEnvStr $R8 "TRIAL_POINT"
 ReadEnvStr $R9 "RUNNER_TEMP"
