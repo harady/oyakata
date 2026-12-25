@@ -1,5 +1,5 @@
 # Runs every screen check (`pnpm e2e`) on GitHub's own Macs (Apple silicon), in groups that run at the same
-# time, to see which fail on macOS. It runs only when asked for, and not before every release:
+# time, to see which fail on macOS. It runs every night (nightly.yml) and when asked for:
 #
 #   gh workflow run mac-all-checks.yml --ref <branch>                          every check
 #   gh workflow run mac-all-checks.yml --ref <branch> -f checks="chat files"   only these
@@ -10,6 +10,8 @@
 name: Mac all checks
 
 on:
+  # Every night, by nightly.yml.
+  workflow_call:
   workflow_dispatch:
     inputs:
       checks:

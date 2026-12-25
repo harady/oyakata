@@ -1,5 +1,5 @@
 # Runs the end-to-end checks (`pnpm e2e`) on GitHub's own Windows machines, in groups that run at the
-# same time, so that nobody's computer is busy with them. It runs only when asked for:
+# same time, so that nobody's computer is busy with them. It runs every night (nightly.yml) and when asked for:
 #
 #   gh workflow run screen-checks.yml --ref <branch>                            every check, on a branch
 #   gh workflow run screen-checks.yml --ref <branch> -f checks="chat files"     only these
@@ -42,6 +42,8 @@
 name: Screen checks
 
 on:
+  # Every night, by nightly.yml.
+  workflow_call:
   workflow_dispatch:
     inputs:
       checks:
@@ -79,7 +81,7 @@ permissions:
 
 jobs:
   groups:
-    if: (github.event_name == 'workflow_dispatch' && inputs.pictures != 'true') || github.event.label.name == 'screen-checks'
+    if: (github.event_name != 'pull_request' && inputs.pictures != 'true') || github.event.label.name == 'screen-checks'
     runs-on: ubuntu-latest
     permissions:
       contents: read
