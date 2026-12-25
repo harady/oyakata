@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { keepSentCards, restoredSentCards } from './renderer/src/sentCards.ts'
+import { beganAnew, keepSentCards, ofConversation, restoredSentCards } from './renderer/src/sentCards.ts'
 import { undelivered, unshownMessages } from '@oyakata/core'
 
 test('a closed tab can distinguish a phone message from the same words recorded earlier', () => {
@@ -69,4 +69,21 @@ test('a message too long to keep is not kept, never cut', () => {
   keepSentCards('s_a', [{ id: 1, text: long, before: [] }, { id: 2, text: 'short', before: [] }], s.read, s.write)
   assert.deepEqual(restoredSentCards('s_a', s.read).map((c) => c.text), ['short'])
   assert.deepEqual(restoredSentCards('s_a', () => ({ s_a: [{ text: long }] })), [])
+})
+
+test('the conversation a phone message went into is kept with it, and one kept before that was noted is read as before', () => {
+  const s = store()
+  keepSentCards('phone', [{ id: 1, text: 'go on', before: [], sentAt: 5, typedAt: 6, conversation: 'c1' }], s.read, s.write)
+  assert.equal(restoredSentCards('phone', s.read)[0]?.typedAt, 6)
+  assert.equal(restoredSentCards('phone', s.read)[0]?.conversation, 'c1')
+  const old = restoredSentCards('phone', () => ({ phone: [{ text: 'kept earlier', before: [], sentAt: 5 }, { text: 'odd', conversation: 7 }] }))
+  assert.deepEqual(old.map((c) => c.conversation), [undefined, undefined])
+  assert.equal(ofConversation(old, 'c2'), old)
+})
+
+test('one sent into a conversation that was begun anew, nothing recorded in it, is looked for in the new one', () => {
+  const s = store()
+  keepSentCards('s_new', [{ id: 1, text: 'first', before: [], conversation: 'c1' }, { id: 2, text: 'other', before: [], conversation: 'c0' }], s.read, s.write)
+  beganAnew('s_new', 'c1', s.read, s.write)
+  assert.deepEqual(ofConversation(restoredSentCards('s_new', s.read), 'c2').map((c) => c.text), ['first'])
 })

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, applyCodexThreadNames, canHandOffNow, createInitialState, handOffSession, handoffPrompt, parseHandoff, panesOf, pastTurnItems, activeWorkbench, tabsOf, type ChatItem, type Session } from './index.ts'
+import { addSession, applyCodexThreadNames, canHandOffNow, chatPastes, createInitialState, HANDOFF_PICTURES, handoffBrief, handOffSession, handoffPrompt, parseHandoff, panesOf, pastTurnItems, activeWorkbench, tabsOf, type ChatItem, type Session } from './index.ts'
 
 const items: ChatItem[] = [
   { kind: 'user', id: 'u1', text: 'Add dark mode to the settings page', images: [] },
@@ -24,7 +24,7 @@ test('the brief names the source, the folder and the file, then the conversation
       'Claude Code: I added a toggle.\n  Tests next.',
       '  (Bash: npm test — failed)',
       '  (Interrupted)',
-      'User: [1 image attached] Fix the failing test',
+      'User: [1 image not passed on] Fix the failing test',
     ].join('\n'),
   )
 })
@@ -37,6 +37,29 @@ test('a long conversation keeps the first request and the latest turns', () => {
   assert.match(p, /User: The task: port the parser\n {2}\(… \d+ earlier lines left out …\)\nCodex: step \d+/)
   assert.match(p, /Codex: step 399 x+\n--- End of conversation ---$/)
   assert.doesNotMatch(p, /The full conversation is in/)
+})
+
+test('the pictures of the messages it holds go along, the latest few, each named by its place', () => {
+  const asked = (id: string, ...images: string[]): ChatItem => ({ kind: 'user', id, text: `ask ${id}`, images })
+  const lines = (items: ChatItem[], along?: string[]) => {
+    const brief = handoffBrief({ from: 'Codex', items, cwd: '/w' })
+    return { pictures: brief.pictures, users: brief.text(along ?? brief.pictures).split('\n').filter((l) => l.startsWith('User:')) }
+  }
+  assert.deepEqual(lines([asked('1', 'a'), asked('2'), asked('3', 'b', 'c')]), {
+    pictures: ['a', 'b', 'c'],
+    users: ['User: [image 1 attached to this message] ask 1', 'User: ask 2', 'User: [image 2, 3 attached to this message] ask 3'],
+  })
+  // One that could not be read does not go, and the others keep their order.
+  assert.deepEqual(lines([asked('1', 'a'), asked('2', 'b', 'c')], ['a', 'c']).users, ['User: [image 1 attached to this message] ask 1', 'User: [image 2 attached to this message; 1 more image not passed on] ask 2'])
+  // More than go along: the latest do. One given twice goes once.
+  const many = lines([asked('1', 'p0', 'p1'), asked('2', 'p2', 'p3', 'p4', 'p5'), asked('3', 'p5', 'p6')])
+  assert.deepEqual(many.pictures, ['p2', 'p3', 'p4', 'p5', 'p6'])
+  assert.equal(many.pictures.length, HANDOFF_PICTURES)
+  assert.deepEqual(many.users, ['User: [2 images not passed on] ask 1', 'User: [image 1, 2, 3, 4 attached to this message] ask 2', 'User: [image 4, 5 attached to this message] ask 3'])
+  // A picture of a message that is left out is left out with it.
+  const long: ChatItem[] = [asked('1', 'a'), asked('2', 'b'), ...Array.from({ length: 200 }, (_, i): ChatItem => ({ kind: 'text', id: `t${i}`, text: 'x'.repeat(200) })), asked('3', 'c')]
+  assert.deepEqual(lines(long).pictures, ['a', 'c'])
+  assert.ok(handoffBrief({ from: 'Codex', items: long, cwd: '/w' }, 6000).text(['a', 'c']).length <= 6000)
 })
 
 test('an empty conversation still makes a usable brief', () => {
@@ -105,6 +128,17 @@ test('a hand-off takes over the permission mode, never a looser one than the sou
   assert.equal(start('bypassPermissions')?.launch?.permission, 'full-access')
   // Nothing was chosen for the source: the new agent starts in its own default.
   assert.equal(start()?.chosenPermission, undefined)
+})
+
+test('a handoff is read back with the paths of its pictures on top', () => {
+  const brief = handoffPrompt({ from: 'Claude', items, cwd: '/w' })
+  for (const [vendor, path] of [['codex', 'C:\\Users\\me\\app data\\chat-images\\a1.png'], ['grok', '/home/me/chat-images/a1.jpeg']] as const) {
+    const [sent] = chatPastes(vendor, brief, [{ path, image: true }, { path: path.replace('a1', 'a2'), image: true }])
+    assert.ok(sent!.startsWith(path))
+    assert.deepEqual(parseHandoff(sent!), { from: 'Claude', vendor: 'claude', cwd: '/w', body: sent })
+  }
+  assert.equal(parseHandoff(`See this:\n${brief}`), null)
+  assert.equal(parseHandoff(`/notes/a.txt\n${brief}`), null)
 })
 
 test('a handoff message is read back, and nothing else is taken for one', () => {

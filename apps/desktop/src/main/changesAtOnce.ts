@@ -5,8 +5,9 @@
 import { lstat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AtOnceResult } from '../shared/api'
-import { allNewFiles, disabledFilters, folderOk, gitIn, indexPath, NO_INDEX_HOOKS, repoOf, stampOf, type Repo } from './changes'
+import { allNewFiles, disabledFilters, folderOk, gitIn, indexPath, NO_INDEX_HOOKS, repoOf, repositoriesAmong, stampOf, type Repo } from './changes'
 import { clashed } from './conflictMarks'
+import { ownFiltersBeforeTrust } from './repoFilters'
 
 /** Files taken at once, at most: more than any list shows. */
 const FILES_MAX = 100_000
@@ -103,6 +104,8 @@ export async function stageChangeFiles(folder: unknown, stage: unknown, files: u
   const filters = await withFilters(repo, parts.flatMap(({ paths }) => paths))
   const off = await disabledFilters(repo, false)
   if (!filters || typeof off === 'string') return 'failed'
+  const repositories = await repositoriesAmong(repo, parts.flatMap(({ paths }) => paths))
+  if (repositories.size && await ownFiltersBeforeTrust(repo.top)) for (const path of repositories) filters.add(path)
   const filtered: string[] = []
   const ready = parts.filter(({ file, paths }) => {
     if (paths.some((path) => now.clashing.has(path))) failed.push(file.path)

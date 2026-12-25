@@ -75,7 +75,15 @@ These sit at the bottom right of the pane, under the box. Select one to open its
 
 For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To use your own Codex settings, open the permissions menu and choose **Default**. If a mode appears in parentheses after **Default**, that mode is set in Oyakata.
 
+In a project that Claude Code itself trusts, a command on the project's list of allowed ones (`permissions.allow` in `.claude/settings.json`) runs without asking in every permission mode, as it does in Claude Code's terminal.
+
 A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
+
+## A folder's settings in a Codex chat
+
+A folder can have settings for Codex in `.codex/config.toml`, such as MCP servers. A chat uses them once you have said that you trust the folder, or the repository of a worktree. The permission shown on the chip stays the one chosen for the chat, or the one of your own Codex settings where none is chosen: a setting of the folder that would widen it, such as a live web search, is not used, and a line in the chat names it. Neither is one that would send the conversation elsewhere, change a server of your own, or that Oyakata does not know; where such a setting has no value of yours to go back to, the chat uses none of the folder's settings. This is so with `set` under `[shell_environment_policy]`, for example.
+
+Commands the folder's rules (`.codex/rules`) allow run without asking and outside the sandbox, as the question about trust says. A chat you start in **Read only** in a folder with such rules uses none of the folder's settings, and says so. Where the commands of the chat's workspace can reach the network, the chip says **network on**.
 
 ## Hooks in a Codex chat
 

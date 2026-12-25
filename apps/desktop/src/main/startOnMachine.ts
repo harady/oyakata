@@ -2,7 +2,7 @@
 // their chats. Those of this computer are started in sessionRuntime.ts, which follows both to their end.
 
 import { app } from 'electron'
-import { asksTrustForTerminal, CLI_BIN_VAR, isPlaceIn, quoteShellArg, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isCustomAgentId, isValidVendorSessionId, worktreeLabel, type ClaudeStreamStart, codexFarRelays, type FarRelays, apiKeysIn, KEY_IN_COMMAND } from '@oyakata/core'
+import { asksTrustForTerminal, trustedAround, CLI_BIN_VAR, isPlaceIn, quoteShellArg, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isCustomAgentId, isValidVendorSessionId, worktreeLabel, type ClaudeStreamStart, codexFarRelays, type FarRelays, apiKeysIn, KEY_IN_COMMAND, withCodexProcessOfItsOwn } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteGoOnTurn, savedSettings, sessionById } from './appState'
 import { claudeWroteOn } from './chatWatch'
@@ -11,7 +11,7 @@ import { codexSessions, unconfirmedCodex } from './mainContext'
 import { giveEarlyKeys } from './earlyKeysHeld'
 import { adoptOnMachine, machineHookKeys, runsOnMachine, spawnOnMachine, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
-import { farClaudeSettings, farCliEnv, farCliFiles, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
+import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
 import { farSessionCurrent, meantFor, noteStartedThere, noteTakenUpThere, timesReplaced } from './machineIdentity'
 import { machineEnv, machineHelper, machineProgram, machineSaidWho, machineSystem, putMachineFiles, readyMachine } from './machineReady'
@@ -146,6 +146,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       if (claudeHooked) command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
       const codexHooked = codex && folder ? withFarCodexHooks(command, folder, codex.relays, windows ? 'win32' : 'linux') : null
       if (codexHooked) command = codexHooked.command
+      else if (req.vendor === 'codex' && command.trim()) command = withCodexProcessOfItsOwn(command, windows ? 'win32' : 'linux')
       const farEnv = windows ? env : null
       const cli = cliKeys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(cliKeys).cliEndpoint(req.sessionId), folder, helper, windows, home: farEnv?.USERPROFILE }) : null
       // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
@@ -350,6 +351,8 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
         ...(req.stream?.beforeTurn ? { beforeTurn: req.stream.beforeTurn } : {}),
         version: app.getVersion(),
         far: true,
+        // The folders as they are written there. Whether this one has settings of its own is for Codex there to say.
+        folderTrust: [...new Set([far.path, ...trustedAround(savedSettings(), req.cwd).flatMap((folder) => machinePlace(folder)?.path ?? [])])],
       })
       return { ok: true, statusSource: 'hooks' }
     })

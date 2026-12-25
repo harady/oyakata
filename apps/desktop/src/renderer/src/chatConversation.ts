@@ -381,8 +381,8 @@ export function useConversation(session: Session): ConversationView {
   return useSyncExternalStore(c.listeners.subscribe, () => c.view)
 }
 
-/** What the end of a session's conversation has now, with no chat open on it; null when it could not be read within `ms`. */
-export async function readConversationEnd(session: Session, ms: number): Promise<readonly ChatItem[] | null> {
+/** What the end of a session's conversation has now, with no chat open on it, and whether there is more before it; null when it could not be read within `ms`. */
+export async function readConversationEnd(session: Session, ms: number): Promise<{ items: readonly ChatItem[]; more: boolean } | null> {
   const c = conversationFor(session)
   const hide = show(c)
   try {
@@ -396,7 +396,7 @@ export async function readConversationEnd(session: Session, ms: number): Promise
           done()
         }
       })
-    return c.view.loaded ? c.view.items : null
+    return c.view.loaded ? { items: c.view.items, more: c.view.before > 0 } : null
   } finally {
     hide()
   }

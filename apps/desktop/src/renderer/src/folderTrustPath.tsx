@@ -17,6 +17,8 @@ export function FolderTrustQuestion(props: { folder: string; words: string; disa
 export const trustWords = (vendor: VendorId): string =>
   vendor === 'junie'
     ? t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')
+    : vendor === 'codex'
+    ? t('Codex can run commands and tools set up in this folder (hooks and MCP servers). Commands its rules (.codex/rules) allow run without asking, outside the sandbox, whatever permission you choose. Trust it only if you know where it came from.')
     : t('{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.', { agent: vendorById(vendor).label })
 
 /** The folder a trust question is about: its whole place, a character that would not be seen spelled out. */

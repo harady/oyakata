@@ -16,6 +16,7 @@ import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
 import { waitInPage } from './waitInPage.mjs'
+import { tabMenuItems as readTabMenu } from './tabMenu.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -49,7 +50,7 @@ const history = [
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
   // A message another session sent: it is shown as a card with its sender's name, not as the user's words.
   { type: 'user', uuid: 'h4m', message: { role: 'user', content: [{ type: 'text', text: mailFromAnotherSession }] } },
-  { type: 'user', uuid: 'h4h', message: { role: 'user', content: [{ type: 'text', text: handedOver }] } },
+  { type: 'user', uuid: 'h4h', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }, { type: 'text', text: handedOver }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
 const rtlMessage = 'هل نستخدم هذا الملف؟'
@@ -588,25 +589,7 @@ const openedBy = async (act) => {
 }
 
 // Terminal or chat is chosen from the tab's right-click menu.
-const tabMenuItems = async () => {
-  await page.locator('.pane .tab.on').first().click({ button: 'right' })
-  await page.locator('.tab-menu').waitFor()
-  // The editors found here are asked for when a menu first opens, and come into it a moment later.
-  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Open in', exact: true }).waitFor({ timeout: 4000 }).catch(() => {})
-  // The menu's own items in order; an item that opens a list is written as `Name[first|second]`.
-  const rows = page.locator('.tab-menu > .menu-list > :is(.menu-item, .submenu-anchor)')
-  const items = []
-  for (let i = 0; i < (await rows.count()); i++) {
-    const row = rows.nth(i)
-    if (await row.evaluate((e) => e.classList.contains('submenu-anchor'))) {
-      const opener = row.locator(':scope > .menu-item')
-      await opener.hover()
-      items.push(`${await opener.locator('.mi-label').innerText()}[${(await row.locator('.submenu .mi-label').allInnerTexts()).join('|')}]`)
-    } else items.push(await row.locator('.mi-label').innerText())
-  }
-  await page.keyboard.press('Escape')
-  return items
-}
+const tabMenuItems = () => readTabMenu(page)
 const showAs = async (name) => {
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').getByRole('menuitemradio', { name, exact: true }).click()
@@ -643,7 +626,7 @@ try {
   await chat.locator('.md table').waitFor({ timeout: 15_000 })
   check('the terminal is hidden, not stopped', await page.locator('.pane-body.hidden').count() === 1)
   check('the question is shown as the user’s message', (await chat.locator('.chat-user-text').first().innerText()) === 'Which files are in the docs folder?')
-  check('a pasted image is shown', (await chat.locator('.chat-images img').count()) === 1)
+  check('a pasted image is shown', (await chat.locator(':not(.chat-mail-row) > .chat-images img').count()) === 1)
   const mailCard = chat.locator('.chat-mail[aria-label="Message from lane-docs"]')
   check('a message from another session is a card named for its sender', await mailCard.count() === 1 && (await mailCard.locator('.chat-mail-from').innerText()) === 'lane-docs')
   check('the line that says where it came from is hidden', !(await mailCard.innerText()).includes('Oyakata: a message'))
@@ -657,6 +640,7 @@ try {
   const handoffCard = chat.locator('.chat-mail[aria-label="Handoff from Claude"]')
   check('the message that hands a task over is a card headed by the agent it came from', await handoffCard.count() === 1 && (await handoffCard.locator('.chat-mail-head').innerText()).replace(/\s+/g, ' ').trim() === 'Claude handed over a task')
   check('it is not shown as the user’s own message', await chat.locator('.chat-user-text', { hasText: 'I am handing you a task' }).count() === 0)
+  check('with the image that came with it', await chat.locator('.chat-mail-row:has(.chat-mail[aria-label="Handoff from Claude"]) .chat-images img').count() === 1)
   check('its long conversation is cut, with the rest a click away', !(await handoffCard.innerText()).includes('Read file 30') && (await handoffCard.getByRole('button', { name: 'Show more' }).count()) === 1)
   const tool = chat.locator('.chat-tool').first()
   check('the tool call shows its name and what it worked on', (await tool.locator('summary').innerText()).replace(/\s+/g, ' ').includes('Glob docs/*.md'))

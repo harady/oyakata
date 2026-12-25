@@ -5,15 +5,16 @@
 // usage limit stopped offers the same where it says so (LimitHandOff).
 
 import { useEffect, useRef, useState } from 'react'
-import { agentsFound, handoffPrompt, handOffOffers, handOffTargets, hasChatView, isHere, machineKey, parsePlace, reduceChat, vendorById, type ChatItem, type HandOffOffer, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
+import { agentsFound, handoffBrief, handOffOffers, handOffTargets, hasChatView, isHere, machineKey, parsePlace, reduceChat, vendorById, type ChatAttachment, type ChatItem, type HandOffOffer, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList } from './agents'
 import { sentences, t } from './i18n'
 
 /**
  * The brief for the receiving agent (null when the conversation cannot be read now): from the source's own conversation file as the chat view reads
- * it, or, for another agent, as the main process finds it (see handoffSource.ts).
+ * it, or, for another agent, as the main process finds it (see handoffSource.ts). The pictures the
+ * person gave go with it, as the app's copies of them.
  */
-export async function buildHandoff(session: Session): Promise<string | null> {
+export async function buildHandoff(session: Session): Promise<{ text: string; attachments: ChatAttachment[] } | null> {
   let source: { items: readonly ChatItem[]; path: string | null }
   if (hasChatView(session.vendor)) {
     const read = session.vendorSessionId ? await window.oyakata.readConversation(session.vendor, session.vendorSessionId) : { entries: [], path: null }
@@ -23,7 +24,12 @@ export async function buildHandoff(session: Session): Promise<string | null> {
   }
   // Nothing to pass on (its file gone, its chat no longer running): no brief, and no session opened for one.
   if (!source.items.length) return null
-  return handoffPrompt({ from: vendorById(session.vendor).label, items: source.items, transcriptPath: source.path, cwd: session.cwd })
+  const brief = handoffBrief({ from: vendorById(session.vendor).label, items: source.items, transcriptPath: source.path, cwd: session.cwd })
+  const paths = await Promise.all(brief.pictures.map((picture) => window.oyakata.chatImagePath(picture).catch(() => null)))
+  return {
+    text: brief.text(brief.pictures.filter((_, i) => paths[i])),
+    attachments: paths.flatMap((path) => (path ? [{ path, image: true }] : [])),
+  }
 }
 
 /** What was found on other machines, by machine and agent: asking there takes a second or two. */

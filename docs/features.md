@@ -114,6 +114,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
 - A Codex [chat](chat.md) shows warnings for its conversation and project once, leaving out notices about computer-wide settings.
 - When Claude Code leaves out a settings file because of a mistake in it, its chat names the file and says what is wrong. See [A mistake in Claude Code's settings](chat.md#a-mistake-in-claude-codes-settings).
+- A Codex chat uses the settings of a folder you trust (`.codex/config.toml`), such as its MCP servers, within the permission chosen for the chat. See [A folder's settings in a Codex chat](chat.md#a-folders-settings-in-a-codex-chat).
 - When Codex leaves out a hook until you review it, its chat says so, and **Review hooks** shows what each one runs, with **Trust** beside it. See [Hooks in a Codex chat](chat.md#hooks-in-a-codex-chat).
 - In a Claude Code chat, **Save securely** on a private request saves a secret to a temporary file. The agent receives its path.
 
@@ -137,7 +138,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - In Antigravity, `/fork` copies the conversation into a new tab. Grok Build cannot copy a conversation.
 - In a Claude Code chat, **Undo** after `/clear` restores the conversation until you start the next one.
 - Under **Project tools** in the settings, a folder's instruction files (`AGENTS.md`, `CLAUDE.md` and the like), those for every project and Claude Code's memory for the folder open from one list. [Settings](settings.md#agents) has the details.
-- **Hand off** sends the conversation so far from Claude Code, Codex, Grok Build, an Antigravity chat, or any chat run over the Agent Client Protocol (ACP) to another vendor's agent in the same folder. The new session gets the same permissions or fewer; while the agent is still answering, a line over the session says the hand-off waits for the turn to end, with **Cancel**.
+- **Hand off** sends the conversation so far, with the latest images you gave in it (up to five), from Claude Code, Codex, Grok Build, an Antigravity chat, or any chat run over the Agent Client Protocol (ACP) to another vendor's agent in the same folder. The new session gets the same permissions or fewer; while the agent is still answering, a line over the session says the hand-off waits for the turn to end, with **Cancel**.
 
 ## Terminal
 
