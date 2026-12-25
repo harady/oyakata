@@ -4,8 +4,9 @@
 import type { CodexMcpAdd, CodexMcpServer, CodexReviewScope, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, AgentUpdate, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
 import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
+import type { OtherChanges } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
-import type { FilesBefore, FilesBroughtBack } from './filesBefore'
+import type { FilesBefore, FilesBroughtBack, UndoTurnResult } from './filesBefore'
 import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
 import type { PhoneApi } from './api/phone'
@@ -887,12 +888,14 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * ones is not known), and `unkeptToo` puts the code back all the same.
    */
   rewindClaudeFiles(req: { sessionId: string; command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string; unkeptToo?: boolean }): Promise<{ ok: boolean; output: string; unkept?: string[] }>
-  /** The files last put back in a session that can still be brought back to how they were. */
-  filesBefore(sessionId: string): Promise<FilesBefore | null>
+  /** What others than Claude changed, from a message on, in files its code would be put back in; those it cannot tell of are left out. */
+  otherChanges(conversation: string, messageId: string, paths: string[]): Promise<Record<string, OtherChanges>>
+  /** The files last put back for an owner (a session's ID, or changesOwner) that can still be brought back to how they were. */
+  filesBefore(owner: string): Promise<FilesBefore | null>
   /** Brings them back. Those changed again since are only named, unless `over`. */
   bringFilesBack(id: string, over: boolean): Promise<FilesBroughtBack>
-  /** Forgets what was kept for a session. */
-  dropFilesBefore(sessionId: string): Promise<void>
+  /** Forgets what was kept for an owner. */
+  dropFilesBefore(owner: string): Promise<void>
   onFilesBefore(listener: () => void): () => void
   onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
@@ -921,6 +924,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined>
   onCodexGoal(listener: (sessionId: string, goal: AgentGoal | null) => void): () => void
   codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>
+  /** Takes the last turn's changes out of the files again: all of them, or none. */
+  undoCodexTurn(sessionId: string, turnId: string, unkeptToo?: boolean): Promise<UndoTurnResult>
   onCodexTurnDiff(listener: (sessionId: string) => void): () => void
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
