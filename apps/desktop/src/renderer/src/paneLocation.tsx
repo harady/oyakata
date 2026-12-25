@@ -11,7 +11,9 @@ import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys, useAgentInfo } from './agents'
 import { MenuSub } from './menuSub'
 import { machineOf } from './moveSends'
+import { farFile } from './farFile'
 import { openFileWith } from './files'
+import { fileManagerOpens } from '../../shared/openThere'
 import { headDetail, headLabel, useGitHead } from './gitHead'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
@@ -95,10 +97,12 @@ export function PaneLocation(props: {
   }, [])
   useEffect(close, [folder, close])
 
-  const folderActions = (path: string): Action[] => [
+  // File Explorer goes to no folder over SSH.
+  const reveal = (path: string): Action[] => (fileManagerOpens(path) ? [
     { label: revealLabel(), run: () => void openFileWith(path, undefined, 'reveal').then((why) => { if (why) window.alert(t(why)) }) },
-    { label: t('Copy path'), run: () => window.oyakata.copyText(path) },
-  ]
+  ] : [])
+  // As the machine it is on writes it.
+  const copyPath = (path: string): Action => ({ label: t('Copy path'), run: () => window.oyakata.copyText(farFile(path)?.path ?? path) })
   // The repository on GitHub, when origin is there; asked when a menu opens, not for every pane.
   const github = () => window.oyakata.githubRepositoryOf(folder).catch(() => null)
 
@@ -109,26 +113,26 @@ export function PaneLocation(props: {
     let switching: Open['switching']
     if (chip === 'folder') {
       // Look at it, then copy and add, then the terminal; a rule between each.
-      const reveal = folderActions(tree ? tree.root : folder)
+      const root = tree ? tree.root : folder
       const repo = await github()
       const add: Action[] = []
       window.dispatchEvent(new CustomEvent<AddFolderRequest>(ADD_FOLDER_EVENT, {
         detail: { sessionId: props.sessionId, offer: (run) => add.push({ label: t('Add working folder…'), run }) },
       }))
       entries = grouped([
-        [reveal[0]!, ...(repo ? [{ label: t('Open repository on GitHub'), run: () => void window.open(`https://github.com/${repo}`) }] : [])],
-        [reveal[1]!, ...add],
+        [...reveal(root), ...(repo ? [{ label: t('Open repository on GitHub'), run: () => void window.open(`https://github.com/${repo}`) }] : [])],
+        [copyPath(root), ...add],
         props.onOpenShell ? [{ label: t('Open in terminal pane'), run: props.onOpenShell }] : [],
       ])
     } else if (chip === 'folders' && others) {
       const removable = (props.addedFolders ?? []).map((path) => ({ label: t('Remove {folder}', { folder: props.nameOf(path) }), run: () => props.onRemoveFolder?.(path) }))
       entries = [
-        ...others.given.map((path) => ({ label: props.nameOf(path), run: folderActions(path)[0]!.run })),
+        ...others.given.map((path) => { const [show] = reveal(path); return show ? { label: props.nameOf(path), run: show.run } : { note: props.nameOf(path) } }),
         ...others.leftOut.map(({ path, why }) => ({ note: t(LEFT_OUT[why], { folder: props.nameOf(path) }) })),
         ...(removable.length ? ['sep' as const, ...removable] : []),
       ]
     } else if (chip === 'worktree' && tree) {
-      entries = folderActions(tree.path)
+      entries = [...reveal(tree.path), copyPath(tree.path)]
     } else if (chip === 'local') {
       if (props.onNewSession) entries = [{ label: t('New session in this folder'), run: props.onNewSession }]
     } else if (chip === 'branch' && head) {

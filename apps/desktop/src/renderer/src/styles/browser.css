@@ -60,7 +60,7 @@
 button.check-name { cursor: pointer; }
 button.check-name:hover { text-decoration: underline; }
 .check-workflow { grid-column: 2; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.check-log { grid-column: 2; }
+.check-log { grid-column: 2; justify-self: start; }
 .check-log-view pre { margin: 4px 6px; max-height: 150px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .check-state { grid-column: 3; grid-row: 1; color: var(--muted); font-size: 11px; }
 .checks-why { color: var(--warn); }
