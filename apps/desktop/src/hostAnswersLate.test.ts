@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, test } from 'node:test'
+import { after, test, type TestContext } from 'node:test'
 import ts from 'typescript'
 import { hostPipePath } from './main/hostFiles.ts'
 import { loadAsBuilt } from './mainImports.ts'
@@ -67,18 +67,30 @@ async function left(name: string, ms: number, cutOff = 0, init = initSessionHost
 }
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
-test('one that answers late is taken up', async () => {
+/** Waits for something a busy computer may be slow to do, for 20 seconds at most. */
+async function until(so: () => boolean): Promise<void> {
+  for (const end = Date.now() + 20_000; !so() && Date.now() < end;) await wait(50)
+}
+
+/** Ends the host once the test is over, passed or not, so that the next test does not meet it. */
+function endAfter(t: TestContext, p: ChildProcess): void {
+  t.after(async () => {
+    p.kill()
+    await until(() => p.exitCode !== null || p.signalCode !== null)
+    await wait(500)
+  })
+}
+
+test('one that answers late is taken up', async (t) => {
   const { p } = await left('late', 5000)
+  endAfter(t, p)
   assert.deepEqual(await prepareSessionHost(), ['s_1'])
-  p.kill()
-  await wait(500)
 })
 
-test('one that closes the connection without an answer, and runs on, is tried again', async () => {
+test('one that closes the connection without an answer, and runs on, is tried again', async (t) => {
   const { p } = await left('cut', 10, 2)
+  endAfter(t, p)
   assert.deepEqual(await prepareSessionHost(), ['s_1'])
-  p.kill()
-  await wait(500)
 })
 
 test('a session ended before the host answers never reports working again', async (t) => {
@@ -86,15 +98,16 @@ test('a session ended before the host answers never reports working again', asyn
   onFoundStatus((_id, status) => heard.push(status.status))
   t.after(() => onFoundStatus(() => {}))
   const { p, got } = await left('ended', 1500)
+  endAfter(t, p)
   const found = prepareSessionHost()
   await wait(500)
   endFound('s_1')
   assert.deepEqual(await found, [])
+  await until(() => got().some((m) => m.t === 'kill'))
+  // It answers that with working once more, which is not to be heard.
   await wait(300)
   assert.deepEqual(got().filter((m) => m.t === 'kill').map((m) => ({ ...m })), [{ t: 'kill', id: 's_1' }])
   assert.deepEqual(heard, ['exited'])
-  p.kill()
-  await wait(500)
 })
 
 test('a session not taken up by a window ignores working after Stop', async (t) => {
@@ -102,12 +115,11 @@ test('a session not taken up by a window ignores working after Stop', async (t) 
   onFoundStatus((_id, status) => heard.push(status.status))
   t.after(() => onFoundStatus(() => {}))
   const { p } = await left('untaken', 10)
+  endAfter(t, p)
   assert.deepEqual(await prepareSessionHost(), ['s_1'])
   endFound('s_1')
   await wait(300)
   assert.deepEqual(heard, ['working', 'exited'])
-  p.kill()
-  await wait(500)
 })
 
 test('one that never answers is waited for until it goes, or the person ends it', async () => {
@@ -160,6 +172,6 @@ test('one that has not answered is told to stay by an app that leaves it, behind
   void app.prepareSessionHost()
   await wait(1000)
   await app.leaveSessionHost(60_000)
-  await wait(500)
+  await until(() => got().length >= 2)
   assert.deepEqual([got().map((m) => m.t), existsSync(note)], [['hello', 'keep'], true])
 })
