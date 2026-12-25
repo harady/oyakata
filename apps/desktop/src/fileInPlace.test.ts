@@ -317,6 +317,47 @@ test('a full disk takes nothing from what another program wrote meanwhile', asyn
 
 const full = (): Error => Object.assign(new Error('full'), { code: 'ENOSPC' })
 
+test('a short write does not resume over an append', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-append-'))
+  try {
+    const file = join(dir, 'a.txt')
+    writeFileSync(file, 'old text')
+    const said = await writeOver(file, Buffer.from('new text from the editor'), Buffer.from('old text'), async (handle, data, position) => {
+      const { bytesWritten } = await handle.write(data, 0, position ? data.length : 3, position)
+      if (!position) appendFileSync(file, ' more')
+      return bytesWritten
+    })
+    assert.equal(said, 'changed')
+    assert.equal(readFileSync(file, 'utf8'), 'old text more')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a failed save leaves a concurrent append intact, even after a partial write', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-append-'))
+  try {
+    const file = join(dir, 'a.txt')
+    const old = 'original'
+    const mine = 'replacement message'
+    for (const bytes of [0, 3, 8, 12]) {
+      writeFileSync(file, old)
+      await assert.rejects(
+        writeOver(file, Buffer.from(mine), Buffer.from(old), async (handle, data, position) => {
+          if (!position && bytes) return (await handle.write(data, 0, bytes, position)).bytesWritten
+          appendFileSync(file, ' and more')
+          throw full()
+        }),
+        { code: 'ENOSPC' },
+      )
+      // Beyond the old end, removing extra bytes would mean moving someone else's append.
+      assert.equal(readFileSync(file, 'utf8'), old + mine.slice(old.length, bytes) + ' and more')
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a file written over keeps its old text when the disk is full', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-full-'))
   try {
@@ -328,6 +369,15 @@ test('a file written over keeps its old text when the disk is full', async () =>
       writeOver(file, Buffer.from('a much longer text than what was there before'), null, async (handle, data, position) => {
         if (calls++) throw full()
         return (await handle.write(data, 0, 3, position)).bytesWritten
+      }),
+      { code: 'ENOSPC' },
+    )
+    assert.equal(readFileSync(file, 'utf8'), 'what was there')
+    // The partial write grew the file. Only those extra bytes should be removed.
+    await assert.rejects(
+      writeOver(file, Buffer.from('a much longer text than before'), null, async (handle, data, position) => {
+        if (position) throw full()
+        return (await handle.write(data, 0, 20, position)).bytesWritten
       }),
       { code: 'ENOSPC' },
     )

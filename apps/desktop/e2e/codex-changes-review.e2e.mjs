@@ -84,7 +84,7 @@ createInterface({ input: process.stdin }).on('line', async (input) => {
   send({ method: 'item/started', params: { threadId, turnId: turn.id, item: { type: 'enteredReviewMode', id: turn.id + '-enter', review: 'changes' } } })
   if (delayed) await waitFor(${JSON.stringify(mayStreamReview)})
   await new Promise((resolve) => setTimeout(resolve, 800))
-  const text = m.params.target.type === 'baseBranch' ? 'Base branch review findings' : 'Uncommitted review findings'
+  const text = { baseBranch: 'Base branch', commit: 'Commit', custom: 'Custom', uncommittedChanges: 'Uncommitted' }[m.params.target.type] + ' review findings'
   const payload = { type: 'message', role: 'assistant', id: turn.id, content: [{ type: 'output_text', text }] }
   record(payload)
   send({ method: 'turn/completed', params: { threadId, turn: { ...turn, status: 'completed' } } })
@@ -193,19 +193,67 @@ try {
   await scope.selectOption('main')
   await start.click()
   await page.getByText('Base branch review findings', { exact: true }).waitFor()
+  const oldSha = git('rev-parse', 'HEAD')
+  const instructions = 'Check whether the filter keeps the selected item when results change.'
+  await review.click()
+  await scope.selectOption({ label: 'Write instructions' })
+  const words = sidebar.getByRole('textbox', { name: 'Write instructions' })
+  await words.fill('   ')
+  assert.ok(await start.isDisabled())
+  await words.fill(instructions)
+  await sidebar.getByRole('tab', { name: 'Files', exact: true }).click()
+  await sidebar.getByRole('tab', { name: 'Changes', exact: true }).click()
+  await review.click()
+  assert.equal(await words.inputValue(), instructions)
+  await show('Away')
+  await show('Main')
+  if (!await scope.isVisible()) await review.click()
+  assert.equal(await words.inputValue(), instructions)
+
+  await scope.selectOption('commit:' + oldSha)
+  git('-c', 'user.email=test@example.invalid', '-c', 'user.name=Test', '-c', 'commit.gpgsign=false', 'commit', '--amend', '-qm', 'Revised sample')
+  const sha = git('rev-parse', 'HEAD')
+  await sidebar.getByRole('combobox', { name: 'Compare changes with' }).focus()
+  const missing = sidebar.getByRole('alert').filter({ hasText: 'This commit is no longer in the list.' })
+  await missing.waitFor()
+  assert.equal(await scope.inputValue(), 'commit:' + oldSha)
+  assert.equal(await scope.locator('option:checked').innerText(), oldSha.slice(0, 8))
+  assert.ok(await scope.locator('option:checked').isDisabled())
+  assert.ok(await start.isDisabled())
+  await sidebar.screenshot({ path: join(shotsDir, 'codex-review-missing.png') })
+  await scope.selectOption('')
+  assert.equal(await missing.count(), 0)
+  assert.ok(await start.isEnabled())
+  await scope.selectOption('commit:' + sha)
+  assert.equal(await words.count(), 0)
+  await sidebar.screenshot({ path: join(shotsDir, 'codex-review-commit.png') })
+  await start.click()
+  await page.getByText('Commit review findings', { exact: true }).waitFor()
+  await review.click()
+  await scope.selectOption({ label: 'Write instructions' })
+  assert.equal(await words.inputValue(), instructions)
+  await sidebar.screenshot({ path: join(shotsDir, 'codex-review-instructions.png') })
+  await start.click()
+  await page.getByText('Custom review findings', { exact: true }).waitFor()
   const sent = readFileSync(requests, 'utf8').trim().split('\n').map(JSON.parse)
   assert.deepEqual(sent, [
     { threadId: thread, target: { type: 'uncommittedChanges' }, delivery: 'inline' },
     { threadId: thread, target: { type: 'baseBranch', branch: 'rejected-base' }, delivery: 'inline' },
     { threadId: thread, target: { type: 'baseBranch', branch: 'main' }, delivery: 'inline' },
+    { threadId: thread, target: { type: 'commit', sha }, delivery: 'inline' },
+    { threadId: thread, target: { type: 'custom', instructions }, delivery: 'inline' },
   ])
   assert.equal(git('status', '--porcelain'), status)
 
   assert.equal(await page.evaluate(() => window.oyakata.codexSetTurnOptions('s_review', { approvalPolicy: 'on-request' })), true)
   await review.click()
+  assert.equal(await scope.inputValue(), '')
+  await scope.selectOption({ label: 'Write instructions' })
+  assert.equal(await words.inputValue(), '')
+  await scope.selectOption('')
   await start.click()
   await sidebar.getByRole('alert').filter({ hasText: 'Use the selected permissions in a chat turn before starting a review.' }).waitFor()
-  assert.equal(readFileSync(requests, 'utf8').trim().split('\n').length, 3)
+  assert.equal(readFileSync(requests, 'utf8').trim().split('\n').length, 5)
   console.log('PASS Changes reviews serialize with chat input, preserve its order and show the chosen scope findings')
 
   await box.fill('Disconnect the test agent')
