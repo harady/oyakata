@@ -47,7 +47,7 @@ const hook = async (name, extra = {}) => {
 const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'))
 mkdirSync(folder, { recursive: true })
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
-const record = (type, content, more = {}) => appendFileSync(join(folder, id + '.jsonl'), JSON.stringify({ type, uuid: randomUUID(), sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), ...more, message: { role: type, ...(type === 'assistant' ? { id: 'msg_' + randomUUID() } : {}), content } }) + '\\n')
+const record = (type, content, more = {}, mid = 'msg_' + randomUUID()) => appendFileSync(join(folder, id + '.jsonl'), JSON.stringify({ type, uuid: randomUUID(), sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), ...more, message: { role: type, ...(type === 'assistant' ? { id: mid } : {}), content } }) + '\\n')
 const says = (block) => record('assistant', [block], names ? { thinkingDisplay: display } : {})
 // Its thought (with text only as a summary), what it tells the person, then a call.
 const step = (thought, update, name, input) => {
@@ -66,9 +66,10 @@ const turn = async (text) => {
   step('Private thought A ' + n, 'Reading the parser first, for ' + n + '.', 'Read', { file_path: 'parser.ts' })
   step('Private thought B ' + n, 'The empty line is the cause. Fixing it, for ' + n + '.', 'Bash', { command: 'npm test' })
   await signal(n)
-  out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'msg_' + n } } })
+  const mid = 'msg_' + n
+  out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
   out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'All tests pass, ' + n + '.' } } })
-  record('assistant', [{ type: 'text', text: 'All tests pass, ' + n + '.' }], names ? { thinkingDisplay: display } : {})
+  record('assistant', [{ type: 'text', text: 'All tests pass, ' + n + '.' }], names ? { thinkingDisplay: display } : {}, mid)
   out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
   await hook('Stop', { last_assistant_message: 'All tests pass, ' + n + '.' })
 }
@@ -197,6 +198,7 @@ try {
   check('a view of its thoughts asks the running agent for them', await until(() => asked().length === 1) && asked()[0].thinking_display === 'summarized' && !('max_thinking_tokens' in asked()[0]) && starts().length === 1, JSON.stringify(asked()))
   await send(page, 'Fix the parser three')
   check('which then shows them', await until(async () => (await page.locator('.chat-thinking').count()) === 4), await list(page).innerText())
+  check('and each answer before it still once', await answered(page, 'one') && await answered(page, 'two'), await list(page).innerText())
   await captureWindow(app, join(shots, 'progress-updates-thinking.png'))
   writeFileSync(go('three'), '')
   await until(() => answered(page, 'three'))
