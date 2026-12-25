@@ -94,7 +94,7 @@ interface RegisteredWorktree {
   prunable: boolean
 }
 
-async function registeredWorktrees(folder: string): Promise<RegisteredWorktree[]> {
+export async function registeredWorktrees(folder: string): Promise<RegisteredWorktree[]> {
   const args = ['worktree', 'list', '--porcelain']
   const terminated = await git(folder, [...args, '-z'], 15_000)
   // Git versions that predate -z can still list worktrees in the original porcelain format.

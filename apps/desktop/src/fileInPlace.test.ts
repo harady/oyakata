@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { replaceSuggestion } from '@oyakata/core'
 import assert from 'node:assert/strict'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
@@ -274,6 +275,22 @@ test('a save does not cut off what another program adds to the end meanwhile', a
     })
     assert.equal(said, 'changed')
     assert.ok(readFileSync(file, 'utf8').endsWith(', and more'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a review suggestion does not overwrite work between reading the file and writing it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-suggestion-'))
+  try {
+    const file = join(dir, 'text')
+    writeFileSync(file, 'top\nold\nend')
+    const before = readFileSync(file)
+    const replacement = replaceSuggestion(before.toString(), { start: 2, before: ['old'] }, ['new'])
+    assert.equal(replacement, 'top\nnew\nend')
+    writeFileSync(file, 'top\nold\nmore work')
+    assert.equal(await writeOver(file, Buffer.from(replacement), before), 'changed')
+    assert.equal(readFileSync(file, 'utf8'), 'top\nold\nmore work')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
