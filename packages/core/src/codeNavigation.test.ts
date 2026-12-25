@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { definesSymbol, isSymbolWord, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage } from './codeNavigation.ts'
+import { definesSymbol, definesSymbolAt, isSymbolWord, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage } from './codeNavigation.ts'
 
 test('the files whose names can be followed', () => {
   for (const name of ['a.ts', 'b.TSX', 'c.mjs', 'd.cjs', 'e.jsx', 'f.mts']) assert.equal(symbolLanguage(name), 'js', name)
@@ -129,10 +129,6 @@ test('the lines that define a name in Go', () => {
     ['type ID = string', 'ID'],
     ['var a, Limit int', 'Limit'],
     ['const Limit = 10', 'Limit'],
-    ['\tName, Path string', 'Path'],
-    ['\tLimit = iota', 'Limit'],
-    ['\tRead(p []byte) (n int, err error)', 'Read'],
-    ['\tClose() error', 'Close'],
   ])) assert.ok(defines(line, word), line)
   for (const [line, word] of lines([
     ['\treturn Open(path)', 'Open'],
@@ -143,7 +139,42 @@ test('the lines that define a name in Go', () => {
     ['\tName: "x",', 'Name'],
     ['\tName == 1', 'Name'],
     ['// func Open() {', 'Open'],
+    // A keyword is never a name defined.
+    ['\treturn req', 'return'],
+    ['\tif err != nil {', 'if'],
+    ['var x int', 'var'],
   ])) assert.ok(!defines(line, word), line)
+})
+
+test('an indented line of Go defines a name only in a block opened at the top above it', () => {
+  const file = [
+    'package lib',
+    'const (',
+    '\tLimit = iota',
+    '\tName, Path string',
+    ')',
+    'type Store struct {',
+    '\tCount int',
+    '\tNext  *Store',
+    '}',
+    'type Reader interface {',
+    '\tRead(p []byte) (n int, err error)',
+    '\tClose() error',
+    '}',
+    'type rows []struct {',
+    '\tpath string',
+    '}',
+    'func run(req *Request) error {',
+    '\terr = check(req)',
+    '\tw io.Writer',
+    '\tsleep(n * time.Second)',
+    '\treturn req',
+    '}',
+  ]
+  const at = (word: string) => file.flatMap((line, i) => definesSymbolAt(file, i, word, 'go') ? [i + 1] : [])
+  for (const [word, lines] of [['Limit', [3]], ['Path', [4]], ['Count', [7]], ['Next', [8]], ['Read', [11]], ['Close', [12]], ['path', [15]], ['run', [17]]] as const) assert.deepEqual(at(word), lines, word)
+  // In a function: an assignment, a declaration that looks like a field, a product in a call, a keyword.
+  for (const word of ['err', 'w', 'sleep', 'return', 'req']) assert.deepEqual(at(word), [], word)
 })
 
 test('the lines that define a name in Rust', () => {
@@ -163,8 +194,6 @@ test('the lines that define a name in Rust', () => {
     ['const LIMIT: usize = 10;', 'LIMIT'],
     ['static mut COUNT: u32 = 0;', 'COUNT'],
     ['macro_rules! say {', 'say'],
-    ['    pub name: String,', 'name'],
-    ['    count: u32,', 'count'],
   ])) assert.ok(defines(line, word), line)
   for (const [line, word] of lines([
     ['    open("x")?;', 'open'],
@@ -175,6 +204,29 @@ test('the lines that define a name in Rust', () => {
     ['// fn open() {}', 'open'],
     ['    Kind::A => 1,', 'Kind'],
   ])) assert.ok(!defines(line, word), line)
+  // A field is one only in a struct (or an enum's variant): not in a struct written out in a function.
+  const file = [
+    'pub struct Store {',
+    '    pub name: String,',
+    '    count: u32,',
+    '}',
+    'fn make() -> Store {',
+    '    Store {',
+    '        name: "a".to_string(),',
+    '        count: 0,',
+    '    }',
+    '}',
+    // And in an enum's variant with named fields.
+    'enum Kind {',
+    '    Unknown {',
+    '        label: Vec<u8>,',
+    '    },',
+    '}',
+  ]
+  const at = (word: string) => file.flatMap((line, i) => definesSymbolAt(file, i, word, 'rs') ? [i + 1] : [])
+  assert.deepEqual(at('name'), [2])
+  assert.deepEqual(at('count'), [3])
+  assert.deepEqual(at('label'), [13])
 })
 
 test('the lines that define a name in C#', () => {
@@ -193,13 +245,8 @@ test('the lines that define a name in C#', () => {
     ['    public async Task<List<int>> LoadAsync<T>(int n) where T : class', 'LoadAsync'],
     ['    private static int[] Counts() => new int[0];', 'Counts'],
     ['    public Store(string name) : base(name)', 'Store'],
-    ['    private readonly int count;', 'count'],
-    ['    public string Name { get; set; }', 'Name'],
-    ['    public int Total => count * 2;', 'Total'],
     ['    public delegate void Handler(object sender);', 'Handler'],
-    ['    int? maybe = null;', 'maybe'],
     ['    (int, string) Pair() { return (1, "a"); }', 'Pair'],
-    ['    public event EventHandler Changed;', 'Changed'],
   ])) assert.ok(defines(line, word), line)
   for (const [line, word] of lines([
     ['        return Open(path);', 'Open'],
@@ -213,4 +260,24 @@ test('the lines that define a name in C#', () => {
     ['        throw new Error(Name);', 'Name'],
     ['using App.Data;', 'Data'],
   ])) assert.ok(!defines(line, word), line)
+  // A field or a property is one only in a type: not a variable in a method.
+  const file = [
+    'namespace App;',
+    'public class Store',
+    '{',
+    '    private readonly int count;',
+    '    public string Name { get; set; }',
+    '    public int Total => count * 2;',
+    '    public event EventHandler Changed;',
+    '    public int Run(string path)',
+    '    {',
+    '        var result = Open(path);',
+    '        int? maybe = null;',
+    '        return count;',
+    '    }',
+    '}',
+    'interface IStore { string Name { get; } }',
+  ]
+  const at = (word: string) => file.flatMap((line, i) => definesSymbolAt(file, i, word, 'cs') ? [i + 1] : [])
+  for (const [word, lines] of [['count', [4]], ['Name', [5]], ['Total', [6]], ['Changed', [7]], ['result', []], ['maybe', []]] as const) assert.deepEqual(at(word), lines, word)
 })

@@ -72,6 +72,10 @@ function pyDefinitions(word: string): RegExp[] {
 }
 
 /** The shapes of a line that defines `word` in Go. */
+/** Go's keywords: never a name that is defined. */
+const GO_KEYWORDS = new Set('break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var'.split(' '))
+
+/** The shapes of a line that defines `word` in Go, at the top of a file (not indented). */
 function goDefinitions(word: string): RegExp[] {
   const w = escape(word)
   return [
@@ -79,11 +83,6 @@ function goDefinitions(word: string): RegExp[] {
     new RegExp(`^\\s*func\\s+(?:\\([^)]*\\)\\s*)?${w}\\s*[(\\[]`),
     // type T …, var v …, const c … (also var a, v = …).
     new RegExp(`^\\s*(?:type|var|const)\\s+(?:[\\w]+\\s*,\\s*)*${w}(?!\\w)`),
-    // In a type ( … ), var ( … ) or const ( … ) group, and a struct's field: an indented name and its
-    // type or value (Name string, A, Name int, Name = 1).
-    new RegExp(`^\\s+(?:\\w+\\s*,\\s*)*${w}(?:\\s*,\\s*\\w+)*\\s*(?:=(?!=)|\\s[\\w*\\[\\]{.]+)`),
-    // An interface's method, told from a call by its parameters' types or its result: Read(p []byte) (int, error), Close() error.
-    new RegExp(`^\\s+${w}\\s*\\((?:\\s*\\w+\\s+[\\w*\\[.]|\\)\\s*[\\w*\\[(])`),
   ]
 }
 
@@ -100,19 +99,23 @@ function rsDefinitions(word: string): RegExp[] {
     new RegExp(`^\\s*${visible}(?:const|static(?:\\s+mut)?)\\s+${w}\\s*:`),
     // macro_rules! m
     new RegExp(`^\\s*macro_rules!\\s*${w}(?!\\w)`),
-    // A struct's field: name: Type, (pub name: Type,). A struct written out (name: value,) looks the same: both are candidates.
-    new RegExp(`^\\s+${visible}${w}\\s*:(?!:)\\s*[^,]+,?\\s*$`),
   ]
 }
+
+/** C#'s keywords that may stand where a name does (x switch { … }): never a name that is defined. */
+const CS_KEYWORDS = new Set('switch when with and or not is as in out ref return new await throw yield case default var'.split(' '))
+
+/** The modifiers, a type and the words that start a statement, for C#'s shapes. */
+const CS_MODIFIERS = '(?:(?:public|private|protected|internal|static|readonly|const|volatile|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|required|file|event|fixed)\\s+)*'
+/** A type, as a result or a field's: int, List<T>, string[], int?, (int, string), Outer.Inner. */
+const CS_TYPE = '(?:\\([^)]*\\)|[\\w.]+(?:<[^;=()]*>)?)(?:\\[[,\\s]*\\])*\\??'
+/** Words that start a statement, not a type: return x; await F(…); new F(…). */
+const CS_STATEMENT = '(?!(?:return|await|new|throw|else|yield|case|goto|using|in|is|as|out|ref|await|typeof|nameof|default|var\\s+\\w+\\s*\\()\\b)'
 
 /** The shapes of a line that defines `word` in C#. */
 function csDefinitions(word: string): RegExp[] {
   const w = escape(word)
-  const modifiers = '(?:(?:public|private|protected|internal|static|readonly|const|volatile|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|required|file|event|fixed)\\s+)*'
-  // A type, as a result or a field's: int, List<T>, string[], int?, (int, string), Outer.Inner.
-  const type = '(?:\\([^)]*\\)|[\\w.]+(?:<[^;=()]*>)?)(?:\\[[,\\s]*\\])*\\??'
-  // Words that start a statement, not a type: return x; await F(…); new F(…).
-  const statement = '(?!(?:return|await|new|throw|else|yield|case|goto|using|in|is|as|out|ref|await|typeof|nameof|default|var\\s+\\w+\\s*\\()\\b)'
+  const [modifiers, type, statement] = [CS_MODIFIERS, CS_TYPE, CS_STATEMENT]
   return [
     // class C, struct S, interface I, enum E, record R, record struct R, namespace N (and A.B.N).
     new RegExp(`^\\s*${modifiers}(?:class|struct|interface|enum|record(?:\\s+(?:class|struct))?)\\s+${w}(?![\\w])`),
@@ -123,9 +126,103 @@ function csDefinitions(word: string): RegExp[] {
     new RegExp(`^\\s*${modifiers}${statement}${type}\\s+${w}\\s*(?:<[^>]*>)?\\s*\\(`),
     // A constructor: a modifier, then its name and (.
     new RegExp(`^\\s*(?:(?:public|private|protected|internal|static)\\s+)+${w}\\s*\\(`),
-    // A field or a property: T name; T name = …; T Name { get; } T Name => …
-    new RegExp(`^\\s*${modifiers}${statement}${type}\\s+${w}\\s*(?:[;={]|=>|$)`),
   ]
+}
+
+/** A C# field or property: T name; T name = …; T Name { get; } T Name => …, which it is only in a type (see definesSymbolAt). */
+function csBlockDefinitions(word: string): RegExp[] {
+  return [new RegExp(`^\\s*${CS_MODIFIERS}${CS_STATEMENT}${CS_TYPE}\\s+${escape(word)}\\s*(?:[;={]|=>|$)`)]
+}
+
+/** A Rust struct's field: name: Type, (pub name: Type,), which it is only in a struct (see definesSymbolAt). */
+function rsBlockDefinitions(word: string): RegExp[] {
+  const visible = '(?:pub(?:\\s*\\([^)]*\\))?\\s+)?'
+  return [new RegExp(`^\\s+${visible}${escape(word)}\\s*:(?!:)\\s*[^,]+,?\\s*$`)]
+}
+
+/**
+ * The shapes of an indented line that defines `word` in Go, which it does only in a block that the
+ * line above it at the top opens (see definesSymbolAt): in a type ( … ), var ( … ) or const ( … )
+ * group, or in a struct or an interface.
+ */
+function goIndentedDefinitions(word: string): RegExp[] {
+  const w = escape(word)
+  // A type: a name, a pointer (*T, not a product n * t), a slice, a map, a func.
+  const type = '(?:[\\w.\\[\\]{]|\\*(?=[\\w(\\[.]))'
+  return [
+    // A name and its type or value: Name string, A, B int, Limit = iota.
+    new RegExp(`^\\s+(?:\\w+\\s*,\\s*)*${w}(?:\\s*,\\s*\\w+)*\\s*(?:=(?!=)|\\s+${type})`),
+    // An interface's method: Read(p []byte) (int, error), Close() error.
+    new RegExp(`^\\s+${w}\\s*\\((?:\\s*\\w+\\s+${type}|\\)\\s*(?:[\\w(\\[]|\\*(?=\\w)))`),
+  ]
+}
+
+/** Whether a line at the top of a Go file opens a block whose lines may define names. */
+const opensGoBlock = (line: string) => /^(?:var|const|type)\s*\(/.test(line) || /^(?:type|var)\s+\w+[^=]*?(?:=\s*[^=]*?)?\b(?:struct|interface)\s*\{/.test(line)
+
+/** The shapes that define a name only in a block of the right kind (see definesSymbolAt). */
+function blockDefinitions(word: string, language: SymbolLanguage): RegExp[] {
+  return language === 'go' ? goIndentedDefinitions(word) : language === 'rs' ? rsBlockDefinitions(word) : language === 'cs' ? csBlockDefinitions(word) : []
+}
+
+/** A line's code without its strings and its comment at the end, for counting braces. */
+const codeOnly = (line: string) => line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""').replace(/\/\/.*$/, '')
+
+/**
+ * The head of the block a line is in (or a place in it, before `column`), by its braces: the code before
+ * the { not closed above it (with the line above it when the { stands alone). Null at the top of the file.
+ */
+function blockHead(lines: readonly string[], index: number, column = Infinity): { head: string; line: number; column: number } | null {
+  let depth = 0
+  for (let l = index; l >= 0; l--) {
+    // The line itself only before `column` (none of it when no column is given).
+    const code = l === index ? codeOnly(lines[l] ?? '').slice(0, column === Infinity ? 0 : column) : codeOnly(lines[l] ?? '')
+    for (let c = code.length - 1; c >= 0; c--) {
+      if (code[c] === '}') depth++
+      else if (code[c] === '{' && depth-- === 0) {
+        let head = code.slice(0, c)
+        for (let k = l - 1; k >= 0 && k >= l - 3 && head.trim() === ''; k--) head = codeOnly(lines[k] ?? '')
+        return { head, line: l, column: c }
+      }
+    }
+  }
+  return null
+}
+
+/** Whether the head of a block opens a type whose lines may define names (a struct, a class). */
+const opensTypeBlock = (head: string, language: SymbolLanguage) => language === 'rs' ? /\b(?:struct|union)\s+\w+/.test(head)
+  : language === 'cs' ? /\b(?:class|struct|record|interface)\s+\w+/.test(head) : false
+
+/** Whether a line might define `word` once the block it is in is known: a field, in Go a group's name. */
+export function mayDefineInBlock(line: string, word: string, language: SymbolLanguage): boolean {
+  return !(language === 'go' && GO_KEYWORDS.has(word)) && !(language === 'cs' && CS_KEYWORDS.has(word)) && !/^\s*\/[/*]/.test(line) && blockDefinitions(word, language).some((shape) => shape.test(line))
+}
+
+/**
+ * Whether line `index` of a file's lines defines `word`: as definesSymbol, or as a field or a name of
+ * a group, which a line is only in a block that holds them: in Go one opened by the nearest line above
+ * at the top (var ( … ), a struct; in a function, x = 1 is not), in Rust a struct (not a struct
+ * written out in a function, name: value,).
+ */
+export function definesSymbolAt(lines: readonly string[], index: number, word: string, language: SymbolLanguage): boolean {
+  const line = lines[index] ?? ''
+  if (definesSymbol(line, word, language)) return true
+  if (!mayDefineInBlock(line, word, language)) return false
+  if (language === 'go') {
+    for (let l = index - 1; l >= 0; l--) {
+      const above = lines[l] ?? ''
+      if (above === '' || /^\s/.test(above)) continue
+      return opensGoBlock(above)
+    }
+    return false
+  }
+  const block = blockHead(lines, index)
+  if (!block) return false
+  if (opensTypeBlock(block.head, language)) return true
+  // A Rust enum's variant with named fields: Variant { name: T }, in an enum.
+  if (language !== 'rs' || !/^\s*\w+\s*$/.test(block.head)) return false
+  const outer = blockHead(lines, block.line, block.column)
+  return !!outer && /\benum\s+\w+/.test(outer.head)
 }
 
 /** Whether a line defines `word`. */
@@ -133,6 +230,7 @@ export function definesSymbol(line: string, word: string, language: SymbolLangua
   // A comment is not a definition.
   const code = language === 'py' ? line.replace(/^\s*#.*$/, '') : line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
   const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : language === 'rs' ? rsDefinitions(word) : language === 'cs' ? csDefinitions(word) : jsDefinitions(word)
+  if ((language === 'go' && GO_KEYWORDS.has(word)) || (language === 'cs' && CS_KEYWORDS.has(word))) return false
   return code !== '' && shapes.some((shape) => shape.test(code))
 }
 

@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { elapsedText } from './chatFormat'
 import { commandKey, isHere, type PullRequest } from '@oyakata/core'
+import { PullRequestFields } from './pullRequestFields'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
 import { t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
+import { PULL_REQUEST_MADE_EVENT } from './gitHead'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
 /** A push is said to take a while once it has run this long. */
@@ -20,7 +22,15 @@ const TEXT = {
 
 const NEXT_LABEL: Record<NextStep, string> = { commit: 'Commit', pull: 'Pull', push: 'Push', pr: 'Create pull request' }
 const STAGE_ALL = 'Stage all and commit'
+const ASK_AGENT = 'Ask the agent to fix this'
 const PULLED = 'Pulled the new commits from origin.'
+
+/** Asks the agent to take in what origin has and this checkout does not. The push stays the person's. */
+const integrateText = (branch: string): string => [
+  `Origin has commits on the branch ${branch} that are not in this checkout. Fetch origin and integrate its commits into this branch, the way this repository does it (a merge if nothing says otherwise). Resolve any conflicts so that both sides' changes are kept.`,
+  'Do not push, and never force a push: I will push myself. Leave my uncommitted changes as they are; if they are in the way, stop and tell me.',
+  "If origin's commits are only earlier versions of commits that were rewritten here, change nothing and tell me.",
+].join('\n')
 
 /**
  * Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it.
@@ -82,7 +92,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const [viewed, setViewed] = useState<PullRequest>()
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
-  const [pullError, setPullError] = useState<{ error: string; detail?: string }>()
+  const [pullError, setPullError] = useState<{ branch: string; error: string; detail?: string; diverged?: true }>()
   const { state, pullRequest } = usePublishState(folder, refresh, turn, again)
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
@@ -96,14 +106,21 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       if (result.ok) {
         setDone({ action: 'pull' })
         onChanged()
-      } else setPullError({ error: result.error, detail: result.detail })
+      } else setPullError({ branch: state.branch, error: result.error, detail: result.detail, ...(result.why === 'diverged' ? { diverged: true as const } : {}) })
     } catch {
-      setPullError({ error: 'The Git operation failed.' })
+      setPullError({ branch: state.branch, error: 'The Git operation failed.' })
     } finally {
       setPulling(false)
       setAgain((n) => n + 1)
     }
   }
+  const askToIntegrate = (branch: string) => {
+    const why = onAskAgent?.(integrateText(branch))
+    setPullError(why ? { branch, error: why, diverged: true } : undefined)
+  }
+  // What stopped a pull says nothing of another branch.
+  const branch = state?.branch
+  useEffect(() => { if (branch) setPullError((error) => (error?.branch === branch ? error : undefined)) }, [branch])
   const controls = useRef<HTMLDivElement>(null)
   const openDone = useRef<HTMLButtonElement>(null)
   const close = () => {
@@ -133,6 +150,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     {pullError && <div className="changes-publish-error" role="alert">
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
+      {pullError.diverged && onAskAgent && <button type="button" className="mini" onClick={() => askToIntegrate(pullError.branch)}>{t(ASK_AGENT)}</button>}
     </div>}
     {action && <PublishDialog key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={() => {
       close()
@@ -143,6 +161,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       close()
       setAgain((n) => n + 1)
       onChanged()
+      if (action === 'pr') window.dispatchEvent(new Event(PULL_REQUEST_MADE_EVENT))
     }} />}
   </>
 }
@@ -154,8 +173,9 @@ const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string 
     : state.staged.length ? 'Finish the current Git operation before committing.'
       : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
 
-function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
+export function PublishDialog({ folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
   folder: string
+  expectedBranch?: string
   action: PublishAction
   inOperation: boolean
   draftSessionId?: string
@@ -174,6 +194,8 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [detail, setDetail] = useState('')
+  // The push was refused because origin has commits that are not here.
+  const [diverged, setDiverged] = useState(false)
   const [busy, setBusy] = useState(false)
   // A push runs as long as its hooks do: while it runs, its button stops it.
   const [stopping, setStopping] = useState(false)
@@ -189,6 +211,10 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         if (!live) return
         if (!current) {
           setError('Open a local Git branch to use these actions.')
+          return
+        }
+        if (expectedBranch && current.branch !== expectedBranch) {
+          setError('The branch or its changes changed. Review the current state and try again.')
           return
         }
         setState(current)
@@ -217,7 +243,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     }
     void load()
     return () => { live = false }
-  }, [folder, action])
+  }, [folder, action, expectedBranch])
   /** Nothing is staged: all the changes are listed, to be staged and committed together. */
   const everything = action === 'commit' ? state?.everything : undefined
   const canSubmit = state && (action === 'commit' ? !!(state.commitRevision || everything) && !!message.trim()
@@ -244,9 +270,10 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     }
   }
   // A commit or push that a check stopped: the agent can fix what the check found, from its own words.
+  // A push that origin's own commits stopped: it can bring them in.
   const askToFix = () => {
     const what = action === 'push' ? 'push' : 'commit'
-    const why = onAskAgent?.([
+    const why = onAskAgent?.(diverged && state ? integrateText(state.branch) : [
       `Git stopped the ${what}, probably because a check (a Git hook) failed. Fix what the output below points at in this checkout, and stage any files you change.`,
       `Do not bypass the check (no --no-verify) and do not ${what} yourself: I will ${what} again once it passes.`,
       `Output of the failed ${what}:`, detail].join('\n'))
@@ -286,6 +313,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     if (busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
     setError('')
     setDetail('')
+    setDiverged(false)
     setBusy(true)
     setStopping(false)
     stopAsked.current = false
@@ -301,6 +329,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         setError(result?.error ?? 'The Git operation failed.')
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
+        setDiverged(!!result && 'why' in result && result.why === 'diverged')
         // Stopped part way, the branch is read again before it is pushed or committed again.
         if (stopAsked.current) {
           const now = await window.oyakata.changesPublishState(folder, pushing ? 'push' : 'commit').catch(() => null)
@@ -387,14 +416,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         <p>{t('This will be posted to GitHub as @{login} using gh.', { login: draft.login })}</p>
         <p>{t('From {branch} into {base} in {repository}', { branch: draft.branch, base: draft.base, repository: draft.repository })}</p>
         {draftButton}
-        <label>{t('Pull request title')}
-          <input autoFocus value={draft.title} disabled={busy || drafting} maxLength={256}
-            onChange={(event) => setDraft({ ...draft, title: event.currentTarget.value })} />
-        </label>
-        <label>{t('Pull request description')}
-          <textarea rows={6} value={draft.body} disabled={busy || drafting} maxLength={65000}
-            onChange={(event) => setDraft({ ...draft, body: event.currentTarget.value })} />
-        </label>
+        <PullRequestFields value={draft} disabled={busy || drafting} onChange={setDraft} />
         <label className="changes-publish-draft">
           <input type="checkbox" checked={!!draft.draft} disabled={busy} onChange={(event) => setDraft({ ...draft, draft: event.currentTarget.checked })} />
           {t('Create as draft')}
@@ -407,7 +429,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
       {error && <div className="changes-publish-error" role="alert">
         <p>{t(error)}</p>
         {detail && <pre>{detail}</pre>}
-        {detail && onAskAgent && (action === 'commit' || action === 'push') && <button type="button" className="mini" onClick={askToFix}>{t('Ask the agent to fix this')}</button>}
+        {(detail || diverged) && onAskAgent && (action === 'commit' || action === 'push') && <button type="button" className="mini" onClick={askToFix}>{t(ASK_AGENT)}</button>}
       </div>}
       <footer className="changes-publish-actions">
         <button ref={cancel} type="button" className="mini" disabled={busy} onClick={onClose}>{t(action === 'repository' && error && !repository ? 'Close' : 'Cancel')}</button>

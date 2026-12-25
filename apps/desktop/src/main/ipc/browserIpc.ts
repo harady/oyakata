@@ -1,7 +1,8 @@
-import { app, type IpcMain } from 'electron'
+import { app, clipboard, ClipboardItem, type IpcMain, webContents } from 'electron'
+import { hiddenWindow } from '../mainContext'
 import { saveAttachment } from '../attachments'
 import { savedSettings } from '../appState'
-import { clearBrowserStorage, clearBrowserSiteData, forgetBrowserProfile, forgetComputer, picturePart } from '../browser'
+import { clearBrowserStorage, clearBrowserSiteData, forgetBrowserProfile, forgetComputer, isBrowserSession, picturePart } from '../browser'
 import { agentUsesGuest, tabOpened } from '../agentBrowser'
 import { browserPageInUse, idleBrowserPosition } from '../browserMemory'
 import { leavePage, pagesWithDrafts } from '../pageLeaving'
@@ -20,6 +21,42 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
     const s = (size && typeof size === 'object' ? size : {}) as Record<string, unknown>
     const png = await picturePart(webContentsId, { x: 0, y: 0, width: s.width, height: s.height })
     return png ? `data:image/png;base64,${png.toString('base64')}` : null
+  })
+  // Capture the guest's viewport only, including the chosen page size, without saving a file.
+  ipcMain.handle('browser:copy-page-image', async (event, id: unknown) => {
+    const page = typeof id === 'number' ? webContents.fromId(id) : undefined
+    if (!page || page.isDestroyed() || page.hostWebContents !== event.sender || page.getType() !== 'webview' || !isBrowserSession(page.session)) return false
+    const url = page.getURL()
+    // Suppress the viewport rails for this capture only. Cropping would change the chosen size.
+    const key = await page.insertCSS(':root { scrollbar-width: none !important; }', { cssOrigin: 'user' }).catch(() => null)
+    if (!key) return false
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    try {
+      // insertCSS resolves before the new frame is painted. Do not capture the old scrollbar.
+      const painted = await Promise.race([
+        page.executeJavaScriptInIsolatedWorld(1001, [{
+          code: 'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))',
+        }]),
+        new Promise<boolean>((resolve) => { timeout = setTimeout(() => resolve(false), 2000) }),
+      ])
+      if (!painted || page.isDestroyed() || page.getURL() !== url) return false
+      const image = await page.capturePage()
+      if (image.isEmpty() || page.isDestroyed() || page.hostWebContents !== event.sender || page.getURL() !== url) return false
+      const png = new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' })
+      const item = new ClipboardItem({ 'image/png': png })
+      if (hiddenWindow) {
+        (globalThis as { oyakataTestClipboardImage?: ClipboardItem }).oyakataTestClipboardImage = item
+        // Only the round-trip check on a disposable hosted runner may replace the real clipboard.
+        if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || process.env.OYAKATA_E2E_COPY_IMAGE !== '1') return true
+      }
+      await clipboard.write([item])
+      return true
+    } catch {
+      return false
+    } finally {
+      clearTimeout(timeout)
+      if (!page.isDestroyed()) await page.removeInsertedCSS(key).catch(() => {})
+    }
   })
   ipcMain.on('agentbrowser:opened', (_e, id: unknown, guestId: unknown) => tabOpened(id, guestId))
   ipcMain.handle('browser:idle-position', (e, id: unknown, url: unknown) => idleBrowserPosition(e.sender, id, url, agentUsesGuest))
