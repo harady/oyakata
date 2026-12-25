@@ -166,7 +166,7 @@ function wireIpc(): void {
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
     const session = news ? sessionsSource().find((s) => s.id === id) : undefined
-    if (news && session) noteSignIn(id, session.vendor, news)
+    if (news && session) noteSignIn(session, news)
   })
   window.oyakata.onAgentEvent((event) => {
     // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
@@ -198,7 +198,7 @@ function wireIpc(): void {
     const compaction = compactionNews(event)
     if (compaction !== null) noteCompacting(id, compaction, event.trigger === 'auto')
     const news = signInNews(event)
-    if (news && session && signInCommand(session.vendor, '')) noteSignIn(id, session.vendor, news)
+    if (news && session && signInCommand(session.vendor, '')) noteSignIn(session, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can
     // say anything in the agent's name. The mode is read off the agent's screen (readScreenSoon).
     // The conversation ID, once a prompt has created it (and again after /clear).

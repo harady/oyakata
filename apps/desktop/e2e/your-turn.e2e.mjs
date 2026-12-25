@@ -248,7 +248,12 @@ try {
   await until(page, async () => (await titles()).length === 2)
 
   await reply.fill('Use the first name')
-  await reply.press('Enter')
+  // Type again in the same event loop turn, before the session can acknowledge the reply.
+  await reply.evaluate((field) => {
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'Next reply')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
   check('the reply is typed to that session', await until(page, async () => read('s_first.typed').includes('Use the first name')), JSON.stringify(read('s_first.typed')))
   check('and the next one opens', await until(page, async () => (await titles()).join() === 'Second to wait'), (await titles()).join())
   const allow = box.locator('.approval').getByRole('button', { name: 'Yes', exact: true })
@@ -270,6 +275,7 @@ try {
   await palette.locator('.palette-turn').waitFor()
   await page.keyboard.press(command('Control+Enter'))
   check('Ctrl+Enter in the jump palette opens it', await until(page, async () => (await box.count()) === 1 && (await palette.count()) === 0))
+  check('the next reply survived the previous send', (await reply.inputValue()) === 'Next reply')
   await box.locator('.turn-row').getByRole('button', { name: 'Open', exact: true }).click()
   check('"Open" shows the session in its pane', await until(page, async () => (await box.count()) === 0 && (await tab('First to wait').getAttribute('class')).includes('on')))
 
