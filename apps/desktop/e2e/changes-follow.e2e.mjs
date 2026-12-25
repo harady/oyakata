@@ -87,9 +87,18 @@ try {
   put('b-long.txt', long(all, 'at the very top', 'and one more'))
   check('lines added above come into it', await until(async () => (await diff.textContent()).includes('at the very top')))
   check('and the line being read stays where it is', Math.abs(await topOf() - before) <= 1, `${before} → ${await topOf()}`)
+  // The panel scrolled too, the file above only partly in sight.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1100, 600))
+  await until(async () => await page.evaluate(() => innerHeight) < 620)
+  const panel = side.locator('.changes-view')
+  await row('b-long.txt').evaluate((el) => { el.closest('.changes-view').scrollTop += el.getBoundingClientRect().top - el.closest('.changes-view').getBoundingClientRect().top })
+  await page.waitForTimeout(300)
+  const lower = await topOf()
   put('a-short.txt', Array.from({ length: 9 }, (_, i) => `word ${i}`).join('\n') + '\n')
   check('a file above it grows', await until(async () => (await short.textContent()).includes('word 8')))
-  check('and it stays there still, in the same diff', Math.abs(await topOf() - before) <= 1 && await diff.getAttribute('data-kept') === 'yes', `${before} → ${await topOf()}`)
+  await page.waitForTimeout(200)
+  check('and it stays there still, in the same diff', Math.abs(await topOf() - lower) <= 1 && await diff.getAttribute('data-kept') === 'yes',
+    `${lower} → ${await topOf()}, the panel at ${await panel.evaluate((el) => el.scrollTop)}`)
 
   // A match found, then left for another line: the files changing do not bring it back.
   await diff.click({ position: { x: 5, y: 5 } })
