@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mobileActivity } from './mobile.ts'
-import { commentArrived, linesUnder, mobileThreads, parseMobileComment, parseResolvedThreads } from './pullRequestComments.ts'
+import { commentArrived, commentThreads, linesUnder, mobileThreads, parseMobileComment, parseResolvedThreads } from './pullRequestComments.ts'
 
 test('words sent are found again only when they are newer than all that was shown', () => {
   const sent = { login: 'me', body: 'Thanks!\nDone.', above: 10 }
@@ -34,6 +34,11 @@ test('comments on lines are shown by thread, each read from its start', () => {
   ])
   // The first comment may be older than those read: the replies still name it.
   assert.equal(mobileThreads([row(9, { replyTo: 1 })], (s) => s)[0]?.id, 1)
+})
+
+test('answers come under the comment they answer, also when that one was not read', () => {
+  const threads = commentThreads([{ id: 9, replyTo: 2 }, { id: 8 }, { id: 5, replyTo: 2 }, { id: 4, replyTo: 1 }, { id: 2 }])
+  assert.deepEqual(threads.map((x) => [x.id, x.comments.map((c) => c.id)]), [[2, [2, 5, 9]], [8, [8]], [1, [4]]])
 })
 
 test('a comment on a line comes with the lines it is about', () => {
