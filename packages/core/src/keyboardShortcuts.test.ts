@@ -253,6 +253,8 @@ test('keys are shown as the keyboard names them: on a Mac with its signs, Comman
   assert.equal(keysForPlatform('Alt+M / Ctrl+Shift+I', true), '⌥M / ⇧⌘I')
   assert.equal(keysForPlatform('Ctrl+-', true), '⌘-')
   assert.equal(keysForPlatform('Ctrl+↵', true), '⌘↵')
+  assert.equal(keysForPlatform('Ctrl+Alt+ArrowLeft', false), 'Ctrl+Alt+←')
+  assert.equal(keysForPlatform('Ctrl+Alt+ArrowDown', true), '⌥⌘↓')
   assert.equal(keysForPlatform('F11', true), 'F11')
   // The choices the list writes for both keyboards become one.
   assert.equal(keysForPlatform('Ctrl+L / Cmd+L', true), '⌘L')
