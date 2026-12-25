@@ -557,6 +557,10 @@ try {
   check('reopening cannot apply it again', await activity.getByText('Already applied.').isVisible() && !await apply.count())
   await activity.getByRole('button', { name: 'Close' }).click()
 
+  // Leave the sidebar as it was before opening the change.
+  await page.keyboard.press(command('Control+Shift+D'))
+  await page.locator('.right-side').waitFor({ state: 'hidden' })
+
   // A long discussion: as many comments on lines as are read at once, in 50 threads.
   const words = 'Some **words** with `code`, a [link](https://example.com/page) and a list:\n\n- one\n- two\n\n```js\nconst a = 1\n```'
   writeFileSync(reviewComments, JSON.stringify({ login: 'first-user', resolved: [], comments: Array.from({ length: 50 }, (_, i) => [
