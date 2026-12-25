@@ -2,14 +2,15 @@
 // sentence may go on right after it: `http://localhost:3000を開いて`, `（https://example.com/docs）です`.
 //
 // An address may itself hold such letters (`/wiki/日本`), so only what cannot well be part of it ends it:
-// - their punctuation and brackets;
+// - their punctuation and brackets, but for a middle dot between two of these letters, as in a name;
 // - any of these letters right after a port;
-// - hiragana right after a Latin letter, a digit or a slash: it is what joins a word to the sentence,
-//   and seldom begins a part of an address.
-const PUNCTUATION = String.raw`[\u3000-\u3004\u3008-\u3020\u30fb\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]`
+// - hiragana right after a Latin letter or a digit: it is what joins a word to the sentence. Right
+//   after a slash it may begin a name, so there only U+3092 does, which begins no word.
+const PUNCTUATION = String.raw`[\u3000-\u3004\u3008-\u3020\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]`
 const LETTER = String.raw`[\u3005-\u3007\u3040-\u30fa\u30fc-\u30ff\u3400-\u9fff\uf900-\ufaff]`
 const HIRAGANA = String.raw`[\u3041-\u309f]`
-const END = String.raw`${PUNCTUATION}|(?<=:\/\/[^\s\/?#]*:\d+)${LETTER}|(?<=[\w\/])${HIRAGANA}`
+const MIDDLE_DOT = String.raw`(?<!${LETTER})\u30fb|\u30fb(?!${LETTER})`
+const END = String.raw`${PUNCTUATION}|${MIDDLE_DOT}|(?<=:\/\/[^\s\/?#]*:\d+)${LETTER}|(?<=\w)${HIRAGANA}|(?<=\/)\u3092`
 
 /**
  * A web address in a line of a terminal, as xterm's web links addon takes it (its own pattern, but

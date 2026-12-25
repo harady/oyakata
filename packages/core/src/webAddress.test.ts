@@ -15,6 +15,10 @@ const sentences = [
   // Such letters within an address, and right after a sign of a query.
   '|https://example.com/wiki/日本| です',
   '|https://example.com/wiki/C言語| です',
+  '|https://example.com/wiki/レオナルド・ダ・ヴィンチ| です',
+  '|https://example.com/wiki/いらすとや| です',
+  '|https://example.com/a|・次',
+  '|https://example.com/wiki/日本|・https://example.com/b',
   '|https://example.com/search?q=あい&n=1| です',
   '|https://日本語.example/a| です',
   '|https://example.com/%E3%81%82/b| です',
