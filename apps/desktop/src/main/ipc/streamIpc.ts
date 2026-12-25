@@ -1,5 +1,5 @@
 import { app, shell, type IpcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, vendorCommand, vendorEnv, vendorStart } from '@oyakata/core'
+import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, vendorCommand, vendorStart } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideReply, SideExchange } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
@@ -30,18 +30,17 @@ import { notePersonStopped, notePersonWrote } from '../personStopped'
  */
 async function sideOf(session: Session): Promise<{ cwd: string; start: StartPiped } | { error: 'untrusted' | 'apart' }> {
   const settings = savedSettings()
-  const { command, env } = vendorStart(settings, session)
   const there = parsePlace(session.cwd)
   if (there?.machine) {
-    const start = await machineSide(there.machine, command, there.path)
+    const start = await machineSide(there.machine, vendorStart(settings, session).command, there.path)
     if (!start) return { error: 'apart' }
     // After its environment is known: a machine found to be another one is trusted anew.
     if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !folderTrustedHere(savedSettings(), session.cwd)) return { error: 'untrusted' }
     return { cwd: there.path, start }
   }
-  const all = { ...process.env, ...env }
-  if (!(await folderTrusted(settings, session.vendor, session.cwd, all))) return { error: 'untrusted' }
-  return { cwd: session.cwd, start: sideProgramHere(command, session.cwd, all) }
+  const { command, env } = agentHere(settings, session.vendor, session.account)
+  if (!(await folderTrusted(settings, session.vendor, session.cwd, env))) return { error: 'untrusted' }
+  return { cwd: session.cwd, start: sideProgramHere(command, session.cwd, env) }
 }
 
 /** What the page says was asked and answered in the side chat so far; undefined when it is not that. */
@@ -202,7 +201,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     if (!session || !acpCopiesForTerminal(session.vendor) || !session.chatOnly || !session.cwd || !isHere(session.cwd) || !session.vendorSessionId) return null
     const line = acpCommandLine(session.vendor, vendorCommand(state?.settings, session.vendor))
     if (!line) return null
-    const env = { ...agentHere(state?.settings, session.vendor, session.account).env, ...line.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
+    const { env } = agentHere(state?.settings, session.vendor, session.account, line.env)
     if (!(await folderTrusted(state?.settings, session.vendor, session.cwd, env))) return null
     return copyAcpConversation(session.vendor, session.vendorSessionId, { cwd: session.cwd, command: line.command, args: line.args, env, version: app.getVersion() })
   })

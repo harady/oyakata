@@ -6,8 +6,9 @@
 import { hasAccounts, sessionEnv, vendorCommand, vendorEnv, type AppSettings, type VendorAccount, type VendorId } from '@oyakata/core'
 import { existsSync } from 'node:fs'
 
-export function agentHere(settings: AppSettings | undefined, vendor: VendorId, account: VendorAccount | null | undefined): { command: string; env: NodeJS.ProcessEnv } {
-  return { command: vendorCommand(settings, vendor), env: { ...sessionEnv(process.env), ...vendorEnv(settings, vendor, account) } }
+/** `own`: variables the way it is started needs; those the person set for the agent come after them. */
+export function agentHere(settings: AppSettings | undefined, vendor: VendorId, account: VendorAccount | null | undefined, own?: Record<string, string>): { command: string; env: NodeJS.ProcessEnv } {
+  return { command: vendorCommand(settings, vendor), env: { ...sessionEnv(process.env), ...own, ...vendorEnv(settings, vendor, account) } }
 }
 
 /** Whether the account's folder is gone, and its sign-in with it: the agent is not run then. */
