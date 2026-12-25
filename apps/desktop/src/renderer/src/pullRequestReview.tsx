@@ -227,7 +227,7 @@ function CommentCard({ url, comment, draft, sending, where, moved }: { url: stri
   </span>
 }
 
-export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
+export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain, onReviewed }: {
   root: string
   pr: PullRequest
   draft: ReviewDraft
@@ -235,6 +235,8 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
   files: PullRequestPartsReply | undefined
   onClose: () => void
   onReadAgain: () => void
+  /** Once it is sent: the commit it is about. */
+  onReviewed: (head: string) => void
 }) {
   const [view, setView] = useState<PullRequestReviewView>()
   const [round, setRound] = useState(0)
@@ -273,7 +275,7 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
     const reply = await draft.send(({ body, comments }) => window.oyakata.submitPullRequestReview(root, pr.number, pr.url, view.login,
       { verdict, body, comments: comments.map(({ path, start, line, body }) => ({ path, start, line, body })), head: seen })
       .catch(() => ({ ok: false as const, error: 'The GitHub request failed.', said: undefined, moved: undefined })))
-    if (reply.ok) return
+    if (reply.ok) return onReviewed(seen)
     setError(t(reply.error, { said: reply.said ?? '' }))
     if (reply.moved) setRound((n) => n + 1)
   }

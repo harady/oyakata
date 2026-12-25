@@ -33,7 +33,7 @@ const url = 'https://github.com/example/app/pull/7'
 const pulls = join(userData, 'prs.json')
 writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Fix the loader', url, state: 'OPEN', isDraft: false, headRefName: 'feature/loader', updatedAt: '2026-12-01T00:00:00Z' }]))
 const projectPulls = join(userData, 'project-pulls.json')
-const listedPulls = (asked) => writeFileSync(projectPulls, JSON.stringify({ login: 'me', pulls: [[8, 'Faster start', asked], [9, 'New icons', true]].map(([number, title, mine]) => ({ number, title,
+const listedPulls = (asked, open = true) => writeFileSync(projectPulls, JSON.stringify({ login: 'me', pulls: [...(open ? [[8, 'Faster start', asked]] : []), [9, 'New icons', true]].map(([number, title, mine]) => ({ number, title,
   url: `https://github.com/example/app/pull/${number}`, isDraft: false, author: { login: 'bea' }, headRefName: `feature/${number}`, baseRefName: 'main', isCrossRepository: false,
   updatedAt: '2026-12-01T00:00:00Z', reviewDecision: '', reviewRequests: mine ? [{ login: 'me' }] : [], statusCheckRollup: [] })) }))
 listedPulls(true)
@@ -51,6 +51,11 @@ const github = join(userData, 'review.json')
 const standing = (o = {}, more = {}) => writeFileSync(github, JSON.stringify({ answer: { data: { viewer: { login: 'me' }, repository: { pullRequest: {
   headRefOid: FIRST, state: 'OPEN', author: { login: 'bea' }, reviews: { nodes: [] }, ...o } } } }, ...more }))
 standing()
+const lineComments = join(userData, 'line-comments.json')
+writeFileSync(lineComments, JSON.stringify({ login: 'me', resolved: [], comments: [] }))
+const land = join(userData, 'land.json')
+writeFileSync(land, JSON.stringify({ login: 'me', repo: { full_name: 'example/app', default_branch: 'main', delete_branch_on_merge: false, permissions: { push: true }, allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false },
+  pull: { number: 8, state: 'open', merged: false, draft: false, title: 'Faster start', mergeable_state: 'clean', head: { ref: 'feature/8', sha: FIRST, repo: { full_name: 'example/app' } }, base: { ref: 'main', repo: { full_name: 'example/app' } }, user: { login: 'bea' } } }))
 const sent = () => existsSync(github + '.writes') ? readFileSync(github + '.writes', 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
@@ -73,7 +78,7 @@ const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_VIEW: view,
-    OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_CHECKS: '', OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls },
+    OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_LAND: land, OYAKATA_E2E_REVIEW_COMMENTS: lineComments, OYAKATA_E2E_PULL_REQUEST_CHECKS: '', OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls },
 })
 let app = await launch()
 try {
@@ -437,7 +442,39 @@ try {
   listedPulls(false)
   await submitOf(other).click()
   await other.getByText('Review sent.').waitFor()
-  await other.getByRole('dialog', { name: 'Pull request #8' }).getByRole('button', { name: 'Close', exact: true }).first().click()
+  const eight = other.getByRole('dialog', { name: 'Pull request #8', exact: true })
+  check('its conversation is there once it was reviewed', await until(async () => !(await eight.innerText()).includes('Loading…')) && !(await eight.innerText()).includes('There is no such pull request'), await eight.innerText())
+  // Merged from the same view: it has no worktree, and no session, here.
+  await captureWindow(app, join(shotsDir, 'pr-review-sent.png'))
+  // Someone pushes after the review: what was not looked at is not merged.
+  const later = JSON.parse(readFileSync(land, 'utf8'))
+  later.pull.head.sha = third
+  writeFileSync(land, JSON.stringify(later))
+  files(third, '@@ -1,3 +1,5 @@\n+// Loads\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 5\n export { a }')
+  const writes = () => (existsSync(land + '.writes') ? readFileSync(land + '.writes', 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+  await eight.getByRole('button', { name: 'Merge pull request…' }).click()
+  const merging = other.getByRole('dialog', { name: 'Merge pull request #8' })
+  await merging.getByText('This will merge it on GitHub as @me using gh.').waitFor()
+  await merging.getByText('The pull request has new commits. Look at them before merging.').waitFor()
+  check('with commits pushed since the review, it cannot be merged', await merging.getByRole('button', { name: 'Create a merge commit' }).isDisabled() && writes().length === 0)
+  await captureWindow(app, join(shotsDir, 'pr-review-merge-newer.png'))
+  await merging.getByRole('button', { name: 'Show the latest changes' }).click()
+  check('they are shown instead', await until(async () => await eight.getByRole('tab', { name: 'Files changed' }).getAttribute('aria-selected') === 'true' && (await eight.innerText()).includes('src/loader.ts')) && await merging.count() === 0)
+  await eight.getByRole('button', { name: 'Merge pull request…' }).click()
+  await merging.getByText('This will merge it on GitHub as @me using gh.').waitFor()
+  check('looked at, they are no longer in the way', await merging.getByRole('alert').count() === 0)
+  check('deleting its branch on GitHub is offered, and not chosen beforehand', !(await merging.getByRole('checkbox', { name: /^Delete feature\/8 on GitHub/ }).isChecked()))
+  await captureWindow(app, join(shotsDir, 'pr-review-merge.png'))
+  listedPulls(false, false)
+  await merging.getByRole('button', { name: 'Create a merge commit' }).click()
+  await eight.getByText('Pull request #8 merged').waitFor()
+  const merged = writes()
+  check('one press merges it, once, at the commit that was shown', merged.length === 1 && merged[0].merge === 'repos/example/app/pulls/8' && merged[0].head === third, JSON.stringify(merged))
+  check('the view says so, and offers neither again', await merging.count() === 0 && await eight.getByRole('button', { name: /^(Write a review|Merge pull request)/ }).count() === 0)
+  check('its × has the keyboard', await until(() => eight.getByRole('button', { name: 'Close', exact: true }).first().evaluate((b) => b === document.activeElement)))
+  await captureWindow(app, join(shotsDir, 'pr-review-merged.png'))
+  await eight.getByRole('button', { name: 'Close', exact: true }).first().click()
+  check('and it leaves the list', await until(async () => (await list.locator('.project-prs-scopes').innerText()).includes('All open 1')), await list.locator('.project-prs-scopes').innerText())
   check('once one is reviewed, the list is read again by itself', await until(async () => (await asked.innerText()) === 'Review requested 1') &&
     !(await list.getByRole('button', { name: '#8 Faster start' }).isVisible()), await list.innerText())
 } finally {

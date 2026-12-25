@@ -6,20 +6,23 @@ import { appendFileSync, readFileSync } from 'node:fs'
 import { canDeleteMergedBranch, deleteGitHubBranch } from './mergedBranch'
 import { MERGE_METHODS, isGitHubLogin, mergeMethodOf, pullRequestAsked, pullRequestToMerge, reviewerChoices, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { UpdateBranchResult, PullRequestMergeView, PullRequestReviewers, PullRequestStateReply } from '../shared/api'
-import { GITHUB_READ_MESSAGES, LOOK_AGAIN_MS, changing, checksKey, checksRead, found, gh, ghLogin, ghRead, githubCredential, looking, noAnswer, pullRequestReviewActor, type LandFixture } from './pullRequests'
+import { GITHUB_READ_MESSAGES, LOOK_AGAIN_MS, changing, checksKey, checksRead, found, gh, ghLogin, ghRead, githubCredential, listedPullRequest, looking, noAnswer, pullRequestChanged, pullRequestReviewActor, type LandFixture } from './pullRequests'
 
 const CHANGED = 'The pull request changed. Open its menu again.'
 const ACCOUNT_CHANGED = 'The GitHub account changed. Look at it again before merging.'
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
-/** The pull request shown for this branch, while it is still the one the person confirmed. */
+/**
+ * The pull request shown for this branch, while it is still the one the person confirmed; or one of
+ * the project's list, which may have no branch here, or one of another's fork with the name of ours.
+ */
 async function shownPullRequest(root: unknown, branch: unknown, confirmedUrl: unknown) {
   if (typeof root !== 'string' || typeof branch !== 'string' || typeof confirmedUrl !== 'string') return null
   await looking.get(root)
-  const pulls = found.get(root)
-  const pr = pulls?.[branch]
+  const own = found.get(root)?.[branch]
+  const pr = own?.url === confirmedUrl ? own : listedPullRequest(root, (p) => p.url === confirmedUrl && p.head === branch)
   const asked = pullRequestAsked(confirmedUrl)
-  if (!pulls || !pr || pr.url !== confirmedUrl || !asked?.repo || asked.number !== pr.number ||
+  if (!pr || !asked?.repo || asked.number !== pr.number ||
     asked.repo.split('/').some((part) => part === '.' || part === '..')) return null
   return { root, branch, pr, repo: `repos/${asked.repo}`, pull: `repos/${asked.repo}/pulls/${pr.number}` }
 }
@@ -80,7 +83,7 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
       current = now.value
       merge = pullRequestToMerge(current, settings, target.pr.number)
     }
-    if (merge?.merged && target.pr.state !== 'merged') found.set(target.root, { ...found.get(target.root), [target.branch]: { ...target.pr, state: 'merged' } })
+    if (merge?.merged && target.pr.state !== 'merged') pullRequestChanged(target.root, target.branch, { ...target.pr, state: 'merged' })
     const offer = merge && !merge.blocker && !merge.autoMerge &&
       canDeleteMergedBranch(current, settings, target.repo.slice(6), target.pr.number, target.branch, merge.head) &&
       (stand || await unprotected(target, merge.head))
@@ -136,7 +139,7 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     if (refused === 'moved') return { ok: false, why: 'moved', error: 'The pull request has new commits. Open it again to see them before merging.' }
     if (refused === 'not-ready') return { ok: false, error: 'GitHub did not merge it: it is not ready yet (required checks, reviews or conflicts). Its page says what is missing.' }
     const pullRequest: PullRequest = { ...target.pr, state: 'merged' }
-    found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
+    pullRequestChanged(target.root, target.branch, pullRequest)
     checksRead.delete(checksKey(target.root, target.pr.number))
     if (!remove) return { ok: true, pullRequest }
     const branchIssue = confirmed ? await removeAfterMerge(target, head, as.token, stand) : BRANCH_KEPT
@@ -296,7 +299,7 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
           const now = await pullNow(target.root, target.pull)
           if (now?.merged) {
             const pullRequest: PullRequest = { ...target.pr, state: 'merged' }
-            found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
+            pullRequestChanged(target.root, target.branch, pullRequest)
             return { ok: true, pullRequest }
           }
           if (!now || now.autoMerge !== (on ? method : undefined)) {
@@ -317,7 +320,7 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
     if (on ? set !== method : set !== undefined) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
     const { autoMerge: _was, ...rest } = target.pr
     const pullRequest: PullRequest = set ? { ...rest, autoMerge: set } : rest
-    found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
+    pullRequestChanged(target.root, target.branch, pullRequest)
     return { ok: true, pullRequest }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
@@ -368,7 +371,7 @@ export async function readyPullRequest(root: unknown, branch: unknown, confirmed
       }
     }
     const pullRequest: PullRequest = { ...target.pr, state: 'open' }
-    found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
+    pullRequestChanged(target.root, target.branch, pullRequest)
     return { ok: true, pullRequest }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }

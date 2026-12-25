@@ -284,7 +284,7 @@ export function SessionRowMenu(props: {
   pullRequest?: PullRequest
   /** The repository and branch that pull request is of. */
   pullRequestAt?: { root: string; branch: string }
-  onPullRequestActivity: (root: string, pr: PullRequest) => void
+  onPullRequestActivity: (root: string, branch: string, pr: PullRequest) => void
   /** Those of the other repositories the session works in (one with none has no `pr`). */
   otherPullRequests: readonly { root: string; branch: string; pr: PullRequest | undefined }[]
   /** Those linked to it by address, and what takes one off. */
@@ -359,7 +359,7 @@ export function SessionRowMenu(props: {
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
-            <MenuItem label={t('Show pull request')} onPick={pick(() => props.onPullRequestActivity(pullRequestAt.root, pullRequest))} />
+            <MenuItem label={t('Show pull request')} onPick={pick(() => props.onPullRequestActivity(pullRequestAt.root, pullRequestAt.branch, pullRequest))} />
             {(pullRequest.state === 'open' || pullRequest.state === 'draft') && <>
               <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', pullRequestAt.root, pullRequestAt.branch, pullRequest))} />
               <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', pullRequestAt.root, pullRequestAt.branch, pullRequest))} />

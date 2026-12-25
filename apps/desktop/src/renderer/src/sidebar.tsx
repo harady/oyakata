@@ -98,7 +98,7 @@ import { archivableSessions } from './appHooks/workbenchArchive'
 import { t } from './i18n'
 import { itemsOf, useItems } from './items'
 import { ShowSuggestionChange } from './reviewSuggestion'
-import { ChecksMark, PullRequestActivityDialog } from './checks'
+import { ChecksMark, PullRequestActivityDialog, type SeenCommit } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
@@ -464,7 +464,7 @@ function SidebarLists(props: {
   const draggedSessions = useRef<string[] | null>(null)
   const [nestDropRow, setNestDropRow] = useState<string | null>(null)
   const [takeOutDropHead, setTakeOutDropHead] = useState<string | null>(null)
-  const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const [prActivity, setPrActivity] = useState<{ root: string; branch: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const [projectPulls, setProjectPulls] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const [linkPull, setLinkPull] = useState<{ sessionId: string; root: string; from?: HTMLElement } | null>(null)
@@ -472,10 +472,15 @@ function SidebarLists(props: {
     setPrActivity(null)
     prActivity?.from?.focus()
   }, [prActivity])
-  const [prLand, setPrLand] = useState<{ kind: 'merge' | 'reviewers'; root: string; branch: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const [prLand, setPrLand] = useState<{ kind: 'merge' | 'reviewers'; root: string; branch: string; pr: PullRequest; seen?: SeenCommit; from?: HTMLElement } | null>(null)
+  /** How many pull requests were changed from their dialog: a project's list under it is read again. */
+  const [prChanges, setPrChanges] = useState(0)
   const closePrLand = useCallback(() => {
     setPrLand(null)
-    prLand?.from?.focus()
+    // Merged from its own view, that has no button for it any more: its × takes the keyboard.
+    const from = prLand?.from
+    if (from?.isConnected) from.focus()
+    else document.querySelector<HTMLElement>('dialog.pr-activity[open] .modal-head button:last-child')?.focus()
   }, [prLand])
   const [renaming, setRenaming] = useState<string | null>(null)
   const sessionList = useRef<HTMLElement>(null)
@@ -1802,7 +1807,7 @@ function SidebarLists(props: {
           linkedPullRequests={props.linkedPullRequestsOf(menuSession).map((o) => o.pullRequest)}
           unreadLinks={props.unreadLinksOf(menuSession)}
           onUnlinkAddress={(url) => props.update((st) => unlinkPullRequest(st, menuSession.id, url))}
-          onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          onPullRequestActivity={(root, branch, pr) => setPrActivity({ root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           // Not in an ordinary folder: whoever switches the branch there would have it fix the wrong one.
@@ -1840,18 +1845,24 @@ function SidebarLists(props: {
         closePrActivity()
         props.onSuggestionChange(folder, file)
       }}>
-        <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />
+        <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity}
+          onMerge={(seen) => setPrLand({ kind: 'merge', root: prActivity.root, branch: prActivity.branch, pr: prActivity.pr, seen, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })} />
       </ShowSuggestionChange.Provider>}
-      {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
-        checkout={props.pullCheckout(prLand.root, prLand.branch)}
+      {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} seen={prLand.seen} onClose={closePrLand}
+        // A fork's branch can have the name of one here: only a session on this very pull request can bring it up to date.
+        checkout={props.state.sessions.some((s) => props.pullRequestOf(s)?.url === prLand.pr.url || props.pullRequestsOf(s).some((o) => o.pr?.url === prLand.pr.url)) ? props.pullCheckout(prLand.root, prLand.branch) : undefined}
         deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}
         onDeleteMergedIn={(deleteMergedIn) => props.update((s) => setRepositoryPreference(s, prLand.root, { deleteMergedIn }, window.oyakata.platform))}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
         onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
-        onChanged={(now) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)} />}
+        onChanged={(now) => {
+          props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)
+          setPrActivity((shown) => shown?.pr.url === now.url ? { ...shown, pr: { ...shown.pr, ...now } } : shown)
+          setPrChanges((n) => n + 1)
+        }} />}
       {prLand?.kind === 'reviewers' && <PullRequestReviewersDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand} />}
-      {projectPulls && <ProjectPullRequestsDialog folder={projectPulls.folder}
-        onOpen={(root, pr) => setPrActivity({ root, pr, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })}
+      {projectPulls && <ProjectPullRequestsDialog folder={projectPulls.folder} changed={prChanges}
+        onOpen={(root, pr, branch) => setPrActivity({ root, branch, pr, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })}
         onClose={() => {
           setProjectPulls(null)
           projectPulls.from?.focus()

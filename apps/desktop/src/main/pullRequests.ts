@@ -303,10 +303,26 @@ export function keepSearched(root: string, pr: PullRequest): void {
 export function knownPullRequest(root: string, number: number): PullRequest | undefined {
   const ofBranch = Object.values(found.get(root) ?? {}).find((pr) => pr.number === number)
   if (ofBranch) return ofBranch
+  return listedPullRequest(root, (pr) => pr.number === number) ?? landed.get(landedKey(root, number)) ?? searched.get(root)?.get(number)
+}
+
+/** Those merged here that only the project's list knew: the list has the open ones only. */
+const landed = new Map<string, PullRequest>()
+const landedKey = (root: string, number: number) => `${root}\n${number}`
+
+/** One the project's list read, as a branch's is held. */
+export function listedPullRequest(root: string, is: (pr: { number: number; url: string; head: string }) => boolean): PullRequest | undefined {
   const listed = projectPullsRead.get(root)?.reply
-  const pr = listed?.ok ? listed.pulls.find((p) => p.number === number) : undefined
-  if (!pr) return searched.get(root)?.get(number)
-  return { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) }
+  const pr = listed?.ok ? listed.pulls.find(is) : undefined
+  return pr && (landed.get(landedKey(root, pr.number)) ?? { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) })
+}
+
+/** What became of a pull request changed here: held for its branch when it is that branch's, and the project's list is read anew. */
+export function pullRequestChanged(root: string, branch: string, pr: PullRequest): void {
+  const pulls = found.get(root)
+  if (pulls?.[branch]?.url === pr.url) found.set(root, { ...pulls, [branch]: pr })
+  else if (pr.state === 'merged') landed.set(landedKey(root, pr.number), pr)
+  forgetProjectPullRequests()
 }
 
 /** What `gh pr view` says of a pull request, as JSON; or why it said nothing. */
@@ -924,7 +940,7 @@ const projectPullsRead = new Map<string, { at: number; asked: number; reply: Pro
 let projectPullsAsked = 0
 let projectPullsOutdated = 0
 /**
- * A review was sent: a list opened next is read anew, as the review may no longer be asked for. Until
+ * One was reviewed, or changed: a list opened next is read anew, as the review may no longer be asked for. Until
  * then the pull requests of the one kept are still known (see knownPullRequest): one may be open.
  */
 export function forgetProjectPullRequests(): void {
