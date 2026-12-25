@@ -908,16 +908,17 @@ const startedToSend = new Set<string>()
 const messageComes = (id: string): boolean => startedToSend.has(id) || firstMessages.has(id) || waitingFirstMessage(id) !== null
 
 /** Sends a phone's message once the agent it was started for is ready; one that does not go in time is not sent later, and the phone is told. */
-export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[]; source: 'phone' | 'bot' }, onDone?: (sent: boolean) => void, stillWanted?: () => boolean): void {
+export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[]; source: 'phone' | 'bot' | 'answer' }, onDone?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   const done = (sent: boolean) => {
     onDone?.(sent)
-    if (!sent) window.oyakata.phoneMessageNotSent(sessionId)
+    // One answered on this computer is said there, in the box it was written in.
+    if (!sent && files.source !== 'answer') window.oyakata.phoneMessageNotSent(sessionId)
   }
   sendWhenReady(sessionId, text, done, files, stillWanted, FIRST_MESSAGE_TIMEOUT_MS)
 }
 
 /** Starts a session that is not running, unseen, and sends it `text` once its agent is ready; `onSent` hears whether it went. */
-export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[], source: 'phone' | 'bot', onSent?: (sent: boolean) => void, stillWanted?: () => boolean): void {
+export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[], source: 'phone' | 'bot' | 'answer', onSent?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   startedToSend.add(session.id)
   const e = ensure(session)
   if ((e.status === 'exited' || reconnectingTo(session.id)) && !e.starting) restart(session)
