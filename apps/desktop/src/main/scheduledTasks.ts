@@ -428,7 +428,8 @@ async function startWaiting(): Promise<void> {
     // Removed or paused while it waited.
     const task = saved.tasks.find((t) => t.id === next[0])
     // Run by hand, or for its pull request, while it waited: not started beside that run.
-    if (task?.enabled && (goingOn(task) || justStarted(task))) {
+    // One this look found due is not asked about again: the run before it was looked at then (see decideDue).
+    if (task?.enabled && dueNow.get(task.id) !== next[1] && (goingOn(task) || justStarted(task))) {
       saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [{ taskId: task.id, dueAt: next[1], at: Date.now(), status: 'skipped-running' }])
       continue
     }
