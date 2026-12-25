@@ -58,7 +58,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| **Share usage counts** | Sends daily counts of features used and failures and, at most once an hour, a sign that the app is in use, with a random installation ID. The receiver works out your approximate location from the connection. See [Usage counts](telemetry.md) for exactly what is and is not sent. | On, in a release that is set up to send them |
+| **Share usage data** | Sends how often features are used and fail, how a few settings are set and how the app performs, never your conversations or files. It goes out by the day with a random installation ID, and at most once an hour a sign that the app is in use. The receiver works out your approximate location from the connection. See [Usage data](telemetry.md) for exactly what is and is not sent. | On, in a release that is set up to send them |
 
 ### Settings file
 
