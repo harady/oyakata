@@ -39,6 +39,8 @@ export interface BranchChanges {
   apart?: true
   /** The folder is not trusted yet, and some of its changes are not told until it is. */
   untrusted?: true
+  /** The folder is in no Git repository. */
+  outside?: true
 }
 
 /** Which of the two groups a file's change is in. */

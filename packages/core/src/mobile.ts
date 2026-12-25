@@ -62,6 +62,8 @@ export interface MobileSession {
   unread: boolean
   /** With `unread`: what it finished was a turn another agent asked for. */
   forAgent?: true
+  /** Its agent ended in the middle of the turn that waits for the person. Missing from an older app. */
+  endedMidway?: true
   /** When it last changed to what it is doing now, as near as the app keeps it. */
   since: number
   /** Whether it has a chat the phone can show. Other sessions can have a terminal to read. */
@@ -552,12 +554,14 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         ...(isOverSsh(s.cwd) ? { overSsh: true as const } : {}),
         ...machineNamed(s.cwd),
         ...projects.get(listedFolder(s)),
-        status: statusOf(s.id),
-        ...(shownOf(s) !== statusOf(s.id) ? { replyWaits: true as const } : {}),
+        // Not started again since it ended in the middle of a turn: shown as ended, as in the computer's lists.
+        status: shownOf(s) === 'exited' ? 'exited' : statusOf(s.id),
+        ...(shownOf(s) === 'waiting' && statusOf(s.id) !== 'waiting' ? { replyWaits: true as const } : {}),
         ...(statusOf(s.id) === 'waiting' && endOf(s.id) ? { turnEnd: endOf(s.id) } : {}),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
         unread: Boolean(s.unread),
         ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),
+        ...(s.endedMidway ? { endedMidway: true as const } : {}),
         since: turnSince(s, shownOf(s)),
         hasChat: hasChatView(s.vendor),
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),

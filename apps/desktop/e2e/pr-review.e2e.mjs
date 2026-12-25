@@ -32,8 +32,13 @@ git(repo, 'worktree', 'add', '-q', '-b', 'feature/loader', loader)
 const url = 'https://github.com/example/app/pull/7'
 const pulls = join(userData, 'prs.json')
 writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Fix the loader', url, state: 'OPEN', isDraft: false, headRefName: 'feature/loader', updatedAt: '2026-12-01T00:00:00Z' }]))
+const projectPulls = join(userData, 'project-pulls.json')
+const listedPulls = (asked) => writeFileSync(projectPulls, JSON.stringify({ login: 'me', pulls: [[8, 'Faster start', asked], [9, 'New icons', true]].map(([number, title, mine]) => ({ number, title,
+  url: `https://github.com/example/app/pull/${number}`, isDraft: false, author: { login: 'bea' }, headRefName: `feature/${number}`, baseRefName: 'main', isCrossRepository: false,
+  updatedAt: '2026-12-01T00:00:00Z', reviewDecision: '', reviewRequests: mine ? [{ login: 'me' }] : [], statusCheckRollup: [] })) }))
+listedPulls(true)
 const view = join(userData, 'view.json')
-writeFileSync(view, JSON.stringify({ 7: { comments: [], reviews: [] } }))
+writeFileSync(view, JSON.stringify({ 7: { comments: [], reviews: [] }, 8: { comments: [], reviews: [] } }))
 const [FIRST, SECOND] = ['a'.repeat(40), 'b'.repeat(40)]
 const parts = join(userData, 'parts.json')
 const files = (head, patch) => writeFileSync(parts, JSON.stringify({ commits: [], files: [
@@ -68,7 +73,7 @@ const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_VIEW: view,
-    OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_CHECKS: '' },
+    OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_CHECKS: '', OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls },
 })
 let app = await launch()
 try {
@@ -187,6 +192,70 @@ try {
   await submit.click()
   await dialog.getByText('Review sent.').waitFor()
   check('what was saved is what is sent', sent().length === edited + 1 && sent().at(-1).comments[0].body === 'New words' && await waits.count() === 0)
+
+  // Several lines: the + dragged over them, or another pressed with Shift; and a suggestion of other words for them.
+  await openFile()
+  const plus = (n) => dialog.getByRole('button', { name: 'Comment on line ' + n, exact: true })
+  const chosen = () => dialog.locator('.diff-line.chosen').count()
+  const centre = async (of) => {
+    const at = await of.boundingBox()
+    return [at.x + at.width / 2, at.y + at.height / 2]
+  }
+  await plus(2).scrollIntoViewIfNeeded()
+  await page.mouse.move(...await centre(plus(2)))
+  await page.mouse.down()
+  await page.mouse.move(...await centre(plus(3)), { steps: 4 })
+  check('the lines show as chosen while the + is dragged over them', await until(async () => await chosen() === 2))
+  await captureWindow(app, join(shotsDir, 'pr-review-choosing.png'))
+  await page.mouse.up()
+  const openBox = dialog.locator('.diff-note.editing')
+  await openBox.getByText('Lines 2 to 3', { exact: true }).waitFor()
+  check('the box opens under the last of them, once', await dialog.locator('.diff-line', { hasText: 'const c = 5' }).locator('.diff-note.editing').count() === 1 && await openBox.count() === 1)
+  await box.fill('Like this?')
+  await openBox.getByRole('button', { name: 'Add a suggestion' }).click()
+  const suggested = (...code) => ['Like this?', '```suggestion', ...code, '```', ''].join('\n')
+  check('a suggestion begins with the lines as they are', await box.inputValue() === suggested('const b = 3', 'const c = 5'), JSON.stringify(await box.inputValue()))
+  await plus(1).focus()
+  await page.keyboard.press('Shift+Enter')
+  await openBox.getByText('Lines 1 to 3', { exact: true }).waitFor()
+  check('another + with Shift takes its line in, by the keyboard too, and the suggestion follows', await box.inputValue() === suggested('const a = 1', 'const b = 3', 'const c = 5') && await chosen() === 3 && await openBox.count() === 1)
+  await plus(2).click({ modifiers: ['Shift'] })
+  await openBox.getByText('Lines 1 to 2', { exact: true }).waitFor()
+  check('or leaves some out', await box.inputValue() === suggested('const a = 1', 'const b = 3'))
+  await box.fill(suggested('const a = 1', 'const b = 30'))
+  await captureWindow(app, join(shotsDir, 'pr-review-lines.png'))
+  await add.click()
+  check('what waits says which lines it is on', (await dialog.locator('.diff-line .diff-note-line').innerText()) === 'Lines 1 to 2 · Not sent yet')
+  // Kept as the rest of the draft is.
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await open()
+  await openFile()
+  await write.click()
+  await form.getByText('src/loader.ts:1-2').waitFor()
+  await until(() => submit.isEnabled())
+  await captureWindow(app, join(shotsDir, 'pr-review-lines-form.png'))
+  // A push that moves the lines down: it is not sent about others that have their numbers now.
+  const third = 'c'.repeat(40)
+  const beforeShift = sent().length
+  standing({ headRefOid: third })
+  files(third, '@@ -1,3 +1,5 @@\n+// Loads\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 5\n export { a }')
+  await submit.click()
+  await form.getByRole('button', { name: 'Show the latest changes' }).click()
+  await form.getByText('These lines have changed since').waitFor()
+  check('several lines that a push moved hold the review, and nothing was sent', await submit.isDisabled() && sent().length === beforeShift)
+  standing({ headRefOid: SECOND })
+  files(SECOND, '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 5\n export { a }')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await open()
+  await openFile()
+  await write.click()
+  await until(() => submit.isEnabled())
+  await submit.click()
+  await dialog.getByText('Review sent.').waitFor()
+  check('it goes with its first and last line', JSON.stringify(sent().at(-1).comments) === JSON.stringify([{ path: 'src/loader.ts', start_line: 1, start_side: 'RIGHT', line: 2, side: 'RIGHT',
+    body: suggested('const a = 1', 'const b = 30').trim() }]), JSON.stringify(sent().at(-1).comments))
 
   // The view is closed while a review is on its way, and opened again.
   await openFile()
@@ -352,6 +421,25 @@ try {
   check('sent in one, it is no longer to send in the other', sent().length === two + 1 && await until(async () => (await wordsOf(again).inputValue()) === '') && await submitOf(again).isDisabled())
   check('the unfinished edit in the first window survives the submission', (await formOf(again).innerText()).includes('New words for the same line') &&
     (await formOf(again).innerText()).includes('Still being written') && sent().at(-1).comments[0].body === 'Original comment')
+
+  // From the project's list: one reviewed no longer waits there.
+  await other.getByRole('dialog', { name: 'Pull request #7' }).getByRole('button', { name: 'Close', exact: true }).first().click()
+  await other.locator('.sidebar .session', { hasText: 'Loader work' }).click({ button: 'right' })
+  await other.getByText('Pull requests…', { exact: true }).click()
+  const list = other.getByRole('dialog', { name: 'Pull requests', exact: true })
+  const asked = list.locator('.project-prs-scopes').getByRole('button', { name: /^Review requested/ })
+  await list.getByRole('button', { name: '#8 Faster start' }).click()
+  check('the list counts those that wait for a review', (await asked.innerText()) === 'Review requested 2', await asked.innerText())
+  await other.getByRole('button', { name: 'Write a review', exact: true }).click()
+  await formOf(other).getByRole('radio', { name: 'Approve' }).check()
+  standing({ headRefOid: SECOND })
+  await until(() => submitOf(other).isEnabled())
+  listedPulls(false)
+  await submitOf(other).click()
+  await other.getByText('Review sent.').waitFor()
+  await other.getByRole('dialog', { name: 'Pull request #8' }).getByRole('button', { name: 'Close', exact: true }).first().click()
+  check('once one is reviewed, the list is read again by itself', await until(async () => (await asked.innerText()) === 'Review requested 1') &&
+    !(await list.getByRole('button', { name: '#8 Faster start' }).isVisible()), await list.innerText())
 } finally {
   await closeApp(app)
 }

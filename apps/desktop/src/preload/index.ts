@@ -181,7 +181,7 @@ const api: OyakataApi = {
     ipcRenderer.on('window:elsewhere', handler)
     return () => ipcRenderer.removeListener('window:elsewhere', handler)
   },
-  showSessionInWindow: (workbenchId, sessionId, highlight) => ipcRenderer.send('window:show-session', workbenchId, sessionId, highlight),
+  showSessionInWindow: (workbenchId, sessionId, highlight, find) => ipcRenderer.send('window:show-session', workbenchId, sessionId, highlight, find),
   onConversationHistoryMove: (listener) => {
     const handler = (_e: IpcRendererEvent, step: -1 | 1) => listener(step)
     ipcRenderer.on('window:conversation-history', handler)
@@ -333,6 +333,15 @@ const api: OyakataApi = {
   stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
   endProcess: (sessionId) => ipcRenderer.invoke('pty:end', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
+  otherChanges: (conversation, messageId, paths) => ipcRenderer.invoke('claude:other-changes', conversation, messageId, paths),
+  filesBefore: (sessionId) => ipcRenderer.invoke('files-before:of', sessionId),
+  bringFilesBack: (id, over) => ipcRenderer.invoke('files-before:bring-back', id, over),
+  dropFilesBefore: (sessionId) => ipcRenderer.invoke('files-before:drop', sessionId),
+  onFilesBefore: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('files-before:changed', handler)
+    return () => ipcRenderer.removeListener('files-before:changed', handler)
+  },
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
     ipcRenderer.on('pty:data', handler)
@@ -356,6 +365,7 @@ const api: OyakataApi = {
   enterPlan: (sessionId) => ipcRenderer.invoke('stream:enter-plan', sessionId),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  undoCodexTurn: (sessionId, turnId, unkeptToo) => ipcRenderer.invoke('codex:undo-turn', sessionId, turnId, unkeptToo),
   codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),
   onCodexTurnDiff: (listener) => {
     const receive = (_e: IpcRendererEvent, sessionId: string) => listener(sessionId)
@@ -435,7 +445,7 @@ const api: OyakataApi = {
   foldedView: () => ipcRenderer.invoke('app:folded-view'),
   pendingNotificationClick: () => ipcRenderer.invoke('notify:pending'),
   onNotificationClick: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, highlight?: boolean) => listener(id, highlight)
+    const handler = (_e: IpcRendererEvent, id: string, highlight?: boolean, find?: import('../shared/api').HistoryFind) => listener(id, highlight, find)
     ipcRenderer.on('notify:clicked', handler)
     return () => ipcRenderer.removeListener('notify:clicked', handler)
   },

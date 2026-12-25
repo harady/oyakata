@@ -9,11 +9,14 @@ import { folderName, HISTORY_VENDORS, isFarConversation, nestPastConversations, 
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
-import { BODY_SEARCH_SECONDS, HISTORY_MAX } from '../../shared/api'
+import { BODY_SEARCH_SECONDS, HISTORY_MAX, type HistoryFind, type HistoryMatch } from '../../shared/api'
 import { agoText } from './usage'
 import { useForAWhile } from './forAWhile'
 import { loadItem, saveItem } from './storage'
 import { useInWindow, useMenuDismiss } from './popup'
+
+export type HistoryDestination = 'terminal' | HistoryFind
+type Excerpt = { query: string; match: HistoryMatch }
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
 type HistorySort = 'updatedAt' | 'createdAt'
@@ -46,7 +49,7 @@ export function HistoryView(props: {
   /** Those kept of other machines (see core's farConversations.ts): listed without asking the machines. */
   far?: readonly FarConversation[]
   onForgetFar: (c: PastConversation) => void
-  onResume: (c: PastConversation, view?: 'terminal') => void
+  onResume: (c: PastConversation, view?: HistoryDestination) => void
   commandFor: (vendor: VendorId) => string
 }) {
   const [scope, setScopeState] = useState<HistoryScope>(loadScope)
@@ -74,7 +77,7 @@ export function HistoryView(props: {
   const [open, setOpen] = useState<string | null>(null)
   const asked = useRef(0)
   // Conversations whose text (not only the title) has the search word, from a search in the background.
-  const [bodies, setBodies] = useState<{ word: string; snippets: ReadonlyMap<string, string>; complete: boolean; stopped?: 'matches' | 'time' } | null>(null)
+  const [bodies, setBodies] = useState<{ word: string; snippets: ReadonlyMap<string, Excerpt>; complete: boolean; stopped?: 'matches' | 'time' } | null>(null)
   // The word whose text search is under way, to say so: a search of many records takes seconds.
   const [searching, setSearching] = useState<string | null>(null)
   useEffect(() => {
@@ -85,7 +88,7 @@ export function HistoryView(props: {
       setSearching(word)
       void window.oyakata.searchPastConversations(word, vendors).then((r) => {
         if (!live) return
-        setBodies({ word, snippets: new Map(r.matches.map((m) => [m.file, m.snippet])), complete: r.complete, ...(r.stopped ? { stopped: r.stopped } : {}) })
+        setBodies({ word, snippets: new Map(r.matches.map((m) => [m.file, { query: word, match: m }])), complete: r.complete, ...(r.stopped ? { stopped: r.stopped } : {}) })
         setSearching(null)
       })
     }, 400)
@@ -151,9 +154,15 @@ export function HistoryView(props: {
   // that shows the same is not drawn again (see HistoryRow).
   const latest = useRef({ load, onResume: props.onResume, onForgetFar: props.onForgetFar, commandFor: props.commandFor })
   latest.current = { load, onResume: props.onResume, onForgetFar: props.onForgetFar, commandFor: props.commandFor }
+  const opening = useRef(0)
   const [acts] = useState<HistoryRowActs>(() => ({
     onToggle: (c) => setOpen((file) => file === c.file ? null : c.file),
-    onResume: (c, view) => latest.current.onResume(c, view),
+    onResume: (c, view) => { opening.current++; latest.current.onResume(c, view) },
+    onExcerpt: async (c, { query, match }) => {
+      const request = ++opening.current
+      const result = await window.oyakata.findInChat('history', c.vendor, c.id, query, match).catch(() => null)
+      if (opening.current === request) latest.current.onResume(c, { query, itemId: result?.hits[0]?.id })
+    },
     onForget: (c) => { setOpen(null); latest.current.onForgetFar(c) },
     onDeleted: () => { setOpen(null); latest.current.load(true) },
     commandFor: (vendor) => latest.current.commandFor(vendor),
@@ -287,7 +296,8 @@ export function HistoryView(props: {
 
 interface HistoryRowActs {
   onToggle: (c: PastConversation) => void
-  onResume: (c: PastConversation, view?: 'terminal') => void
+  onExcerpt: (c: PastConversation, excerpt: Excerpt) => void
+  onResume: (c: PastConversation, view?: HistoryDestination) => void
   /** Takes one of another machine off the list. */
   onForget: (c: PastConversation) => void
   onDeleted: () => void
@@ -295,7 +305,7 @@ interface HistoryRowActs {
 }
 
 interface HistoryRowProps {
-  c: PastConversation; depth: number; when: string; open: boolean; inApp: boolean; snippet?: string; acts: HistoryRowActs
+  c: PastConversation; depth: number; when: string; open: boolean; inApp: boolean; snippet?: Excerpt; acts: HistoryRowActs
 }
 
 /** Whether a row shows the same: each list asked for has its conversations as new objects, most of them saying what they said. */
@@ -319,6 +329,8 @@ const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
     if (restoreFocus) row.current?.focus()
   }, [])
   const far = isFarConversation(c)
+  const excerpt = props.snippet
+  const canFind = !far && (c.vendor === 'claude' || c.vendor === 'codex')
   const meta = [far && parsePlace(c.cwd)?.machine?.name, folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
   return (
     <li className={`history-row${props.open ? ' open' : ''}${props.depth ? ' started-here' : ''}`} style={props.depth ? ({ '--depth': props.depth } as CSSProperties) : undefined}>
@@ -348,8 +360,13 @@ const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
           {meta}
           {props.inApp && <span className="history-in-app">{t('In the app')}</span>}
         </span>
-        {props.snippet && <span className="history-snippet">{props.snippet}</span>}
+        {excerpt && !canFind && <span className="history-snippet">{excerpt.match.snippet}</span>}
       </button>
+      {excerpt && canFind && <span role="link" tabIndex={0} className="history-snippet" title={t('Find in chat')}
+        onClick={() => acts.onExcerpt(c, excerpt)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); acts.onExcerpt(c, excerpt) }
+        }}>{excerpt.match.snippet}</span>}
       {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={() => acts.onResume(c)} />}
       {at && <HistoryMenu conversation={c} at={at} command={acts.commandFor(c.vendor)} close={close}
         openTranscript={() => setReadingTranscript(true)} resumeInTerminal={props.inApp ? undefined : () => acts.onResume(c, 'terminal')}

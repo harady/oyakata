@@ -12,7 +12,7 @@
 // here is defensive: a line that cannot be understood is skipped, never fatal.
 
 import { autoModeBlockOf, type AutoModeBlock } from './autoModeBlock.ts'
-import { claudeEdits, recordedPatch, type FileEdit, type RecordedPatch } from './fileChanges.ts'
+import { claudeEdits, recordedCell, recordedPatch, type FileEdit, type RecordedPatch } from './fileChanges.ts'
 
 export interface ChatUser {
   kind: 'user'
@@ -659,7 +659,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     }
     const entries = typeof content === 'string' ? [userText(uuid, content)].filter((e) => e !== null) : Array.isArray(content) ? userBlocks(uuid, content as Block[]) : []
     // An edit's result: Claude Code also records where in the file the change went.
-    const patch = recordedPatch((entry.toolUseResult as { structuredPatch?: unknown } | undefined)?.structuredPatch)
+    const patch = recordedPatch((entry.toolUseResult as { structuredPatch?: unknown } | undefined)?.structuredPatch) ?? recordedCell(entry.toolUseResult)
     const withPatch = patch && entries.filter((e) => e.kind === 'tool-result').length === 1 ? entries.map((e) => (e.kind === 'tool-result' ? { ...e, patch } : e)) : entries
     return stamped(withCleared(withPatch, uuid), entry)
   }
@@ -903,6 +903,8 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
  */
 export interface SentMessage {
   id: number
+  /** A phone may send while the computer's tab is closed, without the earlier messages loaded. */
+  sentAt?: number
   /** What was typed, which the conversation will show. */
   text: string
   /** How many files went with it. */
@@ -983,7 +985,7 @@ export function unshownMessages(sent: readonly SentMessage[], items: readonly Ch
     const before = new Set(m.before)
     const lines = shownLines(m.text)
     for (const i of items) {
-      if (!lines.length || i.kind !== 'user' || before.has(i.id) || whole.has(i.id)) continue
+      if (!lines.length || i.kind !== 'user' || before.has(i.id) || whole.has(i.id) || earlier(m, i)) continue
       const among = linesOf.get(i.id) ?? shownLines(i.text)
       linesOf.set(i.id, among)
       const marks = counted.get(i.id) ?? among.map(() => false)
@@ -994,7 +996,7 @@ export function unshownMessages(sent: readonly SentMessage[], items: readonly Ch
       return false
     }
     // Written differently (a long message), or with its files' paths on the same line.
-    const shown = items.find((i) => i.kind === 'user' && !before.has(i.id) && !whole.has(i.id) && !counted.has(i.id) && sameMessage(m.text, i.text, m.files))
+    const shown = items.find((i) => i.kind === 'user' && !before.has(i.id) && !earlier(m, i) && !whole.has(i.id) && !counted.has(i.id) && sameMessage(m.text, i.text, m.files))
     if (!shown) return true
     whole.add(shown.id)
     return false
@@ -1013,7 +1015,11 @@ export function undelivered(m: SentMessage, items: readonly ChatItem[]): boolean
   if (/^[/!]/.test(text)) return false
   const before = new Set(m.before)
   if (!text) return !!m.files && !!m.gone && !items.some((i) => i.kind === 'user' && !before.has(i.id))
-  return !items.some((i) => i.kind === 'user' && !before.has(i.id) && (sameMessage(m.text, i.text, m.files) || oneSpaced(i.text).includes(text)))
+  return !items.some((i) => i.kind === 'user' && !before.has(i.id) && !earlier(m, i) && (sameMessage(m.text, i.text, m.files) || oneSpaced(i.text).includes(text)))
+}
+
+function earlier(m: SentMessage, item: ChatUser): boolean {
+  return m.sentAt !== undefined && item.at !== undefined && item.at < m.sentAt
 }
 
 /** A file added to the message box, by dropping or pasting it. */

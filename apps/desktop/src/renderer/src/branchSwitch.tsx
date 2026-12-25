@@ -2,7 +2,7 @@
 // another, or to create one by name.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { isHere } from '@oyakata/core'
+import { isHere, type BranchChanges } from '@oyakata/core'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys } from './agents'
 import { HEAD_CHANGED_EVENT, headDetail, headLabel, useGitHead } from './gitHead'
@@ -10,15 +10,24 @@ import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
 import type { CheckoutBranches, SwitchBranchResult } from '../../shared/api'
 
+/** So many branches are drawn at once: thousands hold the window up. Typing looks through them all. */
+const DRAWN_MOST = 200
+
 export function BranchSwitch(props: {
   folder: string
   busy: boolean
+  /** A fresh list that shows this folder belongs to a repository. */
+  refresh?: BranchChanges
   /** The folders of the agents at work now. */
   working: () => readonly string[]
   onSwitched: () => void
 }) {
   const { folder, busy } = props
-  const { head } = useGitHead(folder, busy)
+  const { head, readHead, missing } = useGitHead(folder, busy)
+  // The checkout and the list arrive independently. Retry a missed lookup in either arrival order.
+  useEffect(() => {
+    if (missing && props.refresh) void readHead()
+  }, [missing, props.refresh, readHead])
   const [from, setFrom] = useState<HTMLElement | null>(null)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<{ folder: string; error: string; detail?: string }>()
@@ -88,6 +97,8 @@ function BranchMenu(props: { folder: string; from: HTMLElement; onClose: () => v
   const typed = query.trim()
   const names = found ? [...found.local, ...found.remote] : []
   const shown = names.filter((n) => n.toLowerCase().includes(typed.toLowerCase()))
+  // The one checked out, and one typed in full, are there wherever they stand among the rest.
+  const drawn = [...shown.slice(DRAWN_MOST).filter((n) => n === found?.current || n === typed), ...shown.slice(0, DRAWN_MOST)]
   const used = (name: string) => found?.inUse.includes(name) === true
   const creates = !!found && !!typed && !names.includes(typed)
   const choose = (name: string) => (name === found?.current ? onClose() : props.onPick(name, false))
@@ -112,11 +123,12 @@ function BranchMenu(props: { folder: string; from: HTMLElement; onClose: () => v
             }
           }} />
         <div ref={list} className="menu-scroll">
-          {shown.map((name) => (
+          {drawn.map((name) => (
             <MenuItem key={name} label={name} checked={name === found?.current} unavailable={used(name)}
               detail={used(name) ? t('Checked out in another worktree') : found?.remote.includes(name) ? t('Remote branch') : undefined}
               onPick={() => choose(name)} />
           ))}
+          {shown.length > drawn.length && <p className="menu-note">{t('{n} more not shown', { n: shown.length - drawn.length })}</p>}
           {creates && <MenuItem label={t('Create and switch to "{name}"', { name: typed })} onPick={() => props.onPick(typed, true)} />}
           {/* Read at once here; from another machine it takes long enough to be said. */}
           {found === undefined && !isHere(props.folder) && <p className="menu-note" role="status">{t('Loading…')}</p>}

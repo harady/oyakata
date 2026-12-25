@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "What the host does for its sessions and what it says to the app are the same as in 0.3.4. Only names and constants in the parts it shares with the app are new, so running sessions stay in the hosts they are in.",
-  "script": "8d97453cd3b3e954",
+  "why": "What the host does for its sessions and what it says to the app are the same as in 0.3.5: its own code has not changed. Only names and readers in the parts it shares with the app are new, so running sessions stay in the hosts they are in.",
+  "script": "895066e14602d1ce",
   "terminalLibrary": "1.1.0, patch 491bb2d15e76121a, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

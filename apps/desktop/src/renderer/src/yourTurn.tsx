@@ -203,7 +203,7 @@ export function YourTurn(props: {
                     status={item.status}
                     since={item.since}
                     autoFocus
-                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer', ANSWER_WAIT_MS))}
+                    send={async (text) => item.status === 'exited' ? await startAgain(session, text) : (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer', ANSWER_WAIT_MS))}
                     ready={() => void takeUp(session)}
                     // A chat with no terminal has none to show; its row's Open goes to it.
                     onShowTerminal={runsChatOnly(session) ? undefined : () => props.onOpen(item)}
@@ -225,6 +225,10 @@ export function YourTurn(props: {
 
 /** How long an answer waits for a chat to open its conversation, before it is told as not sent (and is not sent after). */
 export const ANSWER_WAIT_MS = 90_000
+
+/** A reply to a session whose agent has ended: started again for it, and whether it went. */
+const startAgain = (session: Session, text: string): Promise<boolean> =>
+  new Promise((sent) => terminals.startToSend(session, text, [], 'answer', sent))
 
 const leaveForLater = (n: number): Promise<string | null> =>
   window.oyakata.leaveItemForLater(n).then((left) => (left.ok ? null : left.error), () => 'It could not be saved.')

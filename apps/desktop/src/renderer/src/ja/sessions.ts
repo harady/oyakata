@@ -232,6 +232,8 @@ export const sessions: Readonly<Record<string, string>> = {
   'No keyboard shortcuts found': '該当するキーボードショートカットが見つかりません',
   'Your turn in {name}.': '{name} があなたの番です。',
   '{name} finished.': '{name} が完了しました。',
+  '{name} stopped before finishing.': '{name} が途中で終了しました。',
+  '{agent} stopped before finishing. Your message starts it again.': '{agent} は途中で終了しました。メッセージを送ると、もう一度始まります。',
   'Nothing is waiting for you.': '返事を待っているセッションはありません。',
   'Not looking around': '見回りを止めました',
   'Its looks failed ten times in a row, so it stopped looking around: {reason} Turn it on again in its settings.': '見回りが 10 回続けて失敗したので、見回りを止めました：{reason} もう一度の見回りは、ボットの設定で入れてください。',

@@ -1,11 +1,11 @@
 // The rest of what the pages ask the main process for, registered as the app gets ready: the state,
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, type SaveDialogOptions, shell } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, isValidVendorSessionId, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, CodexMcpChange, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -13,13 +13,14 @@ import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { folderTrusted, placeToKeep, previewTrusted, setPlaceKeeper, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
 import { makeFolder } from '../madeFolders'
+import { editingFile } from '../editedFiles'
 import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { quietNow } from '../quietSessions'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
-import { codexInfoOf } from '../chatWatch'
+import { codexInfoOf, conversationFile } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
 import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
@@ -27,7 +28,7 @@ import { cliAnswered } from '../cli'
 import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands } from '../composerSources'
-import { findFileContents, folderFiles } from '../folderSearch'
+import { findFileContentsIn, folderFiles } from '../folderSearch'
 import { farImage, farNamed, isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
 import { missingFarFolders } from '../farWorktrees'
@@ -39,6 +40,7 @@ import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
+import { bringFilesBack, claudeTrackedFiles, dropFilesBefore, filesBeforeOf, keepFilesBefore, settleFilesBefore } from '../filesBefore'
 import { firstRunSeen, isFirstRun } from '../firstRun'
 import { firstSessionAgent } from '../agentPresence'
 import { freeMemory } from '../freeMemory'
@@ -52,6 +54,7 @@ import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { agentInfoSaid, type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
+import { otherChangesIn } from '../otherChanges'
 import { limitSaid } from '../sessionLimits'
 import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedMessages'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
@@ -86,7 +89,7 @@ import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown, own
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playChosenSound, playSound } from '../notificationSound'
 import { notificationHealth, onRequestMissed, openNotificationSettings, requestMissed, sendTestNotification } from '../notificationDelivery'
-import { madeFrom, missingFolders } from '../worktrees'
+import { madeFrom, missingFolders, sameFolder } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
 import { registerChangesIpc } from './changesIpc'
@@ -386,11 +389,14 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('machine:network-back', networkIsBack)
   powerMonitor.on('resume', networkIsBack)
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
-  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
+  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown, find?: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)
     if (!w || typeof sessionId !== 'string') return
     showWindow(w.win)
-    w.win.webContents.send('notify:clicked', sessionId, highlight === true)
+    const { query, itemId } = (find ?? {}) as Record<string, unknown>
+    const search = typeof query === 'string' && query.length <= 200
+      ? { query, itemId: typeof itemId === 'string' ? itemId : undefined } : undefined
+    w.win.webContents.send('notify:clicked', sessionId, highlight === true, search)
   })
   // The page's language, for the few words the main process shows itself.
   ipcMain.on('language:set', (_e, language: unknown) => {
@@ -507,14 +513,24 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     } catch {
       return 'The file is not there'
     }
+    const saveFirst = 'Save your changes before saving a copy.'
+    if (editingFile(full)) return saveFirst
     let to = isTestRun() ? process.env.OYAKATA_SAVE_COPY_TO : undefined
     if (!to) {
       const window = BrowserWindow.fromWebContents(e.sender)
-      const options = { defaultPath: join(app.getPath('downloads'), basename(full)) }
+      // Ask once, in the native save dialog. Linux needs the explicit overwrite option.
+      const options: SaveDialogOptions = {
+        defaultPath: join(app.getPath('downloads'), basename(full)),
+        properties: ['showOverwriteConfirmation'],
+      }
       const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
       if (picked.canceled || !picked.filePath) return ''
       to = picked.filePath
     }
+    // Either file may have been edited in another window while the dialog was open.
+    if (editingFile(full)) return saveFirst
+    if (sameFolder(full, to)) return ''
+    if (editingFile(to)) return 'The destination has unsaved changes. Save them or choose another name.'
     try {
       await copyFile(full, to)
       return ''
@@ -646,7 +662,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
-  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown, look: unknown) => findFileContents(folder, query, look))
+  ipcMain.handle('files:find-contents', (e, folder: unknown, query: unknown, look: unknown) => findFileContentsIn(e.sender.id, folder, query, look))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
@@ -816,8 +832,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   registerStreamIpc(ipcMain)
   // A chat's files put back as they were before one of its messages, by Claude Code itself (its
-  // session stopped first: see the renderer's onRewind). What it said is returned.
-  ipcMain.handle('claude:rewind-files', async (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
+  // session stopped first: see the renderer's onRewind). What it said is returned. What the files hold
+  // is kept first; when some of it cannot be, nothing is put back until the person has said yes.
+  ipcMain.handle('claude:rewind-files', async (_e, req: { sessionId: string; command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string; unkeptToo?: boolean }): Promise<{ ok: boolean; output: string; unkept?: string[] }> => {
     const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
     if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
     const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
@@ -828,10 +845,30 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     } catch (err) {
       return { ok: false, output: err instanceof Error ? err.message : String(err) }
     }
-    return new Promise<{ ok: boolean; output: string }>((resolve) => {
+    const files = await claudeTrackedFiles(conversationFile('claude', req.conversation), req.cwd)
+    const kept = files ? await keepFilesBefore(req.sessionId, files, req.unkeptToo === true) : { id: null, unkept: [] }
+    if (!kept.id && !req.unkeptToo) return { ok: false, output: '', unkept: kept.unkept }
+    const done = await new Promise<{ ok: boolean; output: string }>((resolve) => {
       execFileHidden(program.file, program.args, { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
         resolve({ ok: !error, output: `${stdout}${stderr}`.trim().slice(0, 2000) }),
       )
     })
+    // Even one that failed can have put some of them back.
+    if (kept.id) await settleFilesBefore(kept.id)
+    send('files-before:changed')
+    return done
+  })
+  ipcMain.handle('claude:other-changes', (_e, conversation: unknown, messageId: unknown, paths: unknown) =>
+    typeof conversation === 'string' && isValidVendorSessionId(messageId) && Array.isArray(paths) && paths.every((p) => typeof p === 'string')
+      ? otherChangesIn(conversationFile('claude', conversation), messageId, paths) : {})
+  ipcMain.handle('files-before:of', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? filesBeforeOf(sessionId) : null))
+  ipcMain.handle('files-before:bring-back', async (_e, id: unknown, over: unknown) => {
+    const result = await bringFilesBack(String(id), over === true, (path) => shell.trashItem(path))
+    if (!('changed' in result)) send('files-before:changed')
+    return result
+  })
+  ipcMain.handle('files-before:drop', async (_e, sessionId: unknown) => {
+    if (typeof sessionId === 'string') await dropFilesBefore(sessionId)
+    send('files-before:changed')
   })
 }
