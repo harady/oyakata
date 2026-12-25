@@ -102,6 +102,11 @@ test('an edited task keeps all that was not given', () => {
   assert.deepEqual(changed(['--effort', 'high']).launch, { model: 'sonnet', effort: 'high', permission: 'manual' })
   const cleared = changed(['--clear', 'precheck,on-pr,model'])
   assert.ok(!('precheck' in cleared) && !('pullRequest' in cleared) && cleared.launch?.model === undefined && cleared.launch?.effort === 'low')
+  const second = { name: 'Second', folder: '/home/me/.claude-second' }
+  const withAccount = (...args: string[]) => editedTask({ ...kept, account: second }, edit('t1', ...args)) as ScheduledTask
+  assert.deepEqual(withAccount('--effort', 'high').account, second)
+  assert.equal(withAccount('--agent', 'codex').account, undefined)
+  assert.match(scheduleListText([task({ account: second })], {}, 0, false), /claude \(Second\) · \/work/)
   // Another agent starts with none of the options of the one before.
   assert.deepEqual(changed(['--agent', 'codex']).launch, { model: undefined, effort: undefined, permission: undefined })
   assert.ok('error' in changed(['--agent', 'shell']))

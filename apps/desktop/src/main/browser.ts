@@ -11,6 +11,7 @@ import { validShortcutKeyChoices, type ShortcutKeyChoices } from '@oyakata/core'
 import { browserKeyFor } from './browserKeys'
 import { browserOrigin } from '../shared/browserOrigin'
 import type { BrowserShortcut, BrowserSiteDataResult } from '../shared/api'
+import { isPaneMove } from '../shared/api/browser'
 import { BROWSER_PARTITION, browserPartition, isBrowserPartition } from '../shared/browserProfile'
 import { computerPartition, computerPartitionOrigin, computerRequestAllowed } from '../shared/otherComputer'
 import { openUrl } from './outsideApp'
@@ -79,7 +80,7 @@ function guardComputerPage(guest: WebContents, origin: string, page: WebContents
   })
   guest.on('before-input-event', (event, input) => {
     const asked = browserKeyFor(input, choices())
-    if (!asked || !['zoom-in', 'zoom-out', 'zoom-reset', 'area-next', 'area-previous'].includes(asked)) return
+    if (!asked || !isPaneMove(asked) && !['zoom-in', 'zoom-out', 'zoom-reset', 'area-next', 'area-previous'].includes(asked)) return
     event.preventDefault()
     if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:shortcut', guest.id, asked as BrowserShortcut)
   })

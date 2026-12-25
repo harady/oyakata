@@ -240,6 +240,10 @@ test('# asks for a pull request or an issue, but never at a heading', () => {
   assert.deepEqual(pickerTrigger('#12'), { kind: 'reference', query: '12', start: 0 })
   assert.deepEqual(pickerTrigger('first\n#fix'), { kind: 'reference', query: 'fix', start: 6 })
   assert.deepEqual(pickerTrigger('#日本語'), { kind: 'reference', query: '日本語', start: 0 })
+  assert.deepEqual(pickerTrigger('修正は#'), { kind: 'reference', query: '', start: 3 })
+  const ref = pickerTrigger('修正は#12')!
+  assert.deepEqual(ref, { kind: 'reference', query: '12', start: 3 })
+  assert.equal(applyPick('修正は#12を参照', 6, ref, 'url (title)').text, '修正は url (title) を参照')
   // A line that begins with # and has nothing after it yet, a heading, a second #, a word's own #.
   assert.equal(pickerTrigger('#'), null)
   assert.equal(pickerTrigger('first\n#'), null)

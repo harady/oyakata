@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { commandKey } from '@oyakata/core'
 import type { DiffLine } from '@oyakata/core'
 import type { DiffHit } from './changesFind'
-import { placeAfter } from './diffPlace'
+import { lineToOpen, placeAfter } from './diffPlace'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import { diffRows } from './diffRows'
@@ -69,6 +69,8 @@ export function DiffView(props: {
   trimUnavailable?: boolean
   onToggleIgnoreTrim?: () => void
   findMatch?: DiffHit
+  /** Given a function that tells the file's line for what is in sight of the diff (none for a file with no line left). */
+  lineInSight?: RefObject<(() => number | undefined) | null>
 }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
@@ -162,6 +164,20 @@ export function DiffView(props: {
     if (pre && line) pre.scrollTop = line.offsetTop - 6
   }
   const current = at >= 0 ? runs[at] : undefined
+  if (props.lineInSight) props.lineInSight.current = () => {
+    const pre = ref.current
+    if (!pre) return undefined
+    // The diff has a scrollbar of its own, and may be partly out of its panel's.
+    const box = pre.getBoundingClientRect()
+    const panel = pre.closest('.changes-view')?.getBoundingClientRect() ?? box
+    const top = Math.max(box.top, panel.top)
+    const bottom = Math.min(box.bottom, panel.bottom)
+    const inSight = (line: number) => {
+      const row = pre.children[rowOf ? rowOf[line]! : line]?.getBoundingClientRect()
+      return !!row && row.bottom > top + 1 && row.top < bottom - 1
+    }
+    return lineToOpen(props.lines, inSight, current?.start)
+  }
   const isCurrent = (i: number | undefined) => i !== undefined && !!current && i >= current.start && i < current.end
   /**
    * What a line shows: its controls (`controls`), the + that leaves a note on it, its numbers, its mark and its
