@@ -1,5 +1,5 @@
 // End-to-end check of Go to Definition (F12) and Find All References (Shift+F12) in the file editor,
-// in a repository of many TypeScript files: F12 on a name opens the file that defines it, at its line,
+// in a repository of many TypeScript files (and a Python one): F12 on a name opens the file that defines it, at its line,
 // a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; a name
 // defined nowhere says so, and more uses than are shown say they are cut; lines added and not saved yet, and
 // letters of more than one byte before the name, still lead to the name; and the window goes on being drawn
@@ -40,6 +40,12 @@ mkdirSync(join(work, 'lib'))
 writeFileSync(join(work, 'lib', 'files.ts'), '// Opens a file.\nexport function openFile(path: string): string {\n  return path\n}\n')
 // A definition after Japanese letters (git counts bytes, the editor letters).
 writeFileSync(join(work, 'lib', 'jp.ts'), 'export const 日本語 = 1; export function nameAfterJapanese() {\n  return 日本語\n}\n')
+// Python: a function in one module, used in another.
+writeFileSync(join(work, 'lib', 'tool.py'), '# Helps.\ndef helper(x):\n    return x\n')
+writeFileSync(join(work, 'src', 'use.py'), 'from lib.tool import helper\n\nprint(helper(1))\n')
+// A stub file, which the editor does not know as Python by itself; and a class whose attribute is used in it.
+writeFileSync(join(work, 'src', 'stub.pyi'), 'from lib.tool import helper\n\ndef wrap(x: int) -> int: ...\nvalue = helper\n')
+writeFileSync(join(work, 'src', 'box.py'), 'class Box:\n    def __init__(self, name):\n        self.name = name\n\n    def show(self):\n        return self.name\n')
 // More uses of one name in a file than are read from one.
 writeFileSync(join(work, 'lib', 'many.ts'), Array.from({ length: 250 }, (_, k) => `export const m${k} = many()`).join('\n') + '\n')
 const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', ...args], { cwd: work, windowsHide: true, stdio: 'ignore' })
@@ -58,7 +64,10 @@ const state = (tabs) => writeFileSync(join(userData, 'state.json'), JSON.stringi
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: tab, tabs: ['s_shell', ...tabs] } }],
   activeWorkbenchId: 'wb',
 }))
-state([tab])
+const python = `file:${join(work, 'src', 'use.py')}`
+const stub = `file:${join(work, 'src', 'stub.pyi')}`
+const box = `file:${join(work, 'src', 'box.py')}`
+state([tab, python, stub, box])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -118,7 +127,8 @@ try {
   /** The cursor in a line and column (from 1), moved there by keys. */
   const at = async (line, column) => {
     await lines.click()
-    await page.keyboard.press('Control+Home')
+    // To the start of the text: Control+Home does nothing on a Mac.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home')
     for (let i = 1; i < line; i++) await page.keyboard.press('ArrowDown')
     for (let i = 1; i < column; i++) await page.keyboard.press('ArrowRight')
   }
@@ -146,7 +156,7 @@ try {
   await shot('go-to-definition-1-opened.png')
   // And back where it left from (Ctrl+- on a Mac).
   await page.keyboard.press(process.platform === 'darwin' ? 'Control+Minus' : 'Alt+ArrowLeft')
-  check('Alt+Left goes back to the file it left from', await until(async () => (await shows('file0.ts').count()) > 0))
+  check('Alt+Left goes back to the file it left from', went.result.opened && await until(async () => (await shows('file0.ts').count()) > 0), went.result.opened ? '' : 'F12 opened nothing to go back from')
 
   // Shift+F12 on handler0 back in the first file: its uses, in the peek.
   await page.locator('.pane .tab', { hasText: 'file0.ts' }).click()
@@ -205,7 +215,7 @@ try {
     await page.keyboard.type('¦')
     let line = ''
     await until(async () => { line = (await shown()).find((l) => l.includes('¦')) ?? ''; return line !== '' }, 5000)
-    await page.keyboard.press('Control+Z')
+    await page.keyboard.press('ControlOrMeta+Z')
     return line
   }
   // Two lines added at the top and not saved: F12 goes to where the definition is now, not where it was on disk.
@@ -226,7 +236,7 @@ try {
     return (await shown())[0]?.startsWith('import { openFile }') === true
   }
   for (let i = 0; i < 4 && !(await asItWas()); i++) {
-    await page.keyboard.press('Control+Z')
+    await page.keyboard.press('ControlOrMeta+Z')
     await until(asItWas, 1500)
   }
   check('and the lines added are taken back', await asItWas(), (await shown()).slice(0, 2).join(' / '))
@@ -234,11 +244,10 @@ try {
   // A name after Japanese letters on its line: the cursor lands on the name.
   await at(48, 20)
   await page.keyboard.press('F12')
-  const japanese = await until(async () => (await shows('jp.ts').count()) > 0)
-  await page.waitForTimeout(500)
+  const japanese = await until(async () => (await shows('jp.ts').count()) > 0 && (await shown()).some((l) => l.includes('nameAfterJapanese')))
   const landed = await cursorIn()
   check('after letters of more than one byte, F12 lands on the name', japanese && landed.includes('export function ¦nameAfterJapanese()'), `${japanese ? 'jp.ts opened' : 'jp.ts not opened'}: ${landed}`)
-  if (japanese) await page.keyboard.press('Control+W')
+  if (japanese) await page.keyboard.press('ControlOrMeta+W')
   await page.locator('.pane .tab', { hasText: 'file0.ts' }).click()
   await lines.waitFor()
 
@@ -274,7 +283,7 @@ try {
   for (const name of ['files.ts', 'new.ts']) {
     await page.locator('.pane .tab', { hasText: name }).click()
     await lines.waitFor()
-    await page.keyboard.press('Control+W')
+    await page.keyboard.press('ControlOrMeta+W')
     await until(async () => (await page.locator('.pane .tab', { hasText: name }).count()) === 0)
   }
   await page.waitForTimeout(2000)
@@ -284,6 +293,40 @@ try {
   console.log(`after 10 more uses: processes ${mb(roundsSet - usedSet)}, window's script memory ${usedHeap} → ${roundsHeap} MB (${mb(roundsHeap - usedHeap)})`)
   console.log(`with the peek and the two tabs closed: processes ${closedSet} MB (${mb(closedSet - before)} from the start), window's script memory ${closedHeap} MB (${startHeap} MB at the start)`)
   check('ten more uses do not keep adding to the window\'s script memory', roundsHeap - usedHeap < 30, mb(roundsHeap - usedHeap))
+
+  // Python: F12 on a use opens the module that defines it, at the name.
+  await page.locator('.pane .tab', { hasText: 'use.py' }).click()
+  await until(async () => (await lines.innerText()).includes('print'))
+  await at(3, 9)
+  await page.keyboard.press('F12')
+  // The module's tab, its text in the editor.
+  const py = await until(async () => (await shows('tool.py').count()) > 0 && (await shown()).some((l) => l.includes('def helper(')))
+  const pyAt = py ? await cursorIn() : ''
+  check('in Python, F12 opens the module that defines the name, at it', py && pyAt.includes('def ¦helper('), `${py ? 'tool.py opened' : 'tool.py not opened'}: ${pyAt}`)
+  if (py) await page.keyboard.press('Control+W')
+
+  // From a stub file (.pyi) too.
+  await page.locator('.pane .tab', { hasText: 'stub.pyi' }).click()
+  await until(async () => (await shown()).some((l) => l.includes('value = helper')))
+  await at(4, 11)
+  await page.keyboard.press('F12')
+  const fromStub = await until(async () => (await shows('tool.py').count()) > 0 && (await shown()).some((l) => l.includes('def helper(')))
+  check('from a Python stub file (.pyi) too', fromStub, fromStub ? 'tool.py opened' : 'tool.py not opened')
+  if (fromStub) await page.keyboard.press('Control+W')
+
+  // An attribute set in the same file: F12 on self.name goes to where it is given its value.
+  await page.locator('.pane .tab', { hasText: 'box.py' }).click()
+  await until(async () => (await shown()).some((l) => l.includes('return self.name')))
+  await at(6, 22)
+  await page.keyboard.press('F12')
+  await until(async () => (await editor.locator('.active-line-number').innerText().catch(() => '')).trim() !== '6')
+  const attribute = await cursorIn()
+  check('an attribute set in the same file is gone to', attribute.includes('self.¦name = name'), attribute)
+  // Its uses: each of them, both on the line that sets it (self.name = name) among them.
+  await page.keyboard.press('Shift+F12')
+  const uses = await until(async () => /References \(4\)|\b4 references/.test(((await peek.innerText().catch(() => '')).replace(/\u00a0/g, ' '))))
+  check('and its uses are each listed, both on that line among them', uses, (await peek.innerText().catch(() => '')).split('\n')[0])
+  await page.keyboard.press('Escape')
 
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()
