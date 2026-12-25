@@ -100,6 +100,7 @@ import {
   listedWorkbenches,
   closePane,
   evenLayout,
+  dropPane,
   dropSession,
   dropSessionAtEdge,
   findPane,
@@ -182,6 +183,8 @@ import {
   splitPane,
   canSplit,
   updateLayout,
+  offeredAccount,
+  projectAccount,
   openDraft,
   addFolderPage,
   permissionFolderKey,
@@ -963,6 +966,13 @@ export function App() {
   }
   const dropAtEdge = (side: 'left' | 'right' | 'top' | 'bottom') => {
     if (!drag) return
+    if (drag.wholePane && drag.fromPaneId) {
+      const from = drag.fromPaneId
+      changeLayout((layout) => dropPane(layout, from, null, side))
+      setFocusedPaneId(from)
+      dropped()
+      return
+    }
     const placed = dropSessionAtEdge(wb.layout, drag.sessionId, side, drag.fromPaneId)
     if (placed.layout !== wb.layout) {
       changeLayout((l) => (l === wb.layout ? placed.layout : dropSessionAtEdge(l, drag.sessionId, side, drag.fromPaneId).layout))
@@ -974,7 +984,7 @@ export function App() {
     !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
   const startTabDrag = (source: DragSource) => {
     setDrag({ ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId) })
-    if (wb.from && source.fromPaneId && sessionsById.has(source.sessionId)) window.oyakata.tabDragged({ sessionId: source.sessionId, workbenchId: wb.id })
+    if (!source.wholePane && wb.from && source.fromPaneId && sessionsById.has(source.sessionId)) window.oyakata.tabDragged({ sessionId: source.sessionId, workbenchId: wb.id })
   }
   const endTabDrag = () => {
     setDrag(null)
@@ -1459,6 +1469,7 @@ export function App() {
     scheduledFolders: recentFoldersHere(state.sessions),
     scheduledFoldersThere: mainFoldersThere(state.sessions),
     toldThere: (vendor: VendorId, folder: string) => toldPermission(vendor, launchToStart(state.settings, vendor, unattendedDefaults(state.settings, vendor, folder), undefined))?.permission,
+    scheduledAccounts: (vendor: VendorId, folder: string) => ({ accounts: vendorAccounts(state.settings, vendor), chosen: projectAccount(state, vendor, folder) ?? undefined }),
     // The same as onDraftTerminal, beside a page that is no session's.
     onPageTerminal: async (paneId: string, title: string, line: string) => {
       const id = newId('s')
@@ -1519,6 +1530,7 @@ export function App() {
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftAccount: (session: Session, account: VendorAccount | null) => update((s) => updateDraft(s, session.id, { account })),
     accountsFor: (vendor: VendorId) => vendorAccounts(state.settings, vendor),
+    offeredAccountIn: (vendor: VendorId, cwd: string) => offeredAccount(state, vendor, cwd),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftStartTogether: createStartTogether({ stateRef, update, worktreeAttempts, keepWorktreeAttempt, focusPane: setFocusedPaneId }),
@@ -1598,8 +1610,10 @@ export function App() {
     onDragStart: startTabDrag,
     onDragEnd: endTabDrag,
     onDrop: (targetPaneId: string, side: DropSide) => {
-      if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
-      setFocusedPaneId(targetPaneId)
+      const from = drag?.wholePane && drag.fromPaneId
+      if (from) changeLayout((l) => dropPane(l, from, targetPaneId, side))
+      else if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
+      setFocusedPaneId(from || targetPaneId)
       dropped()
     },
     onSplit: (paneId: string, side: 'right' | 'bottom') => {
@@ -1633,8 +1647,10 @@ export function App() {
       changeLayout((layout) => setTabPinned(layout, paneId, id, pinned))
     },
     onTabDrop: (paneId: string, index: number) => {
-      if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
-      setFocusedPaneId(paneId)
+      const from = drag?.wholePane && drag.fromPaneId
+      if (from) changeLayout((l) => dropPane(l, from, paneId, 'center'))
+      else if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
+      setFocusedPaneId(from || paneId)
       dropped()
     },
     onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => {

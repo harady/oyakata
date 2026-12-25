@@ -16,6 +16,7 @@ import {
   closeTabsBeside,
   sessionsInLayout,
   tabsOf,
+  dropPane,
   dropSession,
   dropSessionAtEdge,
   evenLayout,
@@ -44,6 +45,28 @@ function shape(n: LayoutNode): string {
 }
 const ids = (n: LayoutNode) => panesOf(n).map((p) => p.id)
 const sizes = (n: LayoutNode) => (n as SplitNode).sizes.map((s) => Math.round(s * 100) / 100)
+
+test('dragging a pane swaps places or moves the entire group to an edge', () => {
+  const start = gridLayout(3, 1, ['a', 'b', 'c'])
+  const [a, b, c] = ids(start) as [string, string, string]
+  const tabs = setTabPinned(setPaneSession(start, a, 'd'), a, 'a', true)
+  const pane = findPane(tabs, a)!
+  assert.deepEqual(tabsOf(pane), ['a', 'd'])
+  assert.equal(pane.sessionId, 'd')
+  const swapped = dropPane(tabs, a, c, 'center')
+  assert.deepEqual(ids(swapped), [c, b, a])
+  assert.deepEqual(findPane(swapped, a), pane)
+  assert.deepEqual(dropPane(swapped, a, c, 'center'), tabs)
+  const beside = dropPane(tabs, a, b, 'bottom')
+  assert.equal(shape(beside), 'row(col(b d) c)')
+  assert.deepEqual(findPane(beside, a), pane)
+  const across = dropPane(beside, a, null, 'top')
+  assert.equal(shape(across), 'col(d row(b c))')
+  assert.deepEqual(findPane(across, a), pane)
+  assert.equal(dropPane(tabs, a, a, 'left'), tabs)
+  assert.equal(dropPane(tabs, 'gone', c, 'right'), tabs)
+  assert.equal(dropPane(tabs, a, 'gone', 'right'), tabs)
+})
 
 test('a grid is rows of panes, filled in order', () => {
   assert.equal(shape(gridLayout(1, 1, ['a'])), 'a')

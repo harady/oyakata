@@ -289,11 +289,12 @@ export function editedTask(task: ScheduledTask, asked: ScheduleEditRequest, fold
   }
   // Another agent's options are not this one's.
   const kept = vendor === task.vendor ? task.launch : undefined
-  const { precheck, pullRequest, ...rest } = task
+  const { precheck, pullRequest, account, ...rest } = task
   const check = asked.precheck ?? (cleared('precheck') ? undefined : precheck)
   const waits = asked.pullRequest ?? (cleared('on-pr') ? undefined : pullRequest)
   return {
     ...rest,
+    ...(account && vendor === task.vendor ? { account } : {}),
     name: asked.name ?? task.name,
     schedule: asked.schedule ?? task.schedule,
     vendor,
@@ -360,7 +361,7 @@ export function scheduleListText(tasks: readonly ScheduledTask[], runs: Readonly
     .map((task) =>
       [
         `${task.name}${task.enabled ? '' : ' (paused)'}`,
-        `  ${whenWords(task.schedule)} · ${[task.vendor, task.launch?.model, task.launch?.effort, task.launch?.permission].filter(Boolean).join(' ')} · ${task.cwd}`,
+        `  ${whenWords(task.schedule)} · ${[task.vendor, task.account && `(${task.account.name})`, task.launch?.model, task.launch?.effort, task.launch?.permission].filter(Boolean).join(' ')} · ${task.cwd}`,
         `  ID ${task.id}${task.nextAt !== null ? ` · next ${when(task.nextAt)}` : ''}${task.lastRun ? ` · last ${task.lastRun.status} ${when(task.lastRun.at)}` : ''}`,
         ...(task.chat ? [`  goes on in the chat ${task.chat.sessionId}${task.chat.until !== undefined ? ` until ${when(task.chat.until)}` : ''}${task.chat.paused ? ` · paused: ${CHAT_PAUSE_WORDS[task.chat.paused]}` : ''}`] : []),
         ...(task.precheck ? [`  check: ${task.precheck}`] : []),

@@ -82,16 +82,24 @@ export function parseResolvedThreads(raw: unknown): Map<number, boolean> | null 
   }))
 }
 
-/** The comments on lines (newest first, as GitHub lists them) by thread, the one last written in first. */
-export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string; at?: string; under?: string[] }[], cut: (text: string) => string, resolved?: ReadonlyMap<number, boolean>): MobileThread[] {
-  const threads = new Map<number, MobileThread>()
+/** Comments on lines (newest first, as GitHub lists them) by thread: the one last written in first, and in each the oldest first. `id` is the first one's, which a reply names, also where only answers to it were read. */
+export function commentThreads<T extends { id: number; replyTo?: number }>(comments: readonly T[]): { id: number; comments: T[] }[] {
+  const threads = new Map<number, T[]>()
   for (const c of comments) {
     const id = c.replyTo ?? c.id
-    let thread = threads.get(id)
-    if (!thread) threads.set(id, thread = { id, path: c.path, ...(c.line ? { line: c.line } : {}), ...(resolved?.get(id) ? { resolved: true } : {}), rows: [] })
-    // The oldest read says it best, as the thread was begun there. Not of a file a phone does not get (see phonePathHidden).
-    if (c.under && !phonePathHidden(c.path)) thread.under = c.under
-    thread.rows.unshift({ author: c.author, body: cut(c.body), ...(c.at ? { at: c.at } : {}) })
+    const had = threads.get(id)
+    if (had) had.unshift(c)
+    else threads.set(id, [c])
   }
-  return [...threads.values()]
+  return [...threads].map(([id, comments]) => ({ id, comments }))
+}
+
+/** The comments on lines (newest first, as GitHub lists them) by thread, the one last written in first. */
+export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string; at?: string; under?: string[] }[], cut: (text: string) => string, resolved?: ReadonlyMap<number, boolean>): MobileThread[] {
+  return commentThreads(comments).map(({ id, comments: [first, ...rest] }) => ({
+    id, path: first!.path, ...(first!.line ? { line: first!.line } : {}), ...(resolved?.get(id) ? { resolved: true } : {}),
+    // The oldest read says it best, as the thread was begun there. Not of a file a phone does not get (see phonePathHidden).
+    ...(first!.under && !phonePathHidden(first!.path) ? { under: first!.under } : {}),
+    rows: [first!, ...rest].map((c) => ({ author: c.author, body: cut(c.body), ...(c.at ? { at: c.at } : {}) })),
+  }))
 }

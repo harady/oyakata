@@ -5,6 +5,7 @@ export const phone: Readonly<Record<string, string>> = {
   Options: 'オプション',
   'That agent or folder is not available.': 'そのエージェントまたはフォルダーは使えません。',
   'That permission mode is not available.': 'その権限モードは使えません。',
+  'That account is not available any more. Choose another. Nothing was started.': 'そのアカウントはもう使えません。別のアカウントを選んでください。何も開始していません。',
   'Connect to {machine} from the New session page of Oyakata on your computer first. Nothing was started.':
     '先にコンピューターの Oyakata の「新しいセッション」から、{machine} に接続してください。何も開始していません。',
   'Could not connect to {machine}. Nothing was started.': '{machine} に接続できませんでした。何も開始していません。',

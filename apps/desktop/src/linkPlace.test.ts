@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { linkPlace } from './renderer/src/mobile/linkPlace.ts'
+import { linkPlace } from './renderer/src/linkPlace.ts'
 
 test('a link says where it leads, unless its words are that address', () => {
   assert.deepEqual(linkPlace('the notes', 'https://example.com/a?b=1#c'), { href: 'https://example.com/a?b=1#c', place: 'example.com/a?b=1#c' })
