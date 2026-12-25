@@ -7,7 +7,7 @@ import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../
 import { appState, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexOpenAgain, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
@@ -231,6 +231,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('codex:turn-diff', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null)
   ipcMain.handle('codex:goal', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexGoalOf(sessionId) : null)
+  ipcMain.on('codex:open-again', (_e, sessionId: unknown) => codexOpenAgain(String(sessionId)))
+  ipcMain.handle('codex:take-back-waiting', (_e, sessionId: unknown) => codexTakeBackWaiting(String(sessionId)))
   ipcMain.handle('codex:trust-hooks', (_e, sessionId: unknown, ids: unknown) =>
     codexTrustHooks(String(sessionId), Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []))
   ipcMain.handle('codex:goal-change', (_e, sessionId: unknown, change: unknown) => {

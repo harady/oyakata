@@ -381,6 +381,8 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
   },
   codexGoal: (sessionId) => ipcRenderer.invoke('codex:goal', sessionId),
+  codexOpenAgain: (sessionId) => ipcRenderer.send('codex:open-again', sessionId),
+  codexTakeBackWaiting: (sessionId) => ipcRenderer.invoke('codex:take-back-waiting', sessionId),
   trustCodexHooks: (sessionId, ids) => ipcRenderer.invoke('codex:trust-hooks', sessionId, ids),
   changeCodexGoal: (sessionId, change) => ipcRenderer.invoke('codex:goal-change', sessionId, change),
   onCodexGoal: (listener) => {
