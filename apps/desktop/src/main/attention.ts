@@ -130,7 +130,7 @@ export function noteState(state: unknown): void {
       if (x.personReply === true) {
         replies.add(id)
         if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt) && x.yourTurnAt > 0) yourTurnAt.set(id, x.yourTurnAt)
-      } else if (!known && x.unreadForAgent !== true) unknownRecipient.add(id)
+      } else if (x.unreadForAgent !== true) unknownRecipient.add(id)
       if (known) changed = true
     }
   }
@@ -366,7 +366,7 @@ export function notifyTaskWaits(task: { name: string; sessionId: string; draft: 
 export function setUnread(sessionId: string, on: boolean, agentStart = false): void {
   const session = sessions.get(sessionId)
   if (on && session?.archived) return
-  if (on ? unread.has(sessionId) && (agentStart || replies.has(sessionId)) : !unread.has(sessionId)) return
+  if (on ? unread.has(sessionId) && !unknownRecipient.has(sessionId) && (agentStart || replies.has(sessionId)) : !unread.has(sessionId)) return
   unknownRecipient.delete(sessionId)
   replies.delete(sessionId)
   yourTurnAt.delete(sessionId)

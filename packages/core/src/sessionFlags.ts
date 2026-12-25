@@ -51,6 +51,17 @@ export function setSessionUnread(state: AppState, id: string, unread: boolean, f
   })
 }
 
+/** Undo restores the original recipient, including an unread mark whose recipient was unknown. */
+export function restoreSessionMarks(state: AppState, before: Session): AppState {
+  return updateSession(state, before.id, (s) => {
+    if (s.archived) return s
+    const pinned = withFlag(s, 'pinned', !!before.pinned)
+    const unread = withFlag(pinned, 'unread', !!before.unread)
+    const marked = withFlag(unread, 'unreadForAgent', !!before.unreadForAgent && !before.personReply)
+    return withTurnAt(withFlag(marked, 'personReply', !!before.personReply), before.yourTurnAt)
+  })
+}
+
 /**
  * Puts a session away: it leaves the list and every workbench, and is neither pinned nor
  * unread. Its conversation is kept, so bringing it back resumes it.
