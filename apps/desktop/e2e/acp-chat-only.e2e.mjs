@@ -138,6 +138,12 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         update({ sessionUpdate: 'tool_call', toolCallId, status: 'pending', kind: 'execute', title })
         asked.set(id, m.id)
         out({ id, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId, kind: 'execute', title, rawInput: { CommandLine: title } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (openCode && text === 'Update the shop title') {
+        update({ sessionUpdate: 'tool_call', toolCallId: 'title', status: 'in_progress', kind: 'edit', title: 'Edit shop.txt' })
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'title', status: 'completed', content: [
+          { type: 'diff', path: 'shop.txt', oldText: 'Orders', newText: 'Recent orders' },
+        ] })
+        await reply(m.id, 'Updated the title.')
       } else if (text === 'draw') {
         // An image file read (its data comes back), and an image made (the file it was saved to).
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_read', status: 'pending', kind: 'read', title: 'read_file' })
@@ -629,6 +635,14 @@ try {
   await page.getByRole('button', { name: 'Plan', exact: true }).waitFor()
   await captureWindow(app, join(shotsDir, 'opencode-acp-chat.png'))
   const openBox = page.locator('.composer textarea')
+  await openBox.fill('Update the shop title')
+  await openBox.press('Enter')
+  const changes = openChat.locator('.turn-changes')
+  await changes.locator('summary').click()
+  await changes.getByRole('button', { name: 'shop.txt' }).click()
+  check('the finished turn shows the edit the agent reported', (await changes.locator('.diff-line.del').innerText()).includes('Orders') &&
+    (await changes.locator('.diff-line.add').innerText()).includes('Recent orders'))
+  await captureWindow(app, join(shotsDir, 'opencode-changed-file.png'))
   await openBox.fill('sign-in test')
   await openBox.press('Enter')
   check('an authentication error explains how to sign in from a terminal', await until(async () => (await openChat.innerText()).includes('opencode auth login')))
