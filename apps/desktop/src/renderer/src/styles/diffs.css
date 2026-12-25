@@ -38,6 +38,11 @@
 .diff-line.add { background: color-mix(in srgb, var(--diff-add) 14%, transparent); }
 .diff-line.del { background: color-mix(in srgb, var(--diff-del) 14%, transparent); }
 .diff-line.ctx { color: var(--muted); }
+/* The words that changed within a line. Where the system sets the colors, a line under them instead. */
+.diff-word { border-radius: 2px; }
+.diff-line.add .diff-word { background: color-mix(in srgb, var(--diff-add) 34%, transparent); }
+.diff-line.del .diff-word { background: color-mix(in srgb, var(--diff-del) 34%, transparent); }
+@media (forced-colors: active) { .diff-word { text-decoration: underline; } }
 .diff-line.gap { color: var(--muted); text-align: center; }
 .diff-line.current { box-shadow: inset 3px 0 0 var(--focus); }
 /* Side by side: the file before on the left, after on the right, a row for each pair of lines. */

@@ -258,7 +258,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - In a local Codex chat, choose **Review with Codex**. Under **Review scope**, pick uncommitted changes, a branch to compare against, a recent commit, or **Write instructions**. Choose **Start review** to get the result in the same chat.
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
-- Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
+- Expand a file to read its diff. In a line that changed, the words that differ stand out, as in every diff of the app. Mark the file viewed to collapse it. A new change to that file clears the mark.
 - A diff at least 600 pixels wide can show its lines before and after side by side, with **◫** above it; a narrower one stays in one column.
 - Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
 - Leave notes on a Markdown document as it is previewed, and send them together to the agent: point at a paragraph, a heading, a list item, a code block or a table and press **+** (with some of its text selected, that part is quoted). A note stays with its text when the document changes around it; one whose text was rewritten is listed at the top instead.
