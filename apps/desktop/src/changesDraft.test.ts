@@ -1,5 +1,5 @@
 // What an agent is given to draft a commit message or a pull request from. Git is real, in a
-// folder made for the test; the agent is a stand-in that keeps the prompt.
+// folder made for the test; the agent is a stand-in that keeps the prompt and what it is started with.
 
 import { strict as assert } from 'node:assert'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -10,12 +10,12 @@ import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 import { spawnSyncHidden } from './shared/hiddenChild.ts'
 
-const agent = { prompt: '' }
+const agent = { prompt: '', env: {} as Record<string, string>, session: { vendor: 'claude' } as { vendor: string; account?: { name: string; folder: string } } }
 ;(globalThis as { draftAgent?: unknown }).draftAgent = agent
 loadAsBuilt({
-  './appState': `export const savedSettings = () => ({}); export const sessionById = () => ({ vendor: 'claude' })`,
+  './appState': `export const savedSettings = () => ({ agentEnv: { claude: 'TEAM=web' } }); export const sessionById = () => globalThis.draftAgent.session`,
   './folderTrust': `export const folderTrusted = async () => true, repositoryTrusted = async () => true, TRUST_FIRST = ''`,
-  './draftAgent': `export const askAgentOnce = async (_agent, prompt) => { globalThis.draftAgent.prompt = prompt; return { ok: true, text: 'A title\\n\\nA body' } }
+  './draftAgent': `export const askAgentOnce = async (_agent, prompt, _cwd, env) => { Object.assign(globalThis.draftAgent, { prompt, env }); return { ok: true, text: 'A title\\n\\nA body' } }
     export const DRAFT_AGENTS = { claude: 'Claude Code' }, isDraftAgent = () => true`,
   './pullRequests': `export const createGitHubRepository = 0, repositoryOwner = 0, createGitHubPullRequest = 0, openPullRequest = async () => null, knownWithoutPullRequest = () => true, notePullRequest = 0
     export const prepareGitHubPullRequest = async (_root, repository, branch, head) => ({ ok: true, draft: { login: 'me', base: 'main', repository, branch, head, title: branch, body: '' } })`,
@@ -91,6 +91,35 @@ test('a pull request is drafted by the template on the base branch, not by one i
   assert.equal(await at.body(), '## Why\n\n- [ ] Tested\n')
   at.git('update-ref', '-d', 'refs/remotes/origin/main')
   assert.equal(await at.body(), '')
+})
+
+test("a draft is asked of the session's account, with the variables set for its agent", async () => {
+  const at = repository('account')
+  at.stage('a.txt')
+  await at.draft('commit')
+  assert.deepEqual(agent.env, { TEAM: 'web' })
+  const folder = join(base, 'second')
+  mkdirSync(folder)
+  agent.session = { vendor: 'claude', account: { name: 'Second', folder } }
+  await at.draft('commit')
+  assert.deepEqual(agent.env, { TEAM: 'web', CLAUDE_CONFIG_DIR: folder })
+  at.git('commit', '-q', '-m', 'Start')
+  at.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  at.git('switch', '-q', '-c', 'feature/next')
+  at.stage('b.txt')
+  at.git('commit', '-q', '-m', 'Next')
+  agent.session = { vendor: 'codex', account: { name: 'Second', folder } }
+  await at.draft('pr')
+  assert.deepEqual(agent.env, { CODEX_HOME: folder })
+})
+
+test("with the folder of the session's account gone, no agent is asked", async () => {
+  const at = repository('gone')
+  at.stage('a.txt')
+  agent.session = { vendor: 'claude', account: { name: 'Gone', folder: join(base, 'not-there') } }
+  await assert.rejects(at.draft('commit'), /Claude Code is not signed in\./)
+  assert.equal(agent.prompt, '')
+  agent.session = { vendor: 'claude' }
 })
 
 test('a repository with no template is asked for a short description', async () => {
