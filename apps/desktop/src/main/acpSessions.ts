@@ -289,7 +289,7 @@ function setNext(s: AcpSession): void {
     if (s.setting === undefined) setNext(s)
   }
   s.answers.set(id, answered)
-  s.setting = setTimeout(answered, SET_MS)
+  s.setting = setTimeout(() => answered(undefined, 'No answer'), SET_MS)
   s.p.write(next.line(id) + '\n')
 }
 
