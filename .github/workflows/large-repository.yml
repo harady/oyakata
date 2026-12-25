@@ -10,29 +10,65 @@ permissions:
 jobs:
   measure:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        repository: [harady/oyakata, microsoft/vscode, microsoft/TypeScript]
+        repository: [microsoft/vscode, microsoft/TypeScript]
+    env:
+      # What is compared: before is this commit, after the same with these branches merged.
+      BEFORE: 1f92b9bed
+      AFTER: origin/fix/stop-the-earlier-search origin/fix/branch-menu-many-branches
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      - name: Build before and after
+        shell: bash
+        run: |
+          set -e
+          git config user.name Test && git config user.email test@example.com
+          for build in before after; do
+            git worktree add -q --detach "../builds/$build" "$BEFORE"
+            if [ $build = after ]; then for branch in $AFTER; do git -C ../builds/after merge -q --no-edit "$branch"; done; fi
+            (cd "../builds/$build" && pnpm install --frozen-lockfile --prefer-offline >/dev/null && pnpm build >/dev/null)
+          done
       - name: Clone the large repository
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          time git clone -q -c core.longpaths=true "https://github.com/${{ matrix.repository }}.git" "$RUNNER_TEMP/large"
-      - name: Measure
+          git clone -q -c core.longpaths=true "https://github.com/${{ matrix.repository }}.git" "$RUNNER_TEMP/large"
+          git -C "$RUNNER_TEMP/large" branch measure/start
+      - name: Measure them in turn, three times each
         shell: bash
-        run: node apps/desktop/e2e/perf-real-repo.mjs "$RUNNER_TEMP/large" "$RUNNER_TEMP/out/measured.json"
+        env:
+          OYAKATA_PERF_COMPARING: '1'
+        run: |
+          large="$RUNNER_TEMP/large"
+          main=$(git -C "$large" symbolic-ref --short HEAD)
+          for round in 0 1 2 3; do
+            order="before after"
+            [ $((round % 2)) = 0 ] && order="after before"
+            # Round 0 only warms the disk up.
+            [ $round = 0 ] && order="before"
+            for build in $order; do
+              echo "=== round $round, $build"
+              OYAKATA_PERF_APP_DIR="$PWD/../builds/$build/apps/desktop" node apps/desktop/e2e/perf-real-repo.mjs "$large" "$RUNNER_TEMP/out/$build-$round.json" || true
+              # As it was cloned again, but for the ignored packages.
+              rm -rf "$RUNNER_TEMP/large/.claude"
+              git -C "$large" worktree prune
+              git -C "$large" switch -q -f "$main" && git -C "$large" reset -q --hard measure/start && git -C "$large" clean -fdq
+              git -C "$large" for-each-ref --format='%(refname:short)' refs/heads | grep -vxE "$main|measure/start" | xargs -r git -C "$large" branch -q -D
+            done
+          done
+          rm -f "$RUNNER_TEMP/out/before-0.json"
+          node apps/desktop/e2e/perf-real-repo-report.mjs "$RUNNER_TEMP/out" before after | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

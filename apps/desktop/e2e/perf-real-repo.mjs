@@ -5,6 +5,9 @@
 // comparison. It writes in the clone: give it one made for this.
 //
 //   pnpm build && node e2e/perf-real-repo.mjs <clone> [out.json]
+//
+// OYAKATA_PERF_APP_DIR names another build to drive (see perf-target.mjs), and OYAKATA_PERF_COMPARING=1
+// leaves out what two builds do not differ in: git by itself, and the minutes left alone.
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
@@ -29,6 +32,7 @@ const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c'
 const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
 
 const files = git('ls-files', '-z').split('\0').filter(Boolean)
+const comparing = process.env.OYAKATA_PERF_COMPARING === '1'
 const main = git('symbolic-ref', '--short', 'HEAD').trim()
 const text = files.filter((f) => /\.(ts|js|tsx|json|md)$/.test(f) && f.split('/').length > 2)
 const spread = (count) => Array.from({ length: count }, (_, i) => text[Math.floor((i * text.length) / count)])
@@ -46,6 +50,7 @@ for (let i = 0; i < 20_000; i++) {
 // Git by itself, three times each: the first may have to read the disk.
 const alone = []
 const timed = (label, ...args) => {
+  if (comparing) return
   const ms = []
   for (let i = 0; i < 3; i++) {
     const from = Date.now()
@@ -78,6 +83,7 @@ timed('diff, 3 changes', 'diff', '--numstat', '-z', '-M', 'HEAD', '--')
 timed('search a rare word', 'grep', '-n', '-I', '--untracked', '-F', '-e', RARE)
 timed('search a common word', 'grep', '-n', '-I', '--untracked', '-F', '-e', 'function')
 for (const [label, ...args] of [['switch to the other branch', 'switch', '-q', older], ['switch back', 'switch', '-q', main], ['make a worktree', 'worktree', 'add', '-q', '-b', 'measure/alone', join(userData, 'alone')]]) {
+  if (comparing) break
   const from = Date.now()
   git(...args)
   const ms = Date.now() - from
@@ -285,7 +291,7 @@ try {
     const made = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'measure-tree' }), repo)
     if (!made.ok) throw new Error(made.error)
   }, 5000)
-  await step('Left alone for a minute, the changes open', () => page.waitForTimeout(60_000), 0)
+  if (!comparing) await step('Left alone for a minute, the changes open', () => page.waitForTimeout(60_000), 0)
 
   for (const f of same) appendFileSync(join(repo, f), '\nmeasured\n')
   note(`${git('status', '--porcelain').split('\n').length - 1} changes`)
@@ -313,7 +319,7 @@ try {
   await page.screenshot({ path: join(shots, 'two-thousand.png') })
   await quickOpen(', 2,000 changed', last)
   await switchTo('Switch with 2,000 changed', older)
-  await step('Left alone for a minute, 2,000 changed', () => page.waitForTimeout(60_000), 0)
+  if (!comparing) await step('Left alone for a minute, 2,000 changed', () => page.waitForTimeout(60_000), 0)
 
 } catch (error) {
   note(`STOPPED: ${String(error.message).split('\n')[0]}`)
