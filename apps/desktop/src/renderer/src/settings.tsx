@@ -151,7 +151,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     ...(window.oyakata.platform === 'win32' ? { 'keep-processors-free': ['Keep processors free for using the computer', 'CPU'] } : {}),
     resources: ['Memory usage', 'Resources'],
     updates: 'Updates',
-    'usage-data': ['Share usage counts', 'Privacy'],
+    'usage-data': ['Share usage data', 'Privacy'],
     'settings-export': ['Export', 'Settings file', 'Backup', 'New computer'],
     'settings-import': ['Import', 'Settings file', 'Restore', 'New computer'],
     version: 'Version',
@@ -600,10 +600,10 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
   return (
     <section>
       <h3 className="setting-group">{t('Privacy')}</h3>
-      <SwitchRow {...settingTarget('usage-data')} name={t('Share usage counts')}
+      <SwitchRow {...settingTarget('usage-data')} name={t('Share usage data')}
         note={block === 'environment' ? t('An environment variable has turned off collection.')
-          : block === 'build' ? t('This build or test run does not send usage counts.')
-          : t('Sends daily feature and failure counts and, in hours with activity, a sign that the app is in use, with a random installation ID, to PostHog in the US, which works out your approximate location from the connection. No conversation content is included.')}
+          : block === 'build' ? t('This build or test run does not send usage data.')
+          : <>{t('Sends which features and settings you use, how often something fails, and how fast the app runs. Never your conversations or files.')} <a href="https://github.com/harady/oyakata/blob/main/docs/telemetry.md" target="_blank" rel="noreferrer">{t('Everything that is sent')}</a></>}
         checked={enabled}
         onChange={(shareUsageCounts) => update((s) => ({ ...s, shareUsageCounts }))} />
     </section>
