@@ -110,6 +110,8 @@ export interface FarRunJob {
   words: string[]
   cwd: string
   env: Record<string, string>
+  /** What it prints on its error output is told too. */
+  errorsToo?: boolean
 }
 /** Each line after it: what the program is to read, or that its input ends. */
 export type FarRunInput = { write: string } | { end: true }

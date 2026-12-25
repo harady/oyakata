@@ -229,16 +229,31 @@ function EditorChanges({ path, folder }: { path: string; folder: string | null }
 
 /**
  * A text file outside the session's folder: shown once the person asks for it (here, or by pressing
- * its name in a chat), and to read only. It is read again as its tab is come back to.
+ * its name in a chat), and to read only. While its tab shows it follows the file, looked at now and
+ * then: a folder no session works in is not watched.
  */
+const OUTSIDE_LOOK_MS = 2_000
 function OutsideFile({ path, at, tools }: { path: string; at: FileLinkPosition | null; tools: HTMLElement | null }) {
   const [shown, setShown] = useState<{ text: string } | { why: WhyNotShown } | null>(() =>
     mayHoldSecrets(path) ? { why: 'hidden' } : textAsked(path) === undefined ? { why: 'outside' } : null)
   const asked = useSyncExternalStore(onTextAsked, () => textAsked(path)) !== undefined
   const live = useRef(true)
+  const seen = useRef<string | undefined>(undefined)
+  const missed = useRef(false)
   const read = async () => {
-    const got = await window.oyakata.readOutsideText(path, undefined, textAsked(path)).catch(() => ({ error: 'unreadable' as const }))
+    const got = await window.oyakata.readOutsideText(path, undefined, textAsked(path), seen.current).catch(() => ({ error: 'unreadable' as const }))
     if (!live.current) return
+    if ('same' in got) {
+      missed.current = false
+      return
+    }
+    // One put in its place by a program that saves so is gone for a moment.
+    if ('error' in got && got.error === 'unreadable' && seen.current !== undefined && !missed.current) {
+      missed.current = true
+      return
+    }
+    missed.current = false
+    seen.current = 'text' in got ? got.stamp : undefined
     if ('text' in got) {
       askForText(path, got.real)
       setShown({ text: got.text })
@@ -255,6 +270,17 @@ function OutsideFile({ path, at, tools }: { path: string; at: FileLinkPosition |
     // As the tab is shown, or once its file is asked for in a chat.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked])
+  useEffect(() => {
+    if (!asked) return
+    let looking = false
+    const timer = setInterval(() => {
+      if (looking || document.hidden) return
+      looking = true
+      void read().finally(() => { looking = false })
+    }, OUTSIDE_LOOK_MS)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, path])
   if (!shown) return <p className="changes-none">{t('Loading…')}</p>
   if ('why' in shown) return <FileNotShown path={path} why={shown.why} onShowText={shown.why === 'outside' ? () => void read() : undefined} />
   return <>
@@ -270,6 +296,8 @@ function ReadOnlyText({ path, text, at }: { path: string; text: string; at: File
   const editor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const place = useRef(at)
   place.current = at
+  const latest = useRef(text)
+  latest.current = text
   const go = () => {
     const to = place.current
     const model = editor.current?.getModel()
@@ -285,7 +313,7 @@ function ReadOnlyText({ path, text, at }: { path: string; text: string; at: File
     void loadMonaco().then((api) => {
       if (!live) return
       // Its own model, also when two panes show the file: the name is only for its colors.
-      const model = api.editor.createModel(text, undefined, api.Uri.file(path).with({ scheme: 'read-only', query: String(++readOnlyTexts) }))
+      const model = api.editor.createModel(latest.current, undefined, api.Uri.file(path).with({ scheme: 'read-only', query: String(++readOnlyTexts) }))
       const made = api.editor.create(box.current!, {
         model, theme: themeOf(), autoDetectHighContrast: false, automaticLayout: true, scrollBeyondLastLine: false, fontSize: 13,
         renderLineHighlight: 'line', readOnly: true, domReadOnly: true, ...optionsOf(look),
@@ -305,7 +333,15 @@ function ReadOnlyText({ path, text, at }: { path: string; text: string; at: File
       }
     })
     return () => { live = false; stop() }
-  }, [path, text])
+  }, [path])
+  // Written to since: the new text, where it was being read.
+  useEffect(() => {
+    const model = editor.current?.getModel()
+    if (!model || model.getValue() === text) return
+    const view = editor.current!.saveViewState()
+    model.setValue(text)
+    editor.current!.restoreViewState(view)
+  }, [text])
   useEffect(go, [at])
   return <div className="file-editor-box" ref={box} />
 }

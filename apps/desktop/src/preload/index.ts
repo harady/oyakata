@@ -115,6 +115,7 @@ const api: OyakataApi = {
   pointerOutside: () => ipcRenderer.invoke('window:pointer-outside'),
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
+  quietSessions: () => ipcRenderer.invoke('agent:quiet'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
   notStopped: () => ipcRenderer.invoke('session:not-stopped'),
   onNotStopped: (listener) => {
@@ -220,6 +221,8 @@ const api: OyakataApi = {
   pageStorageChanged: () => ipcRenderer.send('page-storage:changed'),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   notePrompt: (id, source) => ipcRenderer.send('attention:prompt', id, source),
+  replyShown: (sessionId) => ipcRenderer.invoke('attention:reply-shown', sessionId),
+  replyRead: (sessionId, shown) => ipcRenderer.send('attention:reply-read', sessionId, shown),
   setUnread: (sessionId, on, agentStart) => ipcRenderer.send('attention:set-unread', sessionId, on, agentStart),
   clearUnread: () => ipcRenderer.send('attention:clear-unread'),
   turnShown: (on) => ipcRenderer.send('attention:turn-shown', on),
@@ -332,6 +335,7 @@ const api: OyakataApi = {
   stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
   endProcess: (sessionId) => ipcRenderer.invoke('pty:end', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
+  otherChanges: (conversation, messageId, paths) => ipcRenderer.invoke('claude:other-changes', conversation, messageId, paths),
   filesBefore: (sessionId) => ipcRenderer.invoke('files-before:of', sessionId),
   bringFilesBack: (id, over) => ipcRenderer.invoke('files-before:bring-back', id, over),
   dropFilesBefore: (sessionId) => ipcRenderer.invoke('files-before:drop', sessionId),
@@ -363,6 +367,7 @@ const api: OyakataApi = {
   enterPlan: (sessionId) => ipcRenderer.invoke('stream:enter-plan', sessionId),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  undoCodexTurn: (sessionId, turnId, unkeptToo) => ipcRenderer.invoke('codex:undo-turn', sessionId, turnId, unkeptToo),
   codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),
   onCodexTurnDiff: (listener) => {
     const receive = (_e: IpcRendererEvent, sessionId: string) => listener(sessionId)
@@ -400,6 +405,11 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, id: string, event: ClaudeStreamEvent) => listener(id, event)
     ipcRenderer.on('stream:event', handler)
     return () => ipcRenderer.removeListener('stream:event', handler)
+  },
+  onQuietSessions: (listener) => {
+    const handler = (_e: IpcRendererEvent, quiet: [string, number][]) => listener(quiet)
+    ipcRenderer.on('agent:quiet', handler)
+    return () => ipcRenderer.removeListener('agent:quiet', handler)
   },
   onAgentStatus: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => listener(sessionId, status, source, awaitResult, end, resetsAt)

@@ -32,6 +32,9 @@
 // error shown: a test run writes it to the file named by OYAKATA_E2E_UNCAUGHT instead of showing
 // the system's error box (see main/index.ts), and the check itself might not notice. An app that
 // crashed is spoken of with the last it said (see appEnd.mjs).
+//
+// A check that needs what this computer has not prints `skipped: <why>`, or `skipped in part: <why>` when it did look at
+// some of it. It passes, and is named again beside the result, so that nobody takes it for proof.
 
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
@@ -70,6 +73,8 @@ if (hostScript) console.log(`With the session host of ${hostVersion}`)
 const againAtMost = Number(process.env.OYAKATA_E2E_AGAIN) || 0
 let failed = []
 const unsteady = []
+/** By check, what it said it did not look at. */
+const skipped = new Map()
 const timings = []
 const windows = await watchConsoleWindows()
 const started = Date.now()
@@ -83,8 +88,8 @@ async function runCheck(name, place) {
   const t0 = performance.now()
   const uncaughtFile = join(tmpdir(), `oyakata-e2e-uncaught-${process.pid}-${i}.log`)
   const cleanupFile = join(tmpdir(), `oyakata-e2e-cleanup-${process.pid}-${i}.log`)
-  rmSync(uncaughtFile, { force: true })
-  rmSync(cleanupFile, { force: true })
+  const skippedFile = join(tmpdir(), `oyakata-e2e-skipped-${process.pid}-${i}.log`)
+  for (const file of [uncaughtFile, cleanupFile, skippedFile]) rmSync(file, { force: true })
   const run = spawnSync(process.execPath, ['--import', pathToFileURL(join(here, 'appEnd.mjs')).href, join(here, name)], {
     stdio: 'inherit',
     cwd: join(here, '..'),
@@ -92,6 +97,7 @@ async function runCheck(name, place) {
     env: {
       ...process.env,
       OYAKATA_E2E_UNCAUGHT: uncaughtFile,
+      OYAKATA_E2E_SKIPPED: skippedFile,
       ...(hostScript ? { OYAKATA_HOST_SCRIPT: hostScript } : {}),
       [CLEANUP_REPORT]: cleanupFile,
       [SWEEP_PARENT]: swept ? String(process.pid) : '',
@@ -109,12 +115,15 @@ async function runCheck(name, place) {
   const uncaught = existsSync(uncaughtFile) ? readFileSync(uncaughtFile, 'utf8').trim() : ''
   rmSync(uncaughtFile, { force: true })
   if (uncaught) console.log(`FAIL the app had an error nothing caught:\n${uncaught.length > 6000 ? `${uncaught.slice(0, 6000)}\n…` : uncaught}`)
+  skipped.delete(name)
+  if (existsSync(skippedFile)) skipped.set(name, readFileSync(skippedFile, 'utf8').trim().split('\n').join('; '))
+  rmSync(skippedFile, { force: true })
   const timedOut = run.error?.code === 'ETIMEDOUT'
   if (timedOut) console.log(`FAIL ${name} was still running after ${limitMinutes} minutes and was ended`)
   const ok = run.status === 0 && !shown.length && !uncaught && !timedOut
   const seconds = (performance.now() - t0) / 1000
   timings.push({ name, seconds, ok })
-  console.log(`=== ${name}: ${ok ? 'passed' : `failed (exit ${run.status ?? run.signal})`} in ${Math.round(seconds)}s`)
+  console.log(`=== ${name}: ${ok ? 'passed' : `failed (exit ${run.status ?? run.signal})`} in ${Math.round(seconds)}s${skipped.has(name) ? ` (${skipped.get(name)})` : ''}`)
   return ok
 }
 
@@ -140,8 +149,11 @@ if (timings.length > 1) {
 const result = `${chosen.length - failed.length} of ${chosen.length} checks passed in ${minutes} min`
 console.log(`\n${result}`)
 if (unsteady.length) console.log(`Unsteady, passed the second time:\n${unsteady.map((n) => `  ${n}`).join('\n')}`)
+const unseen = [...skipped].filter(([name]) => !failed.includes(name))
+if (unseen.length) console.log(`Passed without looking at all of it:\n${unseen.map(([name, why]) => `  ${name}  ${why}`).join('\n')}`)
 if (process.env.GITHUB_STEP_SUMMARY) {
-  const lines = [...failed.map((n) => `- failed: \`${n}\``), ...unsteady.map((n) => `- unsteady, passed the second time: \`${n}\``)]
+  const lines = [...failed.map((n) => `- failed: \`${n}\``), ...unsteady.map((n) => `- unsteady, passed the second time: \`${n}\``),
+    ...unseen.map(([name, why]) => `- \`${name}\` ${why}`)]
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${[result, ...lines].join('\n')}\n`)
 }
 if (failed.length) {

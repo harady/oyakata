@@ -17,6 +17,7 @@
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
+import type { CommandItem } from './composerPicker.ts'
 import type { LaunchOptions } from './launch.ts'
 import type { CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
@@ -115,6 +116,8 @@ export type CodexServerEvent =
   | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
   | { kind: 'goal'; threadId: string; goal: unknown }
+  /** Its skills may have changed on disk: the list is asked for again (see codexSkillItems). */
+  | { kind: 'skills-changed' }
 
 export interface CodexQuestion {
   id: string
@@ -262,6 +265,8 @@ export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): C
     }
     case 'account/rateLimits/updated':
       return isRecord(p.rateLimits) ? [{ kind: 'rate-limits', rateLimits: p.rateLimits }] : []
+    case 'skills/changed':
+      return [{ kind: 'skills-changed' }]
     case 'thread/goal/updated':
     case 'thread/goal/cleared': {
       const threadId = str(p.threadId)
@@ -733,20 +738,53 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
   return out
 }
 
-/** The folders the user's own Codex settings let it write in, of its answer to `config/read`: a list given to a thread replaces theirs. */
-export function codexOwnWritableRoots(answer: unknown): string[] {
-  const roots = (answer as { config?: { sandbox_workspace_write?: { writable_roots?: unknown } | null } } | null | undefined)?.config?.sandbox_workspace_write?.writable_roots
-  return Array.isArray(roots) ? roots.filter((root) => typeof root === 'string' && root !== '') : []
+/** What the user's own Codex settings say of a sandbox that writes in the session's folder. */
+export interface CodexOwnSandbox {
+  /** The folders it may write in besides: a list given to a thread replaces them. */
+  writableRoots: string[]
+  /** Those of its switches that are on, as a turn takes them. */
+  on: { networkAccess?: true; excludeTmpdirEnvVar?: true; excludeSlashTmp?: true }
+}
+
+/** The user's own sandbox settings, of Codex's answer to `config/read`. */
+export function codexOwnSandbox(answer: unknown): CodexOwnSandbox {
+  const own = (answer as { config?: { sandbox_workspace_write?: Record<string, unknown> | null } } | null | undefined)?.config?.sandbox_workspace_write
+  const roots = own?.writable_roots
+  return {
+    writableRoots: Array.isArray(roots) ? roots.filter((root) => typeof root === 'string' && root !== '') : [],
+    on: {
+      ...(own?.network_access === true ? { networkAccess: true } : {}),
+      ...(own?.exclude_tmpdir_env_var === true ? { excludeTmpdirEnvVar: true } : {}),
+      ...(own?.exclude_slash_tmp === true ? { excludeSlashTmp: true } : {}),
+    },
+  }
 }
 
 /**
- * A change of permission that a turn takes keeps the folders the thread was given to write in
- * (see codexThreadOptions): a turn's sandbox replaces the thread's whole, its folders with it.
+ * A change of permission that a turn takes keeps what the thread was opened with: a turn's sandbox
+ * replaces the thread's whole, so one that names only its type turns off the network access the
+ * user's settings allow. `folders` are those the thread was given to write in (see codexThreadOptions).
  */
-export function withCodexWritableRoots(overrides: Record<string, unknown>, writableRoots: readonly string[]): Record<string, unknown> {
+export function withCodexSandbox(overrides: Record<string, unknown>, own: CodexOwnSandbox, folders: readonly string[]): Record<string, unknown> {
   const sandbox = overrides.sandboxPolicy as { type?: unknown } | undefined
-  if (sandbox?.type !== 'workspaceWrite' || writableRoots.length === 0) return overrides
-  return { ...overrides, sandboxPolicy: { ...sandbox, writableRoots: [...writableRoots] } }
+  if (sandbox?.type !== 'workspaceWrite' || (!folders.length && !Object.keys(own.on).length)) return overrides
+  return { ...overrides, sandboxPolicy: { ...sandbox, ...own.on, ...(folders.length ? { writableRoots: [...new Set([...own.writableRoots, ...folders])] } : {}) } }
+}
+
+/** How a message names a skill for Codex to run it. */
+export const codexSkillToken = (name: string): string => `$${name}`
+
+/** The skills Codex says are on in a session's folder, for the message box's list (its answer to `skills/list`); null when it does not say. */
+export function codexSkillItems(answer: unknown): CommandItem[] | null {
+  const data = isRecord(answer) ? answer.data : undefined
+  if (!Array.isArray(data)) return null
+  const skills = data.flatMap((entry: unknown) => (isRecord(entry) && Array.isArray(entry.skills) ? (entry.skills as unknown[]) : []))
+  return skills.flatMap((skill) => {
+    if (!isRecord(skill) || skill.enabled === false || typeof skill.name !== 'string' || !/^\S{1,200}$/.test(skill.name)) return []
+    const short = isRecord(skill.interface) ? skill.interface.shortDescription : undefined
+    const says = [short, skill.shortDescription, skill.description].find((x) => typeof x === 'string' && x)
+    return [{ name: skill.name, ...(says ? { description: String(says).slice(0, 1000) } : {}), kind: 'skill' as const, token: codexSkillToken(skill.name) }]
+  })
 }
 
 /** Keeps only what `turn/start` takes of what a change asks for (see codexTurnOverrides). */
