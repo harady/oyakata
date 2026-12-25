@@ -222,7 +222,8 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
   // An earlier answer the person had replied to waits for them no more, though the reply was cut off.
   if (after === 'exited' && delegated.pendingIds().includes(sessionId) && replies.delete(sessionId)) yourTurnAt.delete(sessionId)
   const personal = delegated.finished(sessionId, before, after)
-  const reason = personal && before === 'not-started' ? 'finished' : attentionFrom(before, after)
+  // A final stop or failure can arrive while still in the background, without another working event.
+  const reason = personal && (before === 'not-started' || before === 'background') ? 'finished' : attentionFrom(before, after)
   if (personal || after === 'exited') changed = true
   const session = sessions.get(sessionId)
   if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {

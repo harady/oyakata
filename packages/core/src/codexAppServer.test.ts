@@ -23,6 +23,7 @@ import {
   nextStatus,
   parseCodexServerLine,
   CODEX_OVERLONG_LINE,
+  CodexEditPreviews,
   JsonLineSplitter,
   type ApprovalAnswer,
   type CodexServerEvent,
@@ -204,6 +205,65 @@ test('a command or a file change to allow becomes the chat’s approval, and its
   const edit = one(APPROVE_EDIT)
   assert.equal(edit.kind === 'approval' && edit.toolName, 'Edit')
   assert.equal(edit.kind === 'approval' && edit.detail, 'Write the notes')
+})
+
+test('file approval shows the matching change from this thread, turn and item only', () => {
+  const edits = new CodexEditPreviews()
+  const ids = { threadId: 't', turnId: 'a', itemId: 'patch' }
+  const change = { path: '/work/colors.js', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\n-gray\n+teal\n' }
+  const item = { type: 'fileChange', id: ids.itemId, changes: [change] }
+  const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }), edits)
+  const ask = (extra = {}) => {
+    const [event] = parseCodexServerLine(JSON.stringify({ method: 'item/fileChange/requestApproval', id: 1, params: { ...ids, ...extra } }), edits)
+    assert.ok(event?.kind === 'approval')
+    return codexServerApproval('a', 's', event)
+  }
+  for (const extra of [{}, { reason: 'Save' }, { grantRoot: '/work' }, { reason: 'Save', grantRoot: '/work' }]) {
+    assert.equal(ask(extra).diffUnavailable, true)
+  }
+  read('item/started', { ...ids, item })
+  for (const other of [{ threadId: 'other' }, { turnId: 'other' }, { itemId: 'other' }]) {
+    assert.equal(ask(other).detail, 'Apply the changes it made')
+  }
+  const card = ask()
+  assert.equal(card.summary, change.path)
+  assert.equal(card.diffUnavailable, undefined)
+  assert.equal(card.file, change.path)
+  assert.equal(card.detail, '- gray\n+ teal')
+  assert.equal(ask({ reason: 'Change color', grantRoot: '/work' }).detail, 'Write access to /work\nChange color\n' + card.detail)
+  read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: change.diff + '@@ -9 +9 @@\n-blue\n+green\n' }] })
+  assert.equal(ask().detail, '@@ -1 +1 @@\n- gray\n+ teal\n@@ -9 +9 @@\n- blue\n+ green')
+  read('item/fileChange/patchUpdated', { ...ids, changes: [
+    { path: 'before', kind: { type: 'delete' }, diff: 'old\n' },
+    { path: 'after', kind: { type: 'add' }, diff: 'new\nline\n' },
+  ] })
+  assert.equal(ask().detail, '--- before\n- old\n\n+++ after\n+ new\n+ line')
+  assert.equal(ask().file, undefined)
+  read('item/completed', { ...ids, item })
+  assert.equal(ask().file, undefined)
+  read('item/started', { ...ids, item })
+  read('turn/completed', { threadId: 't', turn: { id: 'a', status: 'completed' } })
+  assert.equal(ask().file, undefined)
+  read('item/started', { ...ids, item })
+  read('item/fileChange/patchUpdated', { ...ids, changes: [null] })
+  assert.equal(ask().file, undefined)
+  read('item/started', { ...ids, item: { ...item, changes: [{ ...change, diff: 'x'.repeat(10000) }] } })
+  assert.equal(ask({ reason: 'Save' }).detail, '… (6005 more characters)\nSave\n' + 'x'.repeat(3995))
+  read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: 'x'.repeat(10000) }, { ...change, path: 'other.js' }] })
+  assert.equal(ask().summary, '/work/colors.js, other.js')
+  assert.match(ask({ grantRoot: '/work' }).detail, /^… \(\d+ more characters\)\nWrite access to \/work\n/)
+  assert.equal(ask({ grantRoot: '/work' }).summary, '/work/colors.js, other.js')
+  read('item/fileChange/patchUpdated', { ...ids, changes: Array.from({ length: 8 }, (_, i) => ({ ...change, path: i + '.js' })) })
+  assert.equal(ask().summary, '0.js, 1.js, 2.js')
+  assert.equal(ask().moreFiles, 5)
+  const deep = 'nested/'.repeat(25)
+  read('item/fileChange/patchUpdated', { ...ids, changes: ['a', 'b'].map((name) => ({ ...change, path: deep + name })) })
+  assert.equal(ask().summary, deep + 'a')
+  assert.equal(ask().moreFiles, 1)
+  read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, kind: { type: 'update', move_path: '/work/theme.js' }, diff: '' }] })
+  assert.equal(ask().summary, '/work/colors.js → /work/theme.js')
+  parseCodexServerLine(CODEX_OVERLONG_LINE, edits)
+  assert.equal(ask().file, undefined)
 })
 
 test('a sandbox retry keeps the command item but has its own request and decisions', () => {

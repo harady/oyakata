@@ -39,7 +39,7 @@ export const webTabId = (pageId: string): string => `${WEB_TAB}${pageId}`
 export const isWebTab = (id: string): boolean => id.startsWith(WEB_TAB)
 export const webTabPage = (id: string): string => id.slice(WEB_TAB.length)
 
-/** Pages kept at most. */
+/** Recent pages to keep even before their tabs are placed. */
 export const BROWSER_PAGES_MAX = 100
 const RECENT_LOCAL_PAGES_MAX = 20
 
@@ -214,10 +214,17 @@ export function pdfViewAddress(address: string, view: PdfView | undefined): stri
   return `${address.split('#', 1)[0]}#page=${place.page}&zoom=${place.zoom},${place.x},${place.y}`
 }
 
+function keepOpenPages(pages: BrowserPage[], workbenches: readonly Pick<Workbench, 'layout'>[]): BrowserPage[] {
+  const cutoff = pages.length - BROWSER_PAGES_MAX
+  if (cutoff <= 0) return pages
+  const open = new Set(workbenches.flatMap((w) => webTabsIn(w.layout).map(webTabPage)))
+  return pages.filter((p, i) => i >= cutoff || open.has(p.id))
+}
+
 /** Opens a page (`url` may be empty: a new page to type an address in). Its tab is the caller's to place. */
 export function openBrowserPage(state: AppState, url: string, id: string = newId('w'), profile?: string): { state: AppState; page: BrowserPage } {
   const page: BrowserPage = { id, url: browserAddress(url) ?? '', ...(profile ? { profile } : {}) }
-  const pages = [...(state.browserPages ?? []), page].slice(-BROWSER_PAGES_MAX)
+  const pages = keepOpenPages([...(state.browserPages ?? []), page], state.workbenches)
   return { state: { ...state, browserPages: pages }, page }
 }
 
@@ -229,7 +236,8 @@ export function openComputerPage(state: AppState, computer: string, id: string =
   const entry = known.find((c) => c.id === computer) ?? { id: computer, name: otherComputerHost(computer) }
   const otherComputers = [entry, ...known.filter((c) => c.id !== computer)]
   const page: BrowserPage = { id, url: `${origin}/`, title: entry.name, computer }
-  return { state: { ...state, settings: { ...state.settings, otherComputers }, browserPages: [...(state.browserPages ?? []), page].slice(-BROWSER_PAGES_MAX) }, page }
+  const pages = keepOpenPages([...(state.browserPages ?? []), page], state.workbenches)
+  return { state: { ...state, settings: { ...state.settings, otherComputers }, browserPages: pages }, page }
 }
 
 /**
@@ -359,7 +367,7 @@ export function forgetClosedPages(state: AppState): AppState {
 }
 
 /** Pages as saved state has them, cleaned: what cannot be loaded is left out. */
-export function parseBrowserPages(raw: unknown): BrowserPage[] {
+export function parseBrowserPages(raw: unknown, workbenches: readonly Pick<Workbench, 'layout'>[] = []): BrowserPage[] {
   if (!Array.isArray(raw)) return []
   const out: BrowserPage[] = []
   for (const x of raw) {
@@ -379,7 +387,7 @@ export function parseBrowserPages(raw: unknown): BrowserPage[] {
     const pdfView = isLocalPdfAddress(url) ? parsePdfView(p.pdfView) : null
     out.push({ id, url, ...(title ? { title } : {}), ...(profile ? { profile } : {}), ...(p.muted === true ? { muted: true } : {}), ...(pdfView ? { pdfView } : {}) })
   }
-  return out.slice(-BROWSER_PAGES_MAX)
+  return keepOpenPages(out, workbenches)
 }
 
 /** The pages' tabs in a layout, in order. */
