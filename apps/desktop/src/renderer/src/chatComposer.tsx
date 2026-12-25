@@ -985,6 +985,7 @@ export function Composer(props: {
       {approval?.questions?.length ? (
         <QuestionCard
           key={approval.id}
+          promptId={approval.id}
           sessionId={session.id}
           questions={approval.questions}
           subagent={approval.subagent}
@@ -995,6 +996,7 @@ export function Composer(props: {
       ) : approval?.plan !== undefined ? (
         <PlanCard
           key={approval.id}
+          promptId={approval.id}
           sessionId={session.id}
           plan={approval.plan}
           subagent={approval.subagent}
