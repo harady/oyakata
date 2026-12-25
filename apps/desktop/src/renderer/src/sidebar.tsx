@@ -270,6 +270,14 @@ function SidebarLists(props: {
       return next
     })
   const [editingWb, setEditingWb] = useState<string | null>(null)
+  // Enter and Escape replace the input with its button. Tab and clicks choose their own destination.
+  const returnToRow = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (editingWb !== null || !returnToRow.current) return
+    const row = returnToRow.current
+    returnToRow.current = null
+    if (document.activeElement === document.body) row.querySelector<HTMLButtonElement>('.workbench')?.focus()
+  }, [editingWb])
   const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number; keyboardFrom?: HTMLElement } | null>(null)
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   // A group's name being typed: a new one for a workbench (from null) or the one it has now.
@@ -1155,6 +1163,7 @@ function SidebarLists(props: {
                     onKeyDown={(e) => {
                       // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
                       if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                        if (e.key === 'Enter' || e.key === 'Escape') returnToRow.current = e.currentTarget.parentElement
                       if (e.key === 'Enter') e.currentTarget.blur()
                       if (e.key === 'Escape') setEditingWb(null)
                     }}
