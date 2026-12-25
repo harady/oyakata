@@ -2,6 +2,17 @@
 // How it is written: see i18n.ja.ts.
 
 export const git: Readonly<Record<string, string>> = {
+  Description: '説明',
+  'Discard your changes to the title and description?': 'タイトルと説明の変更を破棄しますか？',
+  'Save to GitHub as @{login}.': 'GitHub に @{login} として保存します。',
+  'Saved to GitHub.': 'GitHub に保存しました。',
+  'Copy draft': '書きかけをコピー',
+  'Load latest version': '最新の内容を読み込む',
+  'Copy your draft before loading the latest version.': '書きかけをコピーしてから、最新の内容を読み込んでください。',
+  'The title or description changed while you were editing. Nothing was saved.': '編集している間に、タイトルか説明が変わりました。保存していません。',
+  'You can no longer edit this pull request with this account.': 'このアカウントでは、このプルリクエストを編集できなくなりました。',
+  'Could not confirm the save. Check the pull request before trying again.': '保存できたか分かりません。もう一度試す前に、プルリクエストを確認してください。',
+  'Check the title and description.': 'タイトルと説明を確認してください。',
   'The session was removed. Its repository is not there, so these files were kept: {path}': 'セッションを削除しました。リポジトリが見つからないため、次のファイルは残しました：{path}',
   'Change working location': '作業場所を変更',
   'Looking for worktrees…': 'ワークツリーを確認中…',

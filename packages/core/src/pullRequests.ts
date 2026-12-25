@@ -208,13 +208,13 @@ export function pullRequestActivityArgs(pr: PullRequest): string[] | null {
   try { url = new URL(pr.url) } catch { return null }
   const path = /^\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\/?$/.exec(url.pathname)
   if (url.protocol !== 'https:' || url.username || url.password || !path || Number(path[3]) !== pr.number) return null
-  const query = 'query($owner:String!,$repo:String!,$number:Int!,$limit:Int!) { repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
-    ' body comments(last:$limit) { nodes { databaseId author { login } body createdAt } }' +
+  const query = 'query($owner:String!,$repo:String!,$number:Int!,$limit:Int!) { viewer { login } repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
+    ' id url title viewerCanUpdate body comments(last:$limit) { nodes { databaseId author { login } body createdAt } }' +
     ' reviews(last:$limit) { nodes { author { login } body submittedAt state } }' +
     ' } } }'
   // Old entries never cross the network. Trim each returned body in gh too, before stdout reaches the app.
   const rows = `map(.body |= (. // "" | .[:${ACTIVITY_BODY_LIMIT}]))`
-  const select = `.data.repository.pullRequest | {description: (.body // "" | .[:${DESCRIPTION_LIMIT}]), comments: (.comments.nodes | ${rows}), reviews: (.reviews.nodes | ${rows})}`
+  const select = `.data.viewer.login as $login | .data.repository.pullRequest | {id, url, title, viewerCanUpdate, login: $login, description: (.body // "" | .[:${DESCRIPTION_LIMIT}]), comments: (.comments.nodes | ${rows}), reviews: (.reviews.nodes | ${rows})}`
   return ['api', 'graphql', '--hostname', url.hostname, '-f', `query=${query}`,
     '-f', `owner=${path[1]}`, '-f', `repo=${path[2]}`, '-F', `number=${pr.number}`, '-F', `limit=${ACTIVITY_LIMIT}`, '--jq', select]
 }

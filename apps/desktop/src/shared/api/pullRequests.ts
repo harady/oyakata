@@ -77,6 +77,16 @@ export interface RepositoryToAgree { repository: string; machine: string; path: 
 export type FixChecksReply = { ok: true; text: string } | { ok: false; error: string; agree?: RepositoryToAgree }
 
 /** What the window can ask for and is told of pull requests and issues on GitHub. */
+export interface EditablePullRequest {
+  id: string
+  url: string
+  login: string
+  title: string
+  body: string
+}
+
+export type PullRequestEditResult = { ok: true; edit: EditablePullRequest } | { ok: false; error: string; conflict?: true }
+
 export interface PullRequestsApi {
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
@@ -96,7 +106,8 @@ export interface PullRequestsApi {
   pullRequestReviewView(root: string, number: number, url: string): Promise<PullRequestReviewView>
   /** Sends the person's review in one request, as this account, only while the pull request's head is the commit they saw. */
   submitPullRequestReview(root: string, number: number, url: string, login: string, review: ReviewToSubmit): Promise<PullRequestReviewSent>
-  pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
+  editPullRequest(root: string, number: number, before: EditablePullRequest, title: string, body: string): Promise<PullRequestEditResult>
+  pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity; edit?: EditablePullRequest } | { ok: false; error: string }>
   /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
   pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
   /** Closes or reopens the branch's pull request, only as the account the person was shown (`login`), as do the three writes below. */

@@ -67,6 +67,7 @@ import { askWithChecks } from './checksRefused'
 import { isFar } from './farFiles'
 import { githubAccounts, repositoryNotSeen } from './githubAccounts'
 import { githubNameAt } from './githubName'
+import { editablePullRequest } from './pullRequestEdit'
 import { LOOK_AGAIN_MS, pullRequestReviewActor, REVIEW_COMMENTS_LIMIT, reviewFixture, reviewResource, reviewRow } from './pullRequestComments'
 // What other parts of the app take from here, as before the comments on pull requests had a file of their own.
 export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
@@ -436,7 +437,7 @@ export function githubBudget(): Promise<BudgetResult> {
 
 /** Review activity is fetched only when asked, for a pull request already found for the repository. */
 export async function pullRequestActivity(root: unknown, number: unknown): Promise<
-  { ok: true; activity: PullRequestActivity } | { ok: false; error: string }> {
+  { ok: true; activity: PullRequestActivity; edit?: import('../shared/api').EditablePullRequest } | { ok: false; error: string }> {
   const pr = typeof root === 'string' && typeof number === 'number'
     ? knownPullRequest(root, number) : undefined
   if (typeof root !== 'string' || !pr) return { ok: false, error: 'There is no such pull request.' }
@@ -449,7 +450,7 @@ export async function pullRequestActivity(root: unknown, number: unknown): Promi
   if (!result) return { ok: false, error: 'There is no such pull request.' }
   if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
   const activity = parsePullRequestActivity(result.out)
-  return activity ? { ok: true, activity } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  return activity ? { ok: true, activity, edit: editablePullRequest(result.out, pr) } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
 }
 
 /** At most this many commits or files are read (GitHub's largest page): the pull request's page has the rest. */
