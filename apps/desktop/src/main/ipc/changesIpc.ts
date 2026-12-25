@@ -46,6 +46,7 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:diff', read('changes:diff', null))
   ipcMain.handle('changes:images', read('changes:images', null))
   ipcMain.handle('changes:conflict', read('changes:conflict', null))
+  ipcMain.handle('changes:stamps', read('changes:stamps', []))
   ipcMain.handle('changes:repositories', async (e, folders: unknown) => {
     const asked = Array.isArray(folders) ? folders.slice(0, 50) : []
     const far = asked.filter(elsewhere)
@@ -74,7 +75,7 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:draft-text', (_e, folder, revision, kind, sessionId, base) => draftChangesText(folder, revision, kind, sessionId, base))
   // Here a new file goes to the trash; another machine has none, and it is deleted there for good.
   const discardElsewhere = act('changes:discard', 'failed')
-  ipcMain.handle('changes:discard', (e, folder: unknown, path, untracked) => (elsewhere(folder) ? discardElsewhere(e, folder, path, untracked) : discardChangeFile(folder, path, untracked, trash)))
+  ipcMain.handle('changes:discard', (e, folder: unknown, path, untracked, stamp) => (elsewhere(folder) ? discardElsewhere(e, folder, path, untracked, stamp) : discardChangeFile(folder, path, untracked, stamp, trash)))
   const discardAllElsewhere = act('changes:discard-all', 'failed')
   ipcMain.handle('changes:discard-all', (e, folder: unknown, files) => (elsewhere(folder) ? discardAllElsewhere(e, folder, files) : discardChangeFiles(folder, files, trash)))
   ipcMain.handle('changes:stage-all', act('changes:stage-all', 'failed'))

@@ -185,7 +185,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Files and history
 
-- Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file and Ctrl+Shift+F searches project text.
+- Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file, and Ctrl+Shift+F searches project text, by case, whole word or regular expression too, and keeps the last results.
 - A folder whose only content is another folder shows on one row, such as `src/main/java`, and splits again when something else comes into it.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
 - Drag a file from the **Files** panel to your file manager, a web page or another app to give it a copy. Dropped on a chat it is attached, and on a terminal its path is written; folders, links and files on another machine stay in the app.
@@ -243,6 +243,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Review and publish changes
 
 - Press Ctrl+Shift+D, or choose **Changes** in the right sidebar. The Changes panel follows the files as they are written and separates uncommitted edits from commits on the branch.
+- In a local Codex chat, choose **Review with Codex**. Under **Review scope**, pick uncommitted changes, a branch to compare against, a recent commit, or **Write instructions**. Choose **Start review** to get the result in the same chat.
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
@@ -266,6 +267,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Pull requests
 
 - With the GitHub CLI, browse repository issues and pull requests from a session's menu. Filter pull requests by those awaiting your review, your own or all open ones.
+- Signed in to the GitHub CLI with more than one account, a repository the active one cannot see is read with another that can. A comment, a review, a merge or another change to a pull request names the account it goes as first. The active account of `gh` stays as it is.
 - If the pull request found by a session's branch is not the one you mean, choose **Link an issue or pull request…** in its menu and give a number or address. **Use the pull request of its branch** undoes it.
 - The same menu item links the issue a session works on, whose number then shows in its row. **Unlink** takes it off.
 - The pull request number shows its state. **Show pull request** opens the discussion, reviews, commits, checks and file diffs in Oyakata.

@@ -80,8 +80,10 @@ export function indexedHunkPatch(diff: IndexedDiff, blob: string, choice: number
 /**
  * The file without one hunk of its diff (`hunk`, as Git gave it): the lines it took out are back, those
  * it put in are gone, and every other byte stays. Null when the hunk is not in the file as it is.
+ * `checkedOut`: the file before its changes, as Git writes it. It says how lines end when the file, as
+ * it is, has none to go by.
  */
-export function withoutHunk(file: Buffer, hunk: string): Buffer | null {
+export function withoutHunk(file: Buffer, hunk: string, checkedOut: Buffer): Buffer | null {
   const sides = hunkSides(hunk)
   if (!sides) return null
   // One character for each byte, so that what is not compared is not turned into something else.
@@ -89,17 +91,26 @@ export function withoutHunk(file: Buffer, hunk: string): Buffer | null {
   const now = fileLines(file.toString('latin1'))
   const before = inBytes(sides.before)
   const after = inBytes(sides.after)
-  const { newFrom } = sides
+  const { newFrom, oldFrom } = sides
   // Where Git keeps \n for a file written with \r\n, its diff says \n too.
   const asGit = (line: string) => line.replace(/\r\n$/, '\n')
-  let converted = false
+  const ends = { crlf: false, lf: false }
   for (const [i, line] of after.entries()) {
     const there = now[newFrom + i]
-    if (there === line) continue
-    if (there === undefined || asGit(there) !== line) return null
-    converted = true
+    if (there === undefined || (there !== line && asGit(there) !== line)) return null
+    if (there !== line) ends.crlf = true
+    else if (/(?:^|[^\r])\n$/.test(line)) ends.lf = true
   }
   if (newFrom < 0 || newFrom > now.length) return null
+  // The hunk's own lines say it first, then the rest of the file, then Git.
+  const asWritten = fileLines(checkedOut.toString('latin1'))
+  const elsewhere = ends.crlf || ends.lf ? [] : now.filter((line) => line.endsWith('\n'))
+  const byGit = elsewhere.length === 0 || elsewhere.some((line) => line.endsWith('\r\n'))
+  const putBack = (line: string, i: number) => {
+    if (!line.endsWith('\n') || line.endsWith('\r\n')) return line
+    const crlf = line.slice(0, -1) + '\r\n'
+    return ends.crlf || (!ends.lf && byGit && asWritten[oldFrom + i] === crlf) ? crlf : line
+  }
   // Kept lines are the file's own: only the others are put back.
   const lines = hunk.split('\n').slice(1)
   const next: string[] = []
@@ -111,8 +122,8 @@ export function withoutHunk(file: Buffer, hunk: string): Buffer | null {
       old++
     } else if (mark === '+') at++
     else if (mark === '-') {
-      const line = before[old++]!
-      next.push(converted && line.endsWith('\n') && !line.endsWith('\r\n') ? line.slice(0, -1) + '\r\n' : line)
+      next.push(putBack(before[old]!, old))
+      old++
     }
   }
   return Buffer.from([...now.slice(0, newFrom), ...next, ...now.slice(newFrom + after.length)].join(''), 'latin1')

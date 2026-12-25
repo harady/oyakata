@@ -171,9 +171,25 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   return outcome.ok ? 'ok' : 'failed'
 }
 
-/** Restores just this unstaged file from the index, or removes the confirmed untracked file: to the trash where `trash` moves it there, or else for good. */
-export async function discardChangeFile(folder: unknown, path: unknown, untracked: unknown, trash?: (path: string) => Promise<void>): Promise<OperationResult> {
-  if (!folderOk(folder) || !indexPath(path) || typeof untracked !== 'boolean') return 'failed'
+/** Which writing of a file this is: another one after it is saved again. */
+export async function stampOf(file: string): Promise<string> {
+  const now = await lstat(file, { bigint: true }).catch(() => null)
+  return now ? `${now.mtimeNs}:${now.size}` : 'none'
+}
+
+/** That of each file the person is about to be asked about, to be given back with a yes. */
+export async function changeStamps(folder: unknown, paths: unknown): Promise<string[]> {
+  if (!folderOk(folder) || !Array.isArray(paths)) return []
+  const repo = await repoOf(folder)
+  if (!repo) return []
+  const stamps: string[] = []
+  for (const path of paths as unknown[]) stamps.push(indexPath(path) ? await stampOf(join(repo.top, path)) : 'none')
+  return stamps
+}
+
+/** Restores just this unstaged file from the index, or removes the confirmed untracked file: to the trash where `trash` moves it there, or else for good. Only while it is the writing asked about (`stamp`). */
+export async function discardChangeFile(folder: unknown, path: unknown, untracked: unknown, stamp: unknown, trash?: (path: string) => Promise<void>): Promise<OperationResult> {
+  if (!folderOk(folder) || !indexPath(path) || typeof untracked !== 'boolean' || typeof stamp !== 'string') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
   try {
@@ -196,7 +212,7 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
       const [root, parent] = await realInside(repo.top, dirname(file))
       if (!sameFolder(parent, resolve(root, dirname(path)))) return 'stale'
       const current = await newFiles(repo, selector)
-      if (!current?.includes(path)) return 'stale'
+      if (!current?.includes(path) || await stampOf(file) !== stamp) return 'stale'
       await (trash ?? unlink)(file)
       return 'ok'
     }
@@ -206,7 +222,7 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
     if (!diff.ok || !diff.out.split('\0').includes(path)) return 'stale'
     const index = await gitIn(repo, ['ls-files', '--stage', '-z', '--', selector])
     if (!index.ok || !/^(100(?:644|755)|120000) [0-9a-f]{40,64} 0\t/.test(index.out) ||
-      index.out.slice(index.out.indexOf('\t') + 1) !== path + '\0') return 'stale'
+      index.out.slice(index.out.indexOf('\t') + 1) !== path + '\0' || await stampOf(file) !== stamp) return 'stale'
     return (await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, 'restore', '--worktree', '--', selector])).ok ? 'ok' : 'failed'
   } catch {
     return 'failed'
@@ -349,9 +365,14 @@ export async function discardDiffHunk(folder: unknown, path: unknown, revision: 
     const raw = await gitIn(repo, [...filters, ...indexDiffArgs('unstaged', path)])
     const diff = raw.ok ? indexedDiff(raw.out) : null
     if (!diff || diff.revision !== revision || !diff.hunks[hunk]) return 'stale'
-    // Emptied, the file has no line that says how its lines ended: Git writes it as it checks it out.
-    if (!text.length) return discardChangeFile(folder, path, false)
-    const kept = withoutHunk(text, diff.hunks[hunk])
+    // How its lines end where the file as it is does not say: as Git would write what is staged.
+    const smudge = await disabledFilters(repo, true)
+    if (typeof smudge === 'string') return 'failed'
+    // Unlike other commands, this one finds the attributes only from the top of the folder.
+    const staged = await git(tmpdir(), ['-C', repo.top, `--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...smudge, 'cat-file', '--filters', `--path=${path}`, diff.before], undefined, undefined,
+      { about: repo.top, optional: true, localObjectsOnly: true, base64Limit: HUNK_TEXT_MAX * 4 })
+    if (!staged.ok) return 'failed'
+    const kept = withoutHunk(text, diff.hunks[hunk], Buffer.from(staged.out, 'base64'))
     if (!kept) return 'failed'
     return (await replaceFile(file, kept, text)) === 'written' ? 'ok' : 'stale'
   } catch (error) {

@@ -643,7 +643,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
-  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown) => findFileContents(folder, query))
+  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown, look: unknown) => findFileContents(folder, query, look))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )

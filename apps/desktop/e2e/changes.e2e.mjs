@@ -579,7 +579,7 @@ try {
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Discard the unstaged changes in this file?' })
   await discard('README.md').click()
   check('discard confirmation names the file and cancelling keeps the working edit',
-    (await latestQuestion()).includes('"README.md"') && readFileSync(join(tree, 'README.md'), 'utf8').includes('Working copy line.'))
+    await until(page, async () => (await latestQuestion()).includes('"README.md"')) && readFileSync(join(tree, 'README.md'), 'utf8').includes('Working copy line.'))
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
   await discard('README.md').click()
   // Git can briefly remove the file while restoring it. Wait for the refreshed unstaged list.
@@ -593,13 +593,13 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await discard('discard[1].txt').click()
   check('discard identifies an untracked deletion and removes just that literal file',
-    (await latestQuestion()).includes('Move this untracked file to the trash?') &&
+    await until(page, async () => (await latestQuestion()).includes('Move this untracked file to the trash?')) &&
     (await latestQuestion()).includes('"discard[1].txt"') &&
     await until(page, () => !existsSync(join(tree, 'discard[1].txt'))) && existsSync(join(tree, 'discard1.txt')))
   rmSync(join(tree, 'discard1.txt'))
   check('an outside path and the wrong file kind cannot be discarded',
-    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, '../untouched.txt', true), tree) === 'failed' &&
-    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, 'README.md', true), tree) === 'stale')
+    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, '../untouched.txt', true, ''), tree) === 'failed' &&
+    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, 'README.md', true, ''), tree) === 'stale')
   writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
   await advancePageTime(page, 5_500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))

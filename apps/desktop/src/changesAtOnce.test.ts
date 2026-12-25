@@ -10,7 +10,7 @@ import { loadAsBuilt } from './mainImports.ts'
 import { spawnHidden, spawnSyncHidden } from './shared/hiddenChild.ts'
 
 loadAsBuilt({})
-const { branchChanges, setSessionFolders } = await import('./main/changes.ts')
+const { branchChanges, changeStamps, discardChangeFile, setSessionFolders } = await import('./main/changes.ts')
 const { discardChangeFiles, stageChangeFiles } = await import('./main/changesAtOnce.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-at-once-'))
@@ -38,8 +38,14 @@ function repository(name: string) {
   /** What the list shows, as the page asks for it. */
   const shown = async (scope: 'staged' | 'unstaged') => (await branchChanges(root, scope)).uncommitted
     .map(({ path, oldPath, untracked }) => ({ path, ...(oldPath ? { oldPath } : {}), ...(untracked ? { untracked } : {}) }))
+  /** The same as the person is asked whether to discard it. */
+  const asked = async () => {
+    const files = await shown('unstaged')
+    const stamps = await changeStamps(root, files.map(({ path }) => path))
+    return files.map((file, i) => ({ ...file, stamp: stamps[i] }))
+  }
   const status = () => git('status', '--porcelain', '-uall', '--no-renames').split('\n').filter(Boolean).sort()
-  return { root, git, run, write, text, shown, status }
+  return { root, git, run, write, text, shown, asked, status }
 }
 
 /** Stands in for the system's trash. */
@@ -76,14 +82,14 @@ test('a file moved is unstaged under both of its names', async () => {
 })
 
 test('all that is shown is discarded: new files go to the trash, and what is staged stays', async () => {
-  const { root, git, write, text, shown } = repository('discard')
+  const { root, git, write, text, asked } = repository('discard')
   write('a.txt', 'staged\n')
   git('add', 'a.txt')
   write('a.txt', 'edited since\n')
   write('src/b [1].txt', 'edited\n')
   write('notes/new.txt', 'new\n')
   await rm(join(root, 'gone.txt'))
-  const files = await shown('unstaged')
+  const files = await asked()
   write('later.txt', 'later\n')
   assert.deepEqual(await discardChangeFiles(root, files, trash), { done: 4, failed: [], filtered: [] })
   assert.deepEqual(['a.txt', 'gone.txt', 'src/b [1].txt', 'notes/new.txt', 'later.txt'].map(text), ['staged\n', 'start\n', 'start\n', null, 'later\n'])
@@ -94,20 +100,20 @@ test('all that is shown is discarded: new files go to the trash, and what is sta
 })
 
 test('with no trash there, new files are deleted', async () => {
-  const { root, write, text, shown } = repository('far')
+  const { root, write, text, asked } = repository('far')
   write('new.txt', 'new\n')
-  assert.deepEqual(await discardChangeFiles(root, await shown('unstaged')), { done: 1, failed: [], filtered: [] })
+  assert.deepEqual(await discardChangeFiles(root, await asked()), { done: 1, failed: [], filtered: [] })
   assert.equal(text('new.txt'), null)
 })
 
 test('one that cannot be done keeps none of the others from it, and is told', async () => {
-  const { root, write, text, shown } = repository('held')
+  const { root, write, text, asked } = repository('held')
   write('a.txt', 'edited\n')
   write('held/c.txt', 'edited\n')
   write('src/b [1].txt', 'edited\n')
   write('new-1.txt', 'new\n')
   write('new-2.txt', 'new\n')
-  const files = await shown('unstaged')
+  const files = await asked()
   const held = join(root, 'held', 'c.txt')
   // Another program lets nobody write it; elsewhere than on Windows, its folder takes no change.
   const holder = process.platform === 'win32'
@@ -130,7 +136,7 @@ test('one that cannot be done keeps none of the others from it, and is told', as
 })
 
 test('files that clash, that a program filters, or with a folder or a link in their place are left', async () => {
-  const { root, git, run, write, text, shown } = repository('left')
+  const { root, git, run, write, text, asked } = repository('left')
   write('.gitattributes', '*.big filter=lfs\n')
   write('one.big', 'start\n')
   git('add', '.')
@@ -150,7 +156,7 @@ test('files that clash, that a program filters, or with a folder or a link in th
   await rm(join(root, 'held'), { recursive: true })
   symlinkSync(elsewhere, join(root, 'held'), 'junction')
   write('src/b [1].txt', 'edited\n')
-  const files = (await shown('unstaged')).filter(({ path }) => path !== 'gone.txt/kept.txt' && path !== 'held')
+  const files = (await asked()).filter(({ path }) => path !== 'gone.txt/kept.txt' && path !== 'held')
   const clash = text('a.txt')
   const staged = await stageChangeFiles(root, true, files.filter(({ path }) => path === 'a.txt' || path === 'one.big'))
   assert.deepEqual(staged, { done: 0, failed: ['a.txt'], filtered: ['one.big'] })
@@ -159,6 +165,28 @@ test('files that clash, that a program filters, or with a folder or a link in th
   assert.deepEqual({ ...done, failed: done.failed.sort() }, { done: 1, failed: ['a.txt', 'gone.txt', 'held/c.txt'], filtered: ['one.big'] })
   assert.deepEqual([text('a.txt'), text('one.big'), text('gone.txt/kept.txt'), text('src/b [1].txt')], [clash, 'edited\n', 'a folder where the file was\n', 'start\n'])
   assert.equal(existsSync(join(elsewhere, 'c.txt')), false)
+})
+
+test('a file saved while the question is open is left, new or not, one by one and all at once', async () => {
+  const { root, write, text, asked } = repository('saved')
+  write('a.txt', 'edited\n')
+  write('src/b [1].txt', 'edited\n')
+  write('new.txt', 'new\n')
+  await rm(join(root, 'gone.txt'))
+  const files = await asked()
+  write('a.txt', 'saved meanwhile\n')
+  write('new.txt', 'saved meanwhile\n')
+  write('gone.txt', 'made anew\n')
+  for (const { path, untracked, stamp } of files.filter((file) => file.path !== 'src/b [1].txt')) {
+    assert.equal(await discardChangeFile(root, path, untracked === true, stamp, trash), 'stale', path)
+  }
+  const done = await discardChangeFiles(root, files, trash)
+  assert.ok(done !== 'failed')
+  assert.deepEqual({ ...done, failed: done.failed.sort() }, { done: 1, failed: ['a.txt', 'gone.txt', 'new.txt'], filtered: [] })
+  assert.deepEqual(['a.txt', 'new.txt', 'gone.txt', 'src/b [1].txt'].map(text), ['saved meanwhile\n', 'saved meanwhile\n', 'made anew\n', 'start\n'])
+  // Asked again, with what is there now.
+  for (const { path, untracked, stamp } of await asked()) assert.equal(await discardChangeFile(root, path, untracked === true, stamp, trash), 'ok', path)
+  assert.deepEqual(['a.txt', 'new.txt', 'gone.txt'].map(text), ['start\n', null, 'start\n'])
 })
 
 test('nothing is touched outside the repository, nor in a folder that is no session\'s', async () => {

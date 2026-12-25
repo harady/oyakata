@@ -89,10 +89,11 @@ try {
   await questions.clear()
   await questions.sayNoTo('Discard all unstaged changes?')
   await button('Discard all…').click()
+  await until(async () => (await questions.asked()).length > 0)
   const [asked = ''] = await questions.asked()
   check('it asks first, with how many are discarded and the names of the new ones', asked.includes('The changes in 2 files') && asked.includes('1 new file, not in Git yet, will be moved to the trash:\n"new.txt"') &&
     asked.includes('Only what is in the trash can be put back.'), asked)
-  check('told no, it leaves them', text('two.txt') === 'edited\n' && text('new.txt') === 'new\n')
+  check('told no, it leaves them', await until(() => button('Discard all…').isEnabled()) && text('two.txt') === 'edited\n' && text('new.txt') === 'new\n')
   await questions.sayNoTo(null)
   await button('Discard all…').click()
   check('told yes, files go back to what is staged and new ones are taken away', await until(() => text('one.txt') === 'edited\n' && text('two.txt') === 'start\n' && text('new.txt') === null) &&
@@ -117,6 +118,7 @@ try {
   await questions.clear()
   const started = Date.now()
   await button('Discard all…').click()
+  await until(async () => (await questions.asked()).length > 0)
   const [many = ''] = await questions.asked()
   check('of many new files the first ten are named', many.includes('200 new files') && many.includes('"many-109.txt" and 190 more') && !many.includes('many-110') && many.split('\n').length < 25, many)
   const alert = side.locator('[role="alert"]')

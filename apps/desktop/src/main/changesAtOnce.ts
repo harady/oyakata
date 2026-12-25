@@ -5,7 +5,7 @@
 import { lstat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AtOnceResult } from '../shared/api'
-import { allNewFiles, disabledFilters, folderOk, gitIn, indexPath, NO_INDEX_HOOKS, repoOf, type Repo } from './changes'
+import { allNewFiles, disabledFilters, folderOk, gitIn, indexPath, NO_INDEX_HOOKS, repoOf, stampOf, type Repo } from './changes'
 import { clashed } from './conflictMarks'
 
 /** Files taken at once, at most: more than any list shows. */
@@ -17,6 +17,8 @@ interface Asked {
   path: string
   oldPath?: string
   untracked: boolean
+  /** Which writing of the file the person was asked about (see stampOf). */
+  stamp?: string
 }
 
 /** What was asked for, read with care: it may come from another machine's app. */
@@ -24,9 +26,9 @@ function askedFor(files: unknown): Asked[] | null {
   if (!Array.isArray(files) || !files.length || files.length > FILES_MAX) return null
   const asked = new Map<string, Asked>()
   for (const file of files as unknown[]) {
-    const { path, oldPath, untracked } = (file ?? {}) as Record<string, unknown>
+    const { path, oldPath, untracked, stamp } = (file ?? {}) as Record<string, unknown>
     if (typeof path !== 'string' || (oldPath !== undefined && typeof oldPath !== 'string')) return null
-    asked.set(path, { path, ...(oldPath !== undefined ? { oldPath } : {}), untracked: untracked === true })
+    asked.set(path, { path, ...(oldPath !== undefined ? { oldPath } : {}), untracked: untracked === true, ...(typeof stamp === 'string' ? { stamp } : {}) })
   }
   return [...asked.values()]
 }
@@ -120,7 +122,8 @@ export async function stageChangeFiles(folder: unknown, stage: unknown, files: u
 
 /**
  * Puts the tracked files shown back as they are staged, and takes the new ones away: to the trash where
- * `trash` moves them there, or else for good. What is staged stays.
+ * `trash` moves them there, or else for good. What is staged stays, and so does a file saved since the
+ * person was asked.
  */
 export async function discardChangeFiles(folder: unknown, files: unknown, trash?: (path: string) => Promise<void>): Promise<AtOnceResult | 'failed'> {
   const asked = askedFor(files)
@@ -133,6 +136,8 @@ export async function discardChangeFiles(folder: unknown, files: unknown, trash?
   const back: string[] = []
   const away: string[] = []
   const realFolder = foldersOf(repo)
+  const stamps = new Map(asked.map((file) => [file.path, file.stamp]))
+  const asAsked = async (path: string) => await stampOf(join(repo.top, path)) === stamps.get(path)
   for (const { path, untracked } of asked) {
     // Neither changed nor new any more: nothing is left to discard. New once shown as changed, or the
     // other way round, it is not what the person said yes to.
@@ -152,7 +157,12 @@ export async function discardChangeFiles(folder: unknown, files: unknown, trash?
     const off = await disabledFilters(repo, true)
     if (!filters || typeof off === 'string') return 'failed'
     filtered = back.filter((path) => filters.has(path))
-    const ready = back.filter((path) => !filters.has(path))
+    const ready: string[] = []
+    for (const path of back) {
+      if (filters.has(path)) continue
+      if (await asAsked(path)) ready.push(path)
+      else failed.push(path)
+    }
     if (ready.length) {
       // By name rather than by pattern: a file that cannot be written keeps none of the others from it.
       const out = await gitIn(repo, [...NO_INDEX_HOOKS, ...off, 'checkout-index', '--force', '--index', '--quiet', '-z', '--stdin'], WRITE_MS, list(ready))
@@ -169,7 +179,7 @@ export async function discardChangeFiles(folder: unknown, files: unknown, trash?
     try {
       const file = join(repo.top, path)
       const found = await kindOf(file)
-      if (!found || !(found.isFile() || found.isSymbolicLink())) throw new Error('not a file')
+      if (!found || !(found.isFile() || found.isSymbolicLink()) || !(await asAsked(path))) throw new Error('not the file asked about')
       await (trash ?? unlink)(file)
       done++
     } catch {
