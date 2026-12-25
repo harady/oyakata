@@ -23,7 +23,8 @@ import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
 import { keptWords } from './keptWords'
 import { loadJson, saveJson } from './storage'
-import { readMarks, stillViewed, viewedKey, viewedLinesHash, viewedSignature, withMark, type ViewedMark, type ViewedMarks } from './changesViewed'
+import { stillViewed, viewedKey, viewedLinesHash, viewedSignature } from './changesViewed'
+import { viewedStore } from './viewedMarks'
 import type { AtOnceResult, ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ConflictPlaces, GitOperation, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
@@ -35,24 +36,7 @@ const LOADING_DELAY_MS = 300
 
 // ---- The files marked "viewed": folded, and unmarked once they change ------------------------
 
-const VIEWED_KEY = 'oyakata.changes.viewed'
-let viewedMarks: ViewedMarks | undefined
-const viewedListeners = createListeners()
-
-function currentMarks(): ViewedMarks {
-  return (viewedMarks ??= readMarks(loadJson(VIEWED_KEY)))
-}
-
-/** Keeps a mark for a file, or forgets it (null). */
-function setViewed(key: string, mark: ViewedMark | null): void {
-  viewedMarks = withMark(currentMarks(), key, mark)
-  saveJson(VIEWED_KEY, viewedMarks)
-  viewedListeners.tell()
-}
-
-function useViewedMarks(): ViewedMarks {
-  return useSyncExternalStore(viewedListeners.subscribe, currentMarks)
-}
+const { use: useViewedMarks, set: setViewed } = viewedStore('oyakata.changes.viewed')
 const found = new Map<string, BranchChanges>()
 const readers = new Map<string, Set<() => void>>()
 const looking = new Set<string>()

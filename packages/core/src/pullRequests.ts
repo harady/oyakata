@@ -409,6 +409,8 @@ export interface PullRequestFile {
   status: PullRequestFileStatus
   added: number
   removed: number
+  /** Git's name of its content, for a file without `patch`: whether it is still the same. */
+  blob?: string
   /** Its changed lines as a unified diff's parts (`@@ … @@`); absent for a binary file, or one too large to show here. */
   patch?: string
 }
@@ -423,7 +425,7 @@ export function parsePullRequestFiles(list: unknown): PullRequestFile[] {
   const count = (n: unknown) => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : 0)
   return list.flatMap((item) => {
     const f = (item && typeof item === 'object' ? item : {}) as { filename?: unknown; previous_filename?: unknown; status?: unknown;
-      additions?: unknown; deletions?: unknown; patch?: unknown }
+      additions?: unknown; deletions?: unknown; patch?: unknown; sha?: unknown }
     if (typeof f.filename !== 'string' || !f.filename || f.filename.length > 4096) return []
     const status = FILE_STATUSES.find((s) => s === f.status) ?? 'modified'
     const patch = typeof f.patch === 'string' && f.patch.length <= PULL_REQUEST_PATCH_LIMIT ? f.patch : undefined
@@ -431,7 +433,7 @@ export function parsePullRequestFiles(list: unknown): PullRequestFile[] {
     return [{
       path: f.filename, ...(oldPath ? { oldPath } : {}),
       status, added: count(f.additions), removed: count(f.deletions),
-      ...(patch !== undefined ? { patch } : {}),
+      ...(patch !== undefined ? { patch } : typeof f.sha === 'string' && /^[0-9a-f]{40,64}$/.test(f.sha) ? { blob: f.sha } : {}),
     }]
   })
 }
