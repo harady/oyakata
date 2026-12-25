@@ -29,7 +29,14 @@ function grokFile(id: string): string | null {
   return null
 }
 
-const antigravityTranscript = (id: string): string => join(antigravityHome(), 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
+/**
+ * Antigravity keeps a conversation twice, step for step: in transcript.jsonl with the middle of a
+ * long reply left out ("<truncated 3376 bytes>"), and whole beside it. The whole one is read, where there is one.
+ */
+function antigravityTranscript(id: string): string | null {
+  const logs = join(antigravityHome(), 'brain', id, '.system_generated', 'logs')
+  return ['transcript_full.jsonl', 'transcript.jsonl'].map((name) => join(logs, name)).find((file) => existsSync(file)) ?? null
+}
 
 const sameFolder = (a: string, b: string): boolean => normalize(a).replace(/[\\/]+$/, '').toLowerCase() === normalize(b).replace(/[\\/]+$/, '').toLowerCase()
 
@@ -38,10 +45,7 @@ const sameFolder = (a: string, b: string): boolean => normalize(a).replace(/[\\/
  * it, so the session's conversation is the folder's latest one the CLI lists, unless an ID is known.
  */
 function antigravityFile(session: Session): string | null {
-  if (isValidVendorSessionId(session.vendorSessionId)) {
-    const file = antigravityTranscript(session.vendorSessionId!)
-    return existsSync(file) ? file : null
-  }
+  if (isValidVendorSessionId(session.vendorSessionId)) return antigravityTranscript(session.vendorSessionId!)
   try {
     const path = join(antigravityHome(), 'cache', 'conversation_metadata.json')
     const text = readFileSync(path, 'utf8')
@@ -49,9 +53,7 @@ function antigravityFile(session: Session): string | null {
     const latest = antigravityListed(text)
       .filter((l) => sameFolder(l.cwd, session.cwd))
       .sort((a, b) => b.updatedAt - a.updatedAt)[0]
-    if (!latest) return null
-    const file = antigravityTranscript(latest.id)
-    return existsSync(file) ? file : null
+    return latest ? antigravityTranscript(latest.id) : null
   } catch {
     return null
   }
