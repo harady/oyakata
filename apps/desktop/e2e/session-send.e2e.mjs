@@ -636,8 +636,6 @@ try {
       read('claude', 'paste').includes('If it asks for an answer, send one with: oyakata session send --to "Codex lane" --message "..."]'),
     read('claude', 'paste').slice(-400),
   )
-  const fourth = await send('--to', 'Codex lane', 'one too many')
-  check('a session sends at most 3 messages a minute', !fourth.ok && /this session has sent 3 messages in the last minute/.test(fourth.message), JSON.stringify(fourth))
   await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   check(
     'once Lead’s turn is over, Codex is told, as the one watching it',
@@ -923,6 +921,24 @@ try {
   check('one that could not start is listed as exited', await until(async () => (await listedStatus('No folder')) === 'exited'), String(await listedStatus('No folder')))
   const toGone = await as('s_plain', userData, 'session', 'send', '--to', 'No folder', '--message', 'hi')
   check('and a message to it is refused, saying it is not running', !toGone.ok && /"No folder" is not running; start it first/.test(toGone.message), JSON.stringify(toGone))
+  // Over 3 a minute from one session, a message is held for its turn, and goes in by itself, once.
+  await advanceMainTime(app, 61_000)
+  for (const n of [1, 2, 3]) {
+    const within = await send('--to', 'Codex lane', `number ${n}`)
+    check(`message ${n} of a minute is taken`, within.ok && !/goes in about/.test(within.message), JSON.stringify(within))
+  }
+  const fourth = await send('--to', 'Codex lane', 'number four')
+  check('a fourth is held, saying when it goes', fourth.ok && /^Held for "Codex lane": goes in about \d+ seconds, .*no need to send it again$/.test(fourth.message), JSON.stringify(fourth))
+  check('and has not gone in', !read('codex', 'paste').includes('number four'))
+  await advancePageTime(page, 61_000)
+  await advanceMainTime(app, 61_000)
+  // The clock was moved on, not the wait for it: the next one sent looks at whose turn it is.
+  await send('--to', 'Codex lane', 'number five')
+  check('it goes in when its turn comes, before the one sent after it', await until(() => {
+    const got = read('codex', 'paste')
+    return got.includes('number four') && got.includes('number five') && got.indexOf('number four') < got.indexOf('number five')
+  }, 90_000), read('codex', 'paste').slice(-400))
+  check('and once', (read('codex', 'paste').match(/number four/g) ?? []).length === 1)
   await page.locator('.sidebar .session', { hasText: 'Console' }).first().click()
   await page.locator('.pane', { hasText: 'Console' }).locator('.xterm-helper-textarea').first().focus()
   await page.keyboard.type('exit')
