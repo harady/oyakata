@@ -46,6 +46,7 @@ import { dirname, join } from 'node:path'
 import { isLocalHost, type UpdateChannel, type UpdateMode } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { keepWatching } from './folderWatch'
+import { MacUnpacked } from './macUnpacked'
 import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
 import { findLatest, GITHUB, githubStandIn, releaseFiles, releasesAddress, updateChannelFile, updateFileName, type LatestFound } from './updateSource'
@@ -86,6 +87,8 @@ let failures = 0
 /** On a Mac: a version other than the one ready, on its way to being unpacked (see onMacUnpack). */
 let macUnpack: MacUnpack = MAC_UNPACK_NONE
 let unpackTimer: ReturnType<typeof setTimeout> | undefined
+/** On a Mac: whether Squirrel has unpacked the one ready. */
+const unpacked = new MacUnpacked(() => squirrel.checkForUpdates())
 /** Longer than Squirrel takes to unpack the app: past it, Squirrel is taken to have said nothing. */
 const UNPACK_WAIT_MS = 2 * 60_000
 const mac = process.platform === 'darwin'
@@ -246,15 +249,22 @@ async function loadUpdater(): Promise<AppUpdater> {
   autoUpdater.on('update-downloaded', (info) => {
     failures = 0
     // Squirrel is handed it now, and unpacks it only if it installs on quit (else when Restart asks).
-    if (mac) macUnpackOn(autoUpdater.autoInstallOnAppQuit ? 'downloaded' : 'downloaded-unstaged')
+    if (mac) {
+      macUnpackOn(autoUpdater.autoInstallOnAppQuit ? 'downloaded' : 'downloaded-unstaged')
+      unpacked.handed(autoUpdater.autoInstallOnAppQuit)
+    }
     set(onDownloaded(status, info.version))
   })
   if (mac) {
     // Said by Squirrel once it has unpacked what electron-updater handed it (after update-downloaded).
     squirrel.on('update-downloaded', () => {
+      unpacked.unpacked()
       if (macUnpackOn('unpacked')) restartToUpdate()
     })
-    squirrel.on('error', () => void macUnpackOn('ended'))
+    squirrel.on('error', () => {
+      unpacked.failed()
+      macUnpackOn('ended')
+    })
   }
   autoUpdater.on('error', (err) => {
     console.error('Update failed:', err.message)
@@ -469,12 +479,13 @@ interface DownloadedFile { file: string | null; downloadedFileInfo: { sha512: st
 
 /**
  * Whether the installer of the update that is ready can do its work: once the app has closed for it,
- * nobody is left to say that it could not (see updateInstallable.ts). macOS unpacks it beforehand.
+ * nobody is left to say that it could not (see updateInstallable.ts). On a Mac, Squirrel has to have
+ * unpacked it (see macUnpacked.ts), which is waited for.
  */
 async function lookAtInstaller(): Promise<{ whole: boolean; missing: Missing; file: string | null }> {
-  if (mac) return { whole: true, missing: { bytes: 0 }, file: null }
   const kept = (loaded as unknown as { downloadedUpdateHelper?: DownloadedFile | null } | undefined)?.downloadedUpdateHelper
   const file = kept?.file ?? null
+  if (mac) return { whole: await unpacked.whole(UNPACK_WAIT_MS), missing: { bytes: 0 }, file }
   const sha512 = kept?.downloadedFileInfo?.sha512
   if (!file || !sha512 || !(await isWhole(file, sha512))) return { whole: false, missing: { bytes: 0 }, file }
   const system = { platform: process.platform, app: dirname(app.getPath('exe')), temp: tmpdir(), appImage: process.env.APPIMAGE }
