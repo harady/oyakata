@@ -262,6 +262,8 @@ try {
   const turn = async (side) => { adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); adb('shell', 'settings', 'put', 'system', 'user_rotation', side ? '1' : '0'); await wait(3000) }
   await turn(true)
   step('on its side, the answer to a question is in sight', (await inSight(allow)).seen, JSON.stringify(await inSight(allow)))
+  const no = phone.locator('.approval-no button').first()
+  step('and so is No, beside it', (await inSight(no)).seen, JSON.stringify(await inSight(no)))
   await shot('asks-side')
   await tap(phone.locator('.phone-chat textarea').last())
   await until(() => keyboard(), 5000)

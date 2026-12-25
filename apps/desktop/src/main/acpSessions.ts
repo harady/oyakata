@@ -87,6 +87,12 @@ interface AcpSession {
   turn: boolean
   /** The request ID of the prompt being answered. */
   promptId?: number
+  /** Options still to be set, one at a time (see setInOrder). */
+  toSet: { line: (id: number) => string; then: (result: unknown, error?: string) => void }[]
+  /** One is being set: gives up on its answer. */
+  setting?: ReturnType<typeof setTimeout>
+  /** Sends the next message that waits, if none is being answered; whether there was one. */
+  sendNext: () => boolean
   /** Gives up on an agent that does not open its session. */
   openTimer?: ReturnType<typeof setTimeout>
   chat: AcpChat
@@ -137,6 +143,9 @@ const ASIDE_CANCEL_MS = 2_000
 const CANCEL_UNANSWERED_MS = 8_000
 /** How long an agent has to open its session (hello, then a new or loaded session) before the chat gives up on it. */
 const OPEN_MS = Number(process.env.OYAKATA_ACP_OPEN_MS) > 0 ? Number(process.env.OYAKATA_ACP_OPEN_MS) : 120_000
+
+/** How long an agent has to answer an option set before the next is set, or a message sent, all the same. */
+const SET_MS = 5_000
 
 /** Chunks come many a second; the page's chat is told at most this often. */
 const CHAT_FLUSH_MS = 150
@@ -257,9 +266,40 @@ function tellNow(s: AcpSession): void {
   }
 }
 
+/**
+ * Sets an option once those before it are answered. An agent may work on its requests side by side:
+ * Antigravity, told a model and an effort at once, now and then kept only one of the two, or ran the
+ * message sent with them before either. So messages wait too.
+ */
+function setInOrder(s: AcpSession, line: (id: number) => string, then: (result: unknown, error?: string) => void): void {
+  s.toSet.push({ line, then })
+  if (s.setting === undefined) setNext(s)
+}
+
+function setNext(s: AcpSession): void {
+  const next = s.toSet.shift()
+  if (!next) return void s.sendNext()
+  const id = s.nextId++
+  const answered = (result?: unknown, error?: string) => {
+    s.answers.delete(id)
+    clearTimeout(s.setting)
+    s.setting = undefined
+    next.then(result, error)
+    // Unless what it was for has begun to set another.
+    if (s.setting === undefined) setNext(s)
+  }
+  s.answers.set(id, answered)
+  s.setting = setTimeout(() => answered(undefined, 'No answer'), SET_MS)
+  s.p.write(next.line(id) + '\n')
+}
+
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
-  const s: AcpSession = { p, ...(start.far ? { far: true } : {}), lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, loaded: !start.resume && !start.fork, before: (start.resume && endedChats.get(sessionId)) || null, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null, aside: null, askAside: () => Promise.resolve(null) }
+  // Started again before the end of the one before was heard: ended here, so that the pages showing
+  // the chat follow this one.
+  const overtaken = sessions.get(sessionId)
+  if (overtaken) acpEnded(sessionId, overtaken.p)
+  const s: AcpSession = { p, ...(start.far ? { far: true } : {}), lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, toSet: [], sendNext: () => false, chat: NEW_ACP_CHAT, loaded: !start.resume && !start.fork, before: (start.resume && endedChats.get(sessionId)) || null, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null, aside: null, askAside: () => Promise.resolve(null) }
   for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: null })
   waitingWatchers.delete(sessionId)
   endedChats.delete(sessionId)
@@ -271,7 +311,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     write(line(id))
   }
   const drainQueue = (): boolean => {
-    if (!s.acpSessionId || s.turn || s.aside) return false
+    if (!s.acpSessionId || s.turn || s.aside || s.setting !== undefined) return false
     if (!s.queued.length) return false
     let next = s.queued.shift()
     while (next && ((next.restart && s.fresh) || next.onceOpen?.goes() === false)) next = s.queued.shift()
@@ -281,6 +321,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     prompt(sessionId, m.text, m.images)
     return true
   }
+  s.sendNext = drainQueue
   if (acpAnnouncesOptions(start.vendor)) {
     s.reportOptions = (options) => {
       s.options = options
@@ -303,9 +344,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       s.acpSessionId = acpSessionId
       tell(s)
       on.onSession(acpSessionId)
-      // The model and effort, told before any prompt (the agent reads its lines in order). An
-      // answer that refuses one is let be: the session goes on with what the agent has.
-      for (const c of start.config ?? []) request((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value), () => {})
+      // The model and effort, set before any prompt. An answer that refuses one is let be: the
+      // session goes on with what the agent has.
+      for (const c of start.config ?? []) setInOrder(s, (id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value), () => {})
       drainQueue()
     }
     // Until the mode is set, prompts stay queued: the first message must not run in the
@@ -379,8 +420,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
   promptOf.set(sessionId, (text, images) => {
     // ACP runs one session/prompt turn at a time: queue mid-turn or pre-open sends so the live chat
     // and the agent's own history keep the same turn order. One sent while a command of the app's own
-    // is answered waits that moment too, so what comes after belongs to it.
-    if (!s.acpSessionId || s.turn || s.aside) {
+    // is answered waits that moment too, so what comes after belongs to it; and one sent while an
+    // option is being set, so it runs with that.
+    if (!s.acpSessionId || s.turn || s.aside || s.setting !== undefined) {
       s.queued.push({ text, images })
       if (s.queued.length === 1) s.onQueued?.(true)
       return
@@ -492,6 +534,8 @@ export function acpEnded(sessionId: string, p: Terminal): void {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return
   clearTimeout(s.openTimer)
+  clearTimeout(s.setting)
+  s.toSet = []
   s.chat = acpChatStopped(s.chat)
   tellNow(s)
   const left = itemsOf(s)
@@ -519,7 +563,7 @@ export function acpEnded(sessionId: string, p: Terminal): void {
  */
 export async function acpAskAside(command: string, among: (sessionId: string) => boolean): Promise<string | null> {
   for (const [sessionId, s] of sessions) {
-    if (s.far || !s.acpSessionId || s.turn || s.aside || s.queued.length || !s.commands.some((c) => c.name === command) || !among(sessionId)) continue
+    if (s.far || !s.acpSessionId || s.turn || s.aside || s.setting !== undefined || s.queued.length || !s.commands.some((c) => c.name === command) || !among(sessionId)) continue
     return s.askAside(`/${command}`)
   }
   return null
@@ -577,15 +621,12 @@ export function acpSetOptions(sessionId: string, change: AcpLiveChange): boolean
   const acpSessionId = s.acpSessionId
   if (s.reportOptions && change.config.some((c) => !s.options?.some((option) =>
     option.id === c.configId && option.choices.some((choice) => choice.value === c.value)))) return false
-  const ask = (line: (id: number) => string) => {
-    const id = s.nextId++
+  const ask = (line: (id: number) => string) =>
     // An answer that refuses one is let be, as when it opens: the session goes on with what it has.
-    s.answers.set(id, (result) => {
+    setInOrder(s, line, (result) => {
       const options = (result as { configOptions?: unknown } | null)?.configOptions
       if (Array.isArray(options)) s.reportOptions?.(acpSelectOptions(options))
     })
-    s.p.write(line(id) + '\n')
-  }
   for (const c of change.config) ask((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value))
   const mode = change.mode
   if (mode) ask((id) => acpSetModeLine(id, acpSessionId, mode))
