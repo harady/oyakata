@@ -90,6 +90,14 @@
 .question-option-label { font-weight: 600; overflow-wrap: anywhere; text-align: start; }
 .question-option-detail { font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; }
 .question-other { margin-top: 6px; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 5px 10px; font: inherit; resize: none; }
+.mcp-ask > .question-head { align-items: center; }
+.mcp-ask-server { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mcp-ask-url { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; overflow-wrap: anywhere; user-select: text; }
+.mcp-ask-url > code { max-height: 6em; overflow-y: auto; color: var(--muted); font-size: 12px; }
+.mcp-ask-field { display: flex; flex-direction: column; gap: 4px; }
+.mcp-ask-field > label { font-weight: 600; overflow-wrap: anywhere; }
+.mcp-ask-field > .question-other { margin-top: 0; }
+.mcp-ask-problem { font-size: 12px; color: var(--ask); }
 .plan-text { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; margin: 6px 0; }
 .plan-feedback textarea, .approval-reason textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; font: inherit; resize: vertical; }
 

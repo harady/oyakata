@@ -171,3 +171,17 @@ test('a commit that a hook refuses leaves what was staged as it was', async () =
   assert.match(git('diff', '--cached', '--name-only'), /^theirs\.txt$/m)
   assert.ok(!existsSync(join(root, '.git', 'index.lock')))
 })
+
+test('a commit is done once Git is, though its hook left a program running', async () => {
+  const { root, git, write, state } = repository('left-running')
+  git('config', 'core.hooksPath', join(root, '.git', 'hooks').replaceAll('\\', '/'))
+  mkdirSync(join(root, '.git', 'hooks'), { recursive: true })
+  // It holds Git's output open, as a server started from a hook does.
+  writeFileSync(join(root, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\n(cd / && exec sleep 30) &\nexit 0\n', { mode: 0o755 })
+  write('a.txt', 'edited\n')
+  const began = performance.now()
+  const done = await commitAllChanges(root, (await state())?.everything?.revision, 'With a hook')
+  assert.ok(done.ok, JSON.stringify(done))
+  assert.ok(performance.now() - began < 20_000, 'not waited for')
+  assert.equal(git('log', '-1', '--format=%s').trim(), 'With a hook')
+})

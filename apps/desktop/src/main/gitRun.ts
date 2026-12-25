@@ -2,7 +2,7 @@
 // counted by the folder it is about, so that a worktree is taken away only once none runs there
 // (see removeWorktree in worktrees.ts).
 
-import { killTree, killTreesSync } from '../shared/childEnd'
+import { endWithConsole, endWithConsolesSync } from './consoleEnd'
 import { execFileHidden, spawnHidden } from '../shared/hiddenChild'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { gitOnlyOffersTools } from './macGit'
@@ -139,7 +139,7 @@ const STOPPABLE_OUTPUT_MAX = 1024 * 1024
 /**
  * Ends those still running when the app ends, so that neither git nor its hooks go on with no one
  * to see them: elsewhere than Windows each leads a group of its own, which does not end with the app.
- * On Windows they are ended together, waited for: taskkill started and not waited for may come too
+ * On Windows they are ended together, waited for: ending them without waiting may come too
  * late, after a hook has gone on.
  */
 const stoppableGits = new Map<() => void, number | undefined>()
@@ -174,14 +174,14 @@ function runStoppableGit(cwd: string, args: string[], timeout: number, input: st
     const stop = () => {
       if (stopped || ended) return
       stopped = true
-      killTree(child, { group })
+      endWithConsole(child, { group })
     }
     const timer = setTimeout(stop, timeout)
     stoppableGits.set(stop, child.pid)
     if (!endsWithApp) {
       endsWithApp = true
       process.once('exit', () => {
-        if (process.platform === 'win32') killTreesSync([...stoppableGits.values()].filter((pid): pid is number => !!pid))
+        if (process.platform === 'win32') endWithConsolesSync([...stoppableGits.values()].filter((pid): pid is number => !!pid))
         else for (const end of stoppableGits.keys()) end()
       })
     }
@@ -193,9 +193,15 @@ function runStoppableGit(cwd: string, args: string[], timeout: number, input: st
       done(result)
     }
     child.on('error', (e) => finish({ ok: false, out, err: e.message }))
-    child.on('close', (code) => finish(stopped
+    const finishWith = (code: number | null) => finish(stopped
       ? { ok: false, out, err, stopped: true }
-      : { ok: code === 0, out, err, ...(typeof code === 'number' && code !== 0 ? { code } : {}) }))
+      : { ok: code === 0, out, err, ...(typeof code === 'number' && code !== 0 ? { code } : {}) })
+    child.on('close', finishWith)
+    // Something a hook left running (a server) may hold git's output open: not waited for long. Git that
+    // was stopped is waited for until its output closes, so that nothing of it runs once it is said to be stopped.
+    child.on('exit', (code) => {
+      if (!stopped) setTimeout(() => finishWith(code), 1000)
+    })
     started(stop)
     child.stdin?.end(input ?? '')
   })

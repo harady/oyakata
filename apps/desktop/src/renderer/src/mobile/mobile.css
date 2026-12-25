@@ -166,6 +166,7 @@ body { -webkit-text-size-adjust: 100%; }
   .phone .approval-actions:has(> .approval-no) > :is(.primary, .approval-no) { flex: 1 1 40%; margin-bottom: 8px; }
 }
 .phone .question-step, .phone .question-dismiss { width: 44px; height: 44px; }
+.phone .mcp-ask > .question-head { margin: -10px -10px -10px 0; }
 .phone .question-other { min-height: 44px; }
 
 /* A chat its usage limit stopped: its two ways on, and the agents to hand off to, in a sheet at the foot of the page. */

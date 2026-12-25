@@ -250,11 +250,14 @@ try {
   await push.getByRole('alert').getByText(/Fixture check failed on stdout/).waitFor()
   check('a local hook that writes its reason to standard output is shown too', !git(origin, ['for-each-ref', '--format=%(refname)']))
   await push.getByRole('button', { name: 'Cancel' }).click()
-  // A hook that takes long (a repository's tests): the push waits for it, and Stop push ends it with git.
+  // A hook that takes long (a repository's tests) in a script of its own, as hook managers run it: the
+  // push waits for it, and Stop push ends it with git.
   const hookStarted = join(userData, 'hook-started')
   const hookGoOn = join(userData, 'hook-go-on')
   const hookEnded = join(userData, 'hook-ended')
-  writeFileSync(prePush, `#!/bin/sh\necho started > "${slash(hookStarted)}"\necho "Fixture tests still running"\nwhile [ ! -f "${slash(hookGoOn)}" ]; do sleep 1; done\necho ended > "${slash(hookEnded)}"\nexit 0\n`)
+  const hookScript = join(userData, 'hook-script.sh')
+  writeFileSync(prePush, `#!/bin/sh\nsh -e "${slash(hookScript)}"\nexit $?\n`)
+  writeFileSync(hookScript, `echo started > "${slash(hookStarted)}"\necho "Fixture tests still running"\nwhile [ ! -f "${slash(hookGoOn)}" ]; do sleep 1; done\necho ended > "${slash(hookEnded)}"\nexit 0\n`)
   await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await until('a push whose hook runs long can be stopped from its button', async () => existsSync(hookStarted) && await push.getByRole('button', { name: 'Stop push' }).isEnabled())

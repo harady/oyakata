@@ -178,6 +178,8 @@ export interface ChatCommandOutput {
   command?: string
   /** Written in Markdown (a report with tables), shown as such rather than as printed. */
   markdown?: true
+  /** The command did nothing, as it works only in the agent's terminal. */
+  needsTerminal?: true
 }
 /**
  * What the agent thought before it went on, as its conversation file keeps it (Claude Code's
@@ -275,7 +277,9 @@ const TERMINAL_CODES = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)
  * commands print (/model, /rename, /color, ...) only says they took effect, which shows
  * elsewhere, so it is left out.
  */
-const REPORTING_COMMANDS: ReadonlySet<string> = new Set(['recap', 'context'])
+const REPORTING_COMMANDS: ReadonlySet<string> = new Set(['recap', 'context', 'agents', 'compact', 'config', 'fast', 'mcp', 'output-style', 'reload-plugins', 'reload-skills', 'usage'])
+/** What these print that answers nothing: that a screen of the terminal was closed, or `Compacted (ctrl+o …)`, which the chat tells itself. Lines after it, such as what a hook printed, are kept. */
+const NO_ANSWER = /^(?:\w+ dialog dismissed|Compacted(?: \([^)\n]*\))?) *(?:\n|$)/
 
 /** How much of a report in Markdown is kept (its tables can be long; the rest is cut). */
 const REPORT_LIMIT = 20000
@@ -620,7 +624,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   }
   // Newer Claude Code records a command it runs itself (/rename, /model, …) and what the
   // command printed as two system lines, the second naming the command; older versions
-  // recorded them as user turns. Only a reporting command's result is shown.
+  // recorded them as user turns. Only a reporting command's result is shown, or that it did nothing.
   if (type === 'system' && entry.subtype === 'local_command') {
     const content = str(entry.content)
     const output = commandOutput(uuid, content)
@@ -629,7 +633,16 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       // With no terminal (the stream mode), what /context prints is its report in Markdown itself.
       const report = command === 'context' ? contextReport(uuid, COMMAND_OUTPUT.exec(content)?.[2]) : null
       if (report) return [report]
-      return output && REPORTING_COMMANDS.has(command) ? [{ ...output, command }] : []
+      if (!output) return []
+      // Claude Code marks a command that did nothing: one that needs its terminal, or that failed.
+      const outcome = str((entry.commandOutcome as { kind?: unknown } | undefined)?.kind)
+      if (outcome === 'unavailable_headless') {
+        const named = /^\/(\S+) /.exec(output.text)?.[1] ?? command
+        return [named ? { ...output, command: named, needsTerminal: true } : output]
+      }
+      if (outcome !== 'failed' && !REPORTING_COMMANDS.has(command)) return []
+      const answer = output.text.replace(NO_ANSWER, '').trim()
+      return answer ? [{ ...output, text: answer, command }] : []
     }
     const e = userText(uuid, content)
     return e ? withCleared([e], uuid) : []
