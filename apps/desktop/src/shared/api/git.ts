@@ -60,6 +60,9 @@ export type HistoryChange =
   | { kind: 'amend'; revision: string; head: string; author: string; subject: string }
   | { kind: 'lease'; revision: string; head: string; expected: string; replaced: number }
 
+/** The last commit, while it can be undone: made here and not on a remote. `revision` binds the exact commit under review. */
+export interface UndoCommit { revision: string; head: string; subject: string; message: string }
+
 /** Every change of a checkout, for the person to look through before all of it is staged and committed. */
 export interface CommitEverything {
   /** Binds the files listed and what is in them. */
@@ -80,6 +83,8 @@ export interface ChangesPublishState {
   history?: HistoryChange
   /** In the commit dialog: the last commit could be amended, but this may be the default branch of origin, which is not recorded here. */
   defaultUnknown?: true
+  /** In the commit dialog. */
+  undo?: UndoCommit
   noRemotes: boolean
   origin?: string
   github?: string
@@ -171,6 +176,8 @@ export interface GitApi {
   /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
   changesPublishState(folder: string, dialog?: 'commit' | 'push'): Promise<ChangesPublishState | null>
   confirmHistoryChange(folder: string, change: HistoryChange, message: string): Promise<PublishResult>
+  /** Takes the last commit back, only while it is the one `revision` was given for (see UndoCommit). Its changes stay, staged. */
+  undoLastCommit(folder: string, revision: string): Promise<PublishResult>
   previewChangesRepository(folder: string, revision: string): Promise<RepositoryDraftResult>
   publishChangesRepository(folder: string, revision: string, draft: RepositoryDraft): Promise<PublishResult>
   /** `owner/name` of the folder's origin when it is on GitHub, whatever is checked out. */

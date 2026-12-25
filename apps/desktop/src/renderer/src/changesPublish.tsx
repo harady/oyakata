@@ -134,7 +134,10 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
     </div>}
-    {action && <PublishDialog key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={() => {
+    {action && <PublishDialog key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onUndone={() => {
+      setAgain((n) => n + 1)
+      onChanged()
+    }} onClose={() => {
       close()
       // Creating origin can succeed even if the first push fails.
       if (action === 'repository') setAgain((n) => n + 1)
@@ -154,12 +157,14 @@ const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string 
     : state.staged.length ? 'Finish the current Git operation before committing.'
       : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
 
-function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
+function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent, onUndone, onClose, onDone }: {
   folder: string
   action: PublishAction
   inOperation: boolean
   draftSessionId?: string
   onAskAgent?: (message: string) => string | null
+  /** The last commit was taken back; the dialog stays open, to commit again. */
+  onUndone: () => void
   onClose: () => void
   onDone: (result: Extract<PublishResult, { ok: true }>, amended: boolean) => void
 }) {
@@ -208,7 +213,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
           else setError(prepared.error)
         } else if (action === 'push' && !current.origin) {
           setError('Set one push destination for origin first.')
-        } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history && (current.dirty || !current.defaultUnknown)) {
+        } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history && !current.undo && (current.dirty || !current.defaultUnknown)) {
           setError(whyNotCommit(current, inOperation))
         }
       } catch {
@@ -282,6 +287,34 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
       stopAsked.current = false
     }
   }
+  const [undone, setUndone] = useState(false)
+  // Its message comes back to the box, before anything typed there already.
+  const undoCommit = async () => {
+    const undo = state?.undo
+    if (busy || drafting || !undo) return
+    setError('')
+    setDetail('')
+    setUndone(false)
+    setBusy(true)
+    try {
+      const result = await window.oyakata.undoLastCommit(folder, undo.revision)
+      if (result.ok) {
+        setMessage((typed) => [undo.message, typed].filter((text) => text.trim()).join('\n\n'))
+        setUndone(true)
+        onUndone()
+      } else {
+        setError(result.error)
+        setDetail(result.detail ?? '')
+      }
+      const now = await window.oyakata.changesPublishState(folder, 'commit')
+      if (now) setState(now)
+    } catch {
+      setError('The Git operation failed.')
+    } finally {
+      setBusy(false)
+      requestAnimationFrame(() => (dialog.current?.querySelector('textarea') ?? cancel.current)?.focus())
+    }
+  }
   const submit = async () => {
     if (busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
     setError('')
@@ -334,7 +367,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         : <p>{t('Replace history on {branch} at {origin}? The tip will change from {before} to {after} (remote commits affected: {count}).', {
           count: String(history.replaced), branch: `origin/${state.branch}`, origin: state.origin ?? '', before: history.expected.slice(0, 12), after: history.head.slice(0, 12),
         })}</p>)}
-      {state && action === 'commit' && (state.commitRevision || everything || history) && <>
+      {state && action === 'commit' && (state.commitRevision || everything || history || undone) && <>
         {state.staged.length ? <>
           <p>{t('Staged changes on {branch}', { branch: state.branch })}</p>
           <ul className="changes-publish-files">{state.staged.map((path) => <li key={path}>{path}</li>)}</ul>
@@ -348,7 +381,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
             ))}</ul>
           </> : <>
             {state.notEverything && <p>{t(whyNotCommit(state, inOperation))}</p>}
-            <p>{t('Enter a new message to amend the last commit.')}</p>
+            {history && <p>{t('Enter a new message to amend the last commit.')}</p>}
           </>}
         <label>{t('Commit message')}
           <textarea autoFocus rows={4} maxLength={16000} value={message} readOnly={confirming} disabled={busy || drafting}
@@ -362,6 +395,12 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         </label>
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
+      {state?.undo && action === 'commit' && !(state.commitRevision || everything || history || undone) && <p>{t(whyNotCommit(state, inOperation))}</p>}
+      {undone && !error && <p role="status">{t('The last commit was undone. Its changes are staged.')}</p>}
+      {state?.undo && !confirming && action === 'commit' && <>
+        <p>{t('Last commit:')} <bdi>{state.undo.head.slice(0, 12)} {state.undo.subject}</bdi></p>
+        <button type="button" className="mini" title={t('Takes back the last commit. Its changes stay, staged, and its message comes back here.')} disabled={busy || drafting} onClick={() => void undoCommit()}>{t('Undo last commit')}</button>
+      </>}
       {history && !confirming && <button type="button" className="mini" disabled={!canRewrite || busy || drafting}
         onClick={() => { setError(''); setDetail(''); setConfirming(true) }}>
         {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
