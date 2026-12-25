@@ -1,7 +1,8 @@
 // End-to-end check of a terminal on a Windows machine reached over SSH: a session whose folder is
 // there (ssh://<host>/C:/...) runs PowerShell in that folder, as the user there, with the
 // variables of that machine; closed, the app leaves it running, and opened again takes it up. An
-// agent started in a terminal there runs what npm's `.cmd` starts, as a chat does.
+// agent started in a terminal there runs what npm's `.cmd` starts, as a chat does. And the folders
+// there are listed without those Windows hides, which an administrator could open.
 // Hidden like layout.e2e.mjs.
 //
 // The machine is this one, through its own OpenSSH server, as a host of ~/.ssh/config (see the
@@ -128,6 +129,28 @@ try {
   // Stopped, so nothing holds the folder.
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.press('Control+C')
+
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.getByRole('radio', { name: /^Claude/ }).click()
+  await draft.getByRole('button', { name: /^Folder over SSH/ }).click()
+  const panel = draft.locator('.far-folder')
+  await panel.getByRole('radio', { name: new RegExp(`^${host}`) }).click()
+  await panel.getByRole('button', { name: 'Connect', exact: true }).click()
+  const path = panel.getByLabel(`Folder on ${host}`)
+  for (const at of [dirname(folder), 'C:\\']) {
+    const slashed = at.replace(/\\/g, '/')
+    if (at === 'C:\\') {
+      await path.fill(slashed)
+      await path.press('Enter')
+    }
+    check(`the folders in ${slashed} are listed`, await until(async () => (await path.inputValue()) === slashed && (await panel.getByRole('group', { name: `Folders in ${slashed}`, exact: true }).getAttribute('aria-busy')) !== 'true', 60_000), await panel.innerText())
+    const names = await panel.locator('.pick-item .pi-label').allInnerTexts()
+    const hides = JSON.parse(there(`ConvertTo-Json -Compress @(Get-ChildItem -Force -Directory -Attributes Hidden -LiteralPath '${at.replace(/'/g, "''")}' | ForEach-Object Name)`))
+    const shown = hides.filter((name) => names.includes(name))
+    check('without those Windows hides', hides.length > 0 && shown.length === 0, `shown: ${shown.join(', ')}; hidden there: ${hides.join(', ')}`)
+    check('and with the others', names.includes(at === 'C:\\' ? 'Users' : folderName), names.join(', '))
+  }
 } finally {
   if (app) check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)

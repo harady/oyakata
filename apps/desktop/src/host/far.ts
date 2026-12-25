@@ -165,8 +165,22 @@ async function check(): Promise<Record<string, FarChecked>> {
   return Object.fromEntries(await Promise.all(Object.entries(commands).map(async ([name, command]) => [name, await checkOne(command, env, ms)] as const)))
 }
 
-/** Those Windows itself makes and hides, which Node does not tell from others. */
+/** Those Windows itself makes and hides, left out even when it does not answer (see hiddenOnWindows). */
 const HIDDEN_ON_WINDOWS = /^(?:\$.*|AppData|ProgramData|System Volume Information)$/i
+
+/**
+ * The folders in `path` that Windows hides, by name, as Node does not tell them from others. Most
+ * are links under old names of its own folders (`Application Data`, some named in the language of
+ * the system), which an administrator can open over SSH. None when it does not answer.
+ */
+function hiddenOnWindows(path: string): Set<string> {
+  // cmd.exe cannot work in a network folder: it would list one of its own.
+  if (path.startsWith('\\\\')) return new Set()
+  // By its whole path: one of that name in the folder listed is never run. /u: names in UTF-16.
+  const cmd = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe')
+  const said = spawnSyncHidden(cmd, ['/d', '/u', '/c', 'dir /b /a:hd'], { cwd: path, timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+  return new Set(said.stdout?.toString('utf16le').split('\r\n').filter(Boolean))
+}
 
 function folders(at: string): FarFolders {
   const isFolder = (path: string): boolean => {
@@ -195,8 +209,10 @@ function folders(at: string): FarFolders {
     // Whole, and without the links on the way: what is chosen is compared by its path later.
     // (A drive alone would be the folder it was last left in.)
     const path = realpathSync(resolve(homedir(), at.replace(/^~(?=[\\/]|$)/, homedir).replace(/^[a-z]:$/i, '$&/')))
-    const names = readdirSync(path, { withFileTypes: true })
-      .filter((e) => !e.name.startsWith('.') && !(windows && HIDDEN_ON_WINDOWS.test(e.name)) && (e.isDirectory() || (e.isSymbolicLink() && (windows ? opens : isFolder)(join(path, e.name)))))
+    const all = readdirSync(path, { withFileTypes: true })
+    const hidden = windows ? hiddenOnWindows(path) : null
+    const names = all
+      .filter((e) => !e.name.startsWith('.') && !(hidden && (hidden.has(e.name) || HIDDEN_ON_WINDOWS.test(e.name))) && (e.isDirectory() || (e.isSymbolicLink() && (windows ? opens : isFolder)(join(path, e.name)))))
       .map((e) => e.name)
       .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
     const more = names.length - FAR_FOLDERS_MAX
