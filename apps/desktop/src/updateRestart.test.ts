@@ -14,6 +14,8 @@ const app = {
   /** Called as the sessions are stopped, or left to the host. */
   sessionsGo: (_how: 'stopped' | 'left') => {},
   restarts: 0,
+  /** Whether the update's installer can do its work. */
+  installable: true,
 }
 Object.assign(globalThis, { standInRestart: app })
 
@@ -47,6 +49,7 @@ loadAsBuilt({
   '../sessionMail': 'export const keepMailForNextStart = () => {}',
   '../updater': `
     export const updateReady = () => true
+    export const readyToInstall = async () => globalThis.standInRestart.installable
     export const restartToUpdate = () => { globalThis.standInRestart.restarts++ }
     export const checkForUpdates = () => {}, downloadUpdate = () => {}, setInstallOnQuit = () => {}, setUpdateChannel = () => {}
     export const setUpdateFolder = () => {}, setUpdateMode = () => {}, updateStatus = () => null`,
@@ -76,6 +79,22 @@ test('a restart to update that is declined is no quitting: a session that ends t
   assert.equal(delegated.pendingIds().includes('ended'), false)
   app.edits = false
   Object.assign(globalThis, { oyakataTestMainSayNo: false })
+})
+
+test('an update that cannot be installed leaves the app as it is, and can be asked for again', async () => {
+  app.installable = false
+  app.restarts = 0
+  let gone = 0
+  app.sessionsGo = () => { gone++ }
+  asked.get('update:restart')!()
+  await settled()
+  assert.deepEqual([quitState.agreed, gone, app.restarts], [false, 0, 0])
+  app.installable = true
+  asked.get('update:restart')!()
+  // Pressed twice, it restarts once.
+  asked.get('update:restart')!()
+  await settled()
+  assert.equal(app.restarts, 1)
 })
 
 for (const how of ['stopped', 'left'] as const) {
