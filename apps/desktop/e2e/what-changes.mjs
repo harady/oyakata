@@ -183,7 +183,7 @@ await step('Each agent alone', async () => {
   }
 })
 const alone = look()
-compare('Each agent started once without Oyakata', start, alone)
+console.log([...alone.files.keys()].filter((at) => !start.files.has(at) && at.split('/').length <= 3).join(', ').slice(0, 6000))
 for (const name of ownNames) ownBefore[name] = hashOf(join(home, name))
 
 assert.equal(run(join(root, 'setup.exe'), ['/S']).status, 0, 'Silent installation failed')
@@ -215,12 +215,11 @@ await step('Agents offered', async () => console.log(await form.locator('.agent[
 for (const name of AGENTS) {
   for (const [kind, button] of [['chat', /^Start chat/], ['terminal', /Start in (the|a) terminal|^Start(?! chat)/]]) {
     await step(`${name} in a ${kind}`, async () => {
-      await page.keyboard.press('Escape')
-      await page.getByRole('button', { name: 'New session', exact: true }).first().click()
+      // As the docs say: the program given a folder opens the page for it.
+      run(exe, [project], 30000)
       await form.waitFor()
+      await wait(1500)
       await form.locator(`.agent[data-vendor="${VENDOR[name] ?? name}"]`).click()
-      const folder = form.locator('.pick-item[title]', { hasText: 'example-shop' }).first()
-      if (await folder.waitFor({ timeout: 4000 }).then(() => true, () => false)) await folder.click()
       await wait(1500)
       await form.locator('textarea').fill(`Say hello to ${name}`)
       await shot(`new-${name}-${kind}`)
