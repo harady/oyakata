@@ -115,7 +115,9 @@ try {
   await button(common.Save).click()
   await alert.getByText(words['Could not confirm the save. Check the pull request before trying again.']).waitFor()
   assert.equal(await title.inputValue(), 'New title')
-  await button(words['Load latest version']).click()
+  // A retry recognizes the saved text and does not post another update.
+  await button(common.Save).click()
+  await dialog.getByText(words['Saved to GitHub.']).waitFor()
   await dialog.locator('.pr-view-title', { hasText: 'New title' }).waitFor()
   await button(common.Edit).click()
   await body.fill('')

@@ -42,8 +42,16 @@ export async function editPullRequest(root: string, number: number, before: Edit
     if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
     const now = editablePullRequest(result.out, pr)
     if (!now || now.id !== before.id || now.login !== before.login || knownPullRequest(root, number)?.url !== pr.url) return { ok: false, error: denied }
+    const done = (title: string, body: string): PullRequestEditResult => {
+      const list = found.get(root)
+      if (list) for (const [branch, item] of Object.entries(list)) {
+        if (item.url === pr.url) list[branch] = { ...item, title }
+      }
+      return { ok: true, edit: { ...now, title, body } }
+    }
+    // A previous save may have arrived even though its answer did not.
+    if (now.title === title && now.body === body) return done(title, body)
     if (now.title !== before.title || now.body !== before.body) return { ok: false, error: changed, conflict: true }
-    if (now.title === title && now.body === body) return { ok: true, edit: now }
     const input = { pullRequestId: now.id, ...(title !== now.title ? { title } : {}), ...(body !== now.body ? { body } : {}) }
     let saved: { id: string; title: string; body: string } | undefined
     if (fixture) {
@@ -59,11 +67,7 @@ export async function editPullRequest(root: string, number: number, before: Edit
       if (!sent.failed) saved = JSON.parse(sent.out).data?.updatePullRequest?.pullRequest
     }
     if (!saved || saved.id !== now.id || typeof saved.title !== 'string' || typeof saved.body !== 'string') return { ok: false, error: uncertain }
-    const list = found.get(root)
-    if (list) for (const [branch, item] of Object.entries(list)) {
-      if (item.url === pr.url) list[branch] = { ...item, title: saved.title }
-    }
-    return { ok: true, edit: { ...now, title: saved.title, body: saved.body } }
+    return done(saved.title, saved.body)
   } catch {
     return { ok: false, error: uncertain }
   } finally {
