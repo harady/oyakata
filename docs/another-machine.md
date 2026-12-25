@@ -26,12 +26,6 @@ A folder in WSL can also be given by its path as Windows writes it, such as `\\w
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
-### Clone a repository there
-
-Open the folder the repository should go in, as above, then choose **Clone from URL…** beside **Use this folder**, and enter its https or ssh address. For WSL, you can also choose **Clone from URL…** in the folder list and give the folder by its path as Windows writes it.
-
-The Git installed on that machine makes the clone, with its own sign-in to the repository; nothing of a sign-in on this computer is used. Git never asks a question there: when it cannot sign in, its own message is shown, and you sign in on that machine first. **Cancel** takes away what was cloned so far, and so does a lost connection.
-
 The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
 
 An agent you added in Settings runs there by the same command, or by its **Chat command** as a chat, so its program has to be on that machine. The environment variables set for an agent in Settings stay on this computer: set those it needs on that machine. A command in which Oyakata recognizes an API key is not sent, and the session says so.
@@ -39,6 +33,12 @@ An agent you added in Settings runs there by the same command, or by its **Chat 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder of this computer cannot be sent, and the box says so when you drop one.
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
+
+### Clone a repository there
+
+Open the folder the repository should go in, as above, then choose **Clone from URL…** beside **Use this folder**, and enter its https or ssh address. For WSL, you can also choose **Clone from URL…** in the folder list and give the folder by its path as Windows writes it.
+
+The Git installed on that machine makes the clone, with its own sign-in to the repository; nothing of a sign-in on this computer is used. Git never asks a question there: when it cannot sign in, its own message is shown, and you sign in on that machine first. **Cancel** takes away what was cloned so far, and so does a lost connection.
 
 ### Environment variables there
 
