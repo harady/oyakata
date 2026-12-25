@@ -515,6 +515,53 @@ async function walk({ steps: given, seed, until }) {
     if (sidebar !== null) for (const s of world.sessions) if (!sidebar.includes(s.title)) problems.push(`${s.title} is not in the sidebar`)
   }
 
+  if (process.env.WALK_CHECK_NUMBERS === '1') {
+    // Exercise the original observer with the stand-ins alone. No app or session host.
+    const { spawnHidden } = await import('../src/shared/hiddenChild.ts')
+    const { once } = await import('node:events')
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    const ended = new Map()
+    let seen = false
+    for (let batch = 0; batch < 60 && !seen; batch++) {
+      const own = []
+      try {
+        for (const { id } of world.sessions) {
+          const child = spawnHidden(process.execPath, [join(world.userData, 'walk-agent.mjs')], {
+            cwd: world.userData,
+            env: { ...process.env, OYAKATA_SESSION_ID: id, CLAUDE_CONFIG_DIR: join(world.userData, 'claude-config') },
+          })
+          own.push({ id, child, ready: once(child.stdout, 'data'), done: once(child, 'exit') })
+        }
+        await Promise.all(own.map((c) => c.ready))
+        const now = running()
+        for (const { child, id } of own) {
+          const old = ended.get(child.pid)
+          if (!old || old.id === id || Date.now() - old.at > 4500) continue
+          const matches = now.filter((a) => a.pid === child.pid)
+          if (!matches.some((a) => a.session === old.id && a.started === old.at)) continue
+          console.log('Reassigned', JSON.stringify({ batch, pid: child.pid, old, owner: id, gap: Date.now() - old.at }))
+          console.log('Current owners', JSON.stringify(own.map((c) => [c.child.pid, c.id])))
+          await look(8000)
+          await pause(5300)
+          await look(8000)
+          if (own.some((c) => c.child.exitCode !== null || c.child.signalCode !== null)) throw Error('A current stand-in ended early')
+          console.log('Observer', problems.map((p) => p.split(' (pid')[0]))
+          seen = problems.some((p) => p.includes('agents ran at once for ' + old.id + ','))
+          break
+        }
+        for (const { child, id } of own) {
+          const found = now.find((a) => a.session === id && a.pid === child.pid)
+          if (found) ended.set(child.pid, { id, at: found.started })
+        }
+      } finally {
+        for (const { child } of own) if (child.exitCode === null && child.signalCode === null) child.kill()
+        await Promise.all(own.map((c) => c.done))
+      }
+    }
+    console.log('False positive reproduced:', seen)
+    rmSync(world.userData, { recursive: true, force: true })
+    process.exit(0)
+  }
   const results = { steps, problems, seed, userData: world.userData }
   try {
     await launch()
