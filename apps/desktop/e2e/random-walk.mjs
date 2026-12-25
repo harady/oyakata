@@ -427,18 +427,22 @@ async function walk({ steps: given, seed, until }) {
         const trace = async (stage) => {
           const state = await page.evaluate(() => {
             const box = document.querySelector('.jump-palette input')
-            return [document.activeElement?.className,box?.value,document.querySelectorAll('.jump-palette [role="option"]').length,
+            return [document.activeElement?.tagName,document.activeElement?.className,box?.value,document.querySelectorAll('.jump-palette [role="option"]').length,
               document.querySelector('.jump-palette [aria-selected="true"]')?.textContent?.slice(0,40),document.querySelector('.pane.focused .tab.on .tab-title')?.textContent]
           })
-          if (stage !== 'after' || state[1] != null || [408,409].includes(step.n)) console.log('Palette', step.n, session.title, stage, JSON.stringify(state))
+          if ([408,409].includes(step.n)) console.log('Palette', step.n, session.title, stage, JSON.stringify(state))
         }
+        const gap = [0, 80, 180, 400][SEED-73190514]
+        if (step.n === 409 && gap) await page.waitForTimeout(gap)
         await page.keyboard.press(command('Control+J'))
-        if (SEED === 73190515) {
-          const input = page.locator('.jump-palette input')
-          await input.fill(session.title, { timeout: 1500 })
-          await page.locator('.jump-palette [role="option"]', {hasText:session.title}).first().waitFor({ timeout: 1500 })
-          await input.press('Enter', { timeout: 1500 })
-          await page.locator('.jump-palette').waitFor({ state: 'hidden', timeout: 1500 })
+        if (step.n === 409) {
+          await trace('open')
+          await page.waitForTimeout(120)
+          await trace('ready')
+          await page.keyboard.type(session.title, { delay: 100 })
+          await page.waitForTimeout(300)
+          await trace('typed')
+          await page.keyboard.press('Enter')
         } else {
           await page.keyboard.type(session.title, { delay: 10 })
           await page.waitForTimeout(300)
@@ -648,8 +652,8 @@ if (SEED >= 73190514 && SEED <= 73190517) {
   const runs = [
     [[73190514,1,416]],
     [[73190514,1,416]],
-    [[73190514,405,412],[73190514,406,412],[73190514,407,412],[73190514,408,412]],
-    [[73190514,390,412],[73190514,398,412],[73190514,402,412]]
+    [[73190514,1,416]],
+    [[73190514,1,416]]
   ]
   let broke = false
   for (const [seed, start, end] of runs[SEED-73190514]) {
