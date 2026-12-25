@@ -44,11 +44,6 @@ export const CLI_RUNTIME_VAR = 'OYAKATA_CLI_RUNTIME'
  * still, as one the session was given before (see CLI_TOKENS_DIR). The port is no secret.
  */
 export const CLI_PORT_FILE_VAR = 'OYAKATA_CLI_PORT_FILE'
-/**
- * Set by Codex for the process it keeps running and shares between its terminals, and so for each
- * command run there: with the variables of the terminal that started it, whichever one asked.
- */
-export const CODEX_SHARED_VAR = 'CODEX_DAEMON_SHUTDOWN_SOCKET'
 /** The file of the app's data folder holding that port. */
 export const CLI_PORT_FILE = 'cli-port'
 /**
@@ -1029,7 +1024,6 @@ const fail = (message, code = 1) => {
   process.stderr.write(message + '\\n')
   process.exit(code)
 }
-if (process.env.${CODEX_SHARED_VAR}) fail('oyakata: cannot tell which session this was run in, as this Codex runs its commands in a process its terminals share. To use oyakata from Codex, start it in a session of Oyakata with: codex --no-daemon')
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
 const args = process.argv.slice(2)
 const waitSend = args[0] === 'session' && args[1] === 'send' && args.includes('--wait')
@@ -1221,8 +1215,6 @@ export function withCliEnv(
     [CLI_RUNTIME_VAR]: input.runtime,
     ...(input.portFile ? { [CLI_PORT_FILE_VAR]: input.portFile } : {}),
   }
-  // The app's own, when it was started from such a Codex: the session is not run there.
-  delete out[CODEX_SHARED_VAR]
   const key = Object.keys(out).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
   const rest = (out[key] ?? '').split(input.delimiter).filter((p) => p && p !== input.binDir)
   out[key] = [input.binDir, ...rest].join(input.delimiter)

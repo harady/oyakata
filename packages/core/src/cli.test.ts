@@ -155,7 +155,6 @@ test('withCliEnv adds the variables and puts the folder first on the existing PA
   assert.equal(env.OYAKATA_CLI_RUNTIME, 'C:\\アプリ\\Oyakata.exe')
   assert.equal(env.OYAKATA_CLI_PORT_FILE, undefined)
   assert.equal(withCliEnv({}, { ...input, portFile: 'C:\\data\\cli-port' }).OYAKATA_CLI_PORT_FILE, 'C:\\data\\cli-port')
-  assert.equal(withCliEnv({ CODEX_DAEMON_SHUTDOWN_SOCKET: '1' }, input).CODEX_DAEMON_SHUTDOWN_SOCKET, undefined)
   // Run from a session of another app: its folder is not added twice.
   assert.equal(withCliEnv({ PATH: '/cli:/bin' }, { ...input, binDir: '/cli', delimiter: ':' }).PATH, '/cli:/bin')
 })
