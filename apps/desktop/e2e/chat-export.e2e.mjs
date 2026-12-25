@@ -88,6 +88,22 @@ for (const vendor of ['claude', 'codex']) {
     const text = readFileSync(saved, 'utf8')
     assert.equal(text, `## You\n\nWhat changed in this release?\n\n## Session — Planning\n\nAny new filters?\n\n## ${claude ? 'Claude Code' : 'Codex'}\n\nThe release includes a new search filter.\n`)
     await captureWindow(app, join(shots, prefix + '-saved.png'))
+    const question = { id: 'scope', question: 'Which changes?' }
+    const more = claude ? [
+      { type: 'system', uuid: 'cmd', subtype: 'local_command', content: '<command-name>/recap</command-name>' },
+      { type: 'assistant', uuid: 'ask', message: { content: [{ type: 'tool_use', id: 'q', name: 'AskUserQuestion', input: { questions: [question] } }] } },
+      { type: 'user', uuid: 'answer', message: { content: [{ type: 'tool_result', tool_use_id: 'q', content: 'User answered: "Which changes?"="Search". Internal details.' }] } },
+    ] : [
+      { type: 'response_item', payload: { type: 'function_call', name: 'request_user_input', call_id: 'q', arguments: JSON.stringify({ questions: [question] }) } },
+      { type: 'response_item', payload: { type: 'function_call_output', call_id: 'q', output: JSON.stringify({ answers: { scope: { answers: ['Search'] } }, extra: 'internal' }) } },
+    ]
+    appendFileSync(file, more.map((line) => JSON.stringify(line) + '\n').join(''))
+    await box.fill('/export')
+    await box.press('End')
+    await box.press('Enter')
+    await page.waitForFunction(() => document.querySelector('.composer textarea').value === '')
+    const updated = readFileSync(saved, 'utf8')
+    assert.equal(updated, text + '\n' + (claude ? '## You\n\n/recap\n\n### AskUserQuestion' : '### request_user_input') + '\n\n**Question** Which changes?\n\n**You** Search\n')
     appendFileSync(file, '{"type":')
     await app.evaluate(() => { globalThis.picked = null })
     await box.fill('/export')
@@ -95,7 +111,7 @@ for (const vendor of ['claude', 'codex']) {
     await box.press('Enter')
     await page.getByText('The conversation could not be read.', { exact: true }).waitFor()
     assert.equal(await app.evaluate(() => globalThis.picked), null)
-    assert.equal(readFileSync(saved, 'utf8'), text)
+    assert.equal(readFileSync(saved, 'utf8'), updated)
     assert.equal(await box.inputValue(), '/export')
     assert.ok(!existsSync(join(data, 'sent')) || !readFileSync(join(data, 'sent'), 'utf8').includes('/export'))
     console.log('PASS', vendor, 'pick, cancel, save, refuse an incomplete conversation and keep the draft')

@@ -371,7 +371,7 @@ export function readOlderChat(vendor: ChatVendor, vendorSessionId: string, befor
 /** Read this conversation from the beginning, one page at a time on the same machine. */
 export function exportMarkdown(vendor: ChatVendor, vendorSessionId: string): Promise<string | null> {
   const reader = readerOf(vendorSessionId)
-  return conversationMarkdown((from) => reader.ask<ExportPart | null>((id) => ({ kind: 'export', id, vendor, vendorSessionId, from }), null))
+  return conversationMarkdown((from, pending) => reader.ask<ExportPart | null>((id) => ({ kind: 'export', id, vendor, vendorSessionId, from, pending }), null))
 }
 
 /** Part of a conversation around `at`, for a reader that goes there (see readPart in chatRead.ts). */

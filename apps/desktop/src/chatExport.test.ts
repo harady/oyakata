@@ -19,7 +19,7 @@ function record(vendor: ChatVendor, lines: unknown[], tail = '') {
   const id = randomUUID()
   const file = vendor === 'claude' ? join(claude, id + '.jsonl') : join(codex, 'rollout-2026-11-01T00-00-00-' + id + '.jsonl')
   writeFileSync(file, lines.map((line) => JSON.stringify(line) + '\n').join('') + tail)
-  return (from: number) => readExportPart(vendor, id, from)
+  return (from: number, pending?: ExportPart['pending']) => readExportPart(vendor, id, from, pending)
 }
 
 test('Claude export reaches the first and last messages with no hidden text or tool output', async () => {
@@ -72,6 +72,26 @@ test('Claude notices keep the visible source of a turn but never its hidden prom
   ])
   assert.equal(await conversationMarkdown(async (at) => read(at)),
     '## Session — Planning\n\nReady?\n\n## Oyakata\n\nA message from Review\n\n## Oyakata\n\nA scheduled task ran\n\n## Oyakata\n\nA background task reported back\n')
+})
+
+test('a local Claude command and the answer to a question are included without the output', async () => {
+  const read = record('claude', [
+    { type: 'system', uuid: 'cmd', subtype: 'local_command', content: '<command-name>/recap</command-name>' },
+    { type: 'system', uuid: 'out', subtype: 'local_command', commandRun: { command: 'recap' }, content: '<local-command-stdout>internal</local-command-stdout>' },
+    { type: 'assistant', uuid: 'call', message: { content: [{ type: 'tool_use', id: 'q', name: 'AskUserQuestion', input: { questions: [{ question: 'Which file?' }] } }] } },
+    { type: 'user', uuid: 'result', message: { content: [{ type: 'tool_result', tool_use_id: 'q', content: 'User has answered: "Which file?"="README.md". Internal details.' }] } },
+  ])
+  assert.equal(await conversationMarkdown(async (at) => read(at)), '## You\n\n/recap\n\n### AskUserQuestion\n\n**Question** Which file?\n\n**You** README.md\n')
+})
+
+test('a Codex answer on the next page stays with its question and leaves other output out', async () => {
+  const read = record('codex', [
+    { type: 'response_item', payload: { type: 'function_call', name: 'request_user_input', call_id: 'q', arguments: JSON.stringify({ questions: [{ id: 'file', question: 'Which file?' }] }) } },
+    { type: 'response_item', payload: { type: 'function_call_output', call_id: 'other', output: 'long'.repeat(2_200_000) } },
+    { type: 'response_item', payload: { type: 'function_call_output', call_id: 'q', output: JSON.stringify({ answers: { file: { answers: ['README.md'] } }, extra: 'internal' }) } },
+  ])
+  const text = await conversationMarkdown(async (at, pending) => read(at, pending))
+  assert.match(text!, /^### [^\n]+\n\n\*\*Question\*\* Which file\?\n\n\*\*You\*\* README\.md\n$/)
 })
 
 test('a broken record or missing parent cannot be exported as a complete conversation', async () => {

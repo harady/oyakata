@@ -25,7 +25,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 
 In a Claude Code or Codex chat on the desktop, wait for the current turn to finish, then choose `/export` from the `/` list. Once Oyakata has read the whole conversation, choose where to save the Markdown file. If a part cannot be read, the save dialog stays closed.
 
-The file includes messages, the senders of messages from other sessions, tool names and shell commands. Images, hidden instructions and tool output are left out. Check the messages and commands for private details before sharing the file.
+The file includes messages, the senders of messages from other sessions, commands and tool names. When a tool asks a question, the file includes the question and your answer. Images, hidden instructions and other tool output are left out. Check the messages and commands for private details before sharing the file.
 
 ## Send while the agent is working
 
