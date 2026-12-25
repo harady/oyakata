@@ -203,7 +203,7 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-chat .composer-box textarea { max-height: min(200px, 100dvh - 180px); }
 .phone-chat .composer:has(.approval, .question-card) .composer-box textarea { max-height: clamp(24px, 100dvh - 290px, 200px); }
 @media (max-height: 180px) {
-  .phone-chat > :is(.phone-head, .phone-changes, .phone-files-line) { display: none; }
+  .phone-chat > .phone-head, .phone-lines > :is(.phone-changes, .phone-files-line) { display: none; }
   /* Scroll the header away with the form. A focus change during a tap must not move the button. */
   .phone-over { overflow-y: auto; }
   .phone-over > .phone-head { position: static; flex: none; }
