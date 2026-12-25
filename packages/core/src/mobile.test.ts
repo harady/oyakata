@@ -13,6 +13,7 @@ import {
   mobileFileName,
   mobileFileProblem,
   MOBILE_FILE_BYTES,
+  mobileStartAccount,
   mobileStartFolder,
   PHONE_FEATURES,
   PHONE_SAYS,
@@ -21,6 +22,7 @@ import {
   phoneProjectGroups,
   parseMobileStart,
   parseSettings,
+  rememberAccount,
   setSessionUnread,
   tailscaleCallerAllowed,
   updateSettings,
@@ -305,6 +307,21 @@ test('a phone answers about an item only in the ways there are', async () => {
   for (const bad of [null, {}, { n: 1.5, act: 'later' }, { n: 2, act: 'cancel' }, { n: 2, act: 'done' }, { n: 2, act: 'done', urls: [] }, { n: 2, act: 'done', urls: [1] }]) assert.equal(parseMobileItemAct(bad), null)
   assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', item: 2 }), { vendor: 'claude', folder: '/work/app', prompt: 'hi', item: 2 })
   assert.equal(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', item: '2' }), null)
+  assert.equal(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', account: 'Second' })?.account, 'Second')
+  for (const account of ['', 5, null, 'x'.repeat(101)]) assert.equal(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', account }), null)
+})
+
+test('a phone is told the names of the accounts and which each project had last, never their folders', () => {
+  const second = { name: 'Second', folder: '/home/me/.claude-second' }
+  const base = { ...createInitialState(), sessions: [{ id: 's1', vendor: 'claude' as const, cwd: '/work/app', title: 'A', createdAt: 1 }, { id: 's2', vendor: 'claude' as const, cwd: '/work/other', title: 'B', createdAt: 2 }] }
+  const plain = mobileSnapshot(base, () => 'waiting', 'en')
+  assert.ok(plain.start.agents.every((a) => !('accounts' in a)) && plain.start.folders.every((f) => !('accounts' in f)))
+  const state = rememberAccount({ ...base, settings: { accounts: { claude: [second] } } }, 'claude', second, '/work/app')
+  const { start } = mobileSnapshot(state, () => 'waiting', 'en')
+  assert.deepEqual(start.agents.find((a) => a.id === 'claude')?.accounts, ['Second'])
+  assert.deepEqual(start.folders.map((f) => [f.path, f.accounts]).sort(), [['/work/app', { claude: 'Second' }], ['/work/other', undefined]])
+  assert.ok(!JSON.stringify(start).includes('claude-second'))
+  assert.deepEqual([mobileStartAccount(state, 'claude', undefined), mobileStartAccount(state, 'claude', 'Second'), mobileStartAccount(state, 'claude', 'Gone')], [undefined, second, null])
 })
 
 test('a file from a phone gets a safe name, and is refused when it is too big or runs when opened', () => {
