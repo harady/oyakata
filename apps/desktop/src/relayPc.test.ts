@@ -492,11 +492,13 @@ test('a relay not reached for a while says what may be in the way, and keeps try
   start()
 })
 
-test('why a try failed is read from what undici tells of it, for the relay only', async () => {
+test('why a try failed is read from what undici tells of it, for the relay only', async (t) => {
   setRelay(false)
   // Takes the connection and drops it: the WebSocket fails with no reason of its own.
   const dropping = createTcpServer((s) => s.destroy())
   await new Promise<void>((r) => dropping.listen(0, '127.0.0.1', () => r()))
+  // Closed even when the test fails, or the open server keeps the run going.
+  t.after(() => dropping.close())
   start(undefined, 0)
   writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: `http://127.0.0.1:${(dropping.address() as AddressInfo).port}`, invite: 'the-invitation' }))
   setRelay(true)
@@ -507,7 +509,6 @@ test('why a try failed is read from what undici tells of it, for the relay only'
   await until(() => !!relayStatus().error, 'a reason')
   assert.match(relayStatus().error!, /certificate is not trusted/)
   setRelay(false)
-  dropping.close()
   start()
 })
 
