@@ -224,7 +224,7 @@ export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): v
       return []
     }
   }
-  for (const language of ['typescript', 'javascript', 'python']) {
+  for (const language of ['typescript', 'javascript', 'python', 'go']) {
     api.languages.registerDefinitionProvider(language, { provideDefinition: (model, position, token) => lookup('definitions', model, position, token) })
     api.languages.registerReferenceProvider(language, { provideReferences: (model, position, _context, token) => lookup('references', model, position, token) })
   }

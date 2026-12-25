@@ -8,9 +8,10 @@ const LANGUAGES: Record<string, SymbolLanguage> = {
   '.ts': 'js', '.tsx': 'js', '.mts': 'js', '.cts': 'js',
   '.js': 'js', '.jsx': 'js', '.mjs': 'js', '.cjs': 'js',
   '.py': 'py', '.pyi': 'py',
+  '.go': 'go',
 }
 
-export type SymbolLanguage = 'js' | 'py'
+export type SymbolLanguage = 'js' | 'py' | 'go'
 
 /** The language of a file, when its names can be followed; null for any other. */
 export function symbolLanguage(path: string): SymbolLanguage | null {
@@ -68,11 +69,28 @@ function pyDefinitions(word: string): RegExp[] {
   ]
 }
 
+/** The shapes of a line that defines `word` in Go. */
+function goDefinitions(word: string): RegExp[] {
+  const w = escape(word)
+  return [
+    // func F(…), func F[T any](…), and a method: func (r *T) F(…).
+    new RegExp(`^\\s*func\\s+(?:\\([^)]*\\)\\s*)?${w}\\s*[(\\[]`),
+    // type T …, var v …, const c … (also var a, v = …).
+    new RegExp(`^\\s*(?:type|var|const)\\s+(?:[\\w]+\\s*,\\s*)*${w}(?!\\w)`),
+    // In a type ( … ), var ( … ) or const ( … ) group, and a struct's field: an indented name and its
+    // type or value (Name string, A, Name int, Name = 1).
+    new RegExp(`^\\s+(?:\\w+\\s*,\\s*)*${w}(?:\\s*,\\s*\\w+)*\\s*(?:=(?!=)|\\s[\\w*\\[\\]{.]+)`),
+    // An interface's method, told from a call by its parameters' types or its result: Read(p []byte) (int, error), Close() error.
+    new RegExp(`^\\s+${w}\\s*\\((?:\\s*\\w+\\s+[\\w*\\[.]|\\)\\s*[\\w*\\[(])`),
+  ]
+}
+
 /** Whether a line defines `word`. */
 export function definesSymbol(line: string, word: string, language: SymbolLanguage): boolean {
   // A comment is not a definition.
   const code = language === 'py' ? line.replace(/^\s*#.*$/, '') : line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
-  return code !== '' && (language === 'py' ? pyDefinitions(word) : jsDefinitions(word)).some((shape) => shape.test(code))
+  const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : jsDefinitions(word)
+  return code !== '' && shapes.some((shape) => shape.test(code))
 }
 
 /** A line that holds the name. `path` is relative to the folder searched, with forward slashes. */

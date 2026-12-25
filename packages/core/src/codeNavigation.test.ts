@@ -115,3 +115,33 @@ test('the lines that define a name in Python', () => {
     ['    key: value,', 'key'],
   ])) assert.ok(!defines(line, word), line)
 })
+
+test('the lines that define a name in Go', () => {
+  assert.equal(symbolLanguage('main.go'), 'go')
+  assert.deepEqual(symbolFileEnds('go'), ['.go'])
+  const defines = (line: string, word: string) => definesSymbol(line, word, 'go')
+  const lines = (list: [string, string][]) => list
+  for (const [line, word] of lines([
+    ['func Open(path string) error {', 'Open'],
+    ['func (s *Store) Open(path string) error {', 'Open'],
+    ['func Map[T any](xs []T) []T {', 'Map'],
+    ['type Store struct {', 'Store'],
+    ['type ID = string', 'ID'],
+    ['var a, Limit int', 'Limit'],
+    ['const Limit = 10', 'Limit'],
+    ['\tName, Path string', 'Path'],
+    ['\tLimit = iota', 'Limit'],
+    ['\tRead(p []byte) (n int, err error)', 'Read'],
+    ['\tClose() error', 'Close'],
+  ])) assert.ok(defines(line, word), line)
+  for (const [line, word] of lines([
+    ['\treturn Open(path)', 'Open'],
+    ['\tx := Open(p)', 'x'],
+    ['\tOpen(p)', 'Open'],
+    ['\tClose()', 'Close'],
+    ['\ts.Open(p)', 'Open'],
+    ['\tName: "x",', 'Name'],
+    ['\tName == 1', 'Name'],
+    ['// func Open() {', 'Open'],
+  ])) assert.ok(!defines(line, word), line)
+})
