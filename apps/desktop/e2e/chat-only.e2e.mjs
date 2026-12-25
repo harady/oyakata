@@ -1555,6 +1555,7 @@ await page.evaluate(() => {
   }
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
   check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
   check('a file it only edited earlier is named too, as Claude Code says it changes', (await rewindMenu.innerText()).includes('earlier.txt'), await rewindMenu.innerText())

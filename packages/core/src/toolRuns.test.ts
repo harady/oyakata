@@ -218,6 +218,7 @@ test('putting files back to before a message changes what the edits since change
   assert.deepEqual(filesToRestore(items, 'u3'), [{ path: 'a.txt', added: 2, removed: 0 }, { path: 'C:\\work\\Early.txt' }])
   assert.deepEqual(filesToRestore(items, 'u1', ['c:/work/early.txt', 'new.txt']), [{ path: 'c:/work/early.txt', added: 4, removed: 0 }, { path: 'new.txt' }])
   assert.deepEqual(filesToRestore(items, 'u3', []), [])
+  assert.deepEqual(filesToRestore([...items, user('u4'), tool('t7', 'Bash')], 'u4', ['a.txt']), [])
   assert.deepEqual(filesToRestore(items, 'nowhere'), [])
   const conv = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
   const msg = 'e5393ea1-3299-4680-b920-4c1c9b1d2ca0'

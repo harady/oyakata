@@ -200,16 +200,17 @@ export type FileToRestore = { path: string; added?: number; removed?: number }
 /**
  * The files putting the code back to before the user's message `messageId` changes: as Claude Code
  * said (`told`), or, when it did not, every file its edits touched. One it only edited earlier goes back
- * too, when it was changed since by someone else.
+ * too, when it was changed since by someone else. None when the agent edited nothing since: then all
+ * there is to lose is other people's work.
  */
 export function filesToRestore(items: readonly ChatItem[], messageId: string, told?: readonly string[] | null): FileToRestore[] {
   const since = filesChangedSince(items, messageId).map(({ path, added, removed }) => ({ path, added, removed }))
+  if (!since.length) return []
   // Windows names one file in more than one way.
   const key = (path: string) => (/^[a-z]:/i.test(path) ? path.replaceAll('\\', '/').toLowerCase() : path)
   const known = new Map(since.map((file) => [key(file.path), file]))
   if (told) return told.map((path) => ({ ...known.get(key(path)), path }))
-  const first = items.find((i) => i.kind === 'user')
-  if (!first || !items.some((i) => i.kind === 'user' && i.id === messageId)) return since
+  const first = items.find((i) => i.kind === 'user')!
   return [...since, ...filesChangedSince(items, first.id).filter((file) => !known.has(key(file.path))).map(({ path }) => ({ path }))]
 }
 
