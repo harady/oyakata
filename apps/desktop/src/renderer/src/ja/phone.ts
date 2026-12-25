@@ -51,6 +51,12 @@ export const phone: Readonly<Record<string, string>> = {
   'Another computer holds this name at the relay.': 'このコンピューターの名前は、中継で別のコンピューターが使っています。',
   'This computer connected to the relay from somewhere else.': 'このコンピューターの鍵で、別の場所から中継に接続されました。',
   'The relay is too busy for this computer now.': '中継が混み合っています。少したってから接続し直します。',
+  'The proxy asks for a user name and password that Oyakata does not have. Put them in the proxy address (HTTPS_PROXY), or ask whoever runs the network.':
+    'プロキシがユーザー名とパスワードを求めていますが、Oyakata は持っていません。プロキシのアドレス（HTTPS_PROXY）に含めるか、ネットワークの管理者にお問い合わせください。',
+  "The relay's certificate is not trusted on this computer. If the network opens secure connections with its own certificate, that certificate needs to be installed in Windows.":
+    '中継の証明書が、このコンピューターで信頼されていません。ネットワークが独自の証明書で安全な接続を開き直している場合は、その証明書を Windows に入れる必要があります。',
+  'The relay has not answered for a while. Check that this computer can reach the internet, and the proxy settings if the network goes through one.':
+    'しばらく中継から応答がありません。このコンピューターがインターネットに接続できるか、プロキシを通すネットワークならプロキシの設定を確認してください。',
   'A QR code to scan with the phone’s camera, once, within 10 minutes. It opens the page through the relay.':
     'スマートフォンのカメラで読む QR です。使えるのは 1 回、10 分以内です。中継を通してページを開きます。',
   'Connect to the relay or serve it over Tailscale first.': '先に中継に接続するか、Tailscale で公開してください。',
