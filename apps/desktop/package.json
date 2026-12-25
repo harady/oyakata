@@ -35,7 +35,8 @@
     "json5": "2.2.3",
     "katex": "0.18.10",
     "node-pty": "1.1.0",
-    "remark-math": "6.0.0"
+    "remark-math": "6.0.0",
+    "undici": "7.30.2"
   },
   "devDependencies": {
     "@oyakata/core": "workspace:*",

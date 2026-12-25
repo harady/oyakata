@@ -41,7 +41,10 @@ const hooks = join(repo, '.git', 'hooks')
 mkdirSync(hooks, { recursive: true })
 const slash = (path) => path.replace(/\\/g, '/')
 const prePush = join(hooks, 'pre-push')
-writeFileSync(prePush, `#!/bin/sh\necho started > "${slash(started)}"\nwhile [ ! -f "${slash(goOn)}" ]; do sleep 1; done\necho ended > "${slash(ended)}"\nexit 0\n`)
+// The long part is a script of its own, as hook managers run it.
+const script = join(userData, 'hook-script.sh')
+writeFileSync(prePush, `#!/bin/sh\nsh -e "${slash(script)}"\nexit $?\n`)
+writeFileSync(script, `echo started > "${slash(started)}"\nwhile [ ! -f "${slash(goOn)}" ]; do sleep 1; done\necho ended > "${slash(ended)}"\nexit 0\n`)
 chmodSync(prePush, 0o755)
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true,

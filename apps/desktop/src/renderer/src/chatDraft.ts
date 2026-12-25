@@ -148,7 +148,7 @@ export function insertChatReference(sessionId: string, reference: string): void 
   const before = text.slice(0, at)
   const after = text.slice(at)
   const lead = before && !/\s$/.test(before) ? ' ' : ''
-  const tail = after && !/^\s/.test(after) ? ' ' : ''
+  const tail = after && !/^\s/.test(after) && !/\s$/.test(reference) ? ' ' : ''
   const inserted = before + lead + reference + tail
   const caret = inserted.length
   saveDraftText(sessionId, inserted + after)

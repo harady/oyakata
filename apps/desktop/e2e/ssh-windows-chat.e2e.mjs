@@ -243,7 +243,7 @@ try {
   await side.locator('textarea').press('Escape')
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 
-  await nameFileInChat(page, check, until)
+  await nameFileInChat(page, check, until, app, `ssh://${host}/${slashed(folder)}`)
   await checkCodePutBackThere(page, check, until, { read, write: (name, text) => writeFileSync(join(folder, name), text), remove: (name) => rmSync(join(folder, name), { force: true }) })
 
   check('the app closes by itself', await closeApp(app, 'first'))
