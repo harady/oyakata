@@ -84,6 +84,16 @@ jobs:
           curl -fsSL https://claude.ai/install.sh | bash
           curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
           ls -l ~/.local/bin
+      # The app macOS opens again after an update does not get this job's environment; a variable of the user
+      # reaches it. The address the counts go to leads nowhere here either, so a fault of this sends nothing.
+      - name: Turn usage counts off for every program of this user
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          launchctl setenv DO_NOT_TRACK 1
+          printf '%s us.i.posthog.com\n' 0.0.0.0 :: | sudo tee -a /etc/hosts
+          sudo dscacheutil -flushcache
+          code=0; curl -s -m 20 -o /dev/null https://us.i.posthog.com/ || code=$?
+          [ "$code" = 7 ] || { echo "::error::The address for usage counts does not lead nowhere (curl: $code)"; exit 1; }
       - name: The day
         run: |
           walk="node --experimental-strip-types apps/desktop/e2e/full-day.mjs"
