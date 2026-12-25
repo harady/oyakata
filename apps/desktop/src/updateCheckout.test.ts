@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -15,7 +15,7 @@ const { noteTrustSettings, TRUST_FIRST } = await import('./main/folderTrust.ts')
 const { changesPublishState, mergeChangesBranch, pullChangesBranch, pushChangesBranch, updateCheckout } = await import('./main/changePublish.ts')
 
 test('the local base merge needs trust, matching refs and a clean checkout', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'update-branch-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'update-branch-')))
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }))
   const git = (...args: string[]) => {
     const done = spawnSyncHidden('git', args, { cwd: root, encoding: 'utf8' })
