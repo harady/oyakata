@@ -102,32 +102,40 @@ export async function foldersElsewhere(root: string, disk: Disk): Promise<string
 }
 
 /**
+ * What git grep finds of the words in a folder (its real path), as `answer` asks for it (`-l`: the
+ * names alone), each name ended by a zero. Null where git cannot say: a folder without git, or too slow.
+ * `more`: it was stopped with enough. Who asks checks where a file leads before reading it.
+ */
+export async function grepFolder(root: string, answer: readonly string[], words: string, look: WordsLookedFor = {}, disk: Disk = diskOnce()): Promise<{ out: string; more?: true } | null> {
+  const away = await foldersElsewhere(root, disk)
+  if (!away || away.length > LEFT_OUT_MOST) return null
+  let stop = () => {}
+  let named = 0
+  const untilEnough = look.enough && {
+    started: (stopGit: () => void) => (stop = stopGit),
+    output: (text: string) => {
+      named += text.split('\0').length - 1
+      if (named >= look.enough!) stop()
+    },
+  }
+  // Said outright, so that the person's own configuration of grep does not change what it answers.
+  const found = await git(root, ['grep', ...answer, '-z', '-I', '--untracked', '--no-recurse-submodules', '--no-textconv', '--no-full-name', '--no-color',
+    ...grepWords(words, look), '--', '.', ...away.map((folder) => `:(exclude,literal)${folder}`)], 30_000, undefined, { optional: true, ...untilEnough })
+  if (found.stopped && named >= (look.enough ?? Infinity)) return { out: found.out, more: true }
+  // Git ends with 1 when nothing has them.
+  return found.ok || found.code === 1 ? { out: found.out } : null
+}
+
+/**
  * The files of a folder (its real path) that may have the words, relative to it: in a git repository
  * those git finds them in, elsewhere every file (`looked` says which). `more`: git was stopped with
- * enough of them. Who asks reads them, and checks where each one leads first.
+ * enough of them.
  */
 export async function filesWithText(root: string, words: string, look: WordsLookedFor = {}, disk: Disk = diskOnce()): Promise<{ files: string[]; looked: boolean; more?: true }> {
-  const away = await foldersElsewhere(root, disk)
-  if (away && away.length <= LEFT_OUT_MOST) {
-    let stop = () => {}
-    let named = 0
-    const untilEnough = look.enough && {
-      started: (stopGit: () => void) => (stop = stopGit),
-      output: (text: string) => {
-        named += text.split('\0').length - 1
-        if (named >= look.enough!) stop()
-      },
-    }
-    // Said outright, so that the person's own configuration of grep does not change what it answers.
-    const found = await git(root, ['grep', '-l', '-z', '-I', '--untracked', '--no-recurse-submodules', '--no-textconv', '--no-full-name', '--no-color',
-      ...grepWords(words, look), '--', '.', ...away.map((folder) => `:(exclude,literal)${folder}`)], 30_000, undefined, { optional: true, ...untilEnough })
-    // Each name ends with a zero: one cut short by the stop is left out.
-    const files = () => [...new Set(found.out.split('\0').slice(0, -1))]
-    if (found.stopped && named >= (look.enough ?? Infinity)) return { files: files(), looked: true, more: true }
-    // Git ends with 1 when nothing has them.
-    if (found.ok || found.code === 1) return { files: files(), looked: true }
-  }
-  return { files: [...new Set(await folderFiles(root))], looked: false }
+  const found = await grepFolder(root, ['-l'], words, look, disk)
+  if (!found) return { files: [...new Set(await folderFiles(root))], looked: false }
+  // Each name ends with a zero: one cut short by the stop is left out.
+  return { files: [...new Set(found.out.split('\0').slice(0, -1))], looked: true, ...(found.more ? { more: true } : {}) }
 }
 
 /** Lines shown at most. */
