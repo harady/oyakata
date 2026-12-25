@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { streamEnded, streamSetOptions, streamStarted } from './main/claudeStreamSessions.ts'
+import { streamEnded, streamEnterPlan, streamSend, streamSetOptions, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 /** A chat with what it wrote to the agent, and what the page was told of refused choices, of its mode and of its model. */
@@ -20,12 +20,44 @@ function chat(startedIn?: string) {
   }, () => {}, undefined, startedIn)
   /** `nth`: which of such requests it answers, the last one unless said. */
   const answer = (subtype: string, response: object, nth = -1) => {
-    const id = wrote.filter((w) => w.request.subtype === subtype).at(nth)!.request_id
+    const id = wrote.filter((w) => w.request?.subtype === subtype).at(nth)!.request_id
     feed(JSON.stringify({ type: 'control_response', response: { request_id: id, ...response } }) + '\n')
   }
   return { feed, refused, modes, models, answer, end: () => streamEnded('s', terminal) }
 }
 const settle = () => new Promise((r) => setTimeout(r, 0))
+
+test('a personal plan command keeps its arguments', async () => {
+  const { answer, end } = chat()
+  answer('initialize', { subtype: 'success', response: { commands: [{ name: 'plan', description: 'My workflow' }] } })
+  assert.equal(await streamEnterPlan('s'), 'command')
+  end()
+})
+
+test('a turn started while planning was being enabled leaves the mode on and the request waiting', async () => {
+  const { answer, modes, end } = chat()
+  const change = streamEnterPlan('s')
+  assert.equal(streamSend('s', 'another message', []), true)
+  answer('set_permission_mode', { subtype: 'success', response: {} })
+  assert.equal(await change, 'busy')
+  assert.deepEqual(modes, ['plan'])
+  assert.equal(await streamEnterPlan('s'), 'busy')
+  end()
+})
+
+test('planning waits for the permission response and keeps an existing plan mode', async () => {
+  const { answer, modes, end } = chat()
+  const first = streamEnterPlan('s')
+  answer('set_permission_mode', { subtype: 'error', error: 'not available' })
+  assert.equal(await first, false)
+  assert.deepEqual(modes, [])
+  const second = streamEnterPlan('s')
+  answer('set_permission_mode', { subtype: 'success', response: {} })
+  assert.equal(await second, true)
+  assert.equal(await streamEnterPlan('s'), true)
+  assert.deepEqual(modes, ['plan'])
+  end()
+})
 
 test('a chat its settings start in another mode than Bypass permissions says so, once', () => {
   const { answer, refused, end } = chat('bypassPermissions')

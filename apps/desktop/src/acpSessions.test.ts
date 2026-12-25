@@ -1,5 +1,6 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { acpEnterPlan } from './main/acpSessions.ts'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,6 +30,29 @@ function fakeTerminal() {
 }
 
 const rpc = (o: Record<string, unknown>) => JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n'
+
+test('planning needs confirmation from the running agent before a prompt can go', async () => {
+  for (const vendor of ['antigravity', 'grok'] as const) {
+    const { terminal, sent } = fakeTerminal()
+    const id = 'planning'
+    const feed = acpStarted(id, terminal, { vendor, cwd: '/repo', version: '1' }, {
+      onSession() {}, onStatus() {}, onInfo() {}, onCommands() {}, onFailed: assert.fail,
+    })
+    feed(rpc({ id: sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+    feed(rpc({ id: sent().at(-1)!.id, result: { sessionId: 'sample' } }))
+    const first = acpEnterPlan(id)
+    assert.equal(sent().at(-1)!.method, 'session/set_mode')
+    assert.deepEqual(sent().at(-1)!.params, { sessionId: 'sample', modeId: 'plan' })
+    feed(rpc({ id: sent().at(-1)!.id, error: { code: -32602, message: 'not available' } }))
+    assert.equal(await first, false)
+    const second = acpEnterPlan(id)
+    feed(rpc({ id: sent().at(-1)!.id, result: {} }))
+    assert.equal(await second, true)
+    const last = acpEnterPlan(id)
+    acpEnded(id, terminal)
+    assert.equal(await last, false)
+  }
+})
 
 test('Copilot explains sign-in when it refuses to open a session, without retrying or sending the prompt', () => {
   const { terminal, sent } = fakeTerminal()
@@ -813,6 +837,45 @@ function sideBySide(id: string, extra: Partial<Parameters<typeof acpStarted>[2]>
   }
 }
 const CHOSEN = [{ configId: 'model', value: 'm' }, { configId: 'thought_level', value: 'xhigh' }]
+
+test('planning waits behind the model and effort and before another message', async () => {
+  const id = 'plan-order'
+  const a = sideBySide(id, { config: CHOSEN })
+  try {
+    a.answer({ result: { protocolVersion: 1 } })
+    a.answer({ result: { sessionId: 'acp-1' } })
+    const ready = acpEnterPlan(id)
+    acpSend(id, '/hello', [])
+    assert.deepEqual(a.told(), ['model=m'])
+    a.answer({ result: {} })
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh'])
+    a.answer({ result: {} })
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh', 'mode=plan'])
+    a.answer({ result: {} })
+    assert.equal(await ready, true)
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh', 'mode=plan', '/hello'])
+    assert.equal(await acpEnterPlan(id), 'busy')
+  } finally {
+    acpEnded(id, a.terminal)
+  }
+})
+
+test('an unanswered planning request times out without sending a prompt', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const id = 'plan-timeout'
+  const a = sideBySide(id, {})
+  try {
+    a.answer({ result: { protocolVersion: 1 } })
+    a.answer({ result: { sessionId: 'acp-1' } })
+    const ready = acpEnterPlan(id)
+    mock.timers.tick(5_000)
+    assert.equal(await ready, false)
+    assert.deepEqual(a.told(), ['mode=plan'])
+  } finally {
+    acpEnded(id, a.terminal)
+    mock.timers.reset()
+  }
+})
 
 test('the mode, the model and the effort are set one at a time, and a message waits for them: a new chat, one gone on with, a copy, and one on another machine', () => {
   for (const extra of [{}, { resume: 'acp-1' }, { fork: 'acp-0' }, { far: true as const }, { far: true as const, resume: 'acp-1' }]) {

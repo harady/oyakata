@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  isCodexPlanCommand,
+  planRequest,
   cleanCodexNextTurn,
   cleanCodexTurnOverrides,
   codexNextTurnStill,
@@ -27,6 +29,14 @@ import {
   type ApprovalAnswer,
   type CodexServerEvent,
 } from './index.ts'
+
+test('a planning request takes only the words after the command and preserves line breaks', () => {
+  assert.equal(planRequest('  /plan  map the files\nthen list tests  '), 'map the files\nthen list tests')
+  assert.equal(planRequest('/plan\ncheck the tests'), 'check the tests')
+  for (const other of ['/plan', '/plan  ', '/planner task', '/plan.md', 'ask /plan first']) assert.equal(planRequest(other), undefined)
+  assert.equal(isCodexPlanCommand('/plan ', 0), true)
+  assert.equal(isCodexPlanCommand('/plan', 1), false)
+})
 
 // Lines as codex-cli 0.172.0's app-server wrote them, cut down to the fields that matter, with IDs
 // and paths shortened.
