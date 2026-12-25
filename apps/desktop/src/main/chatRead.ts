@@ -18,6 +18,7 @@ import { claudeTokensSinceCompaction, claudeWorktreeLine, codexRolloutInfo, isVa
 import type { ChatPart } from '../shared/api'
 import { withImageAddresses } from './chatImages.ts'
 import { ConversationParts } from './conversationParts.ts'
+import { exportLine, type ExportPart } from './chatExport.ts'
 import { homesOfConversation } from './vendorHome.ts'
 
 export type ChatVendor = 'claude' | 'codex'
@@ -381,6 +382,30 @@ export function withFile<T>(vendor: ChatVendor, vendorSessionId: string, read: (
   } finally {
     file.close()
   }
+}
+
+/** Read complete lines off the main thread. No tool results, image data or raw records cross back. */
+export function readExportPart(vendor: ChatVendor, vendorSessionId: string, from: number, previous?: ExportPart['pending']): ExportPart | null {
+  return withFile(vendor, vendorSessionId, (file, size) => {
+    if (!file.complete || from < 0 || from >= size) return null
+    const next = from + END_BYTES >= size ? -1 : lineStartFrom(file, from + END_BYTES, size)
+    const to = next === -1 ? size : next
+    const data = file.read(from, to - from)
+    if (data.length !== to - from || file.size !== size) return null
+    const agent = vendor === 'claude' ? 'Claude Code' : 'Codex'
+    const blocks: ExportPart['blocks'] = []
+    const pending = new Map(previous)
+    const decoder = new TextDecoder('utf-8', { fatal: true })
+    for (let pos = 0; pos < data.length;) {
+      const nl = data.indexOf(0x0a, pos)
+      const end = nl === -1 ? data.length : nl
+      const line = decoder.decode(data.subarray(pos, end))
+      const at = from + pos
+      for (const block of exportLine(line, entriesOfLine(vendor, line, at), agent, at, pending)) blocks.push(block)
+      pos = end + 1
+    }
+    return { from, to, size, blocks, ...(pending.size ? { pending: [...pending] } : {}) }
+  })
 }
 
 /** Adds to a part's entries the results, after its end (`to`), of its calls that have none in it. */
