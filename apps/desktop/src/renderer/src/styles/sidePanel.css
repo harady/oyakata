@@ -50,7 +50,7 @@
 .diff-find-hit { color: var(--ink); background: var(--accent-soft); outline: 1px solid var(--focus); scroll-margin-top: 36px; }
 .changes-review { display: grid; justify-items: start; gap: 6px; margin: 4px 10px 8px; }
 .changes-review label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 100%; min-width: 0; }
-.changes-review select, .changes-review textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+.changes-review select, .changes-review textarea { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); }
 .changes-review textarea { resize: vertical; }
 .changes-review-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .changes-none, .changes-note { margin: 8px 10px; color: var(--muted); }
@@ -134,7 +134,8 @@
 .changes-publish-dialog form { display: grid; gap: 8px; }
 .changes-publish-dialog label { display: grid; gap: 4px; }
 .changes-publish-dialog input, .changes-publish-dialog textarea { width: 100%; box-sizing: border-box; }
-.changes-publish-dialog label > textarea { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; background: var(--field); color: var(--ink); }
+.changes-publish-dialog label > :is(textarea, select, input:not([type='checkbox'])) { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--field); color: var(--ink); }
+.changes-publish-dialog label > textarea { resize: vertical; }
 .changes-publish-dialog form > .mini { justify-self: start; }
 .changes-publish-dialog .changes-publish-draft { display: flex; align-items: center; gap: 6px; }
 .changes-publish-dialog .changes-publish-draft input { width: auto; }
