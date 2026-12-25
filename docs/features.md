@@ -256,7 +256,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original.
 - After a local history rewrite, **Force push with lease** appears in the push dialog only for a recognized rewrite on a non-default branch. Review the destination and commits before confirming.
 - **Pull** only fast-forwards the branch. It stops if the incoming commits conflict with your uncommitted work.
-- In a Claude Code or Codex session, **Generate with AI** suggests a commit message or pull request title and description for you to review.
+- In a Claude Code or Codex session, **Generate with AI** suggests a commit message or pull request title and description for you to review. It follows the way the repository's latest commits are written, and its pull request template if it has one.
 - If a Git hook blocks a commit or push, **Ask the agent to fix this** puts the output in your message box to review and send.
 
 ### Pull requests
