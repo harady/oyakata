@@ -186,10 +186,19 @@ async function run(language) {
       const working = JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8')).flatMap((w) => (typeof w === 'string' ? [w] : [w.waits ?? w.background]))
       check('two are written down as at work', ['s_front', 's_long'].every((id) => working.includes(id)), working.join())
       const host = JSON.parse(readFileSync(join(userData, 'session-host.json'), 'utf8')).pid
+      // Its windows and helpers can outlive an app that is killed; a computer that goes off leaves none.
+      const helpers = await app.evaluate(({ app }) => app.getAppMetrics().map((p) => p.pid).filter((pid) => pid !== process.pid))
       const gone = new Promise((done) => app.process().once('exit', done))
       app.process().kill('SIGKILL')
       await gone
       process.kill(host, 'SIGKILL')
+      for (const pid of helpers) {
+        try {
+          process.kill(pid, 'SIGKILL')
+        } catch {
+          // Gone with the app.
+        }
+      }
       await sleep(2000)
       // On what was written by then, in another folder: the driver does not take an app killed and started again in one.
       const left = tempFolder()
@@ -206,7 +215,8 @@ async function run(language) {
       check('those that waited before still do', (await waits.innerText()).replace(/\D/g, '') === waitedBefore, `${waitedBefore} before, ${await waits.innerText()}`)
       await waits.click()
       const list = back.getByRole('dialog', { name: words.turn })
-      check('and still says how it ended', await until(async () => (await list.innerText()).includes(words.note)), await list.innerText())
+      // (Its agent may run again by then, so no line says that a message starts it.)
+      check('with what it said last', await until(async () => /I will (read the old guide|add the page first)\./.test(await list.innerText())), await list.innerText())
       check('neither of the two is in it', !/In front|Long build/.test(await list.innerText()), await list.innerText())
     }
   } finally {

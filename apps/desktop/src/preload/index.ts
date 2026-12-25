@@ -40,6 +40,7 @@ const api: OyakataApi = {
   mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
   codexMcpList: (folder) => ipcRenderer.invoke('codex-mcp:list', folder),
   codexMcpChange: (folder, change) => ipcRenderer.invoke('codex-mcp:change', folder, change),
+  streamFilesToRestore: (sessionId, messageId) => ipcRenderer.invoke('stream:files-to-restore', sessionId, messageId),
   streamContext: (sessionId) => ipcRenderer.invoke('stream:context', sessionId),
   streamAddDirectory: (sessionId, folder) => ipcRenderer.invoke('stream:add-directory', sessionId, folder),
   streamMcp: (sessionId, op) => ipcRenderer.invoke('stream:mcp', sessionId, op),
