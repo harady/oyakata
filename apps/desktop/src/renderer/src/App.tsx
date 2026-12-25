@@ -252,6 +252,7 @@ import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsMerged, tellMergedFound, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
+import { keepRunningPreviews, noteStartingPreview } from './previewRetry'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
@@ -453,6 +454,7 @@ export function App() {
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   // A preview belongs to the conversation that launched the shell, in this window only.
   const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
+  useEffect(() => keepRunningPreviews(commandPreviews), [commandPreviews])
   const previewSessions = state?.sessions
   useEffect(() => window.oyakata.onExit((id) => {
     setCommandPreviews((was) => was.some((preview) => preview.shellId === id) ? was.filter((preview) => preview.shellId !== id) : was)
@@ -1431,7 +1433,7 @@ export function App() {
                 {preview.stop === 'failed' && <span role="status">{t('Could not stop this preview. Try again.')}</span>}
               </span>
               <span className="chat-command-preview-actions">
-                <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
+                <button className="mini" onClick={() => noteStartingPreview(openPage(preview.url, true, paneId), preview)}>{t('Open in browser')}</button>
                 <button className="mini" disabled={!canStopCommandPreview(preview)} aria-label={t('Stop preview {name}', { name: preview.name })}
                   title={t('Stop the preview and close its terminal')}
                   onClick={() => void stopCommandPreview(preview)}>
@@ -2552,9 +2554,10 @@ export function App() {
             terminals.prepareCommandShell(id, {
               preview: preview.id,
               ...(trust ? { trusted: true } : {}),
-              onStarted: (url) => setCommandPreviews((was) => [
-                ...was, { sessionId, shellId: id, workbenchId: wb.id, name: preview.name, url },
-              ]),
+              onStarted: (url) => {
+                const startedAt = Date.now()
+                setCommandPreviews((was) => [...was, { sessionId, shellId: id, workbenchId: wb.id, name: preview.name, url, startedAt }])
+              },
             })
             update((s) => shellBeside(s, sessionId, { title: preview.name, id, asTab: true })?.state ?? s)
             setFocusedPaneId(pane.id)
@@ -2569,7 +2572,7 @@ export function App() {
             terminals.prepareCommandShell(id, setupLaunch(command.command, window.oyakata.platform, shellLaunch(state.settings)))
             update((s) => shellBeside(s, sessionId, { title: command.name, id, asTab: true })?.state ?? s)
             if (command.previewUrl && showsChat(quickCommandsSession)) {
-              const preview = { sessionId, shellId: id, workbenchId: wb.id, name: command.name, url: command.previewUrl }
+              const preview = { sessionId, shellId: id, workbenchId: wb.id, name: command.name, url: command.previewUrl, startedAt: Date.now() }
               setCommandPreviews((was) => [...was, preview])
             }
             setFocusedPaneId(pane.id)
