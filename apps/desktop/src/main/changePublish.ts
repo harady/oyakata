@@ -5,6 +5,7 @@ import { gitFailureLines } from '@oyakata/core'
 import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
+import { heldWhile } from './folderHold'
 import { git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
@@ -583,7 +584,7 @@ export async function switchBranch(folder: unknown, name: unknown, create: unkno
       const theirs = await Promise.all(folders.map(repoOf))
       if (theirs.some((other) => other && sameFolder(other.gitDir, repo.gitDir))) return { ok: false, error: 'agents-at-work' }
     }
-    const done = await writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])])
+    const done = await heldWhile(repo.top, () => writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])]))
     if (done.ok) return { ok: true }
     if (done.err === TRUST_FIRST) return failed(TRUST_FIRST)
     return { ...failed('Git could not switch the branch.'), detail: done.err.trim() }
