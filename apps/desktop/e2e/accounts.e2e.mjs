@@ -25,11 +25,12 @@ const userData = join(root, 'data')
 const work = join(root, 'work')
 const hobby = join(root, 'hobby')
 const shop = join(root, 'shop')
+const clerk = join(root, 'clerk')
 const claudeUsual = join(root, 'claude-usual')
 const codexUsual = join(root, 'codex-usual')
 const claudeSecond = join(root, 'claude-second')
 const codexSecond = join(root, 'codex-second')
-for (const dir of [userData, work, hobby, shop, claudeUsual, codexUsual]) mkdirSync(dir)
+for (const dir of [userData, work, hobby, shop, clerk, claudeUsual, codexUsual]) mkdirSync(dir)
 const log = join(root, 'ran.log')
 appendFileSync(log, '')
 
@@ -110,11 +111,13 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
     { id: 's_usual', vendor: 'claude', cwd: work, title: 'Usual', createdAt: 3 },
     { id: 's_hobby', vendor: 'shell', cwd: hobby, title: 'Hobby', createdAt: 1, archived: true },
     { id: 's_shop', vendor: 'shell', cwd: shop, title: 'Shop', createdAt: 2, archived: true },
+    { id: 's_clerk', vendor: 'claude', cwd: clerk, title: 'Clerk', view: 'chat', chatOnly: true, createdAt: 0 },
   ],
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_usual' } }],
   activeWorkbenchId: 'wb',
   settings: { commands, defaultSessionView: 'terminal' },
 }))
+writeFileSync(join(userData, 'bots.json'), JSON.stringify({ bots: [{ id: 'bot_clerk', name: 'Clerk', role: 'Keep notes.', folder: clerk, projects: [], vendor: 'claude', workbenchId: 'wb', homeSessionId: 's_clerk', limits: {}, createdAt: 1 }] }))
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
 const usage = () => (existsSync(join(userData, 'usage.json')) ? readFileSync(join(userData, 'usage.json'), 'utf8') : '')
 
@@ -177,7 +180,7 @@ try {
   await page.locator('.pane [role="tab"]', { hasText: 'New session' }).click()
   await newPage.locator('textarea').first().press('Enter')
   check("the session runs with that account's folder", await until(() => ranWith('claude', 'usage', claudeSecond), 40_000), JSON.stringify(ran().slice(-4)))
-  const started = () => saved().sessions.find((s) => s.id !== 's_usual' && s.vendor === 'claude')
+  const started = () => saved().sessions.find((s) => s.id !== 's_usual' && s.vendor === 'claude' && s.cwd === work)
   check('and keeps it', await until(() => started()?.account?.folder === claudeSecond), JSON.stringify(started()))
   check('its name is at the foot of its pane', await until(async () => (await page.locator('.pane-account:visible').innerText().catch(() => '')) === 'Second'))
   const bar = page.locator('footer.usage-bar')
@@ -269,6 +272,15 @@ try {
   check('and its run uses it', await until(() => nightly()?.account?.folder === claudeSecond, 40_000), JSON.stringify(nightly()))
   await taskFolder(hobby)
   check('a saved task keeps its account in another folder', await taskSays('Second'))
+  const taskAgent = task.getByRole('combobox', { name: 'Agent', exact: true })
+  await taskAgent.selectOption({ label: 'Codex' })
+  check("another agent brings its project's", await taskSays('Default account'))
+  await taskAgent.selectOption({ label: 'Claude' })
+  check('back at its own agent, a saved task has its account again', await taskSays('Second'))
+  await taskAgent.selectOption({ label: 'Clerk' })
+  check('a bot has its own, so there is none to choose', await until(async () => (await taskAccount.count()) === 0))
+  await taskAgent.selectOption({ label: 'Claude' })
+  check("and from a bot back to the bot's own agent the account is there again", await taskSays('Second'))
 
   // Taken off the list, it leaves the bar; what it said is kept while a session still has it.
   await page.getByRole('button', { name: 'Settings' }).click()
