@@ -6,7 +6,8 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, apartTryAfterMs, isHere, isOnMachine, lastLine, machineKey, decideDue, nextDue, parseTask, parsePlace, pastCatchUp, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type PullRequestSignal, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, apartTryAfterMs, isHere, isOnMachine, lastLine, machineKey, decideDue, nextDue, parseTask, parsePlace, pastCatchUp, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import type { WaitingTask } from './pullRequestWatches.ts'
 import { withDeadline } from '../shared/childEnd'
 import { botFolderNow } from './botFolders'
 import { isDiskFull, readJsonKeepingUnreadable, writeFileInPlaceSync, writeWaits } from './fileInPlace'
@@ -790,14 +791,21 @@ function justStarted(task: ScheduledTask): boolean {
   return !!last?.sessionId && Date.now() - last.at < SETTLE_MS
 }
 
-/** Whether a task exists (a pull request is watched for it only while it does). */
-export function scheduledTaskExists(id: string): boolean {
-  return saved.tasks.some((t) => t.id === id)
+/** Keep a watch for a task only a newer version can read, without looking at it in this version. */
+export function scheduledTaskExists(id: string): boolean | 'unread' {
+  if (saved.tasks.some((t) => t.id === id)) return true
+  return notRead.tasks.some((t) => (t as { id: string }).id === id) ? 'unread' : false
 }
 
-/** The tasks in folders here that wait for a pull request, paused ones too: their watch goes on for when they are resumed. */
-export function tasksWaitingForPullRequest(): { id: string; cwd: string; number: number; signals?: PullRequestSignal[] }[] {
-  return saved.tasks.flatMap((t) => (t.pullRequest && isHere(t.cwd) ? [{ id: t.id, cwd: t.cwd, ...t.pullRequest }] : []))
+/** Local watches can be rebuilt from the folder. For a task elsewhere, only its saved watch identifies the repository. */
+export function tasksWaitingForPullRequest(): WaitingTask[] {
+  return saved.tasks.flatMap((t) => {
+    if (!t.pullRequest) return []
+    const task = { id: t.id, cwd: t.cwd, ...t.pullRequest }
+    if (isHere(t.cwd)) return [task]
+    const newsAt = saved.news?.[t.id]
+    return newsAt === undefined ? [] : [{ ...task, pending: { createdAt: t.createdAt, newsAt } }]
+  })
 }
 
 /**
