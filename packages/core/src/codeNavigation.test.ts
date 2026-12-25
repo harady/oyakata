@@ -176,3 +176,41 @@ test('the lines that define a name in Rust', () => {
     ['    Kind::A => 1,', 'Kind'],
   ])) assert.ok(!defines(line, word), line)
 })
+
+test('the lines that define a name in C#', () => {
+  assert.equal(symbolLanguage('Store.cs'), 'cs')
+  const defines = (line: string, word: string) => definesSymbol(line, word, 'cs')
+  const lines = (list: [string, string][]) => list
+  for (const [line, word] of lines([
+    ['public class Store {', 'Store'],
+    ['internal sealed partial class Store<T> : Base', 'Store'],
+    ['public record Point(int X, int Y);', 'Point'],
+    ['public readonly record struct P(int X);', 'P'],
+    ['namespace App.Data;', 'Data'],
+    ['public interface IStore', 'IStore'],
+    ['enum Color { Red }', 'Color'],
+    ['    public bool Open(string path)', 'Open'],
+    ['    public async Task<List<int>> LoadAsync<T>(int n) where T : class', 'LoadAsync'],
+    ['    private static int[] Counts() => new int[0];', 'Counts'],
+    ['    public Store(string name) : base(name)', 'Store'],
+    ['    private readonly int count;', 'count'],
+    ['    public string Name { get; set; }', 'Name'],
+    ['    public int Total => count * 2;', 'Total'],
+    ['    public delegate void Handler(object sender);', 'Handler'],
+    ['    int? maybe = null;', 'maybe'],
+    ['    (int, string) Pair() { return (1, "a"); }', 'Pair'],
+    ['    public event EventHandler Changed;', 'Changed'],
+  ])) assert.ok(defines(line, word), line)
+  for (const [line, word] of lines([
+    ['        return Open(path);', 'Open'],
+    ['        await LoadAsync(1);', 'LoadAsync'],
+    ['        var s = new Store("a");', 'Store'],
+    ['        store.Open("x");', 'Open'],
+    ['        Open("x");', 'Open'],
+    ['        // public bool Open(string path)', 'Open'],
+    ['        if (Open(x)) {', 'Open'],
+    ['        x = count;', 'count'],
+    ['        throw new Error(Name);', 'Name'],
+    ['using App.Data;', 'Data'],
+  ])) assert.ok(!defines(line, word), line)
+})

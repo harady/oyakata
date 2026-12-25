@@ -76,7 +76,7 @@ In the text of a file, the editor also has the keys most code editors share:
 - **F3** and **Shift+F3** go to the next and the previous match. The find box can match case, whole words or a regular expression, and look only in the selected lines.
 - **Alt+Up** and **Alt+Down** move the line, **Shift+Alt+Up** and **Shift+Alt+Down** copy it, and **Ctrl+Shift+K** deletes it.
 - **Ctrl+Enter** and **Ctrl+Shift+Enter** start a new line below and above.
-- In a TypeScript, JavaScript, Python, Go or Rust file, **F12** (or Ctrl+click) opens the file that defines the name under the cursor, **Shift+F12** shows the places that use it beside the text, and **Alt+Left** goes back. Out of such a file, F12 opens the developer tools.
+- In a TypeScript, JavaScript, Python, Go, Rust or C# file, **F12** (or Ctrl+click) opens the file that defines the name under the cursor, **Shift+F12** shows the places that use it beside the text, and **Alt+Left** goes back. Out of such a file, F12 opens the developer tools.
 - **Ctrl+D** also selects the next place with the same text, and **Ctrl+Alt+Up** and **Ctrl+Alt+Down** add a cursor above and below: what you type goes to each of them.
 
 On macOS, going back is **Control+-** and replace is **Option+Command+F** and the next match is **Command+G**. On Linux, copying a line is **Ctrl+Alt+Shift+Up** or **Down**, and adding a cursor is **Shift+Alt+Up** or **Down**.
