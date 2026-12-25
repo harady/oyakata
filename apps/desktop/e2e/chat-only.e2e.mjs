@@ -1982,15 +1982,71 @@ await page.evaluate(() => {
   check('removing the attached paste clears its copy', await until(async () => (await savedAttachments(page)).length === 0))
   await box.fill('')
 
-  // Unsent files and pasted images are restored from snapshots, even if the original is gone.
-  await attach(page, source)
-  await box.waitFor()
-  await box.evaluate((el) => {
+  const pastePicture = () => box.evaluate((el) => {
     const png = atob('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC')
     const clipboardData = new DataTransfer()
     clipboardData.items.add(new File([Uint8Array.from(png, (c) => c.charCodeAt(0))], 'clipboard.png', { type: 'image/png' }))
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
   })
+
+  // Refuse the first queued picture once, before the agent receives it.
+  await box.fill('slow')
+  await box.press('Enter')
+  await page.locator('.chat-streaming').filter({ hasText: 'Thinking for a long while' }).waitFor()
+  await pastePicture()
+  await page.locator('.composer-attachments img').waitFor()
+  const queuedTexts = page.locator('.queued-message-row .chat-sent-text')
+  await box.press(command('Control+Enter'))
+  await queuedTexts.first().waitFor()
+  await box.fill('Describe the picture')
+  await box.press(command('Control+Enter'))
+  await queuedTexts.nth(1).waitFor()
+  await app.evaluate(({ ipcMain }, id) => {
+    const channel = 'stream:send'
+    const send = ipcMain._invokeHandlers.get(channel)
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, (event, session, text, files, ...rest) => {
+      if (session !== id || !files?.length) return send(event, session, text, files, ...rest)
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, send)
+      return false
+    })
+  }, sessionId)
+  const queuePictures = async (stage) => {
+    const chat = page.locator('.chat[data-session-id="s_chat"]')
+    await chat.screenshot({ path: join(shotsDir, 'chat-queue-' + stage + '.png') })
+    const previous = await chat.evaluate((el) => {
+      const before = el.style.maxWidth
+      el.style.maxWidth = '390px'
+      return before
+    })
+    try {
+      await chat.screenshot({ path: join(shotsDir, 'chat-queue-' + stage + '-narrow.png') })
+    } finally {
+      await chat.evaluate((el, width) => { el.style.maxWidth = width }, previous)
+    }
+  }
+  await page.locator('.composer .stop').click()
+  await resumeQueue.waitFor()
+  check('a refused picture stays ahead of the next message with a reason and a way to resume',
+    await page.locator('.composer-note', { hasText: 'The message could not be sent.' }).isVisible() &&
+    (await queuedTexts.allTextContents()).join('|') === 'Attachments (1)|Describe the picture')
+  await queuePictures('refused')
+  await resumeQueue.click()
+  check('resuming delivers the picture and the next message once each, in order', await until(async () => {
+    const log = await page.locator('.chat-list').innerText()
+    const picture = '(with 1 image). This reply came in pieces.'
+    const answer = 'Got it: Describe the picture. This reply came in pieces.'
+    return log.split(picture).length === 2 && log.split(answer).length === 2 &&
+      log.indexOf(picture) < log.indexOf(answer) && !await resumeQueue.isVisible() && !await queuedTexts.count()
+  }))
+  await turnEnded()
+  await queuePictures('resumed')
+
+  // Unsent files and pasted images are restored from snapshots, even if the original is gone.
+  await attach(page, source)
+  await box.waitFor()
+  await pastePicture()
   const attachments = page.locator('.composer-attachments .attachment')
   check('a file and clipboard image are copied into the draft', await until(async () => (await attachments.count()) === 2))
   await box.fill('Read the attached draft')
@@ -2035,7 +2091,7 @@ await page.evaluate(() => {
   // Drafts may have loaded before the restarted agent is ready to receive a message.
   await restored.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 40_000 })
   check('the restored image reaches the agent', await until(async () =>
-    (await restored.locator('.chat-list').innerText()).includes('(with 1 image)'), 30_000),
+    (await restored.locator('.chat-list').innerText()).includes('Read the attached draft (with 1 image)'), 30_000),
     (await restored.locator('.composer').innerText()).slice(-250))
   check('accepted attachments are removed from the draft store', await until(async () =>
     (await savedAttachments(again)).length === 0 && !existsSync(draftFile.path) && !existsSync(draftImage.path)))
