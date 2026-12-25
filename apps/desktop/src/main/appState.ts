@@ -1,7 +1,5 @@
 import { app } from 'electron'
-import { mkdirSync } from 'node:fs'
-import { mkdir, unlink } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, machineKey, type AppSettings, type AppState, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { queuedSessionsListed } from './queuedMessages'
@@ -10,7 +8,7 @@ import { nameCarriedFiles } from './carriedFiles'
 import { setSessionFolders } from './changes'
 import { setFarFolders } from './farFolder'
 import { noteTrustSettings } from './folderTrust'
-import { isDiskFull, isUnread, keepBackup, readInTime, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
+import { isUnread, readInTime, readJsonKeepingUnreadable } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
 import { LatestFile } from './latestFile'
@@ -177,80 +175,35 @@ export function keepState(state: unknown): void {
 
 export function writeStateSoon(): void {
   if (stateTimer) return
-  stateTimer = setTimeout(() => void startWrite(), STATE_WRITE_MS)
+  stateTimer = setTimeout(() => {
+    const text = takeState()
+    if (text !== null) stateFile.save(text)
+  }, STATE_WRITE_MS)
 }
 
-function startWrite(): Promise<StateWritten> {
-  const written = writeStateInTime()
-  const writing = written.then(() => {
-    if (stateWriting === writing) stateWriting = null
-  })
-  stateWriting = writing
-  return written
-}
+/** The state's file, with the one before kept beside it: one write at a time, off the thread (see latestFile.ts). */
+const stateFile = new LatestFile(statePath, { backup: true })
 
-/** How many times saveState writes again when another write overtook its own. */
-const SAVE_TRIES = 5
+/** The state as it is now, to be written at once: what waited for its moment is in it. */
+function takeState(): string | null {
+  if (stateTimer) clearTimeout(stateTimer)
+  stateTimer = null
+  return stateNow === undefined || stateNow === null ? null : JSON.stringify(stateNow, null, 2)
+}
 
 /** Writes the state now: true once its file holds it, for a change that is only then gone on with. */
 export async function saveState(): Promise<boolean> {
-  for (let tries = 0; tries < SAVE_TRIES; tries++) {
-    if (stateTimer) clearTimeout(stateTimer)
-    const written = await startWrite()
-    if (written !== 'overtaken') return written === 'written'
-  }
-  return false
-}
-
-/** A write of the state on its way (see writeStateInTime); quitting lets it finish first. */
-let stateWriting: Promise<void> | null = null
-
-/** Each write's number: a write that a later one has overtaken does not put its file in place. */
-let stateWrites = 0
-
-type StateWritten = 'written' | 'overtaken' | 'failed'
-
-/** Writes the state as it is now, without holding up the main process. */
-async function writeStateInTime(): Promise<StateWritten> {
-  stateTimer = null
-  if (stateNow === undefined || stateNow === null) return 'failed'
-  const n = ++stateWrites
-  const file = statePath()
-  if (isUnread(file)) return 'failed'
-  const tmp = `${file}.${n}.tmp`
-  try {
-    await mkdir(dirname(file), { recursive: true })
-    await writeWhole(tmp, JSON.stringify(stateNow, null, 2))
-    if (n === stateWrites) {
-      keepBackup(file)
-      await renameInTime(tmp, file, () => n === stateWrites)
-      writeDone(file)
-    } else await unlink(tmp)
-    return n === stateWrites ? 'written' : 'overtaken'
-  } catch (err) {
-    console.warn('Oyakata could not write its state:', err)
-    await unlink(tmp).catch(() => {})
-    // Written again once there is room, as the state is then.
-    if (isDiskFull(err)) writeWaits(file, writeStateSoon)
-    return 'failed'
-  }
+  const text = takeState()
+  return text !== null && (await stateFile.saved(text))
 }
 
 /** Writes the state at once, as the app quits with a change not written yet. False when it could not be. */
 export function writeStateNow(): boolean {
-  if (stateTimer) clearTimeout(stateTimer)
-  stateTimer = null
-  if (stateNow === undefined || stateNow === null) return true
-  stateWrites++
+  const text = takeState()
+  if (text === null) return true
+  if (isUnread(statePath())) return false
   try {
-    const file = statePath()
-    if (isUnread(file)) return false
-    mkdirSync(dirname(file), { recursive: true })
-    const tmp = `${file}.tmp`
-    writeWholeSync(tmp, JSON.stringify(stateNow, null, 2))
-    keepBackup(file)
-    // No later write comes after this one: a busy file is waited for.
-    renameSyncInTime(tmp, file)
+    stateFile.writeNow(text)
     return true
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
@@ -410,8 +363,9 @@ export function agentsWorkingChanged(): void {
  * (quitting writes what is left at once).
  */
 export function stateWriteOnItsWay(): Promise<void> | null {
-  if (!stateWriting) return null
+  const writing = stateFile.onItsWay()
+  if (!writing) return null
   if (stateTimer) clearTimeout(stateTimer)
   stateTimer = null
-  return stateWriting
+  return writing
 }

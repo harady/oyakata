@@ -173,6 +173,8 @@ test('a paired phone is named in one short line', () => {
 
 test('a phone asks only for what the chat does: a message, keys, or Esc', () => {
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on' }), { kind: 'message', text: 'go on' })
+  assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on', read: 12 }), { kind: 'message', text: 'go on', read: 12 })
+  assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on', read: 'now' }), { kind: 'message', text: 'go on' })
   assert.deepEqual(parseMobileAct({ kind: 'escape' }), { kind: 'escape' })
   assert.deepEqual(parseMobileAct({ kind: 'archive' }), { kind: 'archive' })
   assert.deepEqual(parseMobileAct({ kind: 'limit-wait', on: true, limit: { stoppedAt: 1 } }), { kind: 'limit-wait', on: true }, 'the limit is the app’s to say')

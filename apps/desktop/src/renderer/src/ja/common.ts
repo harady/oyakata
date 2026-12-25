@@ -304,4 +304,8 @@ export const common: Readonly<Record<string, string>> = {
   'The answer could not be sent. Try again.': '回答を送信できませんでした。もう一度お試しください。',
   Dismiss: '閉じる',
   'Copy link': 'リンクをコピー',
+  'Open this link in {app}?': 'このリンクを {app} で開きますか？',
+  'Open it only if you trust it.': '信頼できるリンクのときだけ開いてください。',
+  'No app on this computer opens this link': 'このリンクを開けるアプリが、このコンピューターにありません',
+  'The link could not be opened.': 'リンクを開けませんでした。',
 }

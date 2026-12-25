@@ -61,6 +61,8 @@ export const filesApi: FilesApi = {
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
+  appOfLink: (url) => ipcRenderer.invoke('app-link:app', url),
+  openAppLink: (url) => ipcRenderer.invoke('app-link:open', url),
   isFolder: (path) => ipcRenderer.invoke('file:is-folder', path),
   findFileContents: (folder, query, look) => ipcRenderer.invoke('files:find-contents', folder, query, look),
 }

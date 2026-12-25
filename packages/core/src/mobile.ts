@@ -55,6 +55,8 @@ export interface MobileSession {
   replyWaits?: true
   /** What is to be said of its last turn beside that it is over. */
   turnEnd?: TurnEnd
+  /** For how many minutes its agent, at work, has not moved, once that is long. Missing from an older app. */
+  quiet?: number
   /** It has not started: it waits for the person to trust this folder (its whole path), which is answered on the computer. */
   trustFolder?: string
   unread: boolean
@@ -111,12 +113,13 @@ export function mobileLimit(session: Session, seen: SessionLimit | undefined, li
  * only the app itself says: the session is not running, so it is started for the message. `untilSent`,
  * the app's too: the page says whether it went once it did or did not (an item's answer), not as
  * soon as it takes it to send once the agent is ready.
+ * `read`: it answers the reply "Your turn" shows, which waits since then, so that is read once it is sent.
  * `limit-wait` chooses that a chat its usage limit stopped goes on by itself at the reset, or takes that
  * back; `hand-off` has another agent take over from it. `limit`, the app's own, is the limit it is at:
  * a window made since does not know it.
  */
 export type MobileAct =
-  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true; untilSent?: true }
+  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true; untilSent?: true; read?: number }
   | { kind: 'keys'; steps: KeyStep[] }
   | { kind: 'escape' }
   | { kind: 'archive' }
@@ -195,7 +198,8 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
     if (!photos || photos.length > MOBILE_MAX_PHOTOS || !photos.every((p) => typeof p === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(p))) return null
     // Words, or photos, or both.
     if (!a.text.trim() && !photos.length) return null
-    return photos.length ? { kind: 'message', text: a.text, photos: photos as string[] } : { kind: 'message', text: a.text }
+    const read = typeof a.read === 'number' && Number.isFinite(a.read) ? { read: a.read } : {}
+    return { kind: 'message', text: a.text, ...(photos.length ? { photos: photos as string[] } : {}), ...read }
   }
   if (a.kind === 'escape') return { kind: 'escape' }
   if (a.kind === 'archive' || a.kind === 'unarchive') return { kind: a.kind }

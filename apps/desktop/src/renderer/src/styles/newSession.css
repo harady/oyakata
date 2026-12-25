@@ -5,6 +5,7 @@
 .worktree-cleanup, .archive-command { color: var(--ink); }
 .archive-command::backdrop { background: var(--backdrop); }
 .archive-command p { margin: 10px 0; font-size: 13px; }
+.archive-command h1 + .setup-ask-command { margin-top: 10px; }
 .archive-command .archive-output { margin-top: 8px; max-height: 30vh; }
 .worktree-cleanup-age { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: var(--muted); }
 .worktree-cleanup::backdrop { background: var(--backdrop); }
