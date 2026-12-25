@@ -1021,8 +1021,10 @@ async function editorWalk(seed) {
   // Leave time to change tabs while the search is still in flight.
   const copies = join(work, 'calls')
   mkdirSync(copies)
-  const content = source.slice(source.indexOf('\n') + 1) + '// a line of text\n'.repeat(300)
-  for (let i = 0; i < 2400; i++) writeFileSync(join(copies, 'caller' + i + '.' + ext), content)
+  // Keep the search busy without triggering the separate hit-limit notice.
+  const filler = '// a line of text\n'.repeat(300)
+  const content = source.slice(source.indexOf('\n') + 1) + filler
+  for (let i = 0; i < 2400; i++) writeFileSync(join(copies, 'caller' + i + '.' + ext), i < 8 ? content : filler)
   const file = join(userData, 'state.json')
   const state = JSON.parse(readFileSync(file, 'utf8'))
   state.sessions = [state.sessions[0]]
