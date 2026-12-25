@@ -49,8 +49,9 @@
 .changes-find input { min-width: 0; flex: 1; }
 .diff-find-hit { color: var(--ink); background: var(--accent-soft); outline: 1px solid var(--focus); scroll-margin-top: 36px; }
 .changes-review { display: grid; justify-items: start; gap: 6px; margin: 4px 10px 8px; }
-.changes-review label { display: grid; gap: 4px; width: 100%; }
-.changes-review select { width: 100%; min-width: 0; }
+.changes-review label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 100%; min-width: 0; }
+.changes-review select, .changes-review textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+.changes-review textarea { resize: vertical; }
 .changes-review-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .changes-none, .changes-note { margin: 8px 10px; color: var(--muted); }
 /* The History tab: past conversations */

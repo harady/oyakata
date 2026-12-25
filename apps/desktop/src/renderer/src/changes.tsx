@@ -4,7 +4,7 @@
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { changeLineBreakdown, changeTotals, isHere, parsePlace, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
+import { changeLineBreakdown, changeTotals, isHere, parsePlace, REVIEW_INSTRUCTIONS_MAX, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chatDiff'
 import { watchFolder } from './files'
 import { newNoteKey, NoteCard, NoteEditor, NotesBar, unfinishedNoteLines, type ChangesNotes } from './diffNotes'
@@ -20,6 +20,7 @@ import { HtmlComparison } from './htmlComparison'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
+import { keptWords } from './keptWords'
 import { loadJson, saveJson } from './storage'
 import { readMarks, stillViewed, viewedKey, viewedLinesHash, viewedSignature, withMark, type ViewedMark, type ViewedMarks } from './changesViewed'
 import type { ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ConflictPlaces, GitOperation, ImageChange } from '../../shared/api'
@@ -447,7 +448,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       }}
     >
       {props.reviewSessionId && (
-        <ChangesReview key={props.reviewSessionId + ':' + props.folder} sessionId={props.reviewSessionId} folder={props.folder} busy={props.busy} />
+        <ChangesReview key={props.reviewSessionId + ':' + props.folder} sessionId={props.reviewSessionId} folder={props.folder} busy={props.busy} commits={commits} />
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
@@ -581,10 +582,24 @@ const REVIEW_ERROR: Record<Exclude<CodexReviewResult, 'started'>, string> = {
   failed: 'Codex could not start the review.',
 }
 
-function ChangesReview(props: { sessionId: string; folder: string; busy: boolean }) {
+const CUSTOM_REVIEW = 'custom:'
+const reviewDrafts = keptWords('oyakata.codexReviewInstructions')
+const reviewDraftChanges = createListeners()
+
+function ChangesReview(props: { sessionId: string; folder: string; busy: boolean; commits: ComparisonCommit[] }) {
   const [open, setOpen] = useState(false)
   const [branches, setBranches] = useState<string[] | null | undefined>(undefined)
   const [scope, setScope] = useState('')
+  const instructions = useSyncExternalStore(reviewDraftChanges.subscribe, () => reviewDrafts.get(props.sessionId) ?? '')
+  const writeInstructions = (words: string) => {
+    if (words) reviewDrafts.set(props.sessionId, words)
+    else reviewDrafts.delete(props.sessionId)
+    reviewDraftChanges.tell()
+  }
+  const custom = scope === CUSTOM_REVIEW
+  const commit = scope.startsWith(COMMIT_OPTION) ? scope.slice(COMMIT_OPTION.length) : undefined
+  const missing = commit && !props.commits.some((c) => c.id === commit)
+  const ready = custom ? !!instructions.trim() : !missing
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -602,9 +617,12 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
     setStarting(true)
     setError('')
     try {
-      const result = await window.oyakata.codexReview(props.sessionId, scope || null)
-      if (result === 'started') setOpen(false)
-      else setError(REVIEW_ERROR[result])
+      const result = await window.oyakata.codexReview(props.sessionId, custom ? { type: 'custom', instructions }
+        : commit ? { type: 'commit', sha: commit } : scope || null)
+      if (result === 'started') {
+        if (custom && reviewDrafts.get(props.sessionId) === instructions) writeInstructions('')
+        setOpen(false)
+      } else setError(REVIEW_ERROR[result])
     } catch {
       setError(REVIEW_ERROR.failed)
     } finally {
@@ -615,7 +633,7 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
   return (
     <div className="changes-review">
       {!open ? (
-        <button className="mini" disabled={props.busy} onClick={() => { setScope(''); setError(''); setOpen(true) }}>
+        <button className="mini" disabled={props.busy} onClick={() => { setScope(instructions ? CUSTOM_REVIEW : ''); setError(''); setOpen(true) }}>
           {t('Review with Codex')}
         </button>
       ) : (
@@ -625,17 +643,25 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
           {branches && (
             <label>
               {t('Review scope')}
-              <select value={scope} onChange={(e) => setScope(e.currentTarget.value)} disabled={starting}>
+              <select value={scope} onChange={(e) => { setScope(e.currentTarget.value); setError('') }} disabled={starting}>
                 <option value="">{t('Uncommitted changes')}</option>
+                <option value={CUSTOM_REVIEW}>{t('Write instructions')}</option>
+                {missing && commit && <option value={scope} disabled>{commit.slice(0, 8)}</option>}
                 <optgroup label={t('Compare with a branch')}>
                   {branches.map((branch) => <option key={branch} value={branch}>{branch}</option>)}
                 </optgroup>
+                {props.commits.length > 0 && <optgroup label={t('Recent commits')}>
+                  {props.commits.map(({ id, subject }) => <option key={id} value={COMMIT_OPTION + id}>{id.slice(0, 8)} {subject}</option>)}
+                </optgroup>}
               </select>
             </label>
           )}
+          {missing && <span role="alert">{t('This commit is no longer in the list. Choose another review scope.')}</span>}
+          {branches && custom && <textarea aria-label={t('Write instructions')} rows={3} dir="auto" maxLength={REVIEW_INSTRUCTIONS_MAX}
+            value={instructions} onChange={(e) => writeInstructions(e.currentTarget.value)} disabled={starting} />}
           {error && <span role="alert">{t(error)}</span>}
           <div className="changes-review-actions">
-            {branches && <button className="mini" disabled={starting || props.busy} onClick={() => void start()}>{t('Start review')}</button>}
+            {branches && <button className="mini" disabled={!ready || starting || props.busy} onClick={() => void start()}>{t('Start review')}</button>}
             <button className="mini" disabled={starting} onClick={() => setOpen(false)}>{t('Cancel')}</button>
           </div>
         </>

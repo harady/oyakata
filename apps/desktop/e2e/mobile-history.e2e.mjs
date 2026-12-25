@@ -112,7 +112,7 @@ try {
   const phone = await opened
   await phone.waitForLoadState('domcontentloaded')
   phone.on('pageerror', (e) => check('no error on the page', false, String(e).slice(0, 300)))
-  const text = async () => (await phone.locator('.phone').innerText()).replace(/\s+/g, ' ')
+  const text = async () => (await phone.locator('.phone:visible').innerText()).replace(/\s+/g, ' ')
   const says = (words, ms) => until(async () => (await text()).includes(words), ms)
   const sessions = async () => (await page.evaluate(() => window.oyakata.loadState())).sessions
   const holding = async (id) => (await sessions()).filter((s) => s.vendorSessionId === id).length
@@ -230,11 +230,16 @@ try {
   await phone.getByRole('button', { name: 'Show', exact: true }).click()
   check('one open already leads to its chat', await until(async () => (await phone.locator('.phone-chat .chat').innerText()).includes('The filter is there.')) && (await holding(records.stock.id)) === 1, await text())
   await phone.goBack()
+  const firstMessage = phone.locator('#phone-first-message')
+  check('back from a conversation already open restores the draft', await until(async () => await firstMessage.isVisible() && await firstMessage.inputValue() === 'half a thought'))
+  await phone.locator('.phone-back').click()
   await row('Filter the stock list').waitFor()
-  check('and back from it to the list of sessions', (await phone.locator('.phone-past').count()) === 0)
+  check('closing the new session still returns to the session list', (await phone.locator('.phone-past').count()) === 0)
 
   // Gone on with, pressed twice.
   await newSession()
+  check('closing the form discarded the earlier draft', await firstMessage.inputValue() === '')
+  await firstMessage.fill('A different draft')
   await phone.getByRole('button', { name: 'History' }).click()
   await row('Shipping by region').click()
   await says('The islands are in the table now')
@@ -251,6 +256,9 @@ try {
   await phone.locator('.composer .send').click()
   check('the next message starts the agent on that conversation', await until(async () => launches().some((a) => a.includes('--resume') && a.includes(records.shipping.id)), 60_000), JSON.stringify(launches()))
   check('still in the one session', (await holding(records.shipping.id)) === 1)
+
+  await phone.goBack()
+  check('back from a resumed conversation restores the draft', await until(async () => await firstMessage.isVisible() && await firstMessage.inputValue() === 'A different draft'))
 
   // As it is in Japanese, and with the connection gone.
   await page.evaluate(() => window.oyakata.setLanguage('ja'))
