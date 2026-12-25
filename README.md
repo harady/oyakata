@@ -67,8 +67,6 @@ The agent CLIs are not bundled. Install and sign in to the ones you want: for Cl
 
 ## Install
 
-A release built to send [usage counts](docs/telemetry.md) reports its first launch before you can turn them off in Settings. To send none at all, set the environment variable `DO_NOT_TRACK=1` before you first open Oyakata.
-
 ### Windows
 
 1. Download `Oyakata-Setup-<version>.exe` (on Windows on Arm, `Oyakata-Setup-<version>-arm64.exe`) from [Releases](https://github.com/harady/oyakata/releases/latest) and run it. It installs for your user only, with no administrator rights. The installer is not code-signed yet, so Windows SmartScreen asks the first time: choose **More info**, then **Run anyway**.
@@ -116,7 +114,7 @@ Oyakata starts each agent's official CLI in the session's folder, unmodified. Yo
 
 To know what an agent is doing, Oyakata gives each Claude Code and Codex session hooks of its own on the command line, so your settings files are not changed. For Grok Build, it reads the record Grok keeps of each conversation, and puts nothing in Grok's settings. [How agents are run](docs/how-agents-run.md) has the details, and how to resume conversations from your shell.
 
-A release built to send usage counts shares a few daily counts by default, such as how many agents of each kind started and how many times something failed. Each record also carries the app's version, the OS family and a random ID made for this installation. A new installation also says once, at its first start, that it was installed, and an app in use says so at most once an hour. What the first start sends leaves before you can reach the switch in Settings; to send nothing at all, set `DO_NOT_TRACK=1` before the first start. When it sends, PostHog receives the connection's IP address and works out an approximate location from it (country, region, city and the like). They never include your prompts, replies, files, paths or names. Turn them off in **Settings → General → Privacy**; [Usage counts](docs/telemetry.md) lists exactly what is sent.
+Oyakata sends usage data (which features and settings you use, how often something fails and how fast the app runs), never your conversations or files: [everything that is sent, and how to turn it off](docs/telemetry.md).
 
 ## Documentation
 
@@ -129,7 +127,7 @@ A release built to send usage counts shares a few daily counts by default, such 
 - [Working on another machine](docs/another-machine.md) (beta): run a session in a folder over SSH or in WSL
 - [Using Oyakata with WSL](docs/wsl.md): what works with agents inside a WSL distribution
 - [Privacy](docs/privacy.md): everything the app sends over the network, and what stays on your computer
-- [Usage counts](docs/telemetry.md): what the app counts, and how to turn it off
+- [Usage data](docs/telemetry.md): what is sent, what is not, and how to turn it off
 - [Requirements](docs/requirements.md) and [Roadmap](docs/roadmap.md): what Oyakata aims to be
 - [Development](docs/development.md): building, testing and releasing
 - [Code signing policy](docs/code-signing-policy.md): what is signed, and who approves each signing
