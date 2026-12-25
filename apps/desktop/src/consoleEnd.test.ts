@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import type { ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -88,4 +89,42 @@ test('what runs beside it goes on: another git with its script, a terminal, anot
     if (!terminalEnded) terminal.kill()
     await terminalEnds
   }
+})
+
+test('a number that has become a program of another’s is left alone', { skip: process.platform !== 'win32' && 'for Windows', timeout: 60_000 }, async () => {
+  // Started by another program, in a console of its own, as a person's terminal is.
+  const script = "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true }); console.log(c.pid); setTimeout(() => {}, 60000)"
+  const theirs = spawnHidden(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'] })
+  const pid = Number(await new Promise<string>((done) => theirs.stdout?.once('data', (text) => done(String(text)))))
+  // Git ends by itself just as it is stopped, and its number goes to that program.
+  const git = { pid, exitCode: null as number | null, signalCode: null, kill: () => true }
+  endWithConsole(git as unknown as ChildProcess)
+  git.exitCode = 0
+  await wait(8000)
+  try {
+    assert.doesNotThrow(() => process.kill(pid, 0), 'it runs on')
+  } finally {
+    endWithConsolesSync([theirs.pid!])
+    try {
+      process.kill(pid)
+    } catch {
+      // Ended with the program that started it.
+    }
+  }
+})
+
+test('a program the script started in a console of its own ends too', { timeout: 60_000 }, async () => {
+  const script = "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true }); console.log(c.pid); setTimeout(() => {}, 60000)"
+  const child = spawnHidden(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'], detached: process.platform !== 'win32' })
+  const pid = Number(await new Promise<string>((done) => child.stdout?.once('data', (text) => done(String(text)))))
+  endWithConsole(child, { group: true })
+  const runs = () => {
+    try {
+      return process.kill(pid, 0)
+    } catch {
+      return false
+    }
+  }
+  for (let i = 0; i < 200 && runs(); i++) await wait(100)
+  assert.ok(!runs(), 'it ended')
 })
