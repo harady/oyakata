@@ -754,8 +754,8 @@ export function JumpPalette(props: {
                 activity && t(reconnectingTo(item.session.id) ? 'Reconnecting…' : STATUS_LABEL[shownStatusOf(item.session.id, item.status)]),
                 activity && item.session.unread && t('Unread'),
                 // Found by its pull request's title: the title says why the row is here.
-                item.pullRequestNumber && (typed && !item.session.title.toLowerCase().includes(needle) &&
-                  item.pullRequestTitle?.toLowerCase().includes(needle) ? `#${item.pullRequestNumber} ${item.pullRequestTitle}` : `#${item.pullRequestNumber}`),
+                item.pullRequestNumber && (typed && !item.session.title.normalize('NFC').toLowerCase().includes(needle) &&
+                  item.pullRequestTitle?.normalize('NFC').toLowerCase().includes(needle) ? `#${item.pullRequestNumber} ${item.pullRequestTitle}` : `#${item.pullRequestNumber}`),
                 vendorById(item.session.vendor).label,
                 folderName(projectFolder(item.session)),
                 item.session.worktree?.branch,
