@@ -157,7 +157,8 @@ export type ClaudeStreamEvent =
       permissionMode?: string }
   /**
    * The skills and commands it takes (its bundled skills, the user's, its plugins', its MCP
-   * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
+   * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands),
+   * and again each time they change: it notices one added or removed by itself.
    */
   | { kind: 'commands'; commands: CommandItem[] }
   /** The settings files it leaves out; none once they are all right. */
@@ -173,6 +174,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
   switch (o.type) {
     case 'system':
       if (o.subtype === 'compact_boundary') return compactedEvent(o)
+      if (o.subtype === 'commands_changed' && Array.isArray(o.commands)) return [{ kind: 'commands', commands: claudeSessionCommands(o.commands) }]
       if (o.subtype === 'api_retry') return retryingEvent(o)
       if (o.subtype === 'informational') return modelRefused(o.model_restriction)
       if (o.subtype === 'status') return o.parent_tool_use_id ? [] : statusEvent(o)
@@ -474,6 +476,8 @@ function contextEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
   if (input === undefined) return []
   const usedTokens = input + (num(m.usage.cache_read_input_tokens) ?? 0) + (num(m.usage.cache_creation_input_tokens) ?? 0)
   const model = str(m.model)
+  // What Claude Code answers itself (to a command such as /usage, or that a request failed) came from no model and fills nothing.
+  if (model === '<synthetic>') return []
   return [model ? { kind: 'context', model, usedTokens } : { kind: 'context', usedTokens }]
 }
 
@@ -761,6 +765,8 @@ export const claudeFilesToRestoreLine = (requestId: string, messageId: string): 
   controlLine(requestId, { subtype: 'rewind_files', user_message_id: messageId, dry_run: true })
 /** The settings it runs with, each source apart. */
 export const claudeGetSettingsLine = (requestId: string): string => controlLine(requestId, { subtype: 'get_settings' })
+/** Has it look for skills and commands anew. One it finds is told as `commands_changed`, before the answer; checked with 2.1.358, before the first turn it does not look by itself. */
+export const claudeReloadSkillsLine = (requestId: string): string => controlLine(requestId, { subtype: 'reload_skills' })
 /**
  * Lets a running session work in more folders (there is no `/add-dir` in the stream mode). It holds
  * until the process ends, and the whole `permissions` of an earlier call is replaced, so every

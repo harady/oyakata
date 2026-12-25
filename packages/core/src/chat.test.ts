@@ -219,6 +219,20 @@ test('an interruption the app caused to send a message now is told apart from th
   assert.deepEqual([...steeredIn(twice, [t0]).interruptions], [])
 })
 
+test('what a command answered shows, and that it did nothing', () => {
+  const said = (text: string, more: Record<string, unknown> = {}) => read({ type: 'system', uuid: 'o', subtype: 'local_command', content: `<local-command-stdout>${text}</local-command-stdout>`, ...more })
+  const run = (command: string) => ({ commandRun: { command, args: '' } })
+  assert.deepEqual(said('/hooks isn\'t available in this environment.', { commandOutcome: { kind: 'unavailable_headless' } }),
+    [{ kind: 'command-output', id: 'o', text: '/hooks isn\'t available in this environment.', isError: false, command: 'hooks', needsTerminal: true }])
+  assert.deepEqual(read({ type: 'system', uuid: 'o', subtype: 'local_command', commandRun: { command: 'theme' }, commandOutcome: { kind: 'failed' }, content: '<local-command-stderr>No such theme</local-command-stderr>' }),
+    [{ kind: 'command-output', id: 'o', text: 'No such theme', isError: true, command: 'theme' }])
+  for (const [command, text] of [['reload-skills', 'Reloaded skills: 13 skills available.'], ['agents', 'The /agents wizard has been removed.'], ['compact', 'Not enough messages to compact.'], ['compact', 'Compacted, but the messages alone are still 210k tokens.']] as const)
+    assert.deepEqual(said(text, run(command)), [{ kind: 'command-output', id: 'o', text, isError: false, command }])
+  for (const [command, text] of [['model', 'Set model to Sonnet'], ['effort', 'Set effort level to high'], ['usage', 'Settings dialog dismissed'], ['compact', 'Compacted (ctrl+o to see full summary)'], ['compact', 'Compacted']] as const)
+    assert.deepEqual(said(text, run(command)), [])
+  assert.deepEqual(said('Compacted (ctrl+o to see full summary)\nPreCompact [note.sh] failed: no disk', run('compact')), [{ kind: 'command-output', id: 'o', text: 'PreCompact [note.sh] failed: no disk', isError: false, command: 'compact' }])
+})
+
 test('a command the agent runs itself shows as sent; only a reporting command’s result is shown', () => {
   // Newer versions: the command and its result are system lines, the result naming its command.
   const newer = read(

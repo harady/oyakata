@@ -9,8 +9,8 @@
 .app.render-error button { -webkit-app-region: no-drag; }
 .right-side-head { display: flex; align-items: center; gap: 6px; padding: 6px 6px 2px 10px; font-size: 12px; font-weight: 700; }
 .right-side-folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.right-side-tabs { display: flex; gap: 2px; padding: 2px 6px 6px; border-bottom: 1px solid var(--line); }
-.right-side-tabs button { border: 0; background: none; color: var(--muted); border-radius: 6px; padding: 2px 10px; font-size: 12px; }
+.right-side-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px 6px 6px; border-bottom: 1px solid var(--line); }
+.right-side-tabs button { white-space: nowrap; border: 0; background: none; color: var(--muted); border-radius: 6px; padding: 2px 10px; font-size: 12px; }
 .right-side-tabs button:hover { color: var(--ink); background: var(--off-soft); }
 .right-side-tabs button.on { color: var(--ink); background: var(--accent-soft); font-weight: 700; }
 .right-side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
@@ -61,8 +61,8 @@
 .history-refresh { padding: 0 8px; }
 .history-options { height: 100%; }
 .history-sort-note { margin: 4px 10px; font-size: 11px; color: var(--muted); }
-.history-scope { display: flex; gap: 2px; padding: 2px 8px 6px; }
-.history-scope button { flex: 1; border: 1px solid transparent; background: none; color: var(--muted); border-radius: 6px; padding: 2px 4px; font-size: 11.5px; white-space: nowrap; }
+.history-scope { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px 8px 6px; }
+.history-scope button { flex: none; border: 1px solid transparent; background: none; color: var(--muted); border-radius: 6px; padding: 2px 4px; font-size: 11.5px; white-space: nowrap; }
 .history-scope button:hover { color: var(--ink); background: var(--off-soft); }
 .history-scope button.on { color: var(--ink); background: var(--accent-soft); font-weight: 700; }
 .history-list { list-style: none; margin: 0; padding: 0 4px; }
@@ -121,8 +121,9 @@
 .changes-conflict h4 { margin: 0 0 4px; font-size: inherit; }
 .changes-conflict summary { cursor: pointer; }
 .changes-conflict pre { max-height: 12em; margin: 4px 0; padding: 4px 6px; overflow: auto; background: var(--field); white-space: pre-wrap; overflow-wrap: anywhere; }
-.changes-file-heading { display: flex; align-items: center; }
-.changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+/* In a narrow panel the buttons go below the name, which would be gone beside them. */
+.changes-file-heading { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.changes-file-row { display: flex; align-items: baseline; gap: 6px; flex: 1 1 min(170px, 100% - 26px); min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
 .changes-viewed { flex-shrink: 0; margin: 0 0 0 10px; cursor: pointer; }
 .changes-file.viewed .changes-file-row { opacity: 0.6; }
@@ -160,7 +161,7 @@
 .changes-publish-error > :is(p, pre) { color: var(--danger, #c33); }
 .changes-publish-error pre { max-height: 9em; margin: 4px 0 0; padding: 4px 6px; overflow: auto; background: var(--field); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .changes-git-operation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
-.changes-index-action, .changes-open-file { margin-right: 10px; }
+.changes-index-action, .changes-open-file { flex-shrink: 0; margin-right: 10px; }
 .changes-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); direction: rtl; text-align: left; }
 .changes-tag { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }

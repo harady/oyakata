@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { relayInviteUrl, updateSettings, type AppSettings, type AppState } from '@oyakata/core'
 import qrcode from 'qrcode-generator'
 import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
-import { dateLocale, t } from './i18n'
+import { dateLocale, sentences, t } from './i18n'
 import { useForAWhile } from './forAWhile'
 import { phonePageProblem } from './ownWords'
 import { SettingRow, SwitchRow } from './settingRow'
@@ -170,7 +170,7 @@ function RelayLine(props: { relay: RelayStatus }) {
         : t('Connected to the relay.')
       : r.state === 'connecting'
         ? r.error
-          ? `${t('Connecting to the relay…')} ${t(r.error)}`
+          ? sentences(t('Connecting to the relay…'), t(r.error))
           : t('Connecting to the relay…')
         : ''
   return line ? (

@@ -197,11 +197,20 @@ export function savedImageFile(text: string): string {
   return /Generated images? (?:is|are) saved to .+? as (.+?\.(?:png|jpe?g|webp|gif)) by default/i.exec(text)?.[1]?.trim() ?? ''
 }
 
-/** A failed run: a nonzero exit code, or a script or call that says it failed. */
+/**
+ * Codex's words for a call that did not run, in place of its output: a hook or the person refused it,
+ * it was stopped, or the patch did not fit the file (checked with 0.177.3 and its source).
+ */
+const DID_NOT_RUN = /^((Command|Tool call) blocked by PreToolUse hook:|(exec command|patch) rejected\b|(Wall time: [\d.]+ seconds\n)?aborted by user\b|apply_patch verification failed:)/i
+
+/** A failed run: a nonzero exit code, a script or call that says it failed, or one that did not run. */
 function failed(text: string): boolean {
-  const code = /^Exit code: (-?\d+)/m.exec(text.slice(0, 400))?.[1]
+  const said = text.trimStart()
+  if (DID_NOT_RUN.test(said)) return true
+  // Said above the output, which can hold the same words: `Exit code: 1`, or `Process exited with code 1` from `exec_command`.
+  const code = /^(?:Exit code:|Process exited with code) (-?\d+)/m.exec(text.slice(0, 400).split(/^Output:/m)[0]!)?.[1]
   if (code !== undefined) return code !== '0'
-  return /^(Script failed|execution error|error:)/i.test(text.trimStart())
+  return /^(Script failed|execution error|error:)/i.test(said)
 }
 
 // eslint-disable-next-line no-control-regex
