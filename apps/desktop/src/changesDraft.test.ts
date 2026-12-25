@@ -18,10 +18,10 @@ loadAsBuilt({
   './draftAgent': `export const askAgentOnce = async (_agent, prompt) => { globalThis.draftAgent.prompt = prompt; return { ok: true, text: 'A title\\n\\nA body' } }
     export const DRAFT_AGENTS = { claude: 'Claude Code' }, isDraftAgent = () => true`,
   './pullRequests': `export const createGitHubRepository = 0, repositoryOwner = 0, createGitHubPullRequest = 0, openPullRequest = async () => null, knownWithoutPullRequest = () => true, notePullRequest = 0
-    export const prepareGitHubPullRequest = async () => ({ ok: false, error: '' })`,
+    export const prepareGitHubPullRequest = async (_root, repository, branch, head) => ({ ok: true, draft: { login: 'me', base: 'main', repository, branch, head, title: branch, body: '' } })`,
 })
 const { setSessionFolders } = await import('./main/changes.ts')
-const { hash, inCheckout, snapshot } = await import('./main/changePublish.ts')
+const { hash, inCheckout, previewChangesPullRequest, snapshot } = await import('./main/changePublish.ts')
 const { draftChangesText } = await import('./main/changesDraft.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-changes-draft-'))
@@ -51,7 +51,15 @@ function repository(name: string) {
     assert.equal(answer.ok, true, JSON.stringify(answer))
     return agent.prompt
   }
-  return { git, stage, draft }
+  /** The description a new pull request starts with. */
+  const body = async () => {
+    const state = await inCheckout(root, async (repo) => ({ ok: true as const, state: await snapshot(repo) }))
+    assert.ok(state.ok && state.state)
+    const made = await previewChangesPullRequest(root, state.state.revision)
+    assert.ok(made.ok, JSON.stringify(made))
+    return made.draft.body
+  }
+  return { git, stage, draft, body }
 }
 
 test('a commit message is drafted with the latest subjects of the repository, and without any before the first commit', async () => {
@@ -78,6 +86,11 @@ test('a pull request is drafted by the template on the base branch, not by one i
   const prompt = await at.draft('pr')
   assert.match(prompt, /<template>\n## Why\n\n- \[ \] Tested\n<\/template>/)
   assert.match(prompt, /- Next\n/)
+  // Written by hand, it starts with the same template.
+  at.git('remote', 'add', 'origin', 'https://github.com/example/app.git')
+  assert.equal(await at.body(), '## Why\n\n- [ ] Tested\n')
+  at.git('update-ref', '-d', 'refs/remotes/origin/main')
+  assert.equal(await at.body(), '')
 })
 
 test('a repository with no template is asked for a short description', async () => {

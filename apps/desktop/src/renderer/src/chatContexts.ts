@@ -10,6 +10,7 @@ export const ChatLocation = createContext<{ folder: string; origin?: ChatFileOri
 
 /** Whether the agent is not running now (after a restart, say): a call with no result then did not finish, and shows as stopped. */
 export const ToolsStopped = createContext(false)
+export const ToolProgress = createContext<ReadonlyMap<string, string> | undefined>(undefined)
 
 /** The session whose running commands and subagents can be moved to the background (a Claude chat here); null when none can. */
 export const BackgroundTools = createContext<string | null>(null)

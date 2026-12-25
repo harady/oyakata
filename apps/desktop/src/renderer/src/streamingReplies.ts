@@ -8,6 +8,7 @@ import { createListeners } from './listeners'
 
 const replies = new Map<string, StreamingReply>()
 const queued = new Set<string>()
+const progress = new Map<string, { threadId: string; lines: ReadonlyMap<string, string> }>()
 const listeners = createListeners()
 let following = false
 
@@ -41,6 +42,16 @@ function follow(): void {
   if (following) return
   following = true
   window.oyakata.onStreamEvent((sessionId, event) => {
+    if (event.kind === 'codex-progress') {
+      const before = progress.get(sessionId)
+      const lines = new Map(before?.threadId === event.threadId ? before.lines : undefined)
+      if (event.message) lines.set(event.itemId, event.message)
+      else lines.delete(event.itemId)
+      if (lines.size) progress.set(sessionId, { threadId: event.threadId, lines })
+      else progress.delete(sessionId)
+      tellSoon()
+      return
+    }
     if (event.kind === 'send-queued') {
       if (event.pending) queued.add(sessionId)
       else queued.delete(sessionId)
@@ -74,7 +85,8 @@ function follow(): void {
   // An ended process writes no more of its reply.
   window.oyakata.onExit((sessionId) => {
     const hadReply = replies.delete(sessionId)
-    if (!queued.delete(sessionId) && !hadReply) return
+    const hadProgress = progress.delete(sessionId)
+    if (!queued.delete(sessionId) && !hadReply && !hadProgress) return
     tell()
   })
 }
@@ -91,6 +103,11 @@ export function useStreamingReply(sessionId: string): StreamingReply {
 
 export function streamingReplyOf(sessionId: string): StreamingReply {
   return replies.get(sessionId) ?? NO_STREAMING_REPLY
+}
+
+export function useToolProgress(sessionId: string, threadId?: string): ReadonlyMap<string, string> | undefined {
+  const current = useSyncExternalStore(subscribe, () => progress.get(sessionId))
+  return current?.threadId === threadId ? current?.lines : undefined
 }
 
 export function useStreamMessagesQueued(sessionId: string): boolean {
