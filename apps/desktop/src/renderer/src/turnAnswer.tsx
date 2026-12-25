@@ -109,11 +109,11 @@ export function TurnAnswer(props: {
       {browserAccess && <BrowserAccessCard key={browserAccess.id} request={browserAccess} label={label} />}
       {scheduleAsk && <ScheduleHereCard key={scheduleAsk.id} ask={scheduleAsk} />}
       {approval?.questions?.length ? (
-        <QuestionCard key={approval.id} sessionId={session.id} questions={approval.questions} label={label}
+        <QuestionCard key={approval.id} promptId={approval.id} sessionId={session.id} questions={approval.questions} label={label}
           subagent={approval.subagent}
           streamApproval={approval.viaStream ? approval : undefined} onShowTerminal={props.onShowTerminal} />
       ) : approval?.plan !== undefined ? (
-        <PlanCard key={approval.id} sessionId={session.id} plan={approval.plan} label={label}
+        <PlanCard key={approval.id} promptId={approval.id} sessionId={session.id} plan={approval.plan} label={label}
           subagent={approval.subagent}
           streamApproval={approval.viaStream ? approval : undefined} onShowTerminal={props.onShowTerminal} />
       ) : approval && !approval.answerInTerminal ? (

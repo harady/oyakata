@@ -11,7 +11,7 @@ import { clearSession, isOtherTab, panesOf, tabsOf, type LayoutNode } from './la
 import { removeWorkbench, setActiveWorkbench, type AppState, type Session, type Workbench } from './index.ts'
 import type { PageNote } from './pageNotes.ts'
 import type { ScheduledTask } from './scheduled.ts'
-import { archiveSession, setSessionPinned, setSessionUnread, unarchiveSession } from './sessionFlags.ts'
+import { archiveSession, restoreSessionMarks, unarchiveSession } from './sessionFlags.ts'
 import type { SessionStatus } from './status.ts'
 
 /** A workbench put away, as it was, and since when. */
@@ -176,8 +176,7 @@ export function undoArchivedWorkbench(state: AppState, before: WorkbenchBefore, 
   const workbenches = (before.shown ? restored : state).workbenches.filter((x) => x.id !== w.id)
   workbenches.splice(Math.min(before.index, workbenches.length), 0, back)
   const placed: AppState = { ...restored, workbenches, activeWorkbenchId: before.shown ? w.id : state.activeWorkbenchId }
-  return before.sessions.reduce((s, { id, pinned, unread, unreadForAgent, yourTurnAt }) =>
-    setSessionUnread(setSessionPinned(s, id, !!pinned), id, !!unread, !!unreadForAgent, yourTurnAt), placed)
+  return before.sessions.reduce(restoreSessionMarks, placed)
 }
 
 /** Puts a workbench deleted from the archive back in it (its sessions are put back by putSessionBack). */
