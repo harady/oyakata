@@ -98,7 +98,7 @@ export function PullRequestFiles({ reply, pr, notes }: { reply: PullRequestParts
   }
   return <>
     <p className="hint">{t(reply.files.length === 1 ? '1 file' : '{n} files', { n: reply.files.length })} · <span className="pr-file-added">+{added}</span> <span className="pr-file-removed">−{removed}</span>
-      {viewed.size > 0 && <span className="changes-viewed-count"> · {t('{viewed} / {count} files viewed', { viewed: viewed.size, count: reply.files.length })}</span>}</p>
+      {viewed.size > 0 && <span>· {t('{viewed} / {count} files viewed', { viewed: viewed.size, count: reply.files.length })}</span>}</p>
     <ul className="pr-files" ref={list}>
       {reply.files.map((f) => {
         const shown = open.has(f.path)
