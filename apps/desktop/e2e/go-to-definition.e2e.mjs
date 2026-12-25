@@ -1,5 +1,5 @@
 // End-to-end check of Go to Definition (F12) and Find All References (Shift+F12) in the file editor,
-// in a repository of many TypeScript files (and Python and Go ones): F12 on a name opens the file that defines it, at its line,
+// in a repository of many TypeScript files (and Python, Go and Rust ones): F12 on a name opens the file that defines it, at its line,
 // a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; a name
 // defined nowhere says so, and more uses than are shown say they are cut; lines added and not saved yet, and
 // letters of more than one byte before the name, still lead to the name; and the window goes on being drawn
@@ -49,6 +49,9 @@ writeFileSync(join(work, 'src', 'box.py'), 'class Box:\n    def __init__(self, n
 // Go: a method of a type in one package, called in another.
 writeFileSync(join(work, 'lib', 'store.go'), 'package lib\n\ntype Store struct {\n\tName string\n}\n\nfunc (s *Store) Open(path string) error {\n\treturn nil\n}\n')
 writeFileSync(join(work, 'src', 'use.go'), 'package main\n\nfunc run(s *lib.Store) {\n\ts.Open("x")\n}\n')
+// Rust: a method in an impl block, called from another file.
+writeFileSync(join(work, 'lib', 'store.rs'), 'pub struct Store {\n    pub name: String,\n}\n\nimpl Store {\n    pub fn open(&self, path: &str) -> bool {\n        true\n    }\n}\n')
+writeFileSync(join(work, 'src', 'use.rs'), 'fn run(s: &Store) {\n    s.open("x");\n}\n')
 // More uses of one name in a file than are read from one.
 writeFileSync(join(work, 'lib', 'many.ts'), Array.from({ length: 250 }, (_, k) => `export const m${k} = many()`).join('\n') + '\n')
 const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', ...args], { cwd: work, windowsHide: true, stdio: 'ignore' })
@@ -71,7 +74,8 @@ const python = `file:${join(work, 'src', 'use.py')}`
 const stub = `file:${join(work, 'src', 'stub.pyi')}`
 const box = `file:${join(work, 'src', 'box.py')}`
 const goFile = `file:${join(work, 'src', 'use.go')}`
-state([tab, python, stub, box, goFile])
+const rustFile = `file:${join(work, 'src', 'use.rs')}`
+state([tab, python, stub, box, goFile, rustFile])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -340,6 +344,16 @@ try {
   const goAt = go ? await cursorIn() : ''
   check('in Go, F12 opens where a method is defined, at its name', go && goAt.includes('func (s *Store) ¦Open('), `${go ? 'store.go opened' : 'store.go not opened'}: ${goAt}`)
   if (go) await page.keyboard.press('Control+W')
+
+  // Rust: F12 on a method called opens where it is defined in its impl block.
+  await page.locator('.pane .tab', { hasText: 'use.rs' }).click()
+  await until(async () => (await shown()).some((l) => l.includes('s.open(')))
+  await at(2, 8)
+  await page.keyboard.press('F12')
+  const rust = await until(async () => (await shows('store.rs').count()) > 0 && (await shown()).some((l) => l.includes('pub fn open(')))
+  const rustAt = rust ? await cursorIn() : ''
+  check('in Rust, F12 opens where a method is defined, at its name', rust && rustAt.includes('pub fn ¦open('), `${rust ? 'store.rs opened' : 'store.rs not opened'}: ${rustAt}`)
+  if (rust) await page.keyboard.press('Control+W')
 
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()
