@@ -26,7 +26,7 @@ import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { ignoredOnlyHere } from './ignoredFiles'
 import { outsideLinks } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
-import { submodulesOf, submoduleWork } from './submodules'
+import { submoduleWork } from './submodules'
 import { fillSubmodules, submodulesEnd } from './worktreeSubmodules'
 import { deleteFolder, removeByGit, removeWorktree } from './worktreeRemoval'
 
@@ -1138,7 +1138,7 @@ export async function worktreeState(root: string, path: string, branch: string):
       else if (state.changes.length < NAMED_FILES) state.changes.push(file)
     }
     try {
-      const work = await submoduleWork(path, await submodulesOf(path))
+      const work = await submoduleWork(path)
       // The files say more than the submodule's folder, which git's status names for them.
       const changes = [...state.changes, ...work.changes]
       state.changes = changes.filter((file) => !work.changes.some((c) => c.startsWith(`${file}/`))).slice(0, NAMED_FILES)

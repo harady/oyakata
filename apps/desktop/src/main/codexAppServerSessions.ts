@@ -266,7 +266,10 @@ export function codexServerStarted(
       page('codex:goal-changed', sessionId, goal)
     },
   }
-  sessions.get(sessionId)?.tasks.end()
+  const overtaken = sessions.get(sessionId)
+  overtaken?.tasks.end()
+  // Started again before the end of the one before was heard: what waited for that one to open did not go.
+  for (const kept of overtaken?.queued.splice(0) ?? []) kept.onceOpen?.lost()
   sessions.set(sessionId, s)
   if (s.threadId) s.tasks.setThread(s.threadId)
   if (s.followUps.length) reportFollowUps()

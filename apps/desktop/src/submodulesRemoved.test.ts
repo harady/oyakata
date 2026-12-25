@@ -37,6 +37,27 @@ test('edits skipped by git in submodules keep the worktree until explicitly disc
   assert.ok(!existsSync(w.path))
 })
 
+test('files in an uninitialized submodule prevent removal and archived cleanup', async () => {
+  for (const nested of [false, true]) {
+    const w = worktree(nested)
+    if (nested) git(w.lib, 'submodule', '--quiet', 'deinit', 'deep')
+    const path = nested ? 'libs/one/deep/' : 'libs/one/'
+    const file = join(w.path, path, 'notes.txt')
+    const head = git(w.path, 'rev-parse', 'HEAD')
+    const before = await checkArchivedWorktree(w)
+    assert.ok('head' in before && before.head === head)
+    writeFileSync(file, 'keep this\n')
+    assert.deepEqual((await state(w)).changes, [path])
+    assert.deepEqual(await checkArchivedWorktree(w), { reason: 'changes' })
+    const cleaned = await cleanArchivedWorktree({ ...w, savedPath: w.path }, head, async () => true)
+    assert.equal(cleaned.removed, false)
+    assert.deepEqual(await remove(w), { ok: false, reason: 'changes' })
+    assert.equal(readFileSync(file, 'utf8'), 'keep this\n')
+    assert.equal((await remove(w, true)).ok, true)
+    assert.ok(!existsSync(w.path))
+  }
+})
+
 test('one git keeps as locked stays, whole, after each try', async () => {
   const w = worktree()
   git(root, 'worktree', 'lock', w.path)

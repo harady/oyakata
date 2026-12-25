@@ -159,6 +159,12 @@ body { -webkit-text-size-adjust: 100%; }
 .phone .approval-actions > .mini { order: 2; }
 .phone .approval-actions > .approval-terminal { order: 3; min-height: 44px; }
 .phone .approval-detail { max-height: min(160px, 25vh); max-height: min(160px, 25vh, max(44px, 100dvh - 270px)); }
+/* A phone on its side has no room for them one below the other: Yes and No share a row, the others stay full-width below. */
+@media (max-height: 400px) {
+  .phone .approval-actions:has(> .approval-no) { flex-flow: row wrap; }
+  .phone .approval-actions:has(> .approval-no) > * { flex: 1 0 100%; }
+  .phone .approval-actions:has(> .approval-no) > :is(.primary, .approval-no) { flex: 1 1 40%; margin-bottom: 8px; }
+}
 .phone .question-step, .phone .question-dismiss { width: 44px; height: 44px; }
 .phone .question-other { min-height: 44px; }
 
