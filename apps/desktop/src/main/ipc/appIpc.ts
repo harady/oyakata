@@ -386,11 +386,14 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('machine:network-back', networkIsBack)
   powerMonitor.on('resume', networkIsBack)
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
-  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
+  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown, find?: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)
     if (!w || typeof sessionId !== 'string') return
     showWindow(w.win)
-    w.win.webContents.send('notify:clicked', sessionId, highlight === true)
+    const { query, itemId } = (find ?? {}) as Record<string, unknown>
+    const search = typeof query === 'string' && query.length <= 200
+      ? { query, itemId: typeof itemId === 'string' ? itemId : undefined } : undefined
+    w.win.webContents.send('notify:clicked', sessionId, highlight === true, search)
   })
   // The page's language, for the few words the main process shows itself.
   ipcMain.on('language:set', (_e, language: unknown) => {
