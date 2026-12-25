@@ -636,6 +636,40 @@ async function walk({ steps: given, seed, until }) {
   }
 
   const results = { steps, problems, seed, userData: world.userData }
+  if (SEED >= 819316 && SEED <= 819319) {
+    const trace = async (where) => {
+      const messages = received().map((m) => m.text).filter((t) => t.startsWith('walk message'))
+      const file = join(world.userData, 'queued-messages.json')
+      const queue = existsSync(file) ? JSON.parse(readFileSync(file,'utf8')) : {}
+      const waiting = Object.entries(queue).map(([id,q])=>[id, q.messages.map((m)=>m.text)])
+      const shown = await page.locator('.queued-message-row .chat-sent-text').allInnerTexts()
+      const resume = page.getByRole('button', {name:'Resume',exact:true})
+      console.log('Receipt',seed,where,JSON.stringify({messages,waiting,shown,resume:await resume.count()}))
+    }
+    try {
+      await launch()
+      const list = [['discardHunk',554,2],['chooseSend',451,3],['reload',832,5],['closePane',93,6],['wait',231,7],['sidebar',520,8],['send',498,9],['sendClose',487,10],['restart',187,23]]
+      const selected = seed === 1 ? list : seed === 2 ? list.slice(5) : seed === 3 ? list.slice(5,-1) : list.slice(5).map(([a,b,c])=>[a === 'sendClose' ? 'send' : a,b,c])
+      for (const [action,at,n] of selected) {
+        const answer = await act({action,at,n})
+        console.log('Step',seed,n,answer)
+        if (n >= 9) await trace('step-' + n)
+      }
+      await page.waitForTimeout(11000)
+      await trace('eleven-seconds')
+      await page.locator('.sidebar .session',{hasText:'Walk 5'}).first().click({timeout:3000})
+      await page.waitForTimeout(2000)
+      await trace('tab-opened')
+      const resume = page.getByRole('button', {name:'Resume',exact:true})
+      if (await resume.count() === 1) {
+        await resume.click({timeout:3000})
+        console.log('Resumed',seed)
+      }
+      await page.waitForTimeout(6500)
+      await trace('last')
+      return
+    } finally { await quit() }
+  }
   try {
     await launch()
     for (let i = 0; given ? i < given.length : Date.now() < until; i++) {
@@ -725,6 +759,10 @@ if (replayFile) {
   process.exit(result.problems.length ? 1 : 0)
 }
 
+if (SEED >= 819316 && SEED <= 819319) {
+  for (let i=0; i<2; i++) await walk({seed:SEED-819315})
+  process.exit(0)
+}
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
 let seed = SEED
