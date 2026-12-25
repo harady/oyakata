@@ -59,7 +59,7 @@ export function LinkPullRequestDialog({ root, onLinked, onClose }: {
       autoFocus
       disabled={checking}
       onChange={(event) => { setText(event.currentTarget.value); setError('') }}
-      onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); link() } }}
+      onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); link() } }}
     />
     {error && <p role="alert">{error}</p>}
     <div className="pr-land-actions">

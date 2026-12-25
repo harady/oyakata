@@ -8,7 +8,7 @@ import type { PullRequestReviewComment } from '../shared/api'
 import { checkedOutBranch, folderOk, gitIn, indexPath, repoOf, sameFolder, uncommittedFile } from './changes'
 import { realInside } from './drivePath'
 import { writeOver } from './fileInPlace'
-import { appWindows } from './mainContext'
+import { editingFile as editing } from './editedFiles'
 import { listPullRequestReviewComments, reviewResource, viewOf } from './pullRequests'
 import { readTextFile } from './readFiles'
 import { registeredWorktrees } from './worktrees'
@@ -46,11 +46,6 @@ export async function desktopReviewComments(root: string, number: number) {
     else if (applied.has(tree.path + row.suggestionKey)) row.suggestionProblem = 'Already applied.'
   }
   return read
-}
-
-function editing(file: string) {
-  return [...appWindows.values()].some((w) => (w.hasFileEdits || w.fileSaves) &&
-    (!w.editedPaths?.length || w.editedPaths.some((path) => sameFolder(path, file))))
 }
 
 export async function reviewSuggestion(root: string, number: number, key: string, part: number, apply: boolean) {

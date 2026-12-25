@@ -59,6 +59,7 @@ import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
+import { CodeRestored } from './codeRestored'
 import { blockKey, useChatWindow } from './chatWindow'
 import { chatOnPage, settleKept, useEndedBefore } from './sentBefore'
 import { keepSentCards, onPhoneSent, restoredSentCards, sentCards } from './sentCards'
@@ -568,6 +569,7 @@ export function ChatView(props: {
       )}
       {(session.vendor === 'claude' || usesCodexAppServer(session)) && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       {props.commandPreviews}
+      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <CodeRestored key={`restored-${session.id}`} sessionId={session.id} folder={session.cwd} busy={rewindBusy} />}
       <Composer
         agentMissing={props.agentMissing}
         conversationGone={props.conversationGone}

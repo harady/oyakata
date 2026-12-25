@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MAX_MARKS, readMarks, stillViewed, viewedKey, viewedLinesHash, viewedSignature, withMark } from './renderer/src/changesViewed.ts'
+import { MAX_MARKS, readMarks, stillViewed, viewedKey, viewedLinesHash, viewedPatchHash, viewedSignature, withMark } from './renderer/src/changesViewed.ts'
 
 const file = { path: 'src/a.ts', added: 3, removed: 1 }
 const line = (kind: string, text: string) => ({ kind, text })
@@ -26,6 +26,13 @@ test('a mark ends when the lines change even though the counts stay', () => {
 test('context lines do not count in the hash, added and removed lines differ from each other', () => {
   assert.equal(viewedLinesHash([line('ctx', 'a'), line('add', 'x')]), viewedLinesHash([line('add', 'x'), line('ctx', 'b')]))
   assert.notEqual(viewedLinesHash([line('add', 'x')]), viewedLinesHash([line('del', 'x')]))
+})
+
+test('a diff that is still text gives the same hash, wherever its parts are in the file', () => {
+  const lines = viewedLinesHash([line('del', 'b'), line('add', 'c'), line('add', '')])
+  assert.equal(viewedPatchHash('@@ -1,2 +1,3 @@ top\n a\n-b\n+c\n+'), lines)
+  assert.equal(viewedPatchHash('@@ -9,2 +9,3 @@\n other\n-b\n+c\n+\n\\ No newline at end of file'), lines)
+  assert.notEqual(viewedPatchHash('@@ -1,2 +1,3 @@\n a\n-b\n+C\n+'), lines)
 })
 
 test('the key tells folders, groups, paths and moves apart', () => {

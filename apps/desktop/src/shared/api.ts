@@ -5,6 +5,7 @@ import type { CodexMcpAdd, CodexMcpServer, CodexReviewScope, LiveMcpServer, McpA
 import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, AgentUpdate, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
 import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
+import type { FilesBefore, FilesBroughtBack } from './filesBefore'
 import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
 import type { PhoneApi } from './api/phone'
@@ -881,9 +882,18 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   endProcess(sessionId: string): Promise<boolean>
   /**
    * Puts a Claude Code conversation's files back as they were before one of its messages (its
-   * session stopped first), by Claude Code's own rewind of files. `output`: what it said.
+   * session stopped first), by Claude Code's own rewind of files. `output`: what it said. What they
+   * hold is kept first. With `unkept` nothing was done: these could not be kept (none named: which
+   * ones is not known), and `unkeptToo` puts the code back all the same.
    */
-  rewindClaudeFiles(req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }): Promise<{ ok: boolean; output: string }>
+  rewindClaudeFiles(req: { sessionId: string; command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string; unkeptToo?: boolean }): Promise<{ ok: boolean; output: string; unkept?: string[] }>
+  /** The files last put back in a session that can still be brought back to how they were. */
+  filesBefore(sessionId: string): Promise<FilesBefore | null>
+  /** Brings them back. Those changed again since are only named, unless `over`. */
+  bringFilesBack(id: string, over: boolean): Promise<FilesBroughtBack>
+  /** Forgets what was kept for a session. */
+  dropFilesBefore(sessionId: string): Promise<void>
+  onFilesBefore(listener: () => void): () => void
   onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
   /** `exitCode` is null for a session stopped from the app. */
