@@ -57,12 +57,12 @@ const legacyFolder = join(usedTree, 'subfolder')
 mkdirSync(legacyFolder)
 writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\n')
 git(tree, 'add', 'feature.ts')
-git(tree, 'commit', '-q', '-m', 'feature')
+git(tree, 'commit', '-q', '-m', 'feature', '-m', 'One\nTwo\nThree\nFour\nFive')
 const featureCommit = git(tree, 'rev-parse', 'HEAD')
 git(tree, 'branch', 'review-base')
 appendFileSync(join(tree, 'feature.ts'), 'export const b = 2\nexport const c = 3\n')
 git(tree, 'add', 'feature.ts')
-git(tree, 'commit', '-q', '-m', 'finish feature')
+git(tree, 'commit', '-q', '--date=2026-01-14T11:30:00Z', '-m', 'finish feature', '-m', 'Load the last two values together so the list only refreshes once.')
 const finishCommit = git(tree, 'rev-parse', 'HEAD')
 const newer = execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit-tree', 'HEAD^{tree}', '-m', 'Fresher remote references'], {
   cwd: tree, encoding: 'utf8', windowsHide: true,
@@ -354,9 +354,14 @@ try {
   const chooseCommit = (id) => comparison.selectOption(`commit:${id}`)
   check('recent commits appear in their own group with a short ID and subject',
     (await comparison.locator('optgroup[label="Recent commits"] option').allTextContents()).includes(`${featureCommit.slice(0, 8)} feature`))
+  const details = frame.locator('.selected-commit')
+  check('a branch comparison shows no commit message', !await details.count())
   await chooseCommit(featureCommit)
   await selectedCommit(featureCommit).locator('.changes-file-row').click()
   await selectedCommit(featureCommit).locator('.diff-box').waitFor()
+  check('a long commit body starts folded', !await details.locator('p').isVisible() && await details.locator('summary').isVisible())
+  await details.locator('summary').click()
+  check('the whole message opens on request', (await details.locator('p').textContent()) === 'One\nTwo\nThree\nFour\nFive')
   const featureAdds = await selectedCommit(featureCommit).locator('.diff-line.add').allTextContents()
   check('the earlier commit has only its own line', featureAdds.length === 1 && featureAdds[0].includes('export const a = 1'))
   await chooseCommit(finishCommit)
@@ -366,11 +371,17 @@ try {
   check('switching commits compares against each first parent', finishAdds.length === 2 &&
     finishAdds.some((line) => line.includes('export const c = 3')) && !finishAdds.some((line) => line.includes('export const a = 1')))
   check('selecting a commit keeps the current uncommitted list', await uncommitted.locator('.changes-file-row', { hasText: 'README.md' }).count() === 1)
+  check('the new selection shows its subject, author, date and short body above the diff',
+    await details.locator('strong').textContent() === 'finish feature' && await details.locator('bdi').textContent() === 'Test' &&
+    await details.locator('time').getAttribute('datetime') === '2026-01-14T11:30:00.000Z' &&
+    await details.locator('p').innerText() === 'Load the last two values together so the list only refreshes once.')
+  await shot('changes-commit-details.png', frame)
   await shot('changes-single-commit.png')
   await comparison.selectOption(`since:${featureCommit}`)
   const sinceFeature = group(`Changes since ${featureCommit.slice(0, 8)}`)
   await sinceFeature.locator('.changes-file-row').click()
   await sinceFeature.locator('.diff-box').waitFor()
+  check('the comparison since a commit has no single commit message', !await details.count())
   const sinceAdds = await sinceFeature.locator('.diff-line.add').allTextContents()
   check('comparing since a commit shows later committed lines, not the selected commit’s own changes',
     sinceAdds.length === 2 && sinceAdds.some((line) => line.includes('export const c = 3')) &&
