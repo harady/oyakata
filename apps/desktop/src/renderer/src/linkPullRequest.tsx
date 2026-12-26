@@ -6,9 +6,11 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { PullRequest } from '@oyakata/core'
 import { t } from './i18n'
 
-export function LinkPullRequestDialog({ root, onLinked, onClose }: {
-  /** The repository's main folder. */
-  root: string
+export function LinkPullRequestDialog({ root, links, onLinked, onClose }: {
+  /** The repository's main folder; none for a session that can only have a link taken off. */
+  root?: string
+  /** What is linked by hand now. */
+  links: readonly { name: string; onUnlink: () => void }[]
   onLinked: (found: { pullRequest: PullRequest } | { issue: string }) => void
   onClose: () => void
 }) {
@@ -28,7 +30,7 @@ export function LinkPullRequestDialog({ root, onLinked, onClose }: {
     onClose()
   }
   const link = () => {
-    if (!text.trim() || checking) return
+    if (!root || !text.trim() || checking) return
     setChecking(true)
     setError('')
     void window.oyakata.checkPullRequestToTie(root, text).then(
@@ -51,8 +53,12 @@ export function LinkPullRequestDialog({ root, onLinked, onClose }: {
   }
   return <dialog ref={dialog} className="modal link-pr" aria-labelledby={title} onCancel={(event) => { event.preventDefault(); close() }}>
     <header className="modal-head"><h1 id={title}>{t('Link an issue or pull request')}</h1></header>
-    <p className="hint">{t('An issue shows beside the session. A pull request shows instead of the one its branch finds. The same menu undoes either.')}</p>
-    <input
+    <p className="hint">{t('An issue shows beside the session. A pull request shows instead of the one its branch finds.')}</p>
+    {links.length > 0 && <ul className="link-pr-list" aria-label={t('Linked now')}>{links.map(({ name, onUnlink }) => <li key={name}>
+      <span>{name}</span>
+      <button type="button" className="mini" aria-label={t('Unlink {name}', { name })} onClick={onUnlink}>{t('Unlink')}</button>
+    </li>)}</ul>}
+    {root && <input
       aria-label={t('Issue or pull request number or address')}
       placeholder={t('#42 or the address of its page')}
       value={text}
@@ -60,11 +66,11 @@ export function LinkPullRequestDialog({ root, onLinked, onClose }: {
       disabled={checking}
       onChange={(event) => { setText(event.currentTarget.value); setError('') }}
       onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); link() } }}
-    />
+    />}
     {error && <p role="alert">{error}</p>}
     <div className="pr-land-actions">
-      <button type="button" className="primary" disabled={checking || !text.trim()} onClick={link}>{t(checking ? 'Checking…' : 'Link')}</button>
-      <button type="button" className="mini" disabled={checking} onClick={close}>{t('Cancel')}</button>
+      {root && <button type="button" className="primary" disabled={checking || !text.trim()} onClick={link}>{t(checking ? 'Checking…' : 'Link')}</button>}
+      <button type="button" className="mini" disabled={checking} onClick={close}>{t('Close')}</button>
     </div>
   </dialog>
 }

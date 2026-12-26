@@ -186,6 +186,7 @@ type PaneProps = {
   openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
+  onSignInContinue: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
@@ -328,6 +329,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onStartFresh={props.onStartFresh}
           onContinueInCopy={props.onContinueInCopy}
           onSignIn={props.onSignIn}
+          onSignInContinue={props.onSignInContinue}
           onRewind={props.onRewind}
           onUndoClear={props.onUndoClear}
           openSessionNamed={props.openSessionNamed}
@@ -539,6 +541,7 @@ export function Pane(props: {
   openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
+  onSignInContinue: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
@@ -1238,7 +1241,7 @@ export function Pane(props: {
           {!isDraft && !gone && <WaitingTaskBar key={`task:${session.id}`} sessionId={session.id} />}
           {!isDraft && !gone && <HandOffWaitingBar key={`hand-off:${session.id}`} sessionId={session.id} status={props.status} />}
           {!isDraft && !gone && (
-            <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
+            <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => props.onSignInContinue(session)} />
           )}
           {!isDraft && !gone && session.vendor === 'claude' && (
             <LoginEndingBar key={`login-ending:${session.id}`} session={session} command={props.commandFor('claude')} onSignIn={() => props.onSignIn(session)} />

@@ -741,6 +741,18 @@ export function removeTaskShell(state: AppState, id: string): AppState {
   return removeSession({ ...state, workbenches }, id)
 }
 
+/** Closes the panes that hold nothing but one of these tabs, as those about to be put away. The last pane stays. */
+export function closeLonePanes(state: AppState, ids: readonly string[]): AppState {
+  const workbenches = state.workbenches.map((w) => ({
+    ...w,
+    layout: ids.reduce((layout, id) => {
+      const pane = paneHolding(layout, id)
+      return pane && tabsOf(pane).length === 1 && panesOf(layout).length > 1 ? closePane(layout, pane.id) : layout
+    }, w.layout),
+  }))
+  return { ...state, workbenches }
+}
+
 /** A terminal needs its own copy. Resuming the live chat in two processes would share writes. */
 export function canContinueInTerminal(vendor: VendorId): boolean {
   return vendor === 'claude' || vendor === 'codex' || vendor === 'grok' || acpCopiesForTerminal(vendor)

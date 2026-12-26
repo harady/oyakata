@@ -183,6 +183,9 @@
 .diagram-viewport .diagram { overflow: visible; padding: 0; margin-inline: auto; }
 .diagram-viewport .diagram svg { display: block; width: 100%; max-width: none !important; }
 .md blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); }
+.md summary { cursor: pointer; }
+.md details[open] > summary { margin-bottom: 4px; }
+.md kbd { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
 .md a { color: var(--accent); }
 .md img { max-width: 100%; border-radius: 6px; }
 .md-table { overflow-x: auto; margin: 0 0 8px; }

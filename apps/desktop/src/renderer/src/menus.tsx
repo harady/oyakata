@@ -1,6 +1,6 @@
 // The right-click and ⋯ menus of the app's window: a pane's actions, a workbench's and a session's
 // row in the sidebar, how the sidebar lists sessions, and a tab's.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
   keysForPlatform,
   WINDOWS_SHELL_PRESETS,
@@ -23,7 +23,6 @@ import {
   STATUS_FILTERS,
   WORKBENCH_COLORS,
   type WorkbenchColor,
-  githubWorkItemName,
   pullRequestName,
   type PullRequest,
   type Session,
@@ -287,11 +286,8 @@ export function SessionRowMenu(props: {
   onPullRequestActivity: (root: string, branch: string, pr: PullRequest) => void
   /** Those of the other repositories the session works in (one with none has no `pr`). */
   otherPullRequests: readonly { root: string; branch: string; pr: PullRequest | undefined }[]
-  /** Those linked to it by address, and what takes one off. */
+  /** Those linked to it by address. */
   linkedPullRequests: readonly PullRequest[]
-  /** The addresses of those that could not be read (yet). */
-  unreadLinks: readonly string[]
-  onUnlinkAddress: (url: string) => void
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** Opens the dialog to merge the pull request, or to ask people to review it. */
   onPullRequestLand: (kind: 'merge' | 'reviewers', root: string, branch: string, pr: PullRequest) => void
@@ -300,12 +296,8 @@ export function SessionRowMenu(props: {
   onGitHubIssues: () => void
   /** Opens the list of the open pull requests of the session's project. */
   onProjectPullRequests: () => void
-  /** The issue or pull request linked to the session's worktree, to be taken off. */
-  workItem?: string
-  onUnlinkWorkItem: () => void
-  /** Opens the dialog to link an issue or a pull request to the session by hand, and (when a pull request is tied) takes that away again. */
+  /** Opens the dialog with what is linked to the session by hand, to add to it or take one off. */
   onLinkPullRequest?: () => void
-  onUnlinkPullRequest?: () => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -330,7 +322,8 @@ export function SessionRowMenu(props: {
     fn()
   }
   const { session, pullRequest, pullRequestAt } = props
-  const { worktree } = session
+  const github = !session.archived || !!pullRequest || props.linkedPullRequests.length > 0 || !!props.onLinkPullRequest
+    || props.otherPullRequests.some((other) => other.pr)
   return (
     <div
       ref={ref}
@@ -350,19 +343,18 @@ export function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Open in split view')} hint={keysForPlatform(t('Alt+click'))} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
-        {pullRequest && pullRequestAt && (
-          <>
-            <MenuItem
-              label={t('Open pull request #{number}', { number: String(pullRequest.number) })}
-              detail={t(PULL_REQUEST_STATE_LABEL[pullRequest.state])}
-              onPick={pick(() => void window.oyakata.openPullRequest(pullRequestAt.root, pullRequestAt.branch))}
-            />
+        {pullRequest && pullRequestAt && <MenuItem
+          label={t('Open pull request #{number}', { number: String(pullRequest.number) })}
+          detail={t(PULL_REQUEST_STATE_LABEL[pullRequest.state])}
+          onPick={pick(() => props.onPullRequestActivity(pullRequestAt.root, pullRequestAt.branch, pullRequest))}
+        />}
+        {github && <MenuSub label="GitHub">
+          {pullRequest && pullRequestAt && <>
+            <MenuItem label={t('Open on GitHub')} onPick={pick(() => void window.oyakata.openPullRequest(pullRequestAt.root, pullRequestAt.branch))} />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
-            <MenuItem label={t('Show pull request')} onPick={pick(() => props.onPullRequestActivity(pullRequestAt.root, pullRequestAt.branch, pullRequest))} />
             {(pullRequest.state === 'open' || pullRequest.state === 'draft') && <>
               <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', pullRequestAt.root, pullRequestAt.branch, pullRequest))} />
-              <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', pullRequestAt.root, pullRequestAt.branch, pullRequest))} />
               {props.autoFix && <MenuItem toggle checked={props.autoFix.on} label={t('Auto-fix')}
                 detail={t('Its agent answers failing checks, conflicts with the base branch and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
             </>}
@@ -370,32 +362,23 @@ export function SessionRowMenu(props: {
               label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
               onPick={pick(() => void props.onPullRequestState(pullRequestAt.root, pullRequestAt.branch, pullRequest))}
             />}
-          </>
-        )}
-        {props.otherPullRequests.map(({ root, branch, pr }) => pr && (
-          <MenuItem
-            key={root}
-            label={t('Open pull request #{number} in {folder}', { number: String(pr.number), folder: folderName(root) })}
-            detail={t(PULL_REQUEST_STATE_LABEL[pr.state])}
-            onPick={pick(() => void window.oyakata.openPullRequest(root, branch))}
-          />
-        ))}
-        {props.linkedPullRequests.map((pr) => (
-          <Fragment key={pr.url}>
-            <MenuItem label={t('Open {name}', { name: pullRequestName(pr.url) })} detail={t(PULL_REQUEST_STATE_LABEL[pr.state])} onPick={pick(() => void window.open(pr.url))} />
-            <MenuItem label={t('Unlink {name}', { name: pullRequestName(pr.url) })} onPick={pick(() => props.onUnlinkAddress(pr.url))} />
-          </Fragment>
-        ))}
-        {props.unreadLinks.map((url) => <MenuItem key={url} label={t('Unlink {name}', { name: pullRequestName(url) })} onPick={pick(() => props.onUnlinkAddress(url))} />)}
-        {props.workItem && <MenuItem label={t('Unlink {name}', { name: githubWorkItemName(props.workItem) })} onPick={pick(props.onUnlinkWorkItem)} />}
-        {props.onLinkPullRequest && <MenuItem label={t('Link an issue or pull request…')} onPick={pick(props.onLinkPullRequest)} />}
-        {props.onUnlinkPullRequest && <MenuItem
-          label={t('Use the pull request of its branch')}
-          detail={t('Now #{number}, linked by hand', { number: String(worktree?.pullRequest ?? '') })}
-          onPick={pick(props.onUnlinkPullRequest)}
-        />}
-        {!session.archived && <MenuItem label={t('Pull requests…')} onPick={pick(props.onProjectPullRequests)} />}
-        {!session.archived && <MenuItem label={t('GitHub issues…')} onPick={pick(props.onGitHubIssues)} />}
+            <hr />
+          </>}
+          {props.otherPullRequests.map(({ root, branch, pr }) => pr && (
+            <MenuItem
+              key={root}
+              label={t('Open pull request #{number} in {folder}', { number: String(pr.number), folder: folderName(root) })}
+              detail={t(PULL_REQUEST_STATE_LABEL[pr.state])}
+              onPick={pick(() => props.onPullRequestActivity(root, branch, pr))}
+            />
+          ))}
+          {props.linkedPullRequests.map((pr) => (
+            <MenuItem key={pr.url} label={t('Open {name}', { name: pullRequestName(pr.url) })} detail={t(PULL_REQUEST_STATE_LABEL[pr.state])} onPick={pick(() => void window.open(pr.url))} />
+          ))}
+          {props.onLinkPullRequest && <MenuItem label={t('Link an issue or pull request…')} onPick={pick(props.onLinkPullRequest)} />}
+          {!session.archived && <MenuItem label={t('List of pull requests…')} onPick={pick(props.onProjectPullRequests)} />}
+          {!session.archived && <MenuItem label={t('List of issues…')} onPick={pick(props.onGitHubIssues)} />}
+        </MenuSub>}
         <MenuItem
           label={session.archived ? t('Unarchive') : t('Archive')}
           detail={session.archived ? t('Back to the list') : t('Out of the list and every workbench; it stops')}

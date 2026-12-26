@@ -12,6 +12,7 @@ import {
   codexModelSwitchMenu,
   type CodexModelSwitchMenu,
   signedInShown,
+  onlyRan,
   type Session,
 } from '@oyakata/core'
 import { t } from './i18n'
@@ -45,7 +46,7 @@ export { sendWhenReady } from './terminalFirstMessage'
 export { typeMail, mailNotTypedWhy } from './terminalMail'
 export { looksAfter, inputWithin } from './terminalState'
 export type { Appearance } from './terminalAppearance'
-import { dispose, startShellWithAccount } from './terminalLifecycle'
+import { dispose, startShellWithAccount, terminalInWindow } from './terminalLifecycle'
 export { approvalAnswered, askCodexSideQuestion, cancelCodexSideQuestion, exitError, refusedForMissingFolder, attach, canOpenTerminalWindow, openTerminalWindow, terminalInWindow, canResetTerminal, resetTerminal, startHidden, startToSend, sendForPhone, startInTurn, startAgainAfterHostRestart, prepareCommandShell, startShellWithAccount, onSetupDone, runSetup, askSetup, allowSetup, holdForSetup, setSetupLook, retrySetup, startWithoutSetup, detach, showSession, restart, restartAfterTurn, continueInChat, onStartOptions, onVendorSession, onCleared, dispose, linkTrustSaved, setFolderTrustSaver, forgetTrustedOn, setAddedFolderSaver, folderTrusted, addFolder, removeFolder, giveChangedFolders, needsFolderTrust, trustFolderAndStart, trustFolderHere } from './terminalLifecycle'
 
 /** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
@@ -167,10 +168,26 @@ export function signInHere(session: Session): void {
   if (!selectorOpen(screenLines(session.id))) sendCommand(session.id, '/login')
 }
 
+/** The shells opened beside a chat to sign in from it, by that chat: what was typed in each. */
+const signInShells = new Map<string, { shellId: string; line: string }[]>()
+
+/**
+ * Of the shells opened to sign in from this chat, those with nothing more to show: still at the
+ * prompt the sign-in came back to, with nothing else run. Asked once: any other stays for good.
+ */
+export function takeDoneSignInShells(sessionId: string): string[] {
+  const opened = signInShells.get(sessionId) ?? []
+  signInShells.delete(sessionId)
+  return opened
+    .filter(({ shellId, line }) => entries.get(shellId)?.status !== 'exited' && !terminalInWindow(shellId) && onlyRan(screenLines(shellId, 500), line))
+    .map((o) => o.shellId)
+}
+
 /** Starts the agent's sign-in, `line`, in a shell beside it (for a chat with no terminal). */
 export function signInBeside(session: Session, shellId: string, line: string): void {
   startShellWithAccount(shellId, session)
   watchSignIn(session, shellId)
+  signInShells.set(session.id, [...(signInShells.get(session.id) ?? []), { shellId, line }])
   sendWhenReady(shellId, line)
 }
 

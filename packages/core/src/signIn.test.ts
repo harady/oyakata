@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseClaudeHookPayload, signInAfter, signInCommand, signInNews, signedInShown, type SignInNeeds } from './index.ts'
+import { parseClaudeHookPayload, signInAfter, signInCommand, signInNews, signedInShown, onlyRan, type SignInNeeds } from './index.ts'
 
 test('a turn that failed on the sign-in is told apart from other failures', () => {
   const hook = (body: object) => signInNews(parseClaudeHookPayload(null, body)!)
@@ -72,4 +72,19 @@ test('each agent signs in with its own command, and says when it went through', 
   assert.equal(signInCommand('codex', '"C:\\tools\\codex.cmd"'), '"C:\\tools\\codex.cmd" login')
   assert.equal(signInCommand('shell', ''), null)
   assert.equal(signedInShown(['  Login successful. Press Enter to continue…', 'Successfully logged in', 'Login interrupted']), 2)
+})
+
+test('a sign-in shell has only run the sign-in while the same bare prompt ends it', () => {
+  const run = ['PS C:\\Users\\me> claude auth login', 'Opening the browser…', 'Login successful.', '', 'PS C:\\Users\\me>']
+  assert.equal(onlyRan(run, 'claude auth login'), true)
+  assert.equal(onlyRan(['me@mac ~ % codex login', 'Successfully logged in', 'me@mac ~ % '], 'codex login'), true)
+  // Still running, another command run or typed, an empty Enter, a cleared screen, a changed prompt.
+  assert.equal(onlyRan(run.slice(0, 3), 'claude auth login'), false)
+  assert.equal(onlyRan([...run, 'PS C:\\Users\\me> ls', 'PS C:\\Users\\me>'], 'claude auth login'), false)
+  assert.equal(onlyRan([...run.slice(0, 4), 'PS C:\\Users\\me> git status', 'clean', 'PS C:\\Users\\me>'], 'claude auth login'), false)
+  assert.equal(onlyRan([...run.slice(0, 4), 'PS C:\\Users\\me> npm run dev'], 'claude auth login'), false)
+  assert.equal(onlyRan([...run, 'PS C:\\Users\\me>'], 'claude auth login'), false)
+  assert.equal(onlyRan(['PS C:\\Users\\me>'], 'claude auth login'), false)
+  assert.equal(onlyRan(['12:00 $ codex login', 'done', '12:01 $'], 'codex login'), false)
+  assert.equal(onlyRan(['claude auth login', 'Login successful.'], 'claude auth login'), false)
 })
