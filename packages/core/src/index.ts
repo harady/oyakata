@@ -422,6 +422,12 @@ export interface Workbench {
   group?: string
   /** When it was last switched to or away from (ms since 1970), for the list's "Recently used" order. */
   usedAt?: number
+  /**
+   * The first workbench of a first run: one pane, given an empty one beside it once a session has started
+   * (see spreadFirstWorkbench). Two entrances side by side before there is any session only make a
+   * newcomer wonder which to press.
+   */
+  spreadsOnFirstSession?: true
   /** Its colour, for the dots that say which workbench a session is open in (see workbenchColors.ts). */
   color?: WorkbenchColor
   /**
@@ -462,6 +468,31 @@ export interface AppState {
 export function createInitialState(): AppState {
   const wb: Workbench = { id: newId('wb'), name: 'Main', layout: gridLayout(2, 1), color: nextWorkbenchColor([]) }
   return { version: 2, sessions: [], workbenches: [wb], activeWorkbenchId: wb.id, chosenPermissions: true }
+}
+
+/** The state of a first run, when nothing was ever saved: its workbench has one pane until a session starts (see spreadFirstWorkbench). */
+export function createFirstRunState(): AppState {
+  const state = createInitialState()
+  return { ...state, workbenches: state.workbenches.map((w) => ({ ...w, layout: gridLayout(1, 1), spreadsOnFirstSession: true as const })) }
+}
+
+/**
+ * A first workbench (spreadsOnFirstSession) once a session has started in it: still one pane, it is given an
+ * empty one on the right, where a next session can go side by side. With no room for it (`room`), it
+ * stays one pane. Either way it is done once. Any other state is returned as it is.
+ */
+export function spreadFirstWorkbench(state: AppState, room: (paneId: string) => boolean): AppState {
+  const started = (id: string | null) => !!id && state.sessions.some((s) => s.id === id && !s.draft)
+  const ready = state.workbenches.filter((w) => w.spreadsOnFirstSession && panesOf(w.layout).some((p) => tabsOf(p).some(started)))
+  if (!ready.length) return state
+  return {
+    ...state,
+    workbenches: state.workbenches.map((w) => {
+      if (!ready.includes(w)) return w
+      const { spreadsOnFirstSession: _spread, ...rest } = w
+      return w.layout.kind === 'pane' && room(w.layout.id) ? { ...rest, layout: splitPane(w.layout, w.layout.id, 'right').layout } : rest
+    }),
+  }
 }
 
 export function activeWorkbench(state: AppState): Workbench {
@@ -1226,12 +1257,12 @@ export function draftIds(raw: unknown): string[] {
 }
 
 /** A workbench as saved, as parseState reads it: a key it reads goes here, and in WORKBENCH_KEYS. */
-interface SavedWorkbench { id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; group?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }
+interface SavedWorkbench { id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; group?: unknown; usedAt?: unknown; spreadsOnFirstSession?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }
 
 // The keys this version reads, of a workbench and of the state: the others are kept as they were
 // (see unknownKeys). A key read and not named here would be kept unchecked, so each list is held to
 // its type, and fails to compile when a key of the type is missing.
-const WORKBENCH_KEY_LIST = ['id', 'name', 'layout', 'asleep', 'foldedAt', 'group', 'usedAt', 'recentLocalPages', 'recentLocalPageTimes', 'color', 'focusedPaneId', 'from'] as const satisfies readonly (keyof SavedWorkbench)[]
+const WORKBENCH_KEY_LIST = ['id', 'name', 'layout', 'asleep', 'foldedAt', 'group', 'usedAt', 'spreadsOnFirstSession', 'recentLocalPages', 'recentLocalPageTimes', 'color', 'focusedPaneId', 'from'] as const satisfies readonly (keyof SavedWorkbench)[]
 const STATE_KEY_LIST = ['version', 'sessions', 'workbenches', 'activeWorkbenchId', 'settings', 'shareUsageCounts', 'chosenPermissions', 'diffNotes', 'browserPages', 'pageNotes', 'farConversations', 'archivedWorkbenches'] as const satisfies readonly (keyof AppState)[]
 const everyKeyListed: [Exclude<keyof SavedWorkbench, (typeof WORKBENCH_KEY_LIST)[number]>, Exclude<keyof AppState, (typeof STATE_KEY_LIST)[number]>] extends [never, never] ? true : never = true
 void everyKeyListed
@@ -1250,6 +1281,7 @@ function readWorkbench(w: SavedWorkbench, layout: LayoutNode): Workbench {
     ...(typeof w.foldedAt === 'number' && Number.isFinite(w.foldedAt) ? { foldedAt: w.foldedAt } : {}),
     ...(typeof w.group === 'string' && cleanName(w.group) ? { group: cleanName(w.group) } : {}),
     ...(typeof w.usedAt === 'number' && Number.isFinite(w.usedAt) ? { usedAt: w.usedAt } : {}),
+    ...(w.spreadsOnFirstSession === true ? { spreadsOnFirstSession: true } : {}),
     ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
     ...parseLocalHistory(w.recentLocalPages, w.recentLocalPageTimes),
     // Only while that pane is still there.

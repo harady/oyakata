@@ -110,6 +110,18 @@ try {
   const opened = await page.locator('.new-page').waitFor({ timeout: 15000 }).then(() => true, () => false)
   check('a data folder never used opens the New session page by itself', opened)
   check('one page, not one per pane', (await page.locator('.new-page').count()) === 1, String(await page.locator('.new-page').count()))
+  // One pane until a session has started: two entrances side by side would only make one wonder which to press.
+  check('the first run has one pane', (await page.locator('.pane').count()) === 1, String(await page.locator('.pane').count()))
+  const capture = async (name) => {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shots, name), Buffer.from(png, 'base64'))
+  }
+  await capture('first-run-one-pane.png')
   const marked = await waitInPage(page, async () => !(await window.oyakata.firstRun()), null, 5000).then(() => true, () => false)
   check('opened, it is not the first run any more', marked)
   check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
@@ -140,6 +152,21 @@ try {
   check('so does a Codex whose CLI says it is not logged in', (await readiness('codex', codexSignedOut)) === 'needs-sign-in')
   check('one whose sign-in check answers in a form not known cannot be told, and is not taken as ready', (await readiness('claude', unreadable)) === 'unknown')
   check('one whose CLI is not here is not installed', (await readiness('codex', missing)) === 'not-installed')
+
+  // The first session started (a Shell, in a folder of its own): an empty pane comes beside it, once.
+  const newPage = page.locator('.new-page')
+  await newPage.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /^Shell/ }).click()
+  await newPage.getByRole('radio', { name: /No project/ }).click()
+  await newPage.getByRole('button', { name: /^Start/ }).click()
+  const spread = await waitInPage(page, () => document.querySelectorAll('.pane').length === 2 && !!document.querySelector('.pane .xterm') && document.querySelectorAll('.pane')[1].querySelectorAll('.tab').length === 0, null, 20000).then(() => true, () => false)
+  check('once the first session has started, an empty pane comes beside it', spread, String(await page.locator('.pane').count()))
+  await capture('first-run-spread.png')
+  await app.close()
+  app = await launch(fresh)
+  page = await app.firstWindow()
+  await page.waitForSelector('.pane .xterm')
+  await page.waitForTimeout(500)
+  check('and stays as it is after a restart', (await page.locator('.pane').count()) === 2)
 
   // Not again after a restart, even with the state gone: the mark stands.
   await app.close()
