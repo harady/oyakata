@@ -21,6 +21,7 @@ test('another computer, and a laptop’s screen size, stay as they are', () => {
   assert.equal(macWords('自分のコンピューターで、自分でコピーしたリンクのときだけ'), '自分のコンピューターで、自分でコピーしたリンクのときだけ')
   assert.equal(macWords('いまのコンピューターのまま使う'), 'いまのコンピューターのまま使う')
   assert.equal(macWords('接続中のコンピューター'), '接続中のコンピューター')
+  assert.equal(macWords('それ以外のコンピューターや Web で使った分は入らず'), 'それ以外のコンピューターや Web で使った分は入らず')
   assert.equal(macWords('Another computer holds this name at the relay.'), 'Another computer holds this name at the relay.')
 })
 

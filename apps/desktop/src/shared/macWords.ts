@@ -11,7 +11,7 @@ const LETTER = /[A-Za-z0-9ぁ-んァ-ヶー一-龠]/
 export function macWords(text: string): string {
   return text
     .replace(/\b([Tt])his computer\b/g, '$1his Mac')
-    .replace(/(?<!別の ?|ほかの ?|ノート ?|のある ?|その ?|自分の ?|いまの ?|ペアリング中の ?|接続中の ?)(?:\bPC\b|コンピューター)/g, `${MARK}Mac${MARK}`)
+    .replace(/(?<!別の ?|ほかの ?|それ以外の ?|ノート ?|のある ?|その ?|自分の ?|いまの ?|ペアリング中の ?|接続中の ?)(?:\bPC\b|コンピューター)/g, `${MARK}Mac${MARK}`)
     // Japanese runs on without spaces around コンピューター, but "Mac" is set off from the letters next to it.
     .replace(/(\S?)\s*\u0001Mac\u0001\s*(\S?)/g, (_m, before: string, after: string) =>
       `${before}${LETTER.test(before) ? ' ' : ''}Mac${LETTER.test(after) ? ' ' : ''}${after}`)
