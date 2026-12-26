@@ -1,6 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import {
-  archiveSession, folderName, isPlaceIn, keepArchivedWorkbench, parsePlace, putSessionBack, removeSession, restoreSessionMarks, sessionBefore, unarchiveSession, undoArchivedWorkbench,
+  archiveSession, folderName, isPlaceIn, keepArchivedWorkbench, parsePlace, putSessionBack, removeSession, restoreSessionMarks, sessionBefore, unarchiveSession, undoArchivedWorkbench, vendorById,
   withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type ArchivedWorkbench, type Session, type SessionBefore, type SessionWorktree, type WorkbenchBefore,
 } from '@oyakata/core'
 import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
@@ -156,13 +156,15 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       const local = files.filter((file) => ignored.has(file)).map((file) => ignored.get(file)!)
       const submodules = files.filter((file) => onlyHere.has(file)).map((file) => onlyHere.get(file)!)
       const commits = files.filter((file) => detached.has(file)).map((file) => detached.get(file)!)
+      // Named by its agent and its folder too: sessions started together share the title of their request.
+      const named = { title: session.title, agent: vendorById(session.vendor).label, worktree: folderName(session.worktree?.path ?? first[0]?.path ?? '') }
       const question = [
-        ...(changes.length ? [t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(changes) })] : []),
-        ...(local.length ? [t('Files that Git ignores would be lost with the worktree of "{title}" ({files}). Delete them too?', { title: session.title, files: fileList(local) })] : []),
-        ...(submodules.length ? [t('Submodules in the worktree of "{title}" have commits or stashes that are nowhere else ({submodules}). Delete them too?', { title: session.title, submodules: fileList(submodules) })] : []),
+        ...(changes.length ? [t('The worktree {worktree} of {agent} for "{title}" has changes that are not committed ({files}). Delete them too?', { ...named, files: fileList(changes) })] : []),
+        ...(local.length ? [t('Files that Git ignores would be lost with the worktree {worktree} of {agent} for "{title}" ({files}). Delete them too?', { ...named, files: fileList(local) })] : []),
+        ...(submodules.length ? [t('Submodules in the worktree {worktree} of {agent} for "{title}" have commits or stashes that are nowhere else ({submodules}). Delete them too?', { ...named, submodules: fileList(submodules) })] : []),
         ...(commits.length ? [first.length > 1
-          ? t('The worktree of "{title}" has commits that are on no branch in {folders}. Delete them too?', { title: session.title, folders: commits.join(', ') })
-          : t('The worktree of "{title}" has commits that are on no branch. Delete them too?', { title: session.title })] : []),
+          ? t('The worktree {worktree} of {agent} for "{title}" has commits that are on no branch in {folders}. Delete them too?', { ...named, folders: commits.join(', ') })
+          : t('The worktree {worktree} of {agent} for "{title}" has commits that are on no branch. Delete them too?', named)] : []),
       ].join('\n\n')
       // A link git does not ignore is a change too.
       const links = await linksNote(first)

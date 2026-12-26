@@ -79,7 +79,8 @@ export async function phonePush(folder: string | undefined): Promise<MobilePush 
 export async function pushFromPhone(folder: string | undefined, stamp: string): Promise<MobilePushResult> {
   const at = folderOk(folder) ? await repoOf(folder) : null
   // Answered on the computer (see folderTrustAsk.tsx); then it is pressed here again.
-  if (at && !(await repositoryTrusted(at.top))) return { ok: false, why: 'untrusted' }
+  if (!at) return { ok: false, why: 'changed' }
+  if (!(await repositoryTrusted(at.top))) return { ok: false, why: 'untrusted' }
   const done = await inCheckout(folder, async (repo): Promise<MobilePushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || stampOf(state) !== stamp) return { ok: false, why: 'changed' }

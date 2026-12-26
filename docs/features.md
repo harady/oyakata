@@ -57,7 +57,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Add another Claude Code or Codex account in **Settings → Agents** and choose it when starting a session. Each account keeps its own sign-in, settings and conversations in a separate folder.
 - Oyakata remembers the account you last chose for each project and agent, and offers it again there. The page shows which account a session will use before it starts. A session that an agent starts with `oyakata session new` uses its caller's account, or, for another agent, the one remembered for the project.
-- Copies of a session keep its account. A scheduled task has an account of its own, chosen on its page: a new task starts with the one remembered for its project, and tasks made before keep the default account. A session started from a phone has the same choice on its page there.
+- Copies of a session keep its account, and **Generate with AI** uses it too. A scheduled task has an account of its own, chosen on its page: a new task starts with the one remembered for its project, and tasks made before keep the default account. A session started from a phone has the same choice on its page there.
+- **Hand off** starts the other agent with the account a new session in the folder would use. Where that agent has more than one, its name is in the list you choose from.
 - Choose a model, effort and permission mode where supported. Oyakata offers those choices again the next time you start that agent.
 - Oyakata remembers your permission mode for each folder and agent. Plan mode and changes the agent makes itself do not override that preference.
 - When Settings do not allow skipping permissions, Claude Code is not started if its command would run it in Bypass permissions, and is stopped if it reports running in it anyway. The permission chip says why.
@@ -280,6 +281,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. If another worktree holds the branch, select it to open that folder. You are asked first before switching while an agent is working in the folder.
 - When Git refuses a switch because it would overwrite changes, open the target branch in a separate worktree or review all changes and commit them locally before switching. The commit is offered only when it takes every file in the way, so not for one Git ignores. It stages the listed files in full, and you can stop it while its hooks run. If the commit is not made, what was staged is as it was. Nothing is pushed. On returning to the original branch, choose **Undo last commit** in the commit dialog to continue editing.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
+- Expand a submodule to see which files changed inside it, and each file's diff. They are staged and committed in the submodule's own folder.
 - Expand a file to read its diff. In a line that changed, the words that differ stand out, as in every diff of the app. Mark the file viewed to collapse it. A new change to that file clears the mark.
 - A diff at least 600 pixels wide can show its lines before and after side by side, with **◫** above it; a narrower one stays in one column.
 - Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
@@ -349,7 +351,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - `oyakata session new --split` shows it in a pane beside the caller, not as a tab behind it.
 - `oyakata session new --cwd ssh://…` or `wsl://…` starts one [on another machine](another-machine.md) you have worked on, or says what stopped it.
 - [`oyakata session archive`](cli.md#oyakata-session-archive-name-or-id) puts away a finished session that the calling session started. You can restore it from Archived.
-- `oyakata ask` gets a read-only opinion from another agent in the same folder.
+- `oyakata ask` gets a read-only opinion from another agent in the same folder. It is asked with the account a session started from this one would have.
 - `oyakata session send --wait` prints the answer and gives scripts distinct exit codes for success, failure and timeout.
 - `oyakata file list` shows open files in the workbench, selected tabs and unsaved edits. It omits file contents.
 - `oyakata terminal read <name>` lets an agent see recent commands and output in a terminal under its usual permissions.

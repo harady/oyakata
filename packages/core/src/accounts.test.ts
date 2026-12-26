@@ -4,6 +4,7 @@ import {
   accountEnv,
   accountFolders,
   accountOfFolder,
+  accountStartedBy,
   addStartedSession,
   cleanAccounts,
   createInitialState,
@@ -29,6 +30,17 @@ const work = { name: 'Work', folder: 'C:\\Users\\me\\.claude-work' }
 const home = { name: 'Home', folder: '/home/me/.claude-home' }
 const withWork = (): AppState => setVendorAccounts(createInitialState(), 'claude', [work, home])
 
+test("an agent started for a session has that session's account, or for another agent the one last chosen in the project", () => {
+  const state = rememberAccount(withWork(), 'claude', home, '/dev/shop')
+  const by = { vendor: 'claude' as const, account: work }
+  assert.deepEqual(accountStartedBy(state, by, 'claude', '/dev/shop'), work)
+  assert.equal(accountStartedBy(state, { vendor: 'claude' }, 'claude', '/dev/shop'), undefined, "the usual one is the session's too")
+  assert.deepEqual(accountStartedBy(state, { vendor: 'codex', account: work }, 'claude', '/dev/shop'), home)
+  assert.equal(accountStartedBy(state, { vendor: 'codex' }, 'claude', '/dev/other'), undefined, 'the usual one where none was chosen')
+  assert.equal(accountStartedBy(state, by, 'claude', 'ssh://box/dev/shop'), undefined, 'another machine has its own')
+  assert.equal(accountStartedBy(state, by, 'grok', '/dev/shop'), undefined)
+})
+
 test('keeps only accounts with a name and a full folder path, each once', () => {
   assert.deepEqual(cleanAccounts([work, { name: ' Home\n', folder: ' /home/me/.claude-home ' }, { name: 'Again', folder: 'c:/users/me/.claude-work/' }, { name: 'Work', folder: '/other' }]), [work, home])
   for (const folder of ['', 'relative', '~/.claude', '/', 'C:\\', '\\\\server\\share', '//server/share', '/a\nb']) assert.deepEqual(cleanAccounts([{ name: 'x', folder }]), [], folder)
@@ -38,7 +50,7 @@ test('keeps only accounts with a name and a full folder path, each once', () => 
 test("an account's sessions start with its folder, over a variable set by hand; others are unchanged", () => {
   const { settings } = setVendorEnv(withWork(), 'claude', 'CLAUDE_CONFIG_DIR=/by/hand\nA=1')
   assert.deepEqual(vendorEnv(settings, 'claude', work), { CLAUDE_CONFIG_DIR: work.folder, A: '1' })
-  assert.deepEqual(vendorEnv(settings, 'claude'), { CLAUDE_CONFIG_DIR: '/by/hand', A: '1' })
+  assert.deepEqual(vendorEnv(settings, 'claude', null), { CLAUDE_CONFIG_DIR: '/by/hand', A: '1' })
   // On another machine, that machine's own command and account: nothing set here goes there.
   const own = { ...settings, commands: { claude: 'C:\\Tools\\claude.exe' } }
   assert.deepEqual(vendorStart(own, { vendor: 'claude', cwd: '/work/app', account: work }), { command: 'C:\\Tools\\claude.exe', env: { CLAUDE_CONFIG_DIR: work.folder, A: '1' } })

@@ -13,10 +13,9 @@ import {
   memoryTidyPrompt,
   parseMemoryTidyReply,
   planMemoryTidy,
-  vendorCommand,
-  vendorEnv,
   type Bot,
 } from '@oyakata/core'
+import { agentHere } from './agentHere'
 import { savedSettings } from './appState'
 import { listBots } from './bots'
 import { writeFileInPlaceSync } from './fileInPlace'
@@ -42,8 +41,7 @@ export async function tidyMemoryOnce(bot: Bot): Promise<boolean | null> {
     const settings = savedSettings()
     const entries = memoryEntries(text)
     const result = await runClaudeOnce(bot, memoryTidyArgs(), memoryTidyPrompt(bot.name, entries), parseMemoryTidyReply, {
-      command: vendorCommand(settings, 'claude'),
-      env: { ...process.env, ...vendorEnv(settings, 'claude') },
+      ...agentHere(settings, 'claude', null),
       signal: stop.signal,
     })
     if (stop.signal.aborted || stoppedAll || !listBots().some((b) => b.id === bot.id)) return null

@@ -64,9 +64,9 @@ function Band(props: { session: MobileSession; limit: MobileLimit; off: boolean;
           goesOn={limit.goesOn === true}
           disabled={busy || props.off}
           onOpen={readOffers}
-          onPick={(vendor) => {
+          onPick={(vendor, account) => {
             pressed.current = true
-            void ask({ kind: 'hand-off', vendor }, t('It was not handed off. Its conversation may not be readable now, or that agent not available.'))
+            void ask({ kind: 'hand-off', vendor, ...(account ? { account } : {}) }, t('It was not handed off. Its conversation may not be readable now, or that agent not available.'))
           }}
         />
       )}
