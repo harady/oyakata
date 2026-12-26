@@ -42,6 +42,7 @@ const SLOW_REPLY_MS = 2_800
 // 'finish'; any other ends at once. A message into the turn under way is taken, unless it says
 // "refuse". Everything the app sends is written down.
 const sentLog = join(userData, 'codex.sent.log')
+const argsLog = join(userData, 'codex.args.log')
 const turnsOverLog = join(userData, 'codex.turns-over.log')
 const refusalLog = join(userData, 'codex.refused.log')
 const fakeCodex = join(userData, 'fake-codex.mjs')
@@ -52,6 +53,7 @@ const args = process.argv.slice(2)
 // The app also runs the command to ask about sign-in: no start of a session, so it leaves no trace.
 if (args[0] === 'login') process.exit(0)
 if (!args.includes('app-server')) setInterval(() => {}, 1000)
+if (args.includes('app-server')) appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
 const out = (...all) => process.stdout.write(all.map((o) => JSON.stringify(o) + '\\n').join(''))
 let n = 0
 let turn = null
@@ -386,6 +388,7 @@ try {
   check('a message to the Codex chat at rest starts a turn', start.ok && start.message === 'Sent to "Codex chat"', JSON.stringify(start))
   const opened = () => sent().find((m) => m.method === 'turn/start' && textOf(m).endsWith('\nplease work long'))
   check('it starts a turn with it', await until(() => !!opened(), 20_000), JSON.stringify(sent().slice(-2)).slice(0, 300))
+  check('the chat’s app-server is told to read a message sent while it works after its current step', readFileSync(argsLog, 'utf8').includes('"app-server","-c","features.instant_interrupt=false"'), readFileSync(argsLog, 'utf8'))
   check('the Codex chat works', await until(async () => (await statusOf('Codex chat')) === 'Working'), String(await statusOf('Codex chat')))
   const steered = await send('s_helper', 'Codex chat', 'steer me in')
   check('a message to it at work goes in at once, into the turn it is working on', steered.ok && steered.message === 'Sent to "Codex chat", into the turn it is working on', JSON.stringify(steered))

@@ -6,6 +6,7 @@ import { asksTrustForTerminal, trustedAround, CLI_BIN_VAR, isPlaceIn, quoteShell
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteGoOnTurn, savedSettings, sessionById } from './appState'
 import { claudeWroteOn } from './chatWatch'
+import { CODEX_CHAT_ARGS } from './codexChatArgs'
 import { terminalTrusted } from './folderTrust'
 import { codexSessions, unconfirmedCodex } from './mainContext'
 import { giveEarlyKeys } from './earlyKeysHeld'
@@ -343,7 +344,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       const workspaceIfTrusted = req.stream?.workspaceIfTrusted && !req.stream.resume && !req.stream.fork && (req.folderTrusted || folderTrustedHere(savedSettings(), req.cwd))
         ? await farTrustRecordPlaces(req.cwd) : undefined
       if (stop.stopped()) return STOPPED_FIRST
-      const p = await startThere(req, far.machine, stop, { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...chatEnv(req, far.machine, env, keys, helper, folder), ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' })
+      const p = await startThere(req, far.machine, stop, { file: program.file, args: [...program.args, ...CODEX_CHAT_ARGS], cols: 0, rows: 0, cwd: far.path, env: { ...chatEnv(req, far.machine, env, keys, helper, folder), ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' })
       if (!p) return STOPPED_FIRST
       unconfirmedCodex.delete(req.sessionId)
       runTerminal(req, p, 'hooks', {
