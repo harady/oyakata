@@ -34,6 +34,7 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
   const started: string[] = []
   const told: [string, number][] = []
   const stopped: string[] = []
+  const expired: string[] = []
   const prompts: string[] = []
   const news = { given: 0, give: () => {} }
   const untrusted = new Set<string>()
@@ -47,11 +48,12 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
     untrusted: (t) => (untrusted.has(t.id) ? NOT_TRUSTED : null),
     replacedSeen: () => 3,
     waits: (t, at) => told.push([t.id, at]),
+    expired: (t) => expired.push(t.id),
     stopped: (t) => stopped.push(t.id),
     giveNews: () => (news.given++, news.give()),
   })
   await settled()
-  return { dir, asked, started, startedOn, prompts, news, told, stopped, untrusted, lost, atWork, box, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
+  return { dir, asked, started, startedOn, prompts, news, told, expired, stopped, untrusted, lost, atWork, box, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
 }
 const runs = (id: string) => (scheduledTasks().runs[id] ?? []).map((r) => r.status)
 const NOT_TRUSTED = 'the folder is not trusted on box, so nothing was started: /home/me'
@@ -208,6 +210,28 @@ test('the times that passed while a machine was away are not made up one by one:
   await settled()
   assert.deepEqual(started, ['box-1'])
   assert.deepEqual(runs('box-1'), ['skipped-apart', 'skipped-apart', 'skipped-apart', 'skipped-apart', 'started'])
+  stopScheduledTasks()
+})
+
+test('a run that waited too long for its machine is said not to have run, once through the night', async () => {
+  const { told, expired, answers, started } = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 30 } })
+  for (const hours of [0, 1, 2]) {
+    if (hours) {
+      await lookNow(due + hours * HOUR + 1000)
+      scheduledMachineReached('ssh:box')
+      await settled()
+      await settled()
+    }
+    await lookNow(due + hours * HOUR + 31 * 60_000)
+    await settled()
+  }
+  assert.deepEqual([runs('box-1'), told.length, expired], [['skipped-apart', 'skipped-apart', 'skipped-apart'], 1, ['box-1']])
+  // One that only gives way to a later run is not: that one starts.
+  answers['box-1'] = null
+  await lookNow(due + 3 * HOUR + 1000)
+  await settled()
+  await settled()
+  assert.deepEqual([started, expired.length], [['box-1'], 1])
   stopScheduledTasks()
 })
 
