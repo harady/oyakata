@@ -2,7 +2,7 @@
 // started on WSL and over SSH, and the greeting, with a stand-in for the connect run here.
 
 import { strict as assert } from 'node:assert'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,7 +15,12 @@ const { machineArgs, machineEnv, shellWord, startOn } = await import('./main/mac
 const { openMachineHost } = await import('./main/machineHost.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-machine-')))
-after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+/** The stand-ins started: one left by a test that failed keeps the whole run from ending. */
+const running: ChildProcess[] = []
+after(async () => {
+  for (const child of running) child.kill()
+  await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+})
 
 test('WSL runs the command as it is; SSH gives the other shell one line, quoted', () => {
   assert.deepEqual(machineArgs({ kind: 'wsl', name: 'Ubuntu-24.04' }, ['/home/me/.oyakata/node', 'connect.js', 'a b']), {
@@ -65,7 +70,11 @@ process.stdin.on('data', (piece) => {
   let count = 0
   const start: Parameters<typeof openMachineHost>[3] = (machine, command) => {
     count++
-    return startOn(machine, command, () => spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }))
+    return startOn(machine, command, () => {
+      const child = spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+      running.push(child)
+      return child
+    })
   }
   const heard = () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as unknown)
   return { start, heard, starts: () => count }
