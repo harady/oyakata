@@ -305,6 +305,19 @@ try {
   // A row clicked opens that chat in the tab, as it is, even one that waits in "Your turn".
   await inTab('history.back()')
   check('back at the list', await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2))
+  // The tab goes on counting as its page moves: each step of its history has a title of its own.
+  const counted = () => page.locator('.web-tab .wb-badge').allInnerTexts().then((all) => all.join())
+  const staysCounted = async () => {
+    await new Promise((r) => setTimeout(r, 1_500))
+    return (await until(async () => (await counted()) === '! 1', 3_000)) && (await counted()) === '! 1'
+  }
+  check('back at the list, the tab still counts what waits there', await staysCounted(), await counted())
+  await inTab("[...document.querySelectorAll('.phone-session')].find((e) => e.innerText.includes('Docs')).click()")
+  check('a session opened from the list', await until(() => inTab("document.querySelector('.phone-chat-title')?.innerText === 'Docs'")))
+  check('with it open, the tab still counts what waits in the other', await staysCounted(), await counted())
+  await inTab('history.back()')
+  await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2)
+  check('and back from it too', await staysCounted(), await counted())
   await inTab("document.querySelector('.phone-new').click()")
   await until(() => inTab("!!document.querySelector('#phone-first-message')"))
   await inTab(`{
