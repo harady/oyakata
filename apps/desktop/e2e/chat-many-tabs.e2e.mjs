@@ -50,12 +50,12 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 
 try {
   const page = await app.firstWindow()
-  // Each page's letting go of a chat, counted in the main process.
+  // The chats the page lets go of, one after another, as the main process hears of them.
   await app.evaluate(({ ipcMain }) => {
-    globalThis.unwatched = 0
+    globalThis.unwatched = []
     const emit = ipcMain.emit
     ipcMain.emit = function (channel, ...args) {
-      if (channel === 'chat:unwatch') globalThis.unwatched++
+      if (channel === 'chat:unwatch') globalThis.unwatched.push(args[1])
       return emit.call(this, channel, ...args)
     }
   })
@@ -69,16 +69,17 @@ try {
     await chat.getByText(`Answer number ${i}`).waitFor()
   }
   // The first chat's conversation is no longer kept: shown again, it is read again, once.
-  const before = await app.evaluate(() => globalThis.unwatched)
+  // Only its own are counted: one hidden a moment ago is let go of a few seconds after it was drawn.
+  await app.evaluate(() => { globalThis.unwatched = [] })
   await tab(0).click()
   await chat.getByText('Answer number 0').waitFor({ timeout: 10_000 })
   await page.waitForTimeout(2_000)
-  const unwatched = await app.evaluate(() => globalThis.unwatched) - before
-  assert.ok(unwatched <= 2, `the chat shown was let go of ${unwatched} times`)
+  const unwatched = (await app.evaluate(() => globalThis.unwatched)).filter((id) => id === sessions[0].id).length
+  assert.equal(unwatched, 0, `the chat shown was let go of ${unwatched} times`)
   assert.equal(await chat.getByText('Loading the conversation').count(), 0)
   const log = join(userData, 'logs', 'main.log')
   assert.doesNotMatch(existsSync(log) ? readFileSync(log, 'utf8') : '', /started following the conversation|main process has been busy/)
-  console.log(`A chat no longer kept loaded once after ${TABS - 1} others (${unwatched} let go of).`)
+  console.log(`A chat no longer kept loaded once after ${TABS - 1} others.`)
 } finally {
   await app.close().catch(() => {})
 }
