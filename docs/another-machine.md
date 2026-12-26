@@ -236,7 +236,7 @@ Over SSH, Oyakata connects again by itself. Meanwhile the session says **Reconne
 
 - It tries after 1, 2, 5, 10 and 30 seconds, then every minute, and stops after 10 minutes. **Restart** tries at once.
 - It also tries at once when the computer wakes or has a network again, even after it stopped at 10 minutes. After a sleep it can take a minute until ssh notices that a connection is gone.
-- It starts no agent and sends no message again. A session that ended there meanwhile shows **Restart**. So does a chat with any other agent.
+- It starts no agent and sends no message again. A session that ended there meanwhile shows **Restart**. So does a chat with any other agent: that agent may still work there, and is ended when you press **Restart**, or when the next run of its scheduled task starts.
 - It stops at once when the machine turns it away, such as for a key it does not take. The session then says what to put right before you press **Restart**. When the machine's host key has changed, neither Oyakata nor **Restart** connects until you have updated the old key in `known_hosts`.
 
 These are not connected again by themselves, as connecting could ask you something, or start what you stopped. **Restart** in one session connects, and the others there come back with it:

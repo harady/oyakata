@@ -1,7 +1,8 @@
 // End-to-end check of a scheduled task on another machine whose connection goes while its agent works:
 // when only the connection went, the agent works on there and the task's next run is not started
 // beside it, whether Oyakata connects again by itself or leaves that to the person; when the agent
-// ended with the machine, the next run starts. Hidden like layout.e2e.mjs.
+// ended with the machine, the next run starts. An agent spoken to over ACP is not taken up again: the
+// one left there is ended before the next run starts. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for "ssh" (as for
 // far-schedule.e2e.mjs), so it is checked on Linux only. Node is downloaded from nodejs.org.
@@ -27,8 +28,8 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
 const root = realpathSync(tempFolder('far-schedule-cut-'))
 const [home, there, bin, down, jumps] = ['home', 'there', 'bin', 'down', 'jumps'].map((name) => join(root, name))
-const [api, turns] = ['api', 'turns'].map((name) => join(there, name))
-for (const folder of [join(home, '.ssh'), bin, join(there, 'bin'), api, turns]) mkdirSync(folder, { recursive: true })
+const [api, turns, asked] = ['api', 'turns', 'asked'].map((name) => join(there, name))
+for (const folder of [join(home, '.ssh'), bin, join(there, 'bin'), api, turns, asked]) mkdirSync(folder, { recursive: true })
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box\n  User me\n')
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
 for (const name of ['.bash_profile', '.profile']) writeFileSync(join(there, name), '. ~/.bashrc\n')
@@ -50,6 +51,18 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
 })
 `)
 writeFileSync(join(there, 'bin', 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${join(there, 'bin', 'claude.js')}' "$@"\n`, { mode: 0o755 })
+// An agent spoken to over ACP that never answers what it is asked.
+writeFileSync(join(there, 'bin', 'agy.js'), `if (process.argv[2] !== 'acp') { console.log('1.5.25'); process.exit(0) }
+const out = (o) => console.log(JSON.stringify({ jsonrpc: '2.0', ...o }))
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line)
+  if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
+  else if (m.method === 'session/new') out({ id: m.id, result: { sessionId: '0a0b0c0d-2222-7222-8333-' + String(process.pid).padStart(12, '0') } })
+  else if (m.method === 'session/prompt') require('node:fs').writeFileSync(${JSON.stringify(asked)} + '/' + process.pid, '')
+  else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
+})
+`)
+writeFileSync(join(there, 'bin', 'agy'), `#!/bin/sh\nexec '${process.execPath}' '${join(there, 'bin', 'agy.js')}' "$@"\n`, { mode: 0o755 })
 // Its settings, when asked for them; else what it is given is run here, unless the machine is away.
 writeFileSync(join(bin, 'ssh'), `#!/bin/sh
 if [ "$1" = -G ]; then printf 'user me\\nhostname dev-box\\n'; if [ -e '${jumps}' ]; then echo 'proxyjump gate'; fi; exit 0; fi
@@ -157,6 +170,22 @@ try {
   await page.waitForTimeout(Math.max(0, startedAt + 11_000 - Date.now()))
   await lookAt(13)
   check('its next run starts', await until(async () => began() === 2 && (await runs()) === 'started,skipped-running,skipped-running,started', 60_000), await said())
+
+  // An agent over ACP, whose connection goes while it works.
+  const acp = async () => ((await page.evaluate(() => window.oyakata.scheduledTasks())).runs.acp ?? []).map((r) => r.status).join()
+  const acpSaid = async () => JSON.stringify({ runs: await acp(), asked: readdirSync(asked), there: programs('agy.js') })
+  await page.evaluate((task) => window.oyakata.saveScheduledTask(task), { id: 'acp', name: 'Work over ACP', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'antigravity', cwd: place, prompt: 'Work', createdAt: tomorrowAt(13, 30) })
+  await lookAt(14)
+  check('a run over ACP starts there and works', await until(async () => readdirSync(asked).length === 1, 60_000), await acpSaid())
+  const [first] = programs('agy.js')
+  await page.waitForTimeout(2_000)
+  check('its connection goes', cut() > 0)
+  await page.waitForTimeout(2_000)
+  check('and its agent stays there', programs('agy.js').join() === String(first), await acpSaid())
+  rmSync(down)
+  await lookAt(15)
+  check('the next run over ACP starts', await until(async () => readdirSync(asked).length === 2, 60_000), await acpSaid())
+  check('the one left there having ended', programs('agy.js').length === 1 && !programs('agy.js').includes(first), await acpSaid())
 } finally {
   check('the app closes by itself', await closeApp(app, 'the schedule'))
   end('')
