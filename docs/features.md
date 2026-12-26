@@ -191,7 +191,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Your turn
 
 - Open **Your turn** in the sidebar to see pending approvals, questions and replies to your messages, oldest first. Answer one and the next opens.
-- When an agent stops running in the middle of your turn, a notification says so and its session waits in **Your turn**; your reply starts it again. Several that stop together share one notification, and one you stop yourself is not announced.
+- When an agent stops running in the middle of your turn, a notification says so and its session waits in **Your turn**; your reply starts it again. Several that stop together share one notification, and one you stop yourself is not announced. A scheduled task's run that stops so waits there too: only the latest of each task, announced once until you have read it.
 - A screen reader announces the names of other sessions that need your input or have finished a turn for you. Nearby changes are announced together, without reading the replies.
 - **Mark as read** clears a finished reply from the list. Approvals and questions stay until you answer.
 - A reply you answer here counts as read, and so does a session that only asked you something. An earlier reply you have not looked at keeps its session bold.
@@ -298,6 +298,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - **Commit** with nothing staged lists every change, new files marked, for you to look through before **Stage all and commit**. If a file changes meanwhile, nothing is committed and the list is shown again. Changes not committed inside a submodule stay out of it: the dialog names the submodule, and you commit them in its own folder. **Push** names a submodule whose new commit is on no remote of it, as far as your copy knows, since nobody else could get it from the branch; you can push anyway. If the commit is not made, what was staged is as it was.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
 - With a repository elsewhere, such as GitLab, Bitbucket or your company's own server, or with no remote, you can commit, work on branches and in worktrees, and push and pull where there is an origin. Pull requests and issues are for GitHub only.
+- After a push to GitLab, Bitbucket or another server that answers with a page for the branch's merge or pull request, **Open on …** opens it, from the phone too. Only a page on the server you pushed to is offered.
 - Once the branch has an open pull request, **Create pull request…** is **Open the pull request**, and shows it in the app.
 - On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original. When it cannot be told which branch is the default one, the dialog says how to record it.
 - In the commit dialog, **Undo last commit** takes back a commit you have not pushed, on any branch. Its changes stay staged and its message returns to the box. A merge and the first commit of a repository cannot be undone this way.

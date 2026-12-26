@@ -67,7 +67,7 @@ When the worktree of a session is no longer there, its pane says so instead of s
 
 Choose a folder there in the task's folder list: those your sessions used are listed under their machine, and **Folder over SSH or in WSL…** picks another. You are asked whether you trust the folder as you save the task. Where the task has no permission mode of its own, its agent is told the one the list names as the default.
 
-When the time comes, Oyakata connects by itself. While the machine cannot be reached, the run waits: a notification says so once, and the task shows it with a **Connect** button. It is tried again every five minutes for an hour, then every half hour, and it starts once the machine is reached. If the next time comes first, only the later run waits. A run past the task's catch-up time is skipped, and the history says why. News of a pull request the task waits for is kept in the same way: all that came meanwhile goes in one run.
+When the time comes, Oyakata connects by itself. While the machine cannot be reached, the run waits: a notification says so once, and the task shows it with a **Connect** button. It is tried again every five minutes for an hour, then every half hour, and it starts once the machine is reached. If the next time comes first, only the later run waits. A run past the task's catch-up time is skipped: a notification says that it did not run, once for a whole night of them, and the history says why. News of a pull request the task waits for is kept in the same way: all that came meanwhile goes in one run.
 
 ## Move a chat to another machine
 

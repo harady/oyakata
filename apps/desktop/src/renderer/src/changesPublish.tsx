@@ -187,9 +187,11 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
           {t(entry === 'pr' && openPull ? 'Open the pull request' : TEXT[entry].open)}</button>
       ))}
     </div>
-    {done && <div className="changes-publish-status" role="status">
+    {/* A push is told of, with the page origin named for it, on its own branch only. */}
+    {done && (done.action !== 'push' || done.branch === branch) && <div className="changes-publish-status" role="status">
       <span>{done.merged ?? t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
-      {done.url && (done.action === 'repository' || !openPull) && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
+      {done.url && done.action === 'push' && <button type="button" className="mini" title={done.url} onClick={() => window.open(done.url)}>{t('Open on {host}', { host: new URL(done.url).hostname })}</button>}
+      {done.url && done.action !== 'push' && (done.action === 'repository' || !openPull) && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
       {/* Pushed to the branch of an open pull request: merging is most often what comes next. */}
       {done.action === 'push' && openPull && state?.branch && <button type="button" className="mini"
         onClick={() => window.dispatchEvent(new CustomEvent<MergePullRequestAsk>(MERGE_PULL_REQUEST_EVENT, { detail: { folder, branch: state.branch!, pr: openPull } }))}>{t('Merge pull request…')}</button>}

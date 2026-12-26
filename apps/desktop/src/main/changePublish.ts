@@ -10,6 +10,7 @@ import { signingOf, signingRefusal } from './commitSigning'
 import { heldWhile } from './folderHold'
 import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
+import { linkFromPush } from './pushLink'
 import { surelyNotGitHub } from './githubName'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { pullRequestTemplate } from './pullRequestTemplate'
@@ -581,7 +582,10 @@ export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: str
   const env = await quietSsh(repo)
   const result = await followedWrite(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
     'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, timeout, env)
-  if (result.ok) return { ok: true }
+  if (result.ok) {
+    const url = linkFromPush(result.err, (await originOf(repo))?.raw ?? '')
+    return { ok: true, ...(url ? { url } : {}) }
+  }
   if (result.stopped) return { ...await afterStoppedPush(repo, ref, head.oid), why: 'stopped' }
   if (/\[rejected\].*\((non-fast-forward|fetch first|stale info)\)/i.test(result.err)) {
     return expected ? stale() : { ...failed('Origin has different commits. Integrate them before pushing.'), why: 'diverged' }

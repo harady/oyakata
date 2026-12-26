@@ -2,7 +2,7 @@
 
 import { parsePlace, parseState } from '@oyakata/core'
 import { appState } from './appState'
-import { notifyTaskApart, notifyTaskUntrusted } from './attention'
+import { notifyTaskApart, notifyTaskExpired, notifyTaskUntrusted } from './attention'
 import { farSessionFolder } from './farSessionFolder'
 import { askedForRun } from './farSessionParts'
 import { farTaskAsksAbout } from './folderTrust'
@@ -34,6 +34,7 @@ export const farTaskParts: FarTaskParts = {
     return machine ? timesReplaced(machineName(machine)) : undefined
   },
   waits: notifyTaskApart,
+  expired: notifyTaskExpired,
   stopped: notifyTaskUntrusted,
   giveNews: lookAtPullRequestsSoon,
 }

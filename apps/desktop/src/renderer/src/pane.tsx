@@ -1334,7 +1334,11 @@ export function Pane(props: {
                 onNewSession={() => props.onNewLike(session)}
                 onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />
-              {session.account && <span className="pane-account" title={`${t('Account')}: ${session.account.folder}`}>{session.account.name}</span>}
+              {session.account ? <span className="pane-account" title={`${t('Account')}: ${session.account.folder}`}>{session.account.name}</span>
+                // A bot has no choice of account on any page, so which one it runs with is said here, once its agent has more than one.
+                : isHere(session.cwd) && props.botNameOf?.(session) && props.draft.accountsFor(session.vendor).length > 0 && (
+                  <span className="pane-account" title={`${t('Account')}: ${t('The one {agent} uses outside Oyakata', { agent: vendorById(session.vendor).label })}`}>{t('Default account')}</span>
+                )}
               {acpAnnouncesOptions(session.vendor) && session.chatOnly && <AcpSessionOptions sessionId={session.id} />}
               {hasLaunchOptions(session.vendor) && (
                 <SessionOptionsChips

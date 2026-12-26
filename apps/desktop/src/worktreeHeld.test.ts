@@ -3,7 +3,7 @@
 // With real git and a real program holding a file, in temporary folders.
 
 import { strict as assert } from 'node:assert'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -15,7 +15,12 @@ import { loadAsBuilt } from './mainImports.ts'
 loadAsBuilt()
 const windows = { skip: process.platform === 'win32' ? false : 'only Windows keeps a file that is held' }
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-held-')))
-after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+/** The programs holding files: one left by a test that failed keeps the whole run from ending. */
+const holders: ChildProcess[] = []
+after(async () => {
+  for (const holder of holders) if (holder.exitCode === null && holder.kill()) await once(holder, 'exit')
+  await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+})
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8', windowsHide: true })
 
@@ -32,6 +37,7 @@ async function heldWorktree(name: string) {
   const file = join(path, 'src', 'server.js')
   // Read shared with readers only, as such programs do; let go of when its input ends.
   const holder = spawn('powershell', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${file}','Open','Read','Read'); 'held'; [Console]::In.ReadToEnd() | Out-Null; $f.Close()`], { windowsHide: true })
+  holders.push(holder)
   await once(holder.stdout, 'data')
   return { root, path, file, letGo: async () => { holder.stdin.end(); await once(holder, 'exit') } }
 }
