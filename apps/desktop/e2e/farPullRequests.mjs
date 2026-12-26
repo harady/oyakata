@@ -40,8 +40,8 @@ else process.exitCode = 1
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`, { mode: 0o755 })
 }
 
-/** `place`: the worktree of `fix`, as the app names it, where a session works whose agent is not installed there; `bin`: where ghStandIn put it. */
-export async function checkPullRequestsThere(page, check, until, { bin, place, userData, shot }) {
+/** `place`: the worktree of `fix`, as the app names it, where a session works whose agent is not installed there; `bin`: where ghStandIn put it; `cut`: has what reads its folder out of reach, until what it gives is called. */
+export async function checkPullRequestsThere(page, check, until, { bin, place, userData, shot, cut }) {
   const asked = () => (existsSync(join(bin, 'gh.log')) ? readFileSync(join(bin, 'gh.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
   const session = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => !s.draft && s.cwd === place)
   const row = page.locator(`.sidebar .session[data-session-id="${session?.id}"]`)
@@ -57,6 +57,22 @@ export async function checkPullRequestsThere(page, check, until, { bin, place, u
     check(`the foot of the pane offers "${item}"`, await until(() => page.locator('.mi-label').filter({ hasText: new RegExp(`^${item}$`) }).isVisible(), 20_000), await page.locator('[role="menu"]').allInnerTexts().catch(() => ''))
     await page.keyboard.press('Escape')
   }
+  // Looked at over and over while it cannot be reached. The connection its sessions run over holds.
+  const lookAgain = () => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const restore = cut()
+  const branch = foot.locator('.loc-branch').first()
+  check('out of reach, the foot of the pane names no branch', await until(async () => {
+    await lookAgain()
+    return !(await branch.isVisible())
+  }))
+  for (let i = 0; i < 8; i++) {
+    await lookAgain()
+    await page.waitForTimeout(500)
+  }
+  restore()
+  await lookAgain()
+  check('and it does again once it is looked at with the machine in reach', await until(async () => (await branch.innerText({ timeout: 500 })) === 'fix'), await foot.first().innerText())
+
   const questions = questionsOf(page)
   const list = page.getByRole('dialog', { name: 'Checks of pull request #7' })
   const fix = async () => {

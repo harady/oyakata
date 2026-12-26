@@ -60,7 +60,8 @@ function connection(serve: (say: (message: FarFolderMessage) => void) => Serve) 
     lines.push(said)
     if (!('env' in said)) take(said as unknown as FarFolderRequest)
   }))
-  return { program, lines, cut: () => end({ code: 255 }) }
+  // `says`: what ssh printed before it ended.
+  return { program, lines, cut: (says = '') => { if (says) (program.errors as PassThrough).write(says); setImmediate(() => end({ code: 255 })) } }
 }
 
 let made: ReturnType<typeof connection>[] = []
@@ -585,6 +586,38 @@ test('one that never answered is tried again after a rest, longer each time, and
   const well = ask()
   await turns()
   assert.deepEqual([await well, made.length], [{ ok: true, value: null }, 7])
+})
+
+test('one that ssh could not get to is tried again each time something is asked, and what is shown is looked at after a rest too', async (t) => {
+  setFarFolders([place('/home/me/app')], [])
+  setFarWatched(() => true)
+  told = 0
+  t.after(() => setFarWatched(() => false))
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const ask = () => askFar(place('/home/me/app'), 'changes:operation')
+  const fail = async (says: string) => {
+    const asked = ask()
+    made.at(-1)!.cut(says)
+    assert.deepEqual(await asked, { ok: false, why: 'apart' })
+  }
+  there = () => () => {}
+  for (let i = 0; i < 7; i++) await fail('ssh: connect to host box port 22: Network is unreachable\n')
+  assert.deepEqual([made.length, told], [7, 0])
+  t.mock.timers.tick(4 * 60_000)
+  assert.equal(told, 1)
+  // It can be got to again.
+  there = (say) => (request) => 'call' in request && say({ n: request.n, part: '{"ok":true,"value":null}', last: true })
+  assert.deepEqual([await ask(), made.length], [{ ok: true, value: null }, 8])
+  t.mock.timers.tick(20 * 60_000)
+  assert.equal(told, 1)
+  // Turned away, or stopped there, it rests as before.
+  made.at(-1)!.cut()
+  await new Promise((done) => setImmediate(done))
+  await new Promise((done) => setImmediate(done))
+  there = () => () => {}
+  for (let i = 0; i < 5; i++) await fail(i % 2 ? 'me@box: Permission denied (publickey).\n' : 'oyakata: the connection timed out\n')
+  const { length } = made
+  assert.deepEqual([await ask(), made.length], [{ ok: false, why: 'apart' }, length])
 })
 
 test('a long answer comes whole, and a short one asked for after it goes between its pieces', async () => {
