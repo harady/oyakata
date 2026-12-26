@@ -752,6 +752,9 @@ try {
   await page.getByRole('dialog', { name: 'Push branch to origin' }).getByRole('button', { name: 'Push to origin' }).click()
   await changesSide.getByText('Branch pushed to origin.', { exact: true }).waitFor()
   updateFixture('clean')
+  // GitHub is stood in for by a folder: named as GitHub now, the panel looks up the branch's pull request.
+  git(repo, 'remote', 'set-url', 'origin', 'https://github.com/example/app.git')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   const mergeAfterPush = changesSide.getByRole('status').getByRole('button', { name: 'Merge pull request…' })
   await mergeAfterPush.waitFor()
   await shot('pr-merge-after-push-1.png')
