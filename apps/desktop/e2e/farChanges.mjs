@@ -50,7 +50,8 @@ export async function checkChangesThere(page, check, until, git, { shot = async 
   const dialog = page.locator('.changes-publish-dialog')
   // Read as it is now: once it has closed, innerText() would wait for it to open again.
   const said = async () => (await dialog.allInnerTexts()).join()
-  await side.locator('[data-publish-action="commit"]').click()
+  // The main button commits when a commit is the next step; no second Commit button is beside it then.
+  await side.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
   await dialog.getByLabel('Commit message').fill('Committed from here')
   await shot('commit')
   check('a draft by an agent is not offered', (await dialog.getByRole('button', { name: 'Generate with AI' }).count()) === 0)
