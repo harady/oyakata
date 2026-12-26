@@ -132,6 +132,12 @@ try {
   const [noteBox, choiceBox] = [await folderNote.boundingBox(), await lastChoice.boundingBox()]
   check('with no folder, the prompt sits right under the folder choices', (await folderNote.innerText()) === 'Choose a folder to start in.' && !!noteBox && !!choiceBox && noteBox.y >= choiceBox.y + choiceBox.height && noteBox.y - (choiceBox.y + choiceBox.height) < 30, JSON.stringify({ noteBox, choiceBox }))
   check('and no longer among the buttons at the foot', (await page.locator('.new-page .new-foot .new-note').count()) === 0)
+  // Nothing has gone wrong yet: the prompt is in the colour of other guidance, not of an error.
+  const noteColour = await folderNote.evaluate((el) => getComputedStyle(el).color)
+  const errorColour = await page.evaluate(() => { const p = document.createElement('p'); p.style.color = 'var(--ask)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c })
+  check('and it is not in the colour of an error', noteColour !== errorColour, noteColour)
+  // Before a first session, the sidebar holds the way to one: no bots and no items yet.
+  check('before a first session the sidebar shows neither bots nor items', (await page.locator('.sidebar .side-section.bots').count()) === 0 && (await page.locator('.sidebar .side-nav', { hasText: 'Items' }).count()) === 0)
   const [width, height] = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(640, 760))
   await page.waitForTimeout(500)
@@ -161,6 +167,9 @@ try {
   const spread = await waitInPage(page, () => document.querySelectorAll('.pane').length === 2 && !!document.querySelector('.pane .xterm') && document.querySelectorAll('.pane')[1].querySelectorAll('.tab').length === 0, null, 20000).then(() => true, () => false)
   check('once the first session has started, an empty pane comes beside it', spread, String(await page.locator('.pane').count()))
   await capture('first-run-spread.png')
+  const botsGroup = page.locator('.sidebar .side-section.bots')
+  check('and the sidebar shows bots and items', await botsGroup.waitFor({ timeout: 5000 }).then(() => true, () => false) && (await page.locator('.sidebar .side-nav', { hasText: 'Items' }).count()) === 1)
+  check('with no bot yet, New bot once, not again in the heading', (await botsGroup.locator('.bots-new').count()) === 1 && (await botsGroup.locator('.section-head .head-action').count()) === 0)
   await app.close()
   app = await launch(fresh)
   page = await app.firstWindow()
@@ -198,6 +207,7 @@ try {
   await page.waitForTimeout(500)
   check('nor is the New session page opened for them', (await page.locator('.new-page').count()) === 0)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
+  check('their sidebar is as before, with no session too: bots and items', (await page.locator('.sidebar .side-section.bots').count()) === 1 && (await page.locator('.sidebar .side-nav', { hasText: 'Items' }).count()) === 1)
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   await page.locator('.new-page .agent.missing[data-vendor="codex"]').waitFor()
   check('an existing default is kept even if only another agent is installed',
