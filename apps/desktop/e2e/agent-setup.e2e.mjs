@@ -276,7 +276,8 @@ try {
   // As when the person comes back to the window.
   await advancePageTime(page, 10_000)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  check('and it is looked for again meanwhile', await until(async () => (await looks()) === 2), String(await looks()))
+  // The page may ask twice in a row then, and a quick answer brings the second look at once.
+  check('and it is looked for again meanwhile', await until(async () => (await looks()) >= 2), String(await looks()))
   await app.evaluate(() => { globalThis.letLook = true })
   check('the newly installed agent actually starts in this app instance', await until(() => existsSync(startedLater)))
 
