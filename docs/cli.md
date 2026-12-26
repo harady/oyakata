@@ -254,7 +254,7 @@ oyakata ask --agent codex "How does the sandbox work?"
 | `oyakata file diff <file> [--staged] [--json]` | Prepares the file's unstaged (or staged) diff: it is shown unfolded when you open the Changes panel for this session. |
 | `oyakata file open-changed [--json]` | Opens the changed files as tabs, up to 20 at a time. |
 | `oyakata pr list [--json]` | Lists the open pull requests of the app's sessions, in all their repositories, by what each waits for: work, a merge, its agent, or checks and reviewers. Each comes with its sessions. It asks GitHub through your `gh`, and finds a pull request by the branch of a session's worktree, or by `oyakata pr link`. |
-| `oyakata pr link <URL>` | Shows a pull request on github.com with this session: one it opened in another repository, or from another branch than its own. Its number and how its checks stand are in the session's row, and its menu opens it or takes it off. The newest 20 are kept. |
+| `oyakata pr link <URL>` | Shows a pull request on github.com with this session: one it opened in another repository, or from another branch than its own. Its number and how its checks stand are in the session's row, and **GitHub** in its menu opens it, or takes it off under **Link an issue or pull request…**. The newest 20 are kept. |
 | `oyakata pr unlink <URL>` | Takes it off again. |
 | `oyakata pr watch <number\|URL> [--for <span>] [--on checks,review,merged]` | In a bot's conversation only: wakes the bot when the pull request's checks fail, someone reviews or comments, or it is merged or closed. It lasts 2 hours unless `--for` says otherwise (up to 7 days). `oyakata pr unwatch` stops it, and `oyakata pr watching` lists them. |
 | `oyakata repo list [--json]` | Lists the local Git repositories used in the app. |

@@ -58,7 +58,7 @@ try {
   const button = (name) => dialog.getByRole('button', { name, exact: true })
   const open = async () => {
     await row.click({ button: 'right' })
-    await page.getByText(menu['Show pull request'], { exact: true }).click()
+    await page.getByText(menu['Open pull request #{number}'].replace('{number}', '7'), { exact: true }).click()
     await dialog.locator('.pr-description strong').waitFor()
   }
   const shot = async (name) => {

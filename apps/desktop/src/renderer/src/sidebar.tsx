@@ -16,6 +16,8 @@ import {
   listedSessions,
   setSessionPinned,
   setSessionGithubLink,
+  githubWorkItemName,
+  pullRequestName,
   setSessionPullRequest,
   unlinkPullRequest,
   setSessionFolded,
@@ -484,7 +486,29 @@ function SidebarLists(props: {
   const [prActivity, setPrActivity] = useState<{ root: string; branch: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const [projectPulls, setProjectPulls] = useState<{ folder: string; from?: HTMLElement } | null>(null)
-  const [linkPull, setLinkPull] = useState<{ sessionId: string; root: string; from?: HTMLElement } | null>(null)
+  const [linkPull, setLinkPull] = useState<{ sessionId: string; from?: HTMLElement } | null>(null)
+  const linkPullSession = linkPull && props.state.sessions.find((s) => s.id === linkPull.sessionId)
+  /** Only a session that knows its branch has a pull request to tie. */
+  const canLink = (s: Session) => !s.archived && !!s.worktree?.branch
+  /** What is linked to a session by hand, each with what takes it off. */
+  const linksOf = (s: Session) => {
+    const { pullRequest: tied, githubLink } = s.worktree ?? {}
+    const byAddress = [...props.linkedPullRequestsOf(s).map((o) => o.pullRequest.url), ...props.unreadLinksOf(s)]
+    return [
+      ...(tied ? [{ name: '#' + tied, onUnlink: () => props.update((st) => setSessionPullRequest(st, s.id, null)) }] : []),
+      ...(githubLink ? [{ name: githubWorkItemName(githubLink), onUnlink: () => props.update((st) => setSessionGithubLink(st, s.id, null)) }] : []),
+      ...byAddress.map((url) => ({ name: pullRequestName(url), onUnlink: () => props.update((st) => unlinkPullRequest(st, s.id, url)) })),
+    ]
+  }
+  /** Showing the branch's session closes what would stay over it: the pull request's screen and the project's list. */
+  const uncovered = (checkout: ReturnType<typeof props.pullCheckout>) => checkout && {
+    ...checkout,
+    show: () => {
+      setPrActivity(null)
+      setProjectPulls(null)
+      checkout.show()
+    },
+  }
   const closePrActivity = useCallback(() => {
     setPrActivity(null)
     prActivity?.from?.focus()
@@ -1838,8 +1862,6 @@ function SidebarLists(props: {
           pullRequestAt={props.branchOf(menuSession)}
           otherPullRequests={props.pullRequestsOf(menuSession).slice(1)}
           linkedPullRequests={props.linkedPullRequestsOf(menuSession).map((o) => o.pullRequest)}
-          unreadLinks={props.unreadLinksOf(menuSession)}
-          onUnlinkAddress={(url) => props.update((st) => unlinkPullRequest(st, menuSession.id, url))}
           onPullRequestActivity={(root, branch, pr) => setPrActivity({ root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
@@ -1847,11 +1869,7 @@ function SidebarLists(props: {
           autoFix={menuSession.worktree && showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
-          workItem={menuSession.worktree?.githubLink}
-          onUnlinkWorkItem={() => props.update((st) => setSessionGithubLink(st, menuSession.id, null))}
-          // Only a session that knows its branch has a pull request to tie.
-          onLinkPullRequest={!menuSession.archived && menuSession.worktree?.branch ? () => setLinkPull({ sessionId: menuSession.id, root: menuSession.worktree!.root, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
-          onUnlinkPullRequest={menuSession.worktree?.pullRequest ? () => props.update((st) => setSessionPullRequest(st, menuSession.id, null)) : undefined}
+          onLinkPullRequest={canLink(menuSession) || linksOf(menuSession).length ? () => setLinkPull({ sessionId: menuSession.id, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
           onRename={() => setRenaming(menuSession.id)}
           onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
@@ -1881,7 +1899,7 @@ function SidebarLists(props: {
       </ShowSuggestionChange.Provider>}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} seen={prLand.seen} onClose={closePrLand}
         // A fork's branch can have the name of one here: only a session on this very pull request can bring it up to date.
-        checkout={props.state.sessions.some((s) => props.pullRequestOf(s)?.url === prLand.pr.url || props.pullRequestsOf(s).some((o) => o.pr?.url === prLand.pr.url)) ? props.pullCheckout(prLand.root, prLand.branch) : undefined}
+        checkout={props.state.sessions.some((s) => props.pullRequestOf(s)?.url === prLand.pr.url || props.pullRequestsOf(s).some((o) => o.pr?.url === prLand.pr.url)) ? uncovered(props.pullCheckout(prLand.root, prLand.branch)) : undefined}
         deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}
         onDeleteMergedIn={(deleteMergedIn) => props.update((s) => setRepositoryPreference(s, prLand.root, { deleteMergedIn }, window.oyakata.platform))}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
@@ -1898,7 +1916,7 @@ function SidebarLists(props: {
           setProjectPulls(null)
           projectPulls.from?.focus()
         }} />}
-      {linkPull && <LinkPullRequestDialog root={linkPull.root}
+      {linkPull && linkPullSession && <LinkPullRequestDialog root={canLink(linkPullSession) ? linkPullSession.worktree!.root : undefined} links={linksOf(linkPullSession)}
         onLinked={(found) => {
           props.update((st) => ('issue' in found ? setSessionGithubLink(st, linkPull.sessionId, found.issue) : setSessionPullRequest(st, linkPull.sessionId, found.pullRequest.number)))
           setLinkPull(null)

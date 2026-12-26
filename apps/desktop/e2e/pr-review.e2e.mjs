@@ -89,7 +89,7 @@ try {
   const dialog = page.locator('.pr-activity')
   const open = async () => {
     await row.click({ button: 'right' })
-    await page.getByText('Show pull request', { exact: true }).click()
+    await page.getByText('Open pull request #7', { exact: true }).click()
     await dialog.waitFor()
   }
   const form = dialog.locator('.pr-review')
@@ -369,7 +369,7 @@ try {
   const row2 = again.locator('.sidebar .session', { hasText: 'Loader work' })
   await row2.locator('.s-pr').waitFor({ timeout: 30_000 })
   await row2.click({ button: 'right' })
-  await again.getByText('Show pull request', { exact: true }).click()
+  await again.getByText('Open pull request #7', { exact: true }).click()
   const form2 = again.locator('.pr-review')
   await again.getByRole('button', { name: /^Write a review/ }).click()
   await form2.getByText('· Still being written').waitFor()
@@ -395,7 +395,7 @@ try {
     const its = p.locator('.sidebar .session', { hasText: 'Loader work' })
     await its.locator('.s-pr').waitFor({ timeout: 30_000 })
     await its.click({ button: 'right' })
-    await p.getByText('Show pull request', { exact: true }).click()
+    await p.getByText('Open pull request #7', { exact: true }).click()
     await p.getByRole('button', { name: /^Write a review/ }).click()
   }
   const formOf = (p) => p.locator('.pr-review')
@@ -430,7 +430,8 @@ try {
   // From the project's list: one reviewed no longer waits there.
   await other.getByRole('dialog', { name: 'Pull request #7' }).getByRole('button', { name: 'Close', exact: true }).first().click()
   await other.locator('.sidebar .session', { hasText: 'Loader work' }).click({ button: 'right' })
-  await other.getByText('Pull requests…', { exact: true }).click()
+  await other.getByRole('menuitem', { name: 'GitHub', exact: true }).hover()
+  await other.getByText('List of pull requests…', { exact: true }).click()
   const list = other.getByRole('dialog', { name: 'Pull requests', exact: true })
   const asked = list.locator('.project-prs-scopes').getByRole('button', { name: /^Review requested/ })
   await list.getByRole('button', { name: '#8 Faster start' }).click()

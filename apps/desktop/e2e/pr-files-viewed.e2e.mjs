@@ -50,7 +50,7 @@ const launch = async () => {
   const dialog = page.locator('.pr-activity')
   const open = async () => {
     await row.click({ button: 'right' })
-    await page.getByText('Show pull request', { exact: true }).click()
+    await page.getByText('Open pull request #7', { exact: true }).click()
     await dialog.getByRole('tab', { name: 'Files changed' }).click()
     await dialog.locator('.pr-files').waitFor()
   }
