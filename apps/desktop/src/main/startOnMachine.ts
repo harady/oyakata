@@ -343,6 +343,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       const p = await startThere(req, far.machine, stop, { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...chatEnv(req, far.machine, env, keys, helper, folder), ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' })
       if (!p) return STOPPED_FIRST
       unconfirmedCodex.delete(req.sessionId)
+      const folders = [...new Set([far.path, ...trustedAround(savedSettings(), req.cwd).flatMap((folder) => machinePlace(folder)?.path ?? [])])]
       runTerminal(req, p, 'hooks', {
         cwd: far.path,
         ...(req.stream?.options ? { options: req.stream.options } : {}),
@@ -352,7 +353,8 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
         version: app.getVersion(),
         far: true,
         // The folders as they are written there. Whether this one has settings of its own is for Codex there to say.
-        folderTrust: [...new Set([far.path, ...trustedAround(savedSettings(), req.cwd).flatMap((folder) => machinePlace(folder)?.path ?? [])])],
+        folderTrust: folders,
+        ...(req.stream?.workspaceIfTrusted && !req.stream.resume && !req.stream.fork && (req.folderTrusted || folderTrustedHere(savedSettings(), req.cwd)) ? { workspaceIfTrusted: folders } : {}),
       })
       return { ok: true, statusSource: 'hooks' }
     })

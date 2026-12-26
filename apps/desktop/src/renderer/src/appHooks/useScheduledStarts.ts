@@ -144,7 +144,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
           )
     const launch = isHere(cwd) ? read : toldPermission(task.vendor, read)
     const view = newSessionView(current.settings, task.vendor)
-    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view, account: task.account, ...(task.id === PHONE_START_TASK_ID ? {} : { scheduledTask: task.id }) }
+    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view, account: task.account, ...(task.id === PHONE_START_TASK_ID ? { byPerson: true as const } : { scheduledTask: task.id }) }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)

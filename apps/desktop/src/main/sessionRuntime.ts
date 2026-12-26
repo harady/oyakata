@@ -300,6 +300,9 @@ export function createSessionRuntime() {
     if (!(await chatFolderTrusted(req, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     // Just trusted, it may not be among the settings yet.
     const folderTrust = mayBringCodexSettings(req.cwd, env.CODEX_HOME) ? [...new Set([...(await trustedFoldersAround(savedSettings(), req.cwd)), ...(req.folderTrusted ? [req.cwd] : [])])] : undefined
+    // Said by the person, here: Codex's own record needs nothing of the app, and a folder that needed no answer is not one they trust.
+    const workspaceIfTrusted = req.stream?.workspaceIfTrusted && !req.stream.resume && !fork && (req.folderTrusted || (await personTrusted(savedSettings(), req.cwd)))
+      ? [...new Set([req.cwd, ...(await trustedFoldersAround(savedSettings(), req.cwd))])] : undefined
     if (stop.stopped()) return STOPPED_FIRST
     try {
       const p = await spawnPipe(req.sessionId, {
@@ -327,6 +330,7 @@ export function createSessionRuntime() {
         ...(pointer ? { developerInstructions: pointer } : {}),
         ...(roots.length ? { writableRoots: roots } : {}),
         ...(folderTrust ? { folderTrust } : {}),
+        ...(workspaceIfTrusted ? { workspaceIfTrusted } : {}),
       }, null, ready)
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {

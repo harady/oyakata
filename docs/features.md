@@ -115,6 +115,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
 - A Codex [chat](chat.md) shows warnings for its conversation and project once, leaving out notices about computer-wide settings.
 - When Claude Code leaves out a settings file because of a mistake in it, its chat names the file and says what is wrong. See [A mistake in Claude Code's settings](chat.md#a-mistake-in-claude-codes-settings).
+- A new Codex chat in a folder you trust starts in **Workspace** when neither you nor Codex's settings name a permission. See [Choose the model, effort and permission mode](chat.md#choose-the-model-effort-and-permission-mode).
 - A Codex chat uses the settings of a folder you trust (`.codex/config.toml`), such as its MCP servers, within the permission chosen for the chat. See [A folder's settings in a Codex chat](chat.md#a-folders-settings-in-a-codex-chat).
 - When Codex leaves out a hook until you review it, its chat says so, and **Review hooks** shows what each one runs, with **Trust** beside it. See [Hooks in a Codex chat](chat.md#hooks-in-a-codex-chat).
 - In a Claude Code chat, **Save securely** on a private request saves a secret to a temporary file. The agent receives its path.

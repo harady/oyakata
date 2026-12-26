@@ -14,6 +14,7 @@ import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, p
 import { hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import { isHere } from './place.ts'
+import { usesCodexAppServer } from './codexAppServer.ts'
 import { cleanStartingPoint, worktreeNameFrom, type SessionWorktree } from './worktrees.ts'
 import type { BranchFile } from './branchChanges.ts'
 import { canStartAsChat, newSessionViewFields, permissionFolderKey, withoutForbiddenPermission } from './settings.ts'
@@ -885,12 +886,12 @@ export const SPLIT_PANES_MAX = 6
  * `split`: shown in an empty pane of that workbench, or one split off the caller's; a tab, as without it, where the
  * workbench has its fill of panes. `shown` says which came of it: undefined when no workbench shows the caller.
  * `account`: the one it starts with when it is of another agent than its caller.
- * `scheduledTask`: the task whose run it is for, when it is.
+ * `scheduledTask`: the task whose run it is for, when it is. `byPerson`: a person started it, on their phone.
  */
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean; account?: VendorAccount; scheduledTask?: string },
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean; account?: VendorAccount; scheduledTask?: string; byPerson?: true },
 ): { state: AppState; session: Session; shown?: 'pane' | 'tab' } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
@@ -914,6 +915,7 @@ export function addStartedSession(
     // As given here (never looser than its caller's), it is the most it may ever count as.
     ...(launch?.permission ? { chosenPermission: launch.permission } : {}),
   }
+  if (input.byPerson && !launch?.permission && usesCodexAppServer(session)) session.workspaceIfTrusted = true
   let next: AppState = { ...state, sessions: [...state.sessions, session] }
   const wb = workbenchForSession(state, callerId)
   const holder = wb ? paneHolding(wb.layout, callerId) : null

@@ -50,6 +50,8 @@ export interface AgentInfo {
   /** What the running Codex server accepted, apart from the selection for a future turn. */
   codexActivePermission?: string
   codexNextPermission?: string | null
+  /** The permission its conversation began with where none was chosen (see Session.workspaceIfTrusted); null when it is what Codex's settings say. */
+  codexBeganWith?: string | null
   /** Codex: whether the commands of its workspace sandbox reach the network. */
   codexNetwork?: boolean
   /**

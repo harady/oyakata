@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { codexFolderSettings, codexHasRules, codexOwnConfig, codexSettingsFolders } from './codexFolderSettings.ts'
+import { codexFolderSettings, codexHasRules, codexNamesPermission, codexOwnConfig, codexSettingsFolders } from './codexFolderSettings.ts'
 
 const CWD = '/work/app'
 const WORKSPACE = { approvalPolicy: 'on-request', sandbox: 'workspace-write' }
@@ -18,6 +18,27 @@ const read = (folder: object | null, own: object = {}, chosen: typeof WORKSPACE 
 const TRUST = { projects: { [CWD]: { trust_level: 'trusted' } } }
 const NO_TRUST = { projects: { [CWD]: { trust_level: 'untrusted' } } }
 const server = { command: 'node', args: ['server.js'] }
+
+test('settings that say what a chat may do are told from those that do not', () => {
+  const names = (folder: object | null, own: object = {}, folders = [CWD]) => codexNamesPermission(answer(folder, own), folders)
+  assert.equal(names(null), false)
+  assert.equal(names({ model: 'x', mcp_servers: { notes: server } }, { model: 'y', windows: { sandbox: 'elevated' }, sandbox_workspace_write: { network_access: false } }), false)
+  for (const setting of [{ sandbox_mode: 'read-only' }, { sandbox_mode: 'workspace-write' }, { approval_policy: 'untrusted' }, { approvals_reviewer: 'auto_review' }, { default_permissions: ':read-only' }, { profile: 'careful' }]) {
+    assert.equal(names(null, setting), true, JSON.stringify(setting))
+    assert.equal(names(setting), true, `of the folder: ${JSON.stringify(setting)}`)
+  }
+  for (const nothing of [undefined, null, {}, { config: {} }]) assert.equal(codexNamesPermission(nothing, [CWD]), true)
+})
+
+test('a folder the person told Codex not to trust says so for what is in it', () => {
+  const names = (path: string, level: string, folders = [CWD]) => codexNamesPermission(answer(null, { projects: { [path]: { trust_level: level } } }), folders)
+  assert.equal(names(CWD, 'untrusted'), true)
+  assert.equal(names('/work', 'untrusted'), true)
+  assert.equal(names(CWD, 'untrusted', ['/work/trees/one', CWD]), true)
+  assert.equal(names(CWD, 'trusted'), false)
+  assert.equal(names('/work/app-2', 'untrusted'), false)
+  assert.equal(names('\\\\?\\C:\\Work\\App', 'untrusted', ['c:/work/app']), true)
+})
 
 test('a folder with no settings of its own changes nothing', () => {
   assert.deepEqual(read(null, { approval_policy: 'never' }), { config: {}, unused: [] })

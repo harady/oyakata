@@ -12,7 +12,8 @@ function trustKey(folder: string): string {
   return /^[a-z]:/i.test(path) ? path.toLowerCase() : path
 }
 
-function insideTrusted(folder: string, trusted: string): boolean {
+/** Whether `folder` is `trusted`, or is in it, on the same machine. */
+export function insideTrusted(folder: string, trusted: string): boolean {
   // A folder trusted on one machine says nothing of the same path on another.
   const machine = machineKey(folder)
   if (machine === null || machine !== machineKey(trusted)) return false
