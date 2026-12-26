@@ -311,6 +311,15 @@ try {
   await taskAgent.selectOption({ label: 'Claude' })
   check("and from a bot back to the bot's own agent the account is there again", await taskSays('Second'))
 
+  // A bot has no choice of one, so its conversation says which it has; History says one that is not the usual.
+  await page.locator('.sidebar').getByRole('button', { name: /^Clerk/ }).first().click()
+  check("a bot's conversation says it has the usual account", await until(async () => (await page.locator('.pane-account:visible').allInnerTexts()).includes('Default account')))
+  if (!(await page.locator('.right-side').count())) await page.locator('.side-toggle').click()
+  await page.locator('.right-side').getByRole('tab', { name: 'History' }).click()
+  await page.locator('.right-side').getByRole('radio', { name: 'All', exact: true }).click()
+  const pastRow = page.locator('.history-row', { hasText: 'Asked with the second account' })
+  check('a past conversation of the other account names it', await until(async () => /^work · main · Second/.test(await pastRow.locator('.history-meta').innerText().catch(() => ''))), await page.locator('.right-side').innerText())
+
   // Taken off the list, it leaves the bar; what it said is kept while a session still has it.
   await page.getByRole('button', { name: 'Settings' }).click()
   await modal.getByRole('button', { name: 'Agents', exact: true }).click()

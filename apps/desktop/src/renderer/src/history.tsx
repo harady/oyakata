@@ -50,6 +50,8 @@ export function HistoryView(props: {
   names: ReadonlyMap<string, string>
   /** Those kept of other machines (see core's farConversations.ts): listed without asking the machines. */
   far?: readonly FarConversation[]
+  /** The account a conversation was had with, by its name, when it is not the agent's usual one. */
+  accountOf: (c: PastConversation) => string | undefined
   onForgetFar: (c: PastConversation) => void
   onResume: (c: PastConversation, view?: HistoryDestination) => void
   commandFor: (vendor: VendorId) => string
@@ -188,6 +190,7 @@ export function HistoryView(props: {
       open={open === c.file}
       forgettable={isFarConversation(c) && !listed.has(c.file)}
       inApp={props.inApp.has(conversationKey(c.vendor, c.id))}
+      account={props.accountOf(c)}
       acts={acts}
     />
   )
@@ -317,7 +320,7 @@ interface HistoryRowActs {
 }
 
 interface HistoryRowProps {
-  c: PastConversation; depth: number; when: string; open: boolean; inApp: boolean; forgettable: boolean; snippet?: Excerpt; acts: HistoryRowActs
+  c: PastConversation; depth: number; when: string; open: boolean; inApp: boolean; forgettable: boolean; snippet?: Excerpt; account?: string; acts: HistoryRowActs
 }
 
 /** Whether a row shows the same: each list asked for has its conversations as new objects, most of them saying what they said. */
@@ -343,7 +346,7 @@ const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
   const far = isFarConversation(c)
   const excerpt = props.snippet
   const canFind = !far && (c.vendor === 'claude' || c.vendor === 'codex')
-  const meta = [far && parsePlace(c.cwd)?.machine?.name, folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
+  const meta = [far && parsePlace(c.cwd)?.machine?.name, folderName(c.cwd), c.branch, props.account].filter(Boolean).join(' · ')
   return (
     <li className={`history-row${props.open ? ' open' : ''}${props.depth ? ' started-here' : ''}`} style={props.depth ? ({ '--depth': props.depth } as CSSProperties) : undefined}>
       <button
