@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   activateTab,
+  besidePlace,
   canSplit,
   clearSession,
   closePane,
@@ -358,4 +359,23 @@ test('a pane is split only while both halves keep room', () => {
   assert.equal(canSplit(285, 900, 'right'), false)
   assert.equal(canSplit(900, 285, 'bottom'), false)
   assert.equal(canSplit(0, 292, 'right'), false)
+})
+
+test('a file or a page opened from a session goes beside it, and never makes pane after pane', () => {
+  const pane = (id: string, ...tabs: string[]): LayoutNode => ({ kind: 'pane', id, sessionId: tabs[0] ?? null, ...(tabs.length > 1 ? { tabs } : {}) })
+  const row = (...children: LayoutNode[]): LayoutNode => ({ kind: 'split', id: 'n', direction: 'row', sizes: children.map(() => 100 / children.length), children })
+  // Alone, it is split once, with room; without room, the tab goes where the session is, as before.
+  assert.deepEqual(besidePlace(pane('chat', 's1'), 'chat', true), { splitFrom: 'chat' })
+  assert.deepEqual(besidePlace(pane('chat', 's1'), 'chat', false), { paneId: 'chat' })
+  // Beside a pane of sessions only, still split: their agent is not hidden. Never into it, even without room.
+  assert.deepEqual(besidePlace(row(pane('chat', 's1'), pane('shell', 's2')), 'chat', true), { splitFrom: 'chat' })
+  assert.deepEqual(besidePlace(row(pane('chat', 's1'), pane('shell', 's2')), 'chat', false), { paneId: 'chat' })
+  // A pane that holds a file or a page takes the next one, whatever it shows now (a session the person moved there).
+  assert.deepEqual(besidePlace(row(pane('chat', 's1'), pane('files', 's3', 'file:/a.md')), 'chat', true), { paneId: 'files' })
+  assert.deepEqual(besidePlace(row(pane('chat', 's1'), pane('pages', 'web:w1')), 'chat', true), { paneId: 'pages' })
+  // Of two, the nearest.
+  assert.deepEqual(besidePlace(row(pane('far', 'file:/b.md'), pane('x', 's2'), pane('y', 's4'), pane('chat', 's1'), pane('near', 'html-preview:/c.html')), 'chat', true), { paneId: 'near' })
+  // From a pane that shows a file, it is opened there; a preview keeps that file in view too.
+  assert.deepEqual(besidePlace(row(pane('ed', 'file:/a.html'), pane('chat', 's1')), 'ed', true), { paneId: 'ed' })
+  assert.deepEqual(besidePlace(row(pane('ed', 'file:/a.html'), pane('chat', 's1')), 'ed', true, true), { splitFrom: 'ed' })
 })

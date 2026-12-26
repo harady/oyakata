@@ -1,5 +1,6 @@
 // End-to-end check of the right sidebar's Files tab: the files of the folder of the pane in use,
 // marked as git sees them, a folder read when it is opened, and an agent's edits showing at once.
+// Opened from a session, a file goes beside it, into one pane, and the session stays in view.
 //
 //   pnpm build && node e2e/files.e2e.mjs
 //
@@ -448,13 +449,59 @@ try {
   await page.reload()
   await page.waitForSelector('.pane .xterm')
   check('open or not is remembered', await side.waitFor({ timeout: 5000 }).then(() => true, () => false))
-  // Last: opening a file here leaves no terminal in view.
-  const plainPane = page.locator('.pane').filter({ hasText: 'Plain' })
-  await plainPane.click({ position: { x: 40, y: 80 } })
+  // Last: a file of the folder outside git, opened beside its session.
+  await page.locator('.pane').filter({ hasText: 'Plain' }).click({ position: { x: 40, y: 80 } })
   await row('todo.txt').click()
+  const plainPane = page.locator('.pane', { has: page.locator('.tab', { hasText: 'todo.txt' }) })
   await plainPane.getByRole('button', { name: 'File editor options', exact: true }).click()
   await page.getByText('Show changes from HEAD', { exact: true }).click()
   check('outside git, it says the file cannot be compared', await until(page, async () => await plainPane.getByText('This file cannot be compared with HEAD.').count() === 1))
+
+  // Opened while a session is in use, a file goes beside it. Not into the other pane, whose session it
+  // would hide: a pane is split off once, and the next ones go there.
+  const panes = page.locator('.pane')
+  const tabsIn = (pane) => pane.locator('.tab').allTextContents()
+  const layoutNow = () => page.evaluate(() => [...document.querySelectorAll('.pane')].map((p) => [Math.round(p.getBoundingClientRect().width), [...p.querySelectorAll('.tab')].map((t) => t.textContent)]))
+  // From the two sessions alone, with none of the files opened above.
+  for (let open = page.locator('.pane .tab.file-tab'); await open.count();) await open.first().locator('.tab-x').dispatchEvent('click')
+  check('there are the two panes of sessions', await until(page, async () => await panes.count() === 2), JSON.stringify(await layoutNow()))
+  // The session of the repository, whose files the side panel lists, and the other.
+  const sessionPane = page.locator('.pane', { has: page.locator('.tab', { hasText: 'App' }) })
+  const otherPane = page.locator('.pane', { has: page.locator('.tab', { hasText: 'Plain' }) })
+  const otherBefore = await tabsIn(otherPane)
+  const sizeBefore = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  const showSession = () => sessionPane.locator('.xterm').click({ position: { x: 20, y: 20 } })
+  // Wide enough to split (with no room, it stays where the session is, as before: see layout.test.ts).
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1800, 900))
+  await page.waitForTimeout(500)
+  // The side panel lists the files of the session in use.
+  await showSession()
+  await until(page, async () => await row('README.md').count() === 1)
+  if (!(await row('src/main.ts').count())) await row('src').click()
+  await row('README.md').click()
+  const readme = page.locator('.pane .tab', { hasText: 'README.md' })
+  check('with room, a file opened from a session goes to a pane split off beside it', await until(page, async () => await panes.count() === 3 && await readme.count() === 1 && await sessionPane.locator('.xterm').isVisible() && !(await sessionPane.locator('.tab', { hasText: 'README.md' }).count())), JSON.stringify(await layoutNow()))
+  // Known by its place: the next file takes the place of this one, only looked at.
+  const filePane = page.locator(`.pane[data-pane-id="${await page.locator('.pane', { has: page.locator('.tab', { hasText: 'README.md' }) }).getAttribute('data-pane-id')}"]`)
+  check('and, opened from the side panel, the file takes the focus to be worked on', (await filePane.getAttribute('class')).includes('focused'))
+  await showSession()
+  await row('src/main.ts').dblclick()
+  check('the next one goes to that pane too: no pane more', await until(page, async () => await panes.count() === 3 && await filePane.locator('.tab', { hasText: 'main.ts' }).count() === 1 && await sessionPane.locator('.xterm').isVisible()), JSON.stringify(await layoutNow()))
+  await showSession()
+  await row('src/report.html').click({ button: 'right' })
+  await menu.getByText('Open preview to the side', { exact: true }).click()
+  check('and so does a preview', await until(page, async () => await panes.count() === 3 && await filePane.locator('.tab', { hasText: 'Preview of report.html' }).count() === 1), JSON.stringify(await layoutNow()))
+  check('the pane of the other session is left as it was', JSON.stringify(await tabsIn(otherPane)) === JSON.stringify(otherBefore), JSON.stringify(await tabsIn(otherPane)))
+  // The person brings the other session into the pane of files and looks at it there: files still go to that pane.
+  await page.locator('.pane .tab', { hasText: 'Plain' }).dragTo(filePane.locator('.tab', { hasText: 'main.ts' }))
+  await until(page, async () => await panes.count() === 2 && await filePane.locator('.tab', { hasText: 'Plain' }).count() === 1)
+  const arranged = await tabsIn(filePane)
+  await showSession()
+  await row('.gitignore').click()
+  check('with a session the person moved there shown, the next file still goes to that pane, and nothing is split again', await until(page, async () => await panes.count() === 2 && await filePane.locator('.tab', { hasText: '.gitignore' }).count() === 1), JSON.stringify(await layoutNow()))
+  check('and the tabs the person arranged stay where they put them', JSON.stringify((await tabsIn(filePane)).filter((t) => !t.includes('.gitignore'))) === JSON.stringify(arranged), JSON.stringify([arranged, await tabsIn(filePane)]))
+  await shot('files-open-beside.png')
+  await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), sizeBefore)
 } finally {
   await app.close().catch(() => {})
 }

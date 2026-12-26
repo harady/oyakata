@@ -153,6 +153,29 @@ export const isItemsTab = (id: string): boolean => id === ITEMS_TAB
 /** A tab that holds no session: a file, a web page (`web:`, see browserPages.ts), or the scheduled tasks' or the items' page. */
 export const isOtherTab = (id: string): boolean => isFileTab(id) || isHtmlPreviewTab(id) || id.startsWith('web:') || isScheduledTab(id) || isItemsTab(id)
 
+/** A tab of a file or a page: a file, a page of HTML or a web page. */
+export const isFileOrPageTab = (id: string): boolean => isFileTab(id) || isHtmlPreviewTab(id) || id.startsWith('web:')
+
+/**
+ * Where a file or a page opened from a pane goes, so that a session it shows stays in view: to the pane
+ * nearest to it that holds a file or a page, whatever that shows now; else to a pane split off its right
+ * (`roomToSplit`: it is wide enough), where the next ones go then; else, as before, to a tab of the pane
+ * itself, and never to a pane beside it that holds only sessions, whose agent it would hide. One that
+ * shows a file or a page takes it itself, unless what it shows is to stay in view too (`keepShown`).
+ */
+export function besidePlace(layout: LayoutNode, paneId: string, roomToSplit: boolean, keepShown = false): { paneId: string } | { splitFrom: string } {
+  const panes = panesOf(layout)
+  const at = panes.findIndex((p) => p.id === paneId)
+  const source = panes[at]
+  if (!source?.sessionId || (!keepShown && isOtherTab(source.sessionId))) return { paneId }
+  const near = panes
+    .map((p, i) => ({ p, far: Math.abs(i - at) }))
+    .filter(({ p }) => p !== source && tabsOf(p).some(isFileOrPageTab))
+    .sort((a, b) => a.far - b.far)[0]
+  if (near) return { paneId: near.p.id }
+  return roomToSplit ? { splitFrom: paneId } : { paneId }
+}
+
 /** Session IDs held in a layout, every tab included, once each, in reading order. Not the files nor the pages. */
 export function sessionsInLayout(node: LayoutNode): string[] {
   return [...new Set(panesOf(node).flatMap(tabsOf))].filter((id) => !isOtherTab(id))
