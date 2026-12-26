@@ -368,6 +368,11 @@ try {
 
     const tree = join(there, 'work', 'the fix')
     gitIn(work)('worktree', 'add', '-q', '-b', 'fix', tree)
+    const cut = () => {
+      writeFileSync(join(root, 'down'), '')
+      execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+      return () => rmSync(join(root, 'down'))
+    }
     // Taken before origin, which is a folder.
     gitIn(work)('remote', 'add', 'upstream', 'https://github.com/example/app.git')
     await checkWorktreesThere(page, check, until, {
@@ -378,13 +383,9 @@ try {
       link: symlinkSync,
       takeAway: (path) => void gitIn(work)('worktree', 'remove', '--force', path),
       branches: () => gitIn(work)('branch', '--format=%(refname:short)').trim().split('\n'),
-      cut: () => {
-        writeFileSync(join(root, 'down'), '')
-        execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
-        return () => rmSync(join(root, 'down'))
-      },
+      cut,
     })
-    await checkPullRequestsThere(page, check, until, { bin, place: `ssh://dev-box${tree}`, userData, shot })
+    await checkPullRequestsThere(page, check, until, { bin, place: `ssh://dev-box${tree}`, userData, shot, cut })
     await checkPullRequestStartsThere(page, check, until, { app, bin, git: gitIn(work), repository: work, place: `ssh://dev-box${work}`, userData, shot, pick: (page) => page.getByRole('radio', { name: /^my app/ }).click() })
     await checkPullRequestMadeFromThere(page, check, until, { bin, git: gitIn(work), place: `ssh://dev-box${tree}`, userData, shot })
   } else if (windowsHost) {
