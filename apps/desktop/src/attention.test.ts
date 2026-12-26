@@ -356,11 +356,24 @@ test("a scheduled task's run that ended in the middle waits for the person, one 
   end('3')
   noteStatus('run-3', 'not-started', 'needs-approval')
   assert.deepEqual([waits(), attentionMarks().unread.includes('run-3')], [['run-other'], true])
+  // Opened again and idle, it has not been read.
+  end('3')
+  noteStatus('run-3', 'not-started', 'running')
+  assert.deepEqual(waits(), ['run-other', 'run-3'])
+  seen(['run-3'])
   // One the person wrote in is theirs: a later run does not take its place.
   notePrompt('run-4', 'composer')
   end('4')
   end('1')
-  assert.deepEqual(waits(), ['run-other', 'run-4', 'run-1'])
+  assert.deepEqual([waits(), attentionMarks().endedRuns], [['run-other', 'run-4', 'run-1'], ['run-other', 'run-1']])
+
+  // The same after the app was opened again: one from before gives way to the next, but not the person's.
+  const kept = { unread: true, personReply: true, endedMidway: true }
+  noteState({ sessions: [{ ...run('5', 'Night'), ...kept, endedRun: true }, { ...run('6', 'Night'), ...kept }, run('7', 'Night')] })
+  assert.deepEqual(waits(), ['run-5', 'run-6'])
+  told.length = 0
+  end('7')
+  assert.deepEqual([told, waits()], [[], ['run-6', 'run-7']])
 })
 
 test('agents that end in the middle of a turn are said once, all together, and wait for the person', ({ mock }) => {
