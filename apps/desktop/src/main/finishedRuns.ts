@@ -9,7 +9,7 @@ import { openWindows, send, statuses, terminalWindows } from './mainContext'
 import { pullRequestWatches } from './pullRequestWatching'
 import { archiveBlock } from './sessionArchive'
 import { killSession, runsHere } from './sessionRuntime'
-import { wordToCome } from './sessionMail'
+import { mailOnItsWay, wordToCome } from './sessionMail'
 import { watchedSubagents } from './subagentsSeen'
 import { phoneChats } from './viewers'
 
@@ -59,8 +59,9 @@ function mayStop(id: string): boolean {
   if (!state || !session || session.archived || !isHere(session.cwd)) return false
   // Its conversation would be lost with it, or it goes on by itself.
   if (!continuesConversation(session, state.sessions) || session.limitWait) return false
-  // Word of another session, or of its pull request (Auto-fix), goes only to an agent that runs.
-  if (wordToCome(id) || pullRequestWatches()?.sessionIds().includes(id)) return false
+  // Word of another session, or of its pull request (Auto-fix), goes only to an agent that runs: so does
+  // a message or a task's prompt held for it (waiting for its turn in the minute, or behind a draft).
+  if (wordToCome(id) || mailOnItsWay(id) || pullRequestWatches()?.sessionIds().includes(id)) return false
   // What it planned ("look again in two hours") is kept in its process, and would not run. Not known, it may have.
   if (session.vendor === 'claude' && planned.get(id) !== false) return false
   // Its row says that it failed, or is at its limit: nothing else does.
