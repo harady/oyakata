@@ -61,7 +61,6 @@ try {
   const side = page.getByRole('complementary', { name: 'Files, changes and history' })
   const row = (name) => side.locator('.changes-file', { hasText: name })
   await row('page.txt').waitFor()
-  await side.getByRole('combobox', { name: 'Show uncommitted changes' }).selectOption('unstaged')
   await side.getByRole('button', { name: 'Stage page.txt', exact: true }).waitFor()
   check('a submodule with changes inside it says so, and has nothing to stage or discard', (await row('ui').innerText()).includes('Changes inside a submodule') &&
     await row('ui').locator('.changes-index-action').count() === 0, await row('ui').innerText())
@@ -83,7 +82,7 @@ try {
 
   const next = side.locator('[data-publish-next]')
   await next.getByText('Commit', { exact: true }).waitFor()
-  await side.getByRole('button', { name: 'Commit…', exact: true }).click()
+  await side.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
   const dialog = page.getByRole('dialog', { name: 'Stage all and commit' })
   await dialog.getByText('Changes not committed inside libs/ui stay out of this commit.').waitFor()
   check('and the commit lists only the rest', (await dialog.locator('.changes-publish-files').innerText()).trim().startsWith('page.txt') &&
@@ -94,7 +93,7 @@ try {
   await side.getByText('Commit created.').waitFor()
   check('which is made, and leaves the submodule as it was', git(shop, 'show', '--format=', '--name-only') === 'page.txt' && git(shop, 'status', '--porcelain') === 'M libs/ui')
   await side.getByRole('region', { name: 'Unstaged changes' }).locator('.changes-file', { hasText: 'page.txt' }).waitFor({ state: 'detached' })
-  await side.getByRole('button', { name: 'Commit…', exact: true }).click()
+  await side.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
   await page.getByText('The only changes are inside submodules.').waitFor()
   await page.screenshot({ path: join(shots, 'changes-submodules-none.png') })
   check('with nothing else changed, the commit says where those changes are committed', true)
@@ -119,7 +118,7 @@ try {
   await inside.getByText('only-new.txt').waitFor()
   check('with nothing but a new file in it, it has a row too, which opens to that file', await inside.locator('.changes-file').count() === 1)
   await page.screenshot({ path: join(shots, 'changes-submodules-new.png') })
-  await side.getByRole('button', { name: 'Commit…', exact: true }).click()
+  await side.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
   await page.getByText('The only changes are inside submodules.').waitFor()
   check('and the commit says that it is committed there', true)
   await page.screenshot({ path: join(shots, 'changes-submodules-new-commit.png') })

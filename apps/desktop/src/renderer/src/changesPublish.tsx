@@ -165,7 +165,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   }
   const controls = useRef<HTMLDivElement>(null)
   const close = () => {
-    const button = action && controls.current?.querySelector<HTMLButtonElement>(`[data-publish-action="${action}"]`)
+    const button = action && controls.current?.querySelector<HTMLButtonElement>(`[data-publish-action="${action}"], [data-publish-next="${action}"]`)
     setAction(undefined)
     requestAnimationFrame(() => { if (button) button.focus() })
   }
@@ -181,7 +181,9 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       {!canMerge && state?.origin && next !== 'pull' && <button type="button" className="mini" data-publish-pull disabled={disabled || pulling} onClick={() => void pull()}>
         {t(pulling ? 'Working…' : NEXT_LABEL.pull)}
       </button>}
-      {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).filter((entry) => entry !== 'pr' || !notOnGitHub.has(folder)).map((entry) => (
+      {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).filter((entry) => entry !== 'pr' || !notOnGitHub.has(folder))
+        // While the main button commits, a second one that opens the same window is left out.
+        .filter((entry) => entry !== 'commit' || next !== 'commit' || canMerge).map((entry) => (
         <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled || pulling}
           onClick={() => { if (entry === 'pr' && openPull) setViewed(openPull); else { setDone(undefined); setPullError(undefined); setAction(entry) } }}>
           {t(entry === 'pr' && openPull ? 'Open the pull request' : TEXT[entry].open)}</button>
@@ -229,7 +231,7 @@ const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string 
     : state.notEverything === 'submodules' ? 'The only changes are inside submodules. Commit them in the submodule\'s own folder.'
     : state.staged.length ? 'Finish the current Git operation before committing.'
     : !state.dirty ? 'There is nothing to commit.'
-      : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
+      : 'Stage the files to commit under Unstaged changes in the Changes panel.'
 
 export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onUndone, onClose, onDone }: {
   folder: string

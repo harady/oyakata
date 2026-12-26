@@ -61,11 +61,10 @@ try {
   const side = page.locator('.right-side')
   const names = async () => (await side.locator('.changes-name').allTextContents()).sort().join(',')
   const button = (name) => side.getByRole('button', { name, exact: true })
-  const scope = side.locator('select', { has: page.locator('option[value="unstaged"]') })
   await until(async () => await names() === 'new.txt,one.txt,two.txt')
-  check('with everything not committed shown, there is nothing to press for all of it', await button('Stage all').count() === 0 && await button('Discard all…').count() === 0)
+  const listed = async (name) => (await side.getByRole('region', { name, exact: true }).locator('.changes-name').allTextContents()).sort().join(',')
+  check('with nothing staged, there is nothing to unstage', await button('Unstage all').count() === 0)
 
-  await scope.selectOption('unstaged')
   await button('Stage all').waitFor()
   const same = await page.evaluate(() => {
     const look = (el) => { const s = getComputedStyle(el); return [s.color, s.fontSize, s.backgroundColor].join() }
@@ -76,16 +75,14 @@ try {
   await captureWindow(app, join(shots, 'changes-all.png'))
   await button('Stage all').click()
   check('Stage all stages what is listed, the new file with it', await until(() => git('diff', '--cached', '--name-only').trim() === 'new.txt\none.txt\ntwo.txt') &&
-    await until(async () => await side.locator('.changes-name').count() === 0))
-  await scope.selectOption('staged')
+    await until(async () => await listed('Staged changes') === 'new.txt,one.txt,two.txt' && await names() === 'new.txt,one.txt,two.txt'))
   await button('Unstage all').click()
   check('Unstage all takes it all out again, and staged changes are not discarded from here', await button('Discard all…').count() === 0 &&
     await until(() => git('diff', '--cached', '--name-only') === '') && text('one.txt') === 'edited\n' && text('new.txt') === 'new\n')
 
   git('add', 'one.txt')
   put('one.txt', 'edited since\n')
-  await scope.selectOption('unstaged')
-  await until(async () => await names() === 'new.txt,one.txt,two.txt')
+  await until(async () => await names() === 'new.txt,one.txt,one.txt,two.txt')
   await questions.clear()
   await questions.sayNoTo('Discard all unstaged changes?')
   await button('Discard all…').click()
@@ -98,14 +95,14 @@ try {
   await button('Discard all…').click()
   check('told yes, files go back to what is staged and new ones are taken away', await until(() => text('one.txt') === 'edited\n' && text('two.txt') === 'start\n' && text('new.txt') === null) &&
     git('show', ':one.txt') === 'edited\n')
-  check('the list is empty then, and nothing is said', await until(async () => await side.locator('.changes-name').count() === 0) && await side.locator('[role="alert"]').count() === 0)
+  check('only what is staged is left then, and nothing is said', await until(async () => await names() === 'one.txt' && await listed('Staged changes') === 'one.txt') && await side.locator('[role="alert"]').count() === 0)
   // What the edited files held was kept: it can be brought back.
   const keptNote = side.locator('.code-restored')
   check('a note says so, with the way to undo it', await until(async () => (await keptNote.innerText()).includes('Changes in 2 files discarded.')))
   await captureWindow(app, join(shots, 'changes-discarded.png'))
   await keptNote.getByRole('button', { name: 'Undo', exact: true }).click()
   check('undone, the files hold what they did, and what is staged is as it was', await until(() => text('one.txt') === 'edited since\n' && text('two.txt') === 'edited\n') && git('show', ':one.txt') === 'edited\n')
-  check('they are in the list again and the note goes', await until(async () => await names() === 'one.txt,two.txt' && await keptNote.count() === 0), await names())
+  check('they are in the list again and the note goes', await until(async () => await names() === 'one.txt,one.txt,two.txt' && await keptNote.count() === 0), await names())
   git('checkout', '--', '.')
 
   // Many new files, and one that another program lets nobody write (elsewhere than on Windows, in a folder that takes no change).

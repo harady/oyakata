@@ -301,14 +301,13 @@ await visit('git', async (t) => {
     await t.must(async () => (await side.innerText()).includes('export const deck = 1'), 'the added line')
   })
   const commit = async (words) => {
-    await side.getByRole('button', { name: 'Commit…', exact: true }).click()
+    await side.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
     const dialog = page.getByRole('dialog', { name: /^Commit/ })
     await dialog.getByRole('textbox', { name: 'Commit message' }).fill(words)
     await dialog.getByRole('button', { name: 'Commit', exact: true }).click()
     return dialog
   }
   await t.step('staged and committed, where Git does not know who the person is', async () => {
-    await side.getByRole('combobox', { name: 'Show uncommitted changes' }).selectOption('unstaged')
     await side.getByRole('button', { name: /^Stage .*deck\.js$/ }).first().click()
     await wait(1500)
     const dialog = await commit('Add the deck')
