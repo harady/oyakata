@@ -127,7 +127,9 @@ import { loadItem, loadJson, saveJson } from './storage'
 function agentOf(session: Session): string {
   const info = infoOf(session.id)
   const id = info?.model ?? session.launch?.model
-  const model = id ? (info?.model === id && info.modelName) || modelNameFromId(id) : ''
+  const named = id ? (info?.model === id && info.modelName) || modelNameFromId(id) : ''
+  // An alias (opus, sonnet) as the model menu writes it, until the agent names its model.
+  const model = /^[a-z]+$/.test(named) ? named.charAt(0).toUpperCase() + named.slice(1) : named
   return model ? `${vendorById(session.vendor).label} (${model})` : vendorById(session.vendor).label
 }
 
