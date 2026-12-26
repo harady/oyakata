@@ -46,6 +46,10 @@ test('where it came from is kept while it is on another machine, whole or not at
   assert.deepEqual(kept({}), from)
   assert.deepEqual(kept({ movedFrom: { cwd: from.cwd, commit: from.commit } }), { cwd: from.cwd, commit: from.commit })
   assert.equal(kept({ cwd: 'C:\\work\\app' }), undefined)
+  const work = { name: 'Work', folder: 'C:\\Users\\me\\.claude-work' }
+  assert.deepEqual(kept({ movedFrom: { ...from, account: work } }), { ...from, account: work })
+  assert.deepEqual(kept({ movedFrom: { ...from, account: null } }), { ...from, account: null })
+  assert.deepEqual(kept({ movedFrom: { ...from, account: { name: 'Work' } } }), from, 'one that is not usable is as one not known')
   // One wrong word could make a changed folder pass for an unchanged one.
   for (const wrong of [{ cwd: 'ssh://dev-box/app' }, { commit: 'main' }, { tree: '--all' }, { tree: 1 }, { branch: '' }]) assert.equal(kept({ movedFrom: { ...from, ...wrong } }), undefined, JSON.stringify(wrong))
 })

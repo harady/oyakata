@@ -114,6 +114,8 @@ export interface FarTaskParts {
   untrusted: (task: ScheduledTask) => string | null
   /** How often another machine had answered to its machine's name (see timesReplaced): read with `untrusted`, its run starts on that one only. */
   replacedSeen: (task: ScheduledTask) => number | undefined
+  /** Ends the agent of the run before that was left at work there and is not taken up again (see leftAtWork in farTasks.ts), as the next run starts. */
+  endLeft: (task: ScheduledTask, sessionId: string) => Promise<void>
   /** Told of a task whose run, due at `dueAt`, starts to wait for its machine. */
   waits: (task: ScheduledTask, dueAt: number) => void
   /** Told of a task whose run waited for its machine until it was too late to start it. */
@@ -123,7 +125,7 @@ export interface FarTaskParts {
   /** A machine was reached, or refused a run: the news held for its tasks is to be given again now. */
   giveNews: () => void
 }
-const NO_FAR: FarTaskParts = { reach: async () => null, connected: () => true, untrusted: () => null, replacedSeen: () => undefined, waits: () => {}, expired: () => {}, stopped: () => {}, giveNews: () => {} }
+const NO_FAR: FarTaskParts = { reach: async () => null, connected: () => true, untrusted: () => null, replacedSeen: () => undefined, endLeft: async () => {}, waits: () => {}, expired: () => {}, stopped: () => {}, giveNews: () => {} }
 let far = NO_FAR
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
@@ -689,6 +691,9 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
       saved.runs[id] = addRuns(saved.runs[id] ?? [], [paused])
       return paused
     }
+    // Two agents at once would mix their changes to the folder.
+    const left = isHere(task.cwd) || task.chat ? undefined : lastSession(task)
+    if (left) await far.endLeft(task, left)
     started = await startRun(previous ? { ...task, continueSessionId: previous } : task, replacedSeen)
   } catch (err) {
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -826,9 +831,11 @@ function goingOn(task: ScheduledTask): boolean {
   return starting.has(task.id) || backgroundRunning.has(task.id) || lastGoesOn(task)
 }
 
+const lastSession = (task: ScheduledTask): string | undefined => saved.runs[task.id]?.findLast((r) => r.status === 'started')?.sessionId
+
 function lastGoesOn(task: ScheduledTask): boolean {
-  const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-  return !!last?.sessionId && isGoingOn(last.sessionId)
+  const last = lastSession(task)
+  return !!last && isGoingOn(last)
 }
 
 /**

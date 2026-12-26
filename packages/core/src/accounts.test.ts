@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  accountComingBack,
   accountEnv,
   accountFolders,
   accountOfFolder,
@@ -40,6 +41,20 @@ test("an agent started for a session has that session's account, or for another 
   assert.equal(accountStartedBy(state, { vendor: 'codex' }, 'claude', '/dev/other'), undefined, 'the usual one where none was chosen')
   assert.equal(accountStartedBy(state, by, 'claude', 'ssh://box/dev/shop'), undefined, 'another machine has its own')
   assert.equal(accountStartedBy(state, by, 'grok', '/dev/shop'), undefined)
+})
+
+test('a conversation back from another machine goes on with the account it had, else with the one last chosen in the project', () => {
+  const state = rememberAccount(withWork(), 'claude', home, '/dev/shop')
+  const back = (account: { name: string; folder: string } | null | undefined, folder = '/dev/shop') =>
+    accountComingBack(state, { vendor: 'claude', movedFrom: { cwd: '/dev/shop', commit: 'a'.repeat(40), ...(account !== undefined ? { account } : {}) } }, folder)
+  assert.deepEqual(back({ name: 'As it was called', folder: work.folder }), work, 'by its folder, with its name now')
+  assert.equal(back(null), undefined, 'the usual one is one it had too')
+  assert.deepEqual(back(undefined), home, 'not known')
+  assert.deepEqual(back({ name: 'Old', folder: '/home/me/.claude-old' }), home, 'no longer in the settings')
+  assert.equal(back(undefined, '/dev/other'), undefined, 'the usual one where none was chosen')
+  assert.deepEqual(accountComingBack(state, { vendor: 'claude' }, '/dev/shop'), home)
+  assert.equal(accountComingBack(state, { vendor: 'codex', movedFrom: { cwd: '/dev/shop', commit: 'a'.repeat(40), account: work } }, '/dev/shop'), undefined, "another agent's is not taken")
+  assert.equal(back(work, 'ssh://box/dev/shop'), undefined, 'another machine has its own')
 })
 
 test('keeps only accounts with a name and a full folder path, each once', () => {
