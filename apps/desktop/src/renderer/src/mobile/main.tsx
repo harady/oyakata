@@ -428,15 +428,23 @@ function App() {
   useEffect(() => {
     if (!inAppTab || !computerName) return
     const title = otherComputerTitle(computerName, { needsApproval, waiting })
-    // A change of the address's #… is a step of its own in the tab's history, which starts with no
-    // title: the same one is said again, for the app to read it.
+    // A step in the tab's history has a title of its own, none at first and an old one when it is gone
+    // back to: once the page has moved, the same one is said again, for the app to read it.
     const say = () => {
       document.title = ''
       document.title = title
     }
+    let later: ReturnType<typeof setTimeout> | undefined
+    const moved = () => {
+      clearTimeout(later)
+      later = setTimeout(say)
+    }
     say()
-    window.addEventListener('hashchange', say)
-    return () => window.removeEventListener('hashchange', say)
+    window.navigation.addEventListener('currententrychange', moved)
+    return () => {
+      clearTimeout(later)
+      window.navigation.removeEventListener('currententrychange', moved)
+    }
   }, [computerName, needsApproval, waiting])
   useTurnBadge(phase.kind === 'unpaired' ? 0 : live && !showTurns ? turns.length + asks.length + done.length + doneMore + itemRows : null)
   // Nothing that would be sent can be pressed, and what is shown is marked as old.
