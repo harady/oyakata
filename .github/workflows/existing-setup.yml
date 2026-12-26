@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: ${{ fromJSON(inputs.version == '' && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest"]') }}
+        machine: ${{ fromJSON(inputs.version == '' && '["ubuntu-latest"]' || '["windows-latest"]') }}
     env:
       DO_NOT_TRACK: '1'
       VERSION: ${{ inputs.version }}
