@@ -31,7 +31,7 @@ loadAsBuilt({
   './farFiles': 'export const isFar = () => false',
   './farRepositories': 'export const farRepositoryName = async () => null, repositoryToAgree = 0',
   './farWorktrees': 'export const farHeadOfOurs = 0, farRepositoryRoot = 0',
-  './githubName': 'export const githubNameAt = async (root) => globalThis.nameOf(root)',
+  './githubName': 'export const githubNameAt = async (root) => globalThis.nameOf(root), noneOnGitHub = async () => false',
   './pathChecks': 'export const isFullPath = () => true, isLocalPath = () => true',
   './worktrees': 'export const git = 0, skippedChanges = 0, repositoryRoot = (root) => root, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
 })
