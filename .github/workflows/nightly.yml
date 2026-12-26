@@ -14,6 +14,8 @@ on:
     # 21:37 in Japan. Scheduled runs here have started five to seven hours late, so it is done by six in the morning.
     - cron: '37 12 * * *'
   workflow_dispatch:
+  push:
+    branches: [try/nightly-again]
 
 # A night that is still going is not stopped by the next.
 concurrency:
