@@ -670,9 +670,6 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     return skipped
   }
-  // Two agents at once would mix their changes to the folder.
-  const left = isHere(task.cwd) || task.chat ? undefined : lastSession(task)
-  if (left) await far.endLeft(task, left)
   // A shell task kept in the background has no session: it is started here, and recorded when it ends.
   if (task.vendor === 'shell' && task.background) return runInBackground(task, dueAt, !check)
   let started: ScheduledStart
@@ -694,6 +691,9 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
       saved.runs[id] = addRuns(saved.runs[id] ?? [], [paused])
       return paused
     }
+    // Two agents at once would mix their changes to the folder.
+    const left = isHere(task.cwd) || task.chat ? undefined : lastSession(task)
+    if (left) await far.endLeft(task, left)
     started = await startRun(previous ? { ...task, continueSessionId: previous } : task, replacedSeen)
   } catch (err) {
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
