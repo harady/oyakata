@@ -179,12 +179,38 @@ try {
   if (holds) {
     check('sent before it is connected, both wait in the queue', await until(async () => { const c = await cards(page); return c.length === 2 && c[0].startsWith('Queued one') && c[1].startsWith('Queued two') }), JSON.stringify([await cards(page), await boxed(page)]))
     await page.screenshot({ path: join(shots, 'chat-before-connected-queued.png'), timeout: 10_000 }).catch(() => {})
-    check('and the box is empty, with nothing said to have failed', (await boxed(page)) === '' && !(await page.locator('.composer-note', { hasText: 'could not be sent' }).count()))
+    const refused = page.locator('.composer-note', { hasText: 'The message could not be sent. Try again in a moment.' })
+    check('and the box is empty, with nothing said to have failed', (await boxed(page)) === '' && !(await refused.count()))
+    for (const command of ['/btw what is this?', '/cost']) {
+      await send(page, command)
+      check(`a command does not wait: it stays in the box, and is said to go in a moment (${command})`, await until(async () => (await refused.count()) === 1 && (await boxed(page)) === command && (await cards(page)).length === 2, 5000), JSON.stringify([await boxed(page), await cards(page)]))
+    }
+    await page.screenshot({ path: join(shots, 'chat-before-connected-command.png'), timeout: 10_000 }).catch(() => {})
+    // A long text that is pasted is attached as a file. Where the box holds one, it is sent with it, or stays with it.
+    await page.locator('.composer textarea').evaluate((el, text) => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', text)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    }, 'A long line of notes.\n'.repeat(3000))
+    const files = page.locator('.composer-attachments .attachment')
+    await until(async () => (await files.count()) === 1)
+    await page.locator('.composer textarea').fill('see the notes')
+    await page.locator('.composer textarea').press('Enter')
+    // What was said of the command is there until it is sent: looked at once that is over.
+    await sleep(1500)
+    check('one with a file does not wait either: it stays in the box with its file, and the same is said', await until(async () => (await refused.count()) === 1 && (await boxed(page)) === 'see the notes' && (await files.count()) === 1 && (await cards(page)).length === 2, 10_000), JSON.stringify([await boxed(page), await files.count(), await cards(page), await refused.count()]))
+    await page.screenshot({ path: join(shots, 'chat-before-connected-file.png'), timeout: 10_000 }).catch(() => {})
     rmSync(held)
   }
   check('connected, both are answered', await until(async () => (await chat(page)).includes('Answer to two'), 90_000), JSON.stringify([received(), await cards(page), await boxed(page)]))
   check('and each went once, in order', got('one', 'two') === 'one,two', got('one', 'two'))
   check('with none left waiting', await until(async () => !(await cards(page)).length), JSON.stringify(await cards(page)))
+  if (holds) {
+    check('the one with a file did not go by itself, and is still in the box', !received().some((l) => l.includes('see the notes')) && (await boxed(page)) === 'see the notes' && (await page.locator('.composer-attachments .attachment').count()) === 1, JSON.stringify([received(), await boxed(page)]))
+    await page.locator('.composer textarea').press('Enter')
+    check('sent again, it goes with its file, once', await until(async () => received().filter((l) => l.includes('see the notes')).length === 1 && !(await boxed(page)) && !(await page.locator('.composer-attachments .attachment').count()), 60_000), JSON.stringify([received(), await boxed(page)]))
+    await until(async () => /Answer to [^]*see the notes/.test(await chat(page)))
+  }
 
   await send(page, 'hold')
   await until(() => Promise.resolve(got('hold') === 'hold'))

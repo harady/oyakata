@@ -118,6 +118,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
     { id: 's_usual', vendor: 'claude', cwd: work, title: 'Usual', createdAt: 3 },
     { id: 's_hobby', vendor: 'shell', cwd: hobby, title: 'Hobby', createdAt: 1, archived: true },
     { id: 's_shop', vendor: 'shell', cwd: shop, title: 'Shop', createdAt: 2, archived: true },
+    { id: 's_box', vendor: 'shell', cwd: 'ssh://box/srv/app', title: 'Box', createdAt: 0, archived: true },
     { id: 's_clerk', vendor: 'claude', cwd: clerk, title: 'Clerk', view: 'chat', chatOnly: true, createdAt: 0 },
   ],
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_usual' } }],
@@ -265,6 +266,10 @@ try {
   check('and the page follows the folder', await says('Default account'), await seen())
   await inFolder('work')
   check('both ways', await says('Second'), await seen())
+  await inFolder('app')
+  check('on another machine, which has its own, there is none to choose', await until(async () => (await chip.count()) === 0, 10_000), await seen())
+  await inFolder('work')
+  check('and back here it is offered again', await says('Second'), await seen())
   await inFolder('shop')
   await newPage.getByRole('button', { name: 'Also send to Codex', exact: true }).click()
   const note = newPage.locator('.composer-note', { hasText: 'Sends the same message to 2 agents.' })

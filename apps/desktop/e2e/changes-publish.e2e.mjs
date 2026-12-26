@@ -124,9 +124,9 @@ try {
   const old = commits(repo)
   const next = sidebar.locator('[data-publish-next]')
   await next.getByText('Commit', { exact: true }).waitFor()
-  check('uncommitted changes make Commit the one main button, and the other actions stay', await next.count() === 1 &&
-    await sidebar.getByRole('button', { name: 'Push…', exact: true }).isVisible() &&
-    await sidebar.getByRole('button', { name: 'Create pull request…', exact: true }).isVisible())
+  check('uncommitted changes make Commit the one main button, and Push stays', await next.count() === 1 &&
+    await sidebar.getByRole('button', { name: 'Push…', exact: true }).isVisible())
+  check('no pull request is offered where origin is not on GitHub', await sidebar.getByRole('button', { name: 'Create pull request…', exact: true }).count() === 0)
   const commit = sidebar.getByRole('button', { name: 'Commit…', exact: true })
   const publish = sidebar.getByRole('button', { name: 'Publish to GitHub…', exact: true })
   check('an origin keeps Push in its usual place', await publish.count() === 0)
