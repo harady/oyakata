@@ -204,7 +204,7 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
   const agent = (name, text) => (writeFileSync(join(userData, name), text), command(join(userData, name)))
   const commands = {
     claude: agent('claude.mjs', claudeStandIn({ stories, clock, where: userData })),
-    codex: agent('codex.mjs', codexStandIn({ stories, clock })),
+    codex: agent('codex.mjs', codexStandIn({ stories, clock, where: userData })),
     grok: agent('grok.mjs', grokStandIn({ stories, clock })),
   }
   const catalogs = join(homes.CLAUDE_CONFIG_DIR, 'cache', 'model-catalog')
@@ -447,10 +447,9 @@ const SCENES = {
       await shown(w.apartApi, 'GET /products/:id')
       await scene.say(w.apartWeb, w.apartWebAsk)
       await shown(w.apartWeb, w.apartWebAsked)
-      // What the commands above send, by the app's own command. The address of it is the same for every session.
+      // What the commands above send, by the app's own command.
       await scene.oyakata('s_web', 'session', 'send', '--to', w.apartApi, w.apartToApi)
       await shown(w.apartApi, w.apartApiTold.split('`')[0].trim())
-      writeFileSync(join(scene.userData, 'where-s_api'), readFileSync(join(scene.userData, 'where-s_web')))
       await scene.oyakata('s_api', 'session', 'send', '--to', w.apartWeb, w.apartToWeb)
       await shown(w.apartWeb, w.apartWebNow.split('`')[2].slice(-12))
       await scene.named()
