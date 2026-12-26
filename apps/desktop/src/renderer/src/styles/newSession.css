@@ -38,6 +38,8 @@
 .also-toggle.on { right: 1px; border-color: transparent; background: transparent; padding: 2px 6px; font-size: inherit; color: var(--accent); font-weight: 800; }
 .also-toggle.on:hover { border-color: var(--line); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
+/* With no folder listed above it (a first run), there is nothing to set it apart from. */
+.pick-list > .pick-item.more:first-child { border-top: 0; margin-top: 0; }
 .clone-form { display: flex; flex-direction: column; gap: 5px; padding: 6px 4px 2px; border-top: 1px solid var(--line); }
 .clone-form .pick-filter { margin-bottom: 0; }
 .clone-place { display: flex; gap: 6px; }

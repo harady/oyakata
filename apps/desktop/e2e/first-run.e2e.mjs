@@ -136,6 +136,9 @@ try {
   const noteColour = await folderNote.evaluate((el) => getComputedStyle(el).color)
   const errorColour = await page.evaluate(() => { const p = document.createElement('p'); p.style.color = 'var(--ask)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c })
   check('and it is not in the colour of an error', noteColour !== errorColour, noteColour)
+  // No folder listed yet: the first choice has no line above it, as there is nothing to set it apart from.
+  const firstChoice = page.locator('.new-page .new-card[aria-label="Folder"] .pick-list > .pick-item').first()
+  check('with no folder listed, no empty line tops the folder choices', (await firstChoice.evaluate((el) => getComputedStyle(el).borderTopWidth)) === '0px')
   // Before a first session, the sidebar holds the way to one: no bots and no items yet.
   check('before a first session the sidebar shows neither bots nor items', (await page.locator('.sidebar .side-section.bots').count()) === 0 && (await page.locator('.sidebar .side-nav', { hasText: 'Items' }).count()) === 0)
   const [width, height] = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
