@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -42,7 +42,8 @@ for (let i = 0; i < 90; i++) {
 }
 question('u-last', newMatch)
 const id = randomUUID()
-writeFileSync(join(projects, `${id}.jsonl`), lines.join('\n') + '\n')
+const file = join(projects, `${id}.jsonl`)
+writeFileSync(file, lines.join('\n') + '\n')
 
 // A chat-only session's Claude Code: a stand-in that says nothing.
 const script = join(userData, 'stand-in.mjs')
@@ -83,6 +84,45 @@ try {
   assert.equal(await count(), '2 / 2')
   await finder.press('Shift+F3')
   assert.ok(await found(oldMatch), 'the previous match is the earlier one again')
+
+  // Scrolled away with find open, the chat stays where it is scrolled to: as the rows drawn change
+  // on the way down, and as a reply is written.
+  const list = chat.locator('.chat-list')
+  const fromEnd = () => list.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))
+  const scrollToEnd = () => list.evaluate(async (el) => {
+    for (let step = 0; step < 300 && el.scrollHeight - el.scrollTop - el.clientHeight >= 2; step++) {
+      el.scrollTop += Math.round(el.clientHeight * 0.8)
+      await new Promise((r) => setTimeout(r, 30))
+    }
+  })
+  const stays = async (when) => {
+    await page.waitForTimeout(500)
+    const away = await fromEnd()
+    assert.ok(away < 60, `the chat stays at the end ${when}: ${away} px from it`)
+  }
+  await scrollToEnd()
+  await stays('it is scrolled to with find open')
+  appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 't-written', message: { content: [{ type: 'text', text: 'Written while find is open.' }] } }) + '\n')
+  await list.getByText('Written while find is open.', { exact: true }).waitFor({ timeout: 15_000 })
+  await stays('as a reply is written')
+
+  // Asked for, a match is gone to again: the next, the previous, and the only one.
+  const inView = (text) => page.waitForFunction((expected) => {
+    const match = document.querySelector('[data-chat-find-current]')
+    const view = document.querySelector('.pane .chat .chat-list').getBoundingClientRect()
+    const at = match?.getBoundingClientRect()
+    return !!at && match.textContent.includes(expected) && at.bottom > view.top && at.top < view.bottom
+  }, text, { timeout: 5_000 }).then(() => true, () => false)
+  await finder.press(command('Control+g'))
+  assert.ok(await inView(newMatch), 'the next match is in view')
+  await finder.press('Shift+F3')
+  assert.ok(await inView(oldMatch), 'the previous match, far above, is gone to')
+  await finder.fill('Earlier 計画')
+  assert.ok(await inView(oldMatch), 'the only match is in view')
+  await scrollToEnd()
+  await stays('with one match found')
+  await finder.press('Enter')
+  assert.ok(await inView(oldMatch), 'Enter goes back to the only match')
   await finder.fill('no matching message')
   await page.waitForFunction(() => document.querySelector('.pane .chat .ts-count')?.textContent === 'No results', null, { timeout: 5_000 })
   await finder.press('Escape')
