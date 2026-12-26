@@ -118,10 +118,11 @@ lines(async (m) => {
 `
 
 /** Codex through its app-server. */
-export const codexStandIn = ({ stories, clock, usage }) => `${common(stories, clock, 'codex')}
+export const codexStandIn = ({ stories, clock, where, usage }) => `${common(stories, clock, 'codex')}
 const args = process.argv.slice(2)
 if (args.join(' ') === 'login status') { console.log('Logged in using ChatGPT'); process.exit(0) }
 if (!args.includes('app-server')) setInterval(() => {}, 1000)
+if (${JSON.stringify(where ?? '')} && process.env.OYAKATA_CLI_URL) writeFileSync(join(${JSON.stringify(where ?? '')}, 'where-' + process.env.OYAKATA_SESSION_ID), process.env.OYAKATA_CLI_URL)
 const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '12', '08')
 mkdirSync(dir, { recursive: true })
 const threadId = idOf('thread ' + process.env.OYAKATA_SESSION_ID)

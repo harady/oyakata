@@ -12,6 +12,8 @@ export interface ChatFindMatch {
   query: string
   /** In a part not read: where its line starts in the conversation's file (see ChatFindOutside). */
   at?: number
+  /** Which asking this is (words typed, a step to another match): the chat goes to a match once for each. */
+  ask?: number
 }
 
 /**
@@ -69,6 +71,9 @@ function notCovered(need: readonly FileRange[], known: readonly FileRange[]): Fi
 
 const keyOf = (m: ChatFindMatch) => `${m.itemId}\n${m.occurrence}`
 
+/** Counts the askings of every find, so that no two chats or openings take one another's. */
+let asks = 0
+
 /** The selected occurrence in the rendered message, which can span Markdown elements. */
 export function rangeOfChatMatch(root: HTMLElement, match: ChatFindMatch): Range | null {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -116,6 +121,7 @@ export function ChatFind(props: {
   // What was found in the parts not read, for the query, and which parts were looked in.
   const [found, setFound] = useState<{ query: string; looked: FileRange[]; hits: ChatFindHit[] }>({ query: '', looked: [], hits: [] })
   const [looking, setLooking] = useState(false)
+  const [ask, setAsk] = useState(() => ++asks)
   const box = useRef<HTMLInputElement>(null)
 
   const before = outside?.before ?? 0
@@ -181,8 +187,8 @@ export function ChatFind(props: {
   useLayoutEffect(() => {
     if (picked && chosen.key === null) setChosen({ key: keyOf(picked), index: selected })
   }, [picked, chosen.key, selected])
-  // The same match, while it stays where it is: the chat is not taken back to it as others come.
-  const active = useMemo(() => picked, [picked?.itemId, picked?.occurrence, picked?.blockIndex, picked?.at, picked?.query])
+  // The same match, while it stays where it is and nothing new is asked.
+  const active = useMemo(() => picked && { ...picked, ask }, [picked?.itemId, picked?.occurrence, picked?.blockIndex, picked?.at, picked?.query, ask])
   useLayoutEffect(() => onMatch(active), [active, onMatch])
   useLayoutEffect(() => {
     box.current?.focus()
@@ -193,6 +199,7 @@ export function ChatFind(props: {
     if (!matches.length) return
     const index = selected < 0 ? (direction === 1 ? 0 : matches.length - 1) : (selected + direction + matches.length) % matches.length
     setChosen({ key: keyOf(matches[index]!), index })
+    setAsk(++asks)
   }
   const stepNow = useRef(step)
   stepNow.current = step
@@ -235,6 +242,7 @@ export function ChatFind(props: {
         onChange={(event) => {
           setQuery(event.currentTarget.value)
           setChosen({ key: null, index: 0 })
+          setAsk(++asks)
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return

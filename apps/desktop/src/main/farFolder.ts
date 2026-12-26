@@ -15,6 +15,7 @@ import { eachLine, FAR_ANSWER } from '../shared/farJobs'
 import { FILE_PIECE_ANSWER_MAX, type FarAllowed, type FarFolderJob, type FarFolderMessage, type FarFolderRequest, type FarResult } from '../shared/farFolderJobs'
 import { machineName, type Machine } from './farConversations'
 import type { FarProgram, FarReady, StartFar } from './farParts'
+import { whyUnreached } from './machineReconnect'
 import { workerRest } from './workerRest'
 
 /** `apart`: that machine is not reached now, or was cut off before it answered. */
@@ -77,6 +78,11 @@ class FarFolders {
   private failures = 0
   /** Set while it rests after that (see workerRest): not started till then, or till the machine is reached anew. */
   private resting: ReturnType<typeof setTimeout> | undefined
+  /**
+   * The last one did not get there: started all the same when something is asked. The connection the
+   * sessions run over may outlast such a time, and then nothing says that the machine is reached anew.
+   */
+  private unreached = false
   /** Whether the worker running has answered anything. */
   private answered = false
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -97,6 +103,7 @@ class FarFolders {
     })
   }
 
+  /** It is reached: nothing that went wrong before counts any more. */
   reached(): void {
     this.failures = 0
     clearTimeout(this.resting)
@@ -120,7 +127,7 @@ class FarFolders {
 
   private started(): boolean {
     if (this.program) return true
-    if (this.resting) return false
+    if (this.resting && !this.unreached) return false
     const program = startWorker(this.machine)
     if (!program) return false
     this.program = program
@@ -140,21 +147,27 @@ class FarFolders {
     })
     program.errors.setEncoding('utf8').on('data', (text: string) => (wrong = (wrong + text).slice(-1000)))
     // For the log: the helper's own words only, as what `ssh` says names the person's machine.
-    void program.ended.then(({ code }) => this.cut(program, /^oyakata: (.*)$/m.exec(wrong)?.[1] ?? `exit code ${code}`))
+    void program.ended.then(({ code }) => {
+      const helper = /^oyakata: (.*)$/m.exec(wrong)?.[1]
+      // 255 is ssh's own, which a program there may end with too.
+      this.cut(program, helper ?? `exit code ${code}`, code === 255 && !helper && whyUnreached(wrong) === 'unreached')
+    })
     return true
   }
 
   /** The worker ended by itself, or is taken for lost. */
-  private cut(program: FarProgram | null, why: string): void {
+  private cut(program: FarProgram | null, why: string, unreached = false): void {
     if (!program || this.program !== program) return
     const { answered } = this
     if (!answered) this.failures++
+    this.unreached = unreached && !answered
     console.warn(`The folder worker on another machine (${this.machine.kind}) stopped (${why})`)
     this.stop()
     // What is shown is looked at again, once: a worker that never answered is not started over and over, but after a rest.
     if (answered) return tellToLook(this.machine)
     const rest = workerRest(this.failures)
     if (!rest) return
+    clearTimeout(this.resting)
     this.resting = setTimeout(() => {
       this.resting = undefined
       if (watchedOn(this.machine)) tellToLook(this.machine)
@@ -173,7 +186,7 @@ class FarFolders {
         if (message.last) {
           this.asked.delete(message.n)
           this.answered = true
-          this.failures = 0
+          this.reached()
           const result = JSON.parse(waiting.text) as FarResult
           waiting.done(result.ok ? { ok: true, value: result.value } : { ok: false, why: 'failed', message: result.message })
         }

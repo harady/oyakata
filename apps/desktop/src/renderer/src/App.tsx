@@ -291,7 +291,7 @@ import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { AppLinkDialog } from './appLinkDialog'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
-import { createOpenFiles } from './appHooks/openFiles'
+import { createOpenFiles, placeBeside } from './appHooks/openFiles'
 import { createNotes } from './appHooks/notesForAgents'
 import { createDraftPage } from './appHooks/draftPage'
 import { createRewind } from './appHooks/rewind'
@@ -750,8 +750,9 @@ export function App() {
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
   const previewTerminalHtmlRef = useRef<(link: terminals.TerminalLink) => void>(() => {})
   useEffect(() => {
-    const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
-    const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
+    // Beside the session they are opened from, as files are (see placeBeside).
+    const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true, undefined, true)
+    const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true, undefined, true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
     window.addEventListener(OPEN_PDF_EVENT, pdf)
     const chatFile = (e: Event) => {
@@ -1732,7 +1733,7 @@ export function App() {
     onResume: (c: PastConversation, view?: HistoryDestination) => void resumeConversation(c, view),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
-  /** Opens an address in the built-in browser, in a pane or beside it. */
+  /** Opens an address in the built-in browser, in a pane or beside the session it shows (see placeBeside). */
   const openPage = (url: string, reuse = false, paneId = focusedId, beside = false, from?: { profile?: string }) => {
     const id = newId('w')
     const tab = webTabId(id)
@@ -1762,14 +1763,10 @@ export function App() {
       }
       // A page opened again stays in the profile it was in; a new one takes the one chosen for new tabs.
       const opened = openBrowserPage(s, url, id, from ? from.profile : s.settings?.browserProfile)
-      return updateLayout(opened.state, wb.id, (layout) => {
-        const target = targetPane(layout)
-        return beside && target === paneId && !isBrowserTab(findPane(layout, target)?.sessionId ?? '')
-          ? splitPane(layout, target, 'right', tab).layout
-          : setPaneSession(layout, target, tab)
-      })
+      return updateLayout(opened.state, wb.id, (layout) => (beside ? placeBeside(layout, paneId, tab).layout : setPaneSession(layout, targetPane(layout), tab)))
     })
-    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? targetPane(wb.layout))
+    // Beside a session, that one keeps the focus.
+    if (!beside) setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? targetPane(wb.layout))
     return id
   }
   openPageRef.current = openPage

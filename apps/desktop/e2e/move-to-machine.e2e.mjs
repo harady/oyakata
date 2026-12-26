@@ -590,11 +590,15 @@ try {
     const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
     const work = { name: 'Work', folder: claudeWork }
     saved.settings.accounts.claude = [work]
-    saved.settings.rememberedAccounts = { [local]: { claude: claudeWork } }
+    // By the project's folder as the app writes it there: on Windows in small letters, with slashes.
+    saved.settings.rememberedAccounts = { [process.platform === 'win32' ? local.replaceAll('\\', '/').toLowerCase() : local]: { claude: claudeWork } }
     saved.sessions.find((s) => s.id === 's_moves').movedFrom.account = { name: 'Before', folder: join(userData, 'claude-before') }
     writeFileSync(stateFile, JSON.stringify(saved))
   })
   await until(async () => (await wholeChat()).includes('Got it: home again'), 60_000)
+  // The host there was just started. Where taskkill is refused, it takes some five seconds to find out (childEnd.ts),
+  // and an agent asked to end meanwhile ends later than a move waits for it.
+  if (windowsHost) await page.waitForTimeout(10_000)
 
   // The worktree it left is removed meanwhile: it comes back to a new one of the same repository.
   await atRest()

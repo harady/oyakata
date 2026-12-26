@@ -7,6 +7,7 @@
 // The scenes (a film has 30 pictures a second unless said otherwise):
 //   many    sessions side by side, writing at the same time: a still, and the frames of a film (10 a second)
 //   pair    Claude Code and Codex on one project: one reviewed the change, the other is fixing what it found
+//   apart   Claude Code and Codex on two projects of one product, side by side: one asked the other for a name
 //   benches three workbenches, switched between while every agent goes on, and a question answered: a film, and a still of each
 //   handback a change sent back by the review once, fixed, and passed, in one workbench: a film, and stills of it
 //   setup   a folder opened, two agents side by side, the workbench named, and another one switched to: a film
@@ -82,6 +83,15 @@ const WORDS = {
     pairFound: 'The change does what it should, and it is easy to read. I found two things to fix.\n\n1. **Two quick clicks load the same page twice.** Turn the button off while the orders are loading.\n2. **A failed load says nothing.** The button should come back, with a line that says what happened.\n\nThe last page and an empty list are both right. I ran the 9 tests, and they pass.',
     pairFix: 'Fix both points of the review, and add a test for each.',
     pairFixing: 'Both are right. The button is now off while the orders load, so a second click does nothing.\n\nNext is the failed load.',
+    apartWeb: 'Web: stock', apartApi: 'API: stock',
+    apartApiAsk: 'Add the number in stock to the product API.',
+    apartApiDone: '`GET /products/:id` now returns a `stock` field.\n\n- It is a whole number, and 0 when sold out\n- No other field has changed\n- I added 3 tests, and all 14 pass',
+    apartWebAsk: 'Show the stock on the product page. Ask the "API: stock" session what the field is called.',
+    apartWebAsked: 'I asked the API session for the name of the field.',
+    apartToApi: 'What is the stock field called in the product API?',
+    apartApiTold: 'I told the web session: `stock`, a whole number.',
+    apartToWeb: 'It is called stock. It is a whole number, and 0 when sold out.',
+    apartWebNow: 'The field is `stock`. I will show it under the price, and "Sold out" when it is 0.',
     item: 'Mail the shop when stock is low', itemGoal: 'One mail a day with every item at its low mark or below.\nThe mark can be set for each item.',
     itemsMore: [['Release 2.3', 'Published, with its notes'], ['Faster order list', 'The first page shows within half a second']],
     lead: 'Shop: lead',
@@ -122,6 +132,15 @@ const WORDS = {
     pairFound: '頼まれたとおりに動き、読みやすい変更です。直したい所が 2 つあります。\n\n1. **続けて 2 回押すと、同じページを 2 度読みます。** 読んでいる間は、ボタンを押せなくしてください。\n2. **読み込みに失敗しても、何も出ません。** ボタンを戻して、何が起きたかを 1 行で伝えてください。\n\n最後のページと、注文が 1 件も無いときは、正しく動きます。試験 9 本も通りました。',
     pairFix: 'レビューの 2 点を直して、それぞれ試験を足してください。',
     pairFixing: 'どちらも指摘のとおりです。読んでいる間はボタンを押せなくしたので、続けて押しても 1 度しか読みません。\n\n次は、読み込みに失敗したときです。',
+    apartWeb: 'Web：在庫数', apartApi: 'API：在庫数',
+    apartApiAsk: '商品の API に、在庫数を足してください。',
+    apartApiDone: '`GET /products/:id` が `stock` を返すようにしました。\n\n- 整数で、売り切れは 0 です\n- ほかの項目は変えていません\n- テストを 3 本足し、14 本すべて通りました',
+    apartWebAsk: '商品ページに在庫数を出してください。項目名は「API：在庫数」のセッションに聞いてください。',
+    apartWebAsked: 'API のセッションに、項目名を聞きました。',
+    apartToApi: '商品の API の、在庫数の項目名を教えてください。',
+    apartApiTold: 'Web のセッションに、`stock` だと伝えました。',
+    apartToWeb: '項目名は stock です。整数で、売り切れは 0 です。',
+    apartWebNow: '項目名は `stock` でした。値段の下に出し、0 のときは「売り切れ」にします。',
     item: '在庫が少なくなったら、お店にメールで知らせる', itemGoal: '残りわずかの商品を、1 日 1 通にまとめて送る。\n知らせる数は、商品ごとに決められる。',
     itemsMore: [['2.3 を出す', '変更点を添えて公開する'], ['注文の一覧を速くする', '最初のページが 0.5 秒以内に出る']],
     lead: 'お店：進行',
@@ -185,7 +204,7 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
   const agent = (name, text) => (writeFileSync(join(userData, name), text), command(join(userData, name)))
   const commands = {
     claude: agent('claude.mjs', claudeStandIn({ stories, clock, where: userData })),
-    codex: agent('codex.mjs', codexStandIn({ stories, clock })),
+    codex: agent('codex.mjs', codexStandIn({ stories, clock, where: userData })),
     grok: agent('grok.mjs', grokStandIn({ stories, clock })),
   }
   const catalogs = join(homes.CLAUDE_CONFIG_DIR, 'cache', 'model-catalog')
@@ -396,6 +415,49 @@ const SCENES = {
       await scene.named()
       await scene.rest()
       await take(scene.app, picture(lang, 'pair'), { settle: 3000 })
+    } finally {
+      await closeApp(scene.app)
+    }
+  },
+
+  async apart(lang, w) {
+    const page = 'src/pages/product.tsx'
+    const scene = await open(lang, {
+      size: [1416, 780],
+      stories: {
+        s_web: [
+          [{ read: page }, { run: `oyakata session send --to "${w.apartApi}" --file message.md`, says: `Sent to "${w.apartApi}"` }, { say: w.apartWebAsked }],
+          [{ say: w.apartWebNow }, { edit: page, patch: patch(['  <Price value={item.price} />'], ['  <Price value={item.price} />', '  <Stock count={item.stock} />']) }, { hold: true }],
+        ],
+        s_api: [
+          [{ read: 'src/products/read.ts' }, { run: 'pnpm test products', says: '14 passed' }, { say: w.apartApiDone }],
+          [{ run: `oyakata session send --to "${w.apartWeb}" --file message.md`, says: `Sent to "${w.apartWeb}"` }, { say: w.apartApiTold }],
+        ],
+      },
+      prepare: ({ projects }) => { for (const name of ['shop-web', 'shop-api']) repository(join(projects, name), { 'README.md': `# ${name}\n` }) },
+      sessions: (projects) => [
+        { id: 's_web', vendor: 'claude', cwd: join(projects, 'shop-web'), title: w.apartWeb },
+        { id: 's_api', vendor: 'codex', cwd: join(projects, 'shop-api'), title: w.apartApi, launch: { model: 'gpt-6.2-sol' } },
+      ],
+      workbenches: [{ id: 'wb_shop', name: w.shop, layout: split('sp', 'row', pane('p_1', 's_web'), pane('p_2', 's_api')) }],
+    })
+    try {
+      const shown = (title, text) => until(text, () => scene.paneOf(title).getByText(text).first().isVisible())
+      await scene.say(w.apartApi, w.apartApiAsk)
+      await shown(w.apartApi, 'GET /products/:id')
+      await scene.say(w.apartWeb, w.apartWebAsk)
+      await shown(w.apartWeb, w.apartWebAsked)
+      // What the commands above send, by the app's own command.
+      await scene.oyakata('s_web', 'session', 'send', '--to', w.apartApi, w.apartToApi)
+      await shown(w.apartApi, w.apartApiTold.split('`')[0].trim())
+      await scene.oyakata('s_api', 'session', 'send', '--to', w.apartWeb, w.apartToWeb)
+      await shown(w.apartWeb, w.apartWebNow.split('`')[2].slice(-12))
+      await scene.named()
+      await scene.rest()
+      await take(scene.app, picture(lang, 'apart'), { settle: 3000 })
+    } catch (err) {
+      await take(scene.app, picture(lang, 'apart-stopped')).catch(() => {})
+      throw err
     } finally {
       await closeApp(scene.app)
     }

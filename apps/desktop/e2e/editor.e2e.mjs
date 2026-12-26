@@ -795,8 +795,10 @@ try {
   await palette.locator('input').press('Enter')
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
   await page.getByRole('article', { name: 'Preview' }).getByText('The second paragraph says something.').click({ clickCount: 3 })
-  const previewOffer = page.locator('.quote-selection-fixed')
+  const previewOffer = page.locator('.quote-selection-placed')
   check('a selection in a rendered document offers to add it to the chat', await until(page, async () => (await previewOffer.count()) === 1))
+  // Part of what scrolls, so that it moves with the text in the same frame.
+  check('and the offer is part of the document that scrolls', await previewOffer.evaluate((el) => el.parentElement.classList.contains('file-preview') && getComputedStyle(el).position === 'absolute'))
   await previewOffer.click()
   check('the quote from a document names the file', await until(page, async () =>
     (await recentBox.inputValue({ timeout: 500 })).endsWith('> @src/quoted.md\n> The second paragraph says something.\n\n')),
@@ -826,7 +828,8 @@ try {
     await page.evaluate(async (path) => (await window.oyakata.readTextFile(path)).error === 'unreadable', reference))
   await page.keyboard.press('Alt+KeyK')
   check('a missing file leaves the editor open',
-    !(await firstBox.waitFor({ state: 'visible', timeout: 400 }).then(() => true, () => false)) &&
+    // The chat is not brought up to take the text (beside the editor, it is in view all along).
+    !(await page.waitForFunction(() => document.activeElement?.closest('.composer'), null, { timeout: 400 }).then(() => true, () => false)) &&
     (await sourceTab.getAttribute('class')).includes('on'))
   await page.locator('.pane .tab', { hasText: 'First chat' }).click()
   check('the old file path is not added to the chat draft', (await firstBox.inputValue()) === 'Keep this first draft')

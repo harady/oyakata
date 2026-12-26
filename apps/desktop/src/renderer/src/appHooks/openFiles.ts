@@ -1,9 +1,13 @@
 // Files opened in tabs of the workbench shown: in an editor, or as a page beside the session. From the side
-// panel, a link in a chat or a terminal, or a definition gone to in another editor.
+// panel, a link in a chat or a terminal, or a definition gone to in another editor. Opened from a session,
+// they go beside it (see besidePlace in @oyakata/core), and the session keeps the focus.
 
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import {
   activateTab,
+  besidePlace,
+  canSplit,
+  roomToOpenBeside,
   fileTabId,
   findPane,
   htmlPreviewTabId,
@@ -28,6 +32,25 @@ import { forgetText } from '../outsideFiles'
 import * as terminals from '../terminalPool'
 import { pathsOf } from '../terminalSearch'
 
+/** Whether a pane on screen has room for a file or page split off beside it (see MIN_BESIDE_PANE). One not on screen has not. */
+export function roomBeside(paneId: string): boolean {
+  const box = document.querySelector(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
+  return !!box && roomToOpenBeside(box.width)
+}
+
+/** Whether the pane can be split at all, as by hand: for a preview the person asked to see to the side. */
+const roomToSplit = (paneId: string): boolean => {
+  const box = document.querySelector(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
+  return !!box && box.width > 0 && canSplit(box.width, box.height, 'right')
+}
+
+/** A layout with `tab` beside `paneId` (see besidePlace), and the pane it is in. */
+export function placeBeside(layout: LayoutNode, paneId: string, tab: string, keepShown = false): { layout: LayoutNode; paneId: string } {
+  const place = besidePlace(layout, paneId, keepShown ? roomToSplit(paneId) : roomBeside(paneId), keepShown)
+  if ('splitFrom' in place) return splitPane(layout, place.splitFrom, 'right', tab)
+  return { layout: setPaneSession(layout, place.paneId, tab), paneId: place.paneId }
+}
+
 export function createOpenFiles(ctx: {
   /** The workbench shown, the pane in use in it, and how its layout is changed. */
   wb: Workbench
@@ -48,29 +71,37 @@ export function createOpenFiles(ctx: {
     const holder = paneHolding(wb.layout, tab)
     if (holder) {
       changeLayout(layout => activateTab(layout, holder.id, tab))
-      setFocusedPaneId(holder.id)
       return
     }
+    // What it shows stays in view, a file being edited as well as a session.
     const sourceId = (sessionId && paneHolding(wb.layout, sessionId)?.id) || focusedId
-    const placed = splitPane(wb.layout, sourceId, 'right', tab)
-    changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, sourceId, 'right', tab).layout)
-    setFocusedPaneId(placed.paneId)
+    const placed = placeBeside(wb.layout, sourceId, tab, true)
+    changeLayout(layout => layout === wb.layout ? placed.layout : placeBeside(layout, sourceId, tab, true).layout)
   }
   /**
-   * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
-   * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
-   * it is edited.
+   * Opens a file as a tab: where it is open already, else beside the session in use (in the pane in
+   * use when that shows a file), in the place of a file only looked at there. `keep` (a double press)
+   * keeps it; else it is only looked at until it is edited. `focus`: its pane takes the focus, as for one
+   * opened from the side panel to work on; from a chat or a terminal, the session keeps it and its input.
    */
-  const openEditorTab = (path: string, keep: boolean) => {
+  const openEditorTab = (path: string, keep: boolean, focus = false) => {
     const id = fileTabId(path)
     const holder = paneHolding(wb.layout, id)
-    const target = holder ?? findPane(wb.layout, focusedId)
+    const place = holder ? { paneId: holder.id } : besidePlace(wb.layout, focusedId, roomBeside(focusedId))
+    if ('splitFrom' in place) {
+      const placed = splitPane(wb.layout, place.splitFrom, 'right', id)
+      changeLayout((l) => (l === wb.layout ? placed.layout : splitPane(l, place.splitFrom, 'right', id).layout))
+      if (!keep) setPreviewFiles((was) => new Set(was).add(id))
+      if (focus) setFocusedPaneId(placed.paneId)
+      return placed.paneId
+    }
+    const target = findPane(wb.layout, place.paneId)
     if (!target) return
     const shown = target.sessionId
     if (holder) changeLayout((l) => activateTab(l, holder.id, id))
     else if (shown && isFileTab(shown) && previewFiles.has(shown)) changeLayout((l) => replaceTab(l, target.id, shown, id))
     else changeLayout((l) => setPaneSession(l, target.id, id))
-    setFocusedPaneId(target.id)
+    if (focus) setFocusedPaneId(target.id)
     setPreviewFiles((was) => {
       const next = new Set(was)
       if (!holder && shown && isFileTab(shown) && was.has(shown)) next.delete(shown)
@@ -83,9 +114,9 @@ export function createOpenFiles(ctx: {
   const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
     if (isHere(path) && showMedia(path)) return
     if (isHere(path) && isPdfFile(path)) {
-      void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
+      void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep, true) })
     } else {
-      const paneId = openEditorTab(path, keep)
+      const paneId = openEditorTab(path, keep, true)
       if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
     }
   }

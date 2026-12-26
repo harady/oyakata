@@ -118,6 +118,12 @@ try {
   const STATUSES = { 'Needs you': ['needs-approval'], 'In background': ['background'], 'Limit reached': ['waiting', 'limit'], Done: ['waiting'] }
   for (const [width, least] of [[180, 34], [200, 34], [240, 34], [280, 52], [360, 52]]) {
     await page.evaluate((width) => { document.querySelector('.body').style.gridTemplateColumns = `${width}px 1fr` }, width)
+    // The row is told its new width as the next frame is drawn, and leaves out by that (rowWidth.ts).
+    check(`the row is told its width (${width}px)`, await until(() => row.locator('.s-line').evaluate((line) => {
+      const style = getComputedStyle(line)
+      const now = line.getBoundingClientRect().width - ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, side) => sum + parseFloat(style[side]), 0)
+      return Math.abs(parseFloat(line.style.getPropertyValue('--row')) - now) < 0.6
+    })))
     const found = {}
     for (const [words, as] of Object.entries(STATUSES)) {
       await ended(...as)

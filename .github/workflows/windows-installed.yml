@@ -6,7 +6,7 @@ on:
       version:
         description: Published version to install
         required: true
-        default: '0.3.9'
+        default: '0.3.10'
       runner:
         description: Test machine image
         type: choice
@@ -35,7 +35,7 @@ jobs:
     runs-on: ${{ inputs.runner || 'windows-latest' }}
     timeout-minutes: 12
     env:
-      VERSION: ${{ inputs.version || '0.3.9' }}
+      VERSION: ${{ inputs.version || '0.3.10' }}
       SUFFIX: ${{ inputs.arch == 'arm64' && '-arm64' || '' }}
       OYAKATA_HIDDEN: '1'
       OYAKATA_LANGUAGE: en
@@ -148,7 +148,7 @@ jobs:
         from: ${{ fromJSON(inputs.candidate && format('["{0}"]', inputs.from) || '["0.1.4","0.1.13","0.1.23"]') }}
     env:
       FROM: ${{ matrix.from }}
-      VERSION: ${{ inputs.version || '0.3.9' }}
+      VERSION: ${{ inputs.version || '0.3.10' }}
       OYAKATA_HIDDEN: '1'
       OYAKATA_LANGUAGE: en
       DO_NOT_TRACK: '1'
@@ -200,7 +200,7 @@ jobs:
         from: ${{ fromJSON(inputs.candidate && format('["{0}"]', inputs.from) || '["0.1.4","0.1.13","0.1.23"]') }}
     env:
       FROM: ${{ matrix.from }}
-      VERSION: ${{ inputs.version || '0.3.9' }}
+      VERSION: ${{ inputs.version || '0.3.10' }}
       OYAKATA_HIDDEN: '1'
       OYAKATA_LANGUAGE: en
       DO_NOT_TRACK: '1'

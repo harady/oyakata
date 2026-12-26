@@ -483,8 +483,8 @@ function tellSessionsRunOn(): void {
   if (existsSync(told)) return
   const title = 'Oyakata'
   const body = say(
-    'The sessions keep running after the window closes. To stop them, open Oyakata, then ☰ → File → Quit completely.',
-    'ウィンドウを閉じても、セッションは動き続けます。止めるときは Oyakata を開き、☰ → ファイル → 完全に終了',
+    'Sessions keep running. Scheduled tasks, bots and the phone page stop until Oyakata is opened again. To stop the sessions, open Oyakata, then ☰ → File → Quit completely.',
+    'セッションは動き続けます。予定・ボット・スマートフォンは、次に開くまで止まります。セッションを止めるときは Oyakata を開き、☰ → ファイル → 完全に終了',
   )
   // A check is shown nothing: it sees the note that it was said.
   if (!hiddenWindow && Notification.isSupported()) new Notification({ title, body }).show()

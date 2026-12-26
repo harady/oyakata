@@ -4,6 +4,34 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-26
+
+### Added
+- A scheduled run that stops in the middle, or never starts because its machine was away, is announced. One that stopped waits in **Your turn**, on the phone too.
+- After a push, **Open on** opens the page GitLab, Bitbucket, Gitea and others name for the branch, on the phone too.
+- After a push to the branch of an open pull request, **Merge pull request…** stands beside the words that it is done.
+- The commit dialog says when a commit would have another email than your earlier ones in the repository.
+- With more than one account, **Settings → Agents → Project tools** has a choice of whose MCP servers it shows, and a bot and a past conversation name theirs.
+- Formulas written as `\(x\)` and `\[x\]` in a reply are typeset.
+
+### Changed
+- A file opened in **Changes** opens too when you go to another worktree of the same repository that changed it.
+- A submodule with only new files in it has a row in **Changes**.
+- The hover of a session's row names its branch and its model.
+- The questions before a worktree's files go name the worktree's folder and the agent.
+- A conversation moved to another machine and back goes on with the account it had here.
+- In a repository that is not on GitHub, the lists of pull requests and issues say so, and **Create pull request…** is left out.
+- When **Update branch** fails, what Git said is shown.
+- On Linux, closing the last window says that scheduled tasks, bots and the phone page stop until Oyakata is opened again.
+
+### Fixed
+- The usage of Claude says when the week resets, and how much of it has gone, also when that reset is in the next year.
+- The file tree stays quick in a repository with tens of thousands of ignored folders.
+- An agent spoken to over the Agent Client Protocol that was left on another machine is ended before its task's next run.
+- The branch of a folder over SSH is read again as soon as the machine can be reached.
+- A finished scheduled run stays awake while a message waits for it.
+- In Japanese on a Mac, texts about another computer no longer call it a Mac.
+
 ## [0.3.9] - 2026-12-26
 
 ### Added

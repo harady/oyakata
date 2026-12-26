@@ -702,28 +702,33 @@ export function useChatWindow(props: {
     const list = listRef.current
     if (!searchMatch || !list) return
     const { blockIndex } = searchMatch
-    const key = `${searchMatch.itemId}\n${searchMatch.occurrence}`
+    // The chat is taken to a match once for each asking. Drawn again after that (other rows, as the
+    // person scrolls), it only marks the words.
+    const ask = String(searchMatch.ask)
+    const gone = matchShown.current === ask
     // In a part of a long conversation not read: that part is read, and the match is then here.
-    // Not the one shown last, left there as the chat went back to the end: it is not gone back to.
+    // Not one gone to already, and left there as the chat went back to the end.
     if (blockIndex < 0) {
-      if (key === matchShown.current || searchMatch.at === undefined) return
-      matchShown.current = key
+      const reading = `reading ${ask}`
+      if (gone || matchShown.current === reading || searchMatch.at === undefined) return
+      matchShown.current = reading
       stick.current = false
       setAtEnd(false)
       void readPart(conversationFor(session), searchMatch.at)
       return
     }
-    matchShown.current = key
-    stick.current = false
-    setAtEnd(false)
-    // The scrollbar held meanwhile: the match is what to show, not the thumb's place.
-    if (held.current || peeked.current) {
-      held.current?.()
-      roomsAsDrawn()
-      closePeek()
+    if (!gone) {
+      stick.current = false
+      setAtEnd(false)
+      // The scrollbar held meanwhile: the match is what to show, not the thumb's place.
+      if (held.current || peeked.current) {
+        held.current?.()
+        roomsAsDrawn()
+        closePeek()
+      }
     }
     if (blockIndex < start || blockIndex >= end) {
-      redraw(() => setRange(windowAround(blockIndex)))
+      if (!gone) redraw(() => setRange(windowAround(blockIndex)))
       return
     }
     const block = blockElement(blockIndex - start)
@@ -733,11 +738,14 @@ export function useChatWindow(props: {
     // A match in a folded section opens it.
     for (let fold = range?.startContainer.parentElement?.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true
     if (range && globalThis.CSS?.highlights) CSS.highlights.set('chat-find', new Highlight(range))
-    const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
-    list.scrollTop += target.top - list.getBoundingClientRect().top - 44
-    lastTop.current = list.scrollTop
-    rememberView(noteReading(list))
-    fitWindow(list)
+    if (!gone) {
+      matchShown.current = ask
+      const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
+      list.scrollTop += target.top - list.getBoundingClientRect().top - 44
+      lastTop.current = list.scrollTop
+      rememberView(noteReading(list))
+      fitWindow(list)
+    }
     return () => { globalThis.CSS?.highlights?.delete('chat-find') }
   }, [searchMatch, start, end])
 

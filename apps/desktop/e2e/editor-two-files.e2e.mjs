@@ -45,6 +45,13 @@ try {
   const openIn = async (n, file) => {
     await panes.nth(n).click({ position: { x: 40, y: 80 } })
     await page.locator(`.right-side .file-row[data-path="${file}"]`).dblclick()
+    // A file goes to the pane that already holds files: the person moves it to the other one.
+    const tab = page.locator('.pane .tab.file-tab', { hasText: file })
+    await tab.waitFor()
+    if (!(await panes.nth(n).locator('.tab.file-tab', { hasText: file }).count())) {
+      await tab.dragTo(panes.nth(n).locator('.tab').first())
+      await panes.nth(n).locator('.tab.file-tab', { hasText: file }).click()
+    }
     await panes.nth(n).locator('.file-editor .view-lines').waitFor()
   }
   await openIn(0, 'one.txt')

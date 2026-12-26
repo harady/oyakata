@@ -427,7 +427,7 @@ process.stdin.on('data', (d) => {
     // 'formula': an answer with maths: inline, on lines of its own, a price that is not maths, and one that cannot be typeset.
     if (text === 'formula') {
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
-      say('Energy: $E = mc^2$ and a cost of $5 and $10.\\n\\n$$\\n\\\\frac{a}{b}\\n$$\\n\\nNot finished: $\\\\frac{a$ and code \`$x$\` stays.')
+      say('Energy: $E = mc^2$ and a cost of $5 and $10.\\n\\n$$\\n\\\\frac{a}{b}\\n$$\\n\\nNot finished: $\\\\frac{a$ and code \`$x$\` stays.\\n\\nAs LaTeX marks it: \\\\(x_2\\\\)\\n\\n\\\\[\\\\frac{c}{d}\\\\]')
       continue
     }
     if (text === ${JSON.stringify(rtlMessage)}) {
@@ -1230,6 +1230,27 @@ try {
   await lastReply.scrollIntoViewIfNeeded()
   await lastReply.click({ clickCount: 3 })
   await addToChat.waitFor({ timeout: 3_000 })
+  // Measured in the same task as the scroll, before any event of it is heard: the offer is part of
+  // what scrolls, not moved after it.
+  const moved = await chat.locator('.chat-list').evaluate((el) => {
+    const offer = () => el.closest('.chat').querySelector('.quote-offer').getBoundingClientRect().top
+    const text = () => window.getSelection().getRangeAt(0).getBoundingClientRect().top
+    const from = { gap: offer() - text(), text: text() }
+    el.scrollTop -= 10
+    const to = { gap: offer() - text(), text: text() }
+    el.scrollTop += 10
+    return { scrolled: to.text - from.text, drift: to.gap - from.gap }
+  })
+  check('the offer moves with its selection as the conversation scrolls', Math.abs(moved.scrolled) > 5 && Math.abs(moved.drift) < 1, JSON.stringify(moved))
+  const heights = await chat.locator('.chat-list').evaluate((el) => {
+    const offered = el.scrollHeight
+    const offer = el.closest('.chat').querySelector('.quote-offer')
+    offer.style.display = 'none'
+    const without = el.scrollHeight
+    offer.style.display = ''
+    return { offered, without }
+  })
+  check('and adds nothing to the height of the conversation', heights.offered === heights.without, JSON.stringify(heights))
   await chat.locator('.chat-list').evaluate((el) => {
     el.scrollTop = 0
   })
@@ -1435,10 +1456,12 @@ try {
   await shot('chat-25-file-paths.png')
   await pathsReply.locator('.file-link').nth(1).click()
   const editor = page.locator('.pane .file-editor .monaco-editor')
+  // It opens beside the chat, which stays in view.
+  const chatTsTab = page.locator('.pane .tab.file-tab', { hasText: 'chat.ts' })
   check('a click opens the file from the session’s folder in the editor', await soon(async () =>
-    (await page.locator('.pane .tab.on .tab-title').innerText()) === 'chat.ts' && (await editor.isVisible())))
+    (await chatTsTab.count()) === 1 && (await chatTsTab.getAttribute('class')).includes(' on') && (await editor.isVisible()) && (await chat.isVisible())))
   await shot('chat-25a-file-editor.png')
-  await page.keyboard.press(command('Control+w'))
+  await chatTsTab.locator('.tab-x').dispatchEvent('click')
   await pathsReply.waitFor()
 
   // Hold a file check until another workbench is on screen.
@@ -2232,7 +2255,8 @@ try {
   const proseText = await formulaReply.innerText()
   check('a cost written with two dollar signs stays as written', proseText.includes('$5 and $10'))
   check('a formula that cannot be typeset shows as written', (await formulaReply.locator('code.math-inline', { hasText: 'frac{a' }).count()) === 1)
-  check('code that looks like a formula is not typeset', (await formulaReply.locator('code', { hasText: '$x$' }).count()) === 1 && (await formulaReply.locator('.katex').count()) === 2)
+  check('code that looks like a formula is not typeset', (await formulaReply.locator('code', { hasText: '$x$' }).count()) === 1 && (await formulaReply.locator('.katex').count()) === 4)
+  check('formulas in LaTeX brackets are typeset, in a line and on their own', (await formulaReply.locator('.math-inline .katex').count()) === 2 && (await formulaReply.locator('.math-display .katex').count()) === 2)
 
   // The agent renames its session with the oyakata command: when its turn is over, the app
   // also types /rename into Claude Code, so the name messages are addressed to agrees.
