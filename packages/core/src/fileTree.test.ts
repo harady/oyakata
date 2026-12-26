@@ -32,6 +32,18 @@ test('a folder reported as a whole marks everything in it', () => {
   assert.equal(markFor(marks, 'node_modules/x/index.js', false), 'ignored')
   // Only that folder: a name that starts the same is another one.
   assert.equal(markFor(marks, 'notes2', true), null)
+  // One inside another folder marks its own files alone, and not the folders above it.
+  const inner = parseFileMarks('!! apps/web/build/\0')
+  assert.equal(markFor(inner, 'apps/web/build/js/a.js', false), 'ignored')
+  assert.equal(markFor(inner, 'apps/web', true), null)
+  assert.equal(markFor(inner, 'apps/web/buildings', true), null)
+})
+
+test('in a new folder with an ignored one in it, the outer mark is shown, wherever the list starts', () => {
+  const out = '?? new/\0!! new/build/\0'
+  assert.equal(markFor(parseFileMarks(out), 'new/build/js/a.js', false), 'untracked')
+  assert.equal(markFor(parseFileMarks(out, 'new'), 'build/js/a.js', false), 'untracked')
+  assert.equal(markFor(parseFileMarks(out, 'new/build'), 'js/a.js', false), 'untracked')
 })
 
 test('a folder shows the mark that matters most of its files, but not an ignored one', () => {
@@ -54,7 +66,7 @@ test('for a folder inside the repository, the marks are of its files, from it', 
 
 test('lines that are not changes are left out', () => {
   const marks = parseFileMarks(['', 'xx', '   ', ''].join('\0'))
-  assert.equal(marks.files.size + marks.wholeFolders.length, 0)
+  assert.equal(marks.files.size + marks.wholeFolders.size, 0)
 })
 
 test('folders come first, then files, by name as people sort them', () => {
