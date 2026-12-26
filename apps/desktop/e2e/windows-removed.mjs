@@ -46,7 +46,13 @@ const renewalIn = (source) => /export const HOST_RENEWAL = (\d+)/.exec(source)?.
 async function renewalOf(version) {
   const [, tag] = /^(\d+\.\d+\.\d+)/.exec(version) ?? []
   assert(tag, `Not a version: ${version}`)
-  const reply = await fetch(`https://raw.githubusercontent.com/harady/oyakata/v${tag}/apps/desktop/src/shared/hostRenewal.ts`)
+  let reply
+  // GitHub answers 503 now and then, and is asked again.
+  for (const pause of [5, 20, 60, 0]) {
+    reply = await fetch(`https://raw.githubusercontent.com/harady/oyakata/v${tag}/apps/desktop/src/shared/hostRenewal.ts`)
+    if (reply.status < 500 || !pause) break
+    await wait(pause * 1000)
+  }
   if (reply.status === 404) return 0
   assert(reply.ok, `The sources of ${tag} could not be read (${reply.status})`)
   const number = renewalIn(await reply.text())
