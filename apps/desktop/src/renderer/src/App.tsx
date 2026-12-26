@@ -158,6 +158,7 @@ import {
   setLaunchParent,
   splitPane,
   canSplit,
+  spreadFirstWorkbench,
   updateLayout,
   projectAccount,
   openDraft,
@@ -872,6 +873,16 @@ export function App() {
       void window.oyakata.firstRunSeen()
     })
   }, [shown, update])
+  // On a first run, the one pane is given an empty one beside it once the first session has started,
+  // where a next one can go side by side; with no room in the window, it stays one.
+  useEffect(() => {
+    if (!state?.workbenches.some((w) => w.spreadsOnFirstSession)) return
+    const room = (paneId: string) => {
+      const box = document.querySelector(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
+      return !!box && box.width > 0 && canSplit(box.width, box.height, 'right')
+    }
+    if (spreadFirstWorkbench(state, room) !== state) update((s) => spreadFirstWorkbench(s, room))
+  }, [state, update])
 
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, linkedPullRequestsAreOver, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (the app keeps them: see autoFix.ts).

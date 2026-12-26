@@ -46,6 +46,8 @@ When you choose an agent that cannot start yet, a line under the list says what 
 
 Type what you want done in the box at the bottom, then press **Start chat** (Enter with the default settings). For an agent without a chat in Oyakata, the button says **Start** and opens its terminal. You can leave the box empty and talk once the session opens.
 
+The first time, Oyakata opens with one pane. Once your first session has started, an empty pane appears beside it, where the next session can go side by side.
+
 The first time a chat starts in a folder you have not trusted yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. The same is asked:
 
 - before a new worktree is made;
