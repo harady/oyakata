@@ -6,6 +6,7 @@
 import { changesPublishState, checkoutBranches, commitAllChanges, commitStagedChanges, confirmHistoryChange, pullRequestFrom, mergeChangesBranch, pullChangesBranch, pushChangesBranch, changesPushProgress, stopChangesPush, switchBranch, undoLastCommit } from '../changePublish'
 import { abortGitOperation, branchChanges, changeConflict, changeStamps, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, discardDiffHunk, folderOk, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
 import { discardChangeFiles, stageChangeFiles } from '../changesAtOnce'
+import { commitEmail } from '../commitEmail'
 import { repositoriesInside } from '../repositoriesInside'
 import { submoduleChanges, submoduleDiff } from '../submoduleChanges'
 import { gitHead } from '../worktrees'
@@ -24,6 +25,7 @@ export const changeCalls = {
   'changes:images': changeImages,
   'changes:conflict': changeConflict,
   'changes:stamps': changeStamps,
+  'changes:commit-email': commitEmail,
   'changes:publish-state': changesPublishState,
   /** For a pull request the app makes itself (see farPullRequest.ts). */
   'changes:pull-request-from': pullRequestFrom,
