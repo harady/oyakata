@@ -5,9 +5,10 @@
 
 import { homedir } from 'node:os'
 import { app } from 'electron'
-import { acpAgentArgs, acpCommandLine, acpInitializeLine, acpListedSessions, acpListSessionsLine, acpListsSessions, agentShown, ASKED_HISTORY_VENDORS, isSessionConversationId, JsonLineSplitter, parseAcpLine, parseState, vendorCommand, vendorEnv, type PastConversation } from '@oyakata/core'
+import { acpAgentArgs, acpCommandLine, acpInitializeLine, acpListedSessions, acpListSessionsLine, acpListsSessions, agentShown, ASKED_HISTORY_VENDORS, isSessionConversationId, JsonLineSplitter, parseAcpLine, parseState, vendorCommand, type PastConversation } from '@oyakata/core'
 import { spawnHidden } from '../shared/hiddenChild'
 import { startAsSession } from '../shared/sessionPriority'
+import { agentHere } from './agentHere'
 import { agentWasStarted } from './agentsStarted'
 import { appState } from './appState'
 import { pipeCommand } from './pipeCommand'
@@ -28,7 +29,7 @@ async function ask(vendor: Vendor): Promise<PastConversation[]> {
   const line = acpCommandLine(vendor, vendorCommand(settings, vendor))
   if (!line) return []
   try {
-    const env = { ...process.env, ...line.env, ...vendorEnv(settings, vendor, undefined) }
+    const { env } = agentHere(settings, vendor, null, line.env)
     const { file, args } = pipeCommand(line.command, env)
     const child = startAsSession(() => spawnHidden(file, [...args, ...line.args], { cwd: homedir(), env }))
     const lines = new JsonLineSplitter()

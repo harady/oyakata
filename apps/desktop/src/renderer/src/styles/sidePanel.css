@@ -116,6 +116,8 @@
 .changes-group ul { list-style: none; margin: 0; padding: 0; }
 .changes-folder > summary { padding: 3px 10px; color: var(--muted); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-folder > ul { padding-inline-start: min(10px, 3%); }
+/* Under the submodule's name, which has a checkbox before it. */
+.changes-submodule .changes-file-heading { padding-inline-start: 34px; }
 .changes-resolve { margin: 0 0 6px 30px; }
 .changes-conflict { margin: 4px 10px 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
 .changes-conflict h4 { margin: 0 0 4px; font-size: inherit; }

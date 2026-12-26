@@ -11,7 +11,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -52,11 +52,12 @@ const standIn = (name, variable, usual) => {
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 const home = process.env.${variable} || ${JSON.stringify(usual)}
-const told = args[0] === 'auth' || args[0] === 'login' ? args.join(' ') : args.includes('--version') ? 'version' : args[0] === 'debug' ? 'models' : args.includes('-p') || args[0] === 'app-server' ? 'chat' : 'terminal'
-appendFileSync(${JSON.stringify(log)}, JSON.stringify({ name: ${JSON.stringify(name)}, told, home, there: existsSync(home) }) + '\\n')
+const told = args[0] === 'exec' ? 'asked' : args[0] === 'auth' || args[0] === 'login' ? args.join(' ') : args.includes('--version') ? 'version' : args[0] === 'debug' ? 'models' : args.includes('-p') || args[0] === 'app-server' ? 'chat' : 'terminal'
+appendFileSync(${JSON.stringify(log)}, JSON.stringify({ name: ${JSON.stringify(name)}, told, home, there: existsSync(home), url: process.env.OYAKATA_CLI_URL }) + '\\n')
 const signedIn = join(home, 'signed-in')
 if (told === 'version') { console.log(${JSON.stringify(name)} === 'claude' ? '2.1.333 (Claude Code)' : 'codex-cli 0.200.0'); process.exit(0) }
 if (told === 'models') process.exit(0)
+if (told === 'asked') { console.log('answered'); process.exit(0) }
 if (told === 'auth status') { console.log(JSON.stringify({ loggedIn: existsSync(signedIn) })); process.exit(0) }
 if (told === 'login status') { console.log(existsSync(signedIn) ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(0) }
 if (told.startsWith('auth') || told === 'login') { writeFileSync(signedIn, ''); console.log('signed in'); process.exit(0) }
@@ -88,6 +89,12 @@ setInterval(() => {}, 1000)
 const ran = () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const ranWith = (name, told, home) => ran().some((r) => r.name === name && r.told === told && r.home === home)
 const commands = { claude: standIn('claude', 'CLAUDE_CONFIG_DIR', claudeUsual), codex: standIn('codex', 'CODEX_HOME', codexUsual) }
+// By its own name on PATH, as `oyakata ask` runs it.
+const bin = join(root, 'bin')
+mkdirSync(bin)
+if (process.platform === 'win32') writeFileSync(join(bin, 'codex.cmd'), `@${commands.codex} %*\r\n`)
+else writeFileSync(join(bin, 'codex'), `#!/bin/sh\nexec ${commands.codex} "$@"\n`, { mode: 0o755 })
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 writeFileSync(join(claudeUsual, 'signed-in'), '')
 writeFileSync(join(codexUsual, 'signed-in'), '')
 writeFileSync(join(claudeUsual, 'used'), '21')
@@ -124,7 +131,7 @@ const usage = () => (existsSync(join(userData, 'usage.json')) ? readFileSync(joi
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeUsual, CODEX_HOME: codexUsual },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeUsual, CODEX_HOME: codexUsual, [pathKey]: `${bin}${delimiter}${process.env[pathKey] ?? ''}` },
 })
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
@@ -225,6 +232,13 @@ try {
   await page.keyboard.press('Escape')
   check("a Codex session runs with its account's folder", await until(() => ranWith('codex', 'terminal', codexSecond), 40_000), JSON.stringify(ran().slice(-4)))
 
+  // A question to another agent goes to the account last chosen for it in the project.
+  const ask = (url, cwd) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args: ['ask', '--agent', 'codex', 'How is it?'], cwd }) }).then((r) => r.json())
+  const urlOf = (name, home) => ran().find((r) => r.name === name && r.told === 'terminal' && r.home === home)?.url
+  const askedWith = () => ran().filter((r) => r.told === 'asked').map((r) => r.home)
+  const fromClaude = await ask(urlOf('claude', claudeSecond), work)
+  check("a question to Codex is asked with its account in the project", fromClaude.ok && fromClaude.message === 'answered' && askedWith().join() === codexSecond, `${JSON.stringify(fromClaude)} ${askedWith()}`)
+
   // Each project has the account last chosen there.
   const newIn = async (folder) => {
     await page.getByRole('button', { name: 'New session', exact: true }).click()
@@ -241,7 +255,8 @@ try {
   await chip.click()
   await page.locator('.menu-item', { hasText: 'Default account' }).click()
   await newPage.locator('textarea').first().press('Enter')
-  const inHobby = () => saved().sessions.find((s) => s.vendor === 'claude' && s.cwd === hobby)
+  // Started: the page's own draft is in that folder with no account too, and choosing another folder then takes it there.
+  const inHobby = () => saved().sessions.find((s) => s.vendor === 'claude' && s.cwd === hobby && !s.draft)
   check('a session there runs with the one chosen', await until(() => inHobby() && !inHobby().account), JSON.stringify(inHobby()))
   await newIn('work')
   await agent(/Claude/)

@@ -32,19 +32,20 @@ export function useMissingAgent(vendor: VendorId | undefined, command: string, l
   const [absent, setAbsent] = useState<string>()
   const key = vendor + '\n' + command
   const latest = useRef(0)
+  const selection = useRef(0)
   const [revision, setRevision] = useState(0)
   const check = useCallback(async (refresh = false) => {
     const request = ++latest.current
+    const of = selection.current
     const unavailable = !!vendor && (await lookup(vendor, command, refresh))
     // If the selection changed while a start was waiting, do not launch the old draft.
-    if (request !== latest.current) return true
-    setAbsent(unavailable ? key : undefined)
+    if (of !== selection.current) return true
+    // Asked again meanwhile for the same one: the newer answer is the one shown, and this one still serves the start that waits for it.
+    if (request === latest.current) setAbsent(unavailable ? key : undefined)
     return unavailable
   }, [vendor, command, key, lookup])
-  useEffect(() => {
-    void check()
-    return () => { ++latest.current }
-  }, [check, revision])
+  useEffect(() => () => { ++selection.current }, [check])
+  useEffect(() => void check(), [check, revision])
   return { missing: absent === key, check, reread: () => setRevision((n) => n + 1) }
 }
 

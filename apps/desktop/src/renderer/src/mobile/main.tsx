@@ -1235,10 +1235,10 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
       {s.machine && !phoneHas('read-elsewhere') ? (
         <p className="phone-elsewhere">{t('This session runs on {machine}. Its changes, files and pull request are not shown here. See them on the computer.', { machine: s.machine })}</p>
       ) : (
-        <>
+        <div className="phone-lines">
           {phoneHas('changes') && <PhoneChanges key={`changes-${s.id}`} session={s} />}
           {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
-        </>
+        </div>
       )}
       <PhoneLimit key={`limit-${s.id}`} session={s} off={props.off} onOpenSession={props.onOpenSession} />
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (

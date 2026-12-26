@@ -57,6 +57,16 @@ function repository(name: string, origin = true) {
   return { root, bare, git, commit, there }
 }
 
+test('with no checkout of it here, a folder has nothing to push', async () => {
+  const { root } = repository('elsewhere')
+  const stamp = (await shown(root))!.stamp
+  setSessionFolders([base])
+  for (const folder of ['ssh://box/work/app', join(base, 'gone'), base, undefined]) {
+    assert.equal(await phonePush(folder), null)
+    assert.deepEqual(await pushFromPhone(folder, stamp), { ok: false, why: 'changed' }, String(folder))
+  }
+})
+
 test('a folder not trusted yet shows what would go, and is answered for on the computer', async () => {
   const { root, git, there } = repository('asked')
   trust()
