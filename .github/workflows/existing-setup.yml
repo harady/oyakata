@@ -60,7 +60,7 @@ jobs:
           run=(node --experimental-strip-types --no-warnings apps/desktop/e2e/newcomer-walk.mjs)
           [ "$RUNNER_OS" != Linux ] || run=(xvfb-run -a -s "-screen 0 1440x900x24" "${run[@]}")
           # Claude Code in English and Codex in Japanese; the other way round on Linux.
-          langs='en ja'; [ -z "$VERSION" ] || langs=ja
+          langs='en ja'; [ "$VERSION" != 0.3.9 ] || langs=ja
           for lang in $langs; do
             agent=codex; if { [ $lang = en ] && [ "$RUNNER_OS" != Linux ]; } || { [ $lang = ja ] && [ "$RUNNER_OS" = Linux ]; }; then agent=claude; fi
             echo "=== $lang, $agent ==="; mkdir -p "$base/$lang"

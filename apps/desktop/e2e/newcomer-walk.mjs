@@ -140,7 +140,7 @@ if (part === 'site') {
       if (!got) throw Error('it did not reach the model · ' + flat(await page.locator('.pane:visible').last().innerText()).slice(0, 900))
       return flat(await page.locator('.pane:visible').last().innerText()).slice(0, 1200)
     }
-    await step(on, 'No project, and the first message', async () => { await page.locator('.new-page .pick-item.more', { hasText: W.none }).click(); await send(ja ? 'このフォルダーに何があるか教えて' : 'Tell me what is in this folder'); await wait(6000); return flat(await page.locator('body').innerText()).slice(-1200) })
+    await step(on, 'No project, and the first message', async () => { await page.locator('.new-page .pick-item.more', { hasText: W.none }).click(); await send(ja ? 'このフォルダーに何があるか教えて' : 'Tell me what is in this folder'); for (let i = 1; i <= 6; i++) { await wait(1000); const still = await page.locator('.new-page textarea').first().inputValue().catch(() => null); console.log('       after', i, 's the box holds:', JSON.stringify(still)); if (still === null) break; if (i === 3) await page.screenshot({ path: join(shots, 'first-send-3s.png') }) }; return flat(await page.locator('body').innerText()).slice(-1200) })
     await step(on, 'The first answer', async () => answered(ja ? 'このフォルダーに何があるか教えて' : 'Tell me what is in this folder'))
     await step(on, 'A folder of their own, given as the picker gives it', async () => {
       const { spawnHidden } = await import('../src/shared/hiddenChild.ts')
@@ -158,9 +158,9 @@ if (part === 'site') {
     })
     await step(on, 'The answer there', async () => answered(second))
     await step(on, 'A change made by the agent', async () => {
-      const box = page.locator('.pane:visible textarea').last(); await box.fill('run: echo changed>>notes.txt'); await box.press('Enter'); await wait(8000)
+      const box = page.locator('.pane:visible textarea').last(); await box.fill((agent === 'codex' ? 'ask' : 'run') + ': echo changed>>notes.txt'); await box.press('Enter'); await wait(8000)
       const said = flat(await page.locator('.pane:visible').last().innerText()).slice(-900)
-      const yes = page.locator('.approval-actions:visible button.primary').first()
+      const yes = page.getByRole('button', { name: w('Yes', 'はい'), exact: true }).last()
       if (await yes.isVisible().catch(() => false)) { const word = await yes.innerText(); await yes.click(); await wait(6000); console.log('       allowed with', flat(word)) }
       if (!(await until(() => git('status', '--porcelain'), 30))) throw Error('nothing changed · ' + said)
       return said
@@ -170,7 +170,7 @@ if (part === 'site') {
       const toggle = page.locator('.side-toggle:visible').first()
       if (!(await side().isVisible().catch(() => false))) await toggle.click()
       await wait(1500)
-      await side().getByRole('tab', { name: w('Changes', '変更'), exact: true }).click()
+      await side().getByRole('tab', { name: w('Changes', '変更点'), exact: true }).click()
       await wait(3000)
       return 'the button that opens it says: ' + await toggle.getAttribute('title') + ' · ' + flat(await side().innerText())
     })
