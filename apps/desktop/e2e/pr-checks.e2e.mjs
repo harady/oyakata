@@ -219,16 +219,25 @@ try {
   await shot('pr-linked.png')
   await row.click({ button: 'right' })
   const rowMenu = page.getByRole('menu', { name: 'Session' })
+  const linked = page.getByRole('dialog', { name: 'Link an issue or pull request' })
+  const toLinks = async () => {
+    await rowMenu.getByRole('menuitem', { name: 'GitHub', exact: true }).hover()
+    await rowMenu.getByText('Link an issue or pull request…', { exact: true }).click()
+  }
+  const unlink = (name) => linked.getByRole('button', { name: `Unlink ${name}`, exact: true })
+  await rowMenu.getByRole('menuitem', { name: 'GitHub', exact: true }).hover()
   check('its menu opens it', (await rowMenu.getByText('Open example/api#30', { exact: true }).count()) === 1)
-  await rowMenu.getByText('Unlink example/api#30', { exact: true }).click()
+  await toLinks()
+  await unlink('example/api#30').click()
+  await linked.getByRole('button', { name: 'Close', exact: true }).click()
   check('and takes it off', await until(page, async () => (await row.innerText()).includes('#7')), await row.innerText())
   await row.click({ button: 'right' })
-  const unread = rowMenu.getByText('Unlink example/api#31', { exact: true })
-  check('one that could not be read shows only in the menu, to be taken off', await until(page, async () => (await unread.count()) === 1) && (await rowMenu.getByText('Open example/api#31', { exact: true }).count()) === 0)
+  await toLinks()
+  const unread = unlink('example/api#31')
+  check('one that could not be read is listed only there, to be taken off', await until(page, async () => (await unread.count()) === 1))
   await unread.click()
-  await row.click({ button: 'right' })
-  check('and is gone from it then', await until(page, async () => (await rowMenu.count()) === 1 && (await unread.count()) === 0))
-  await page.keyboard.press('Escape')
+  check('and is gone from it then', await until(page, async () => (await unread.count()) === 0))
+  await linked.getByRole('button', { name: 'Close', exact: true }).click()
   const mark = row.locator('.s-checks')
   check('a session’s open pull request shows how its checks stand, beside its number', await until(page, async () => (await mark.count()) === 1 && (await mark.innerText()) === '✕'), await row.innerText())
   check('in words for the pointer and a screen reader', (await mark.getAttribute('aria-label')) === 'Checks of pull request #7: 1 failed, 1 running, 1 passed', await mark.getAttribute('aria-label'))
@@ -249,10 +258,13 @@ try {
 
   const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
   const sessionMenu = page.getByRole('menu', { name: 'Session' })
+  const github = () => sessionMenu.getByRole('menuitem', { name: 'GitHub', exact: true }).hover()
   await row.click({ button: 'right' })
+  await github()
   await sessionMenu.getByText('Copy pull request number', { exact: true }).click()
   check('the session menu copies the pull request reference with its # sign', await until(page, async () => (await copied()) === '#7'))
   await row.click({ button: 'right' })
+  await github()
   await sessionMenu.getByText('Copy pull request link', { exact: true }).click()
   check('the separate link action still copies the URL', await until(page, async () => (await copied()) === 'https://github.com/example/app/pull/7'))
 
@@ -266,9 +278,10 @@ try {
     return !el.disabled
   })
   await row.click({ button: 'right' })
-  check('a session with a branch offers to link a pull request, and no way back while none is linked',
-    await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).isVisible() && (await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).count()) === 0)
+  await github()
+  check('a session with a branch offers to link a pull request', await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).isVisible())
   await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).click()
+  check('with nothing to take off while none is linked', (await linkDialog.getByRole('button', { name: /^Unlink/ }).count()) === 0)
   await linkDialog.getByRole('textbox').fill('999')
   await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
   check('a number with no pull request is refused in the dialog, and nothing changes', await until(page, async () => /no issue or pull request #999/.test(await linkDialog.innerText())) && (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7'))
@@ -281,7 +294,10 @@ try {
   check('linking #8 shows it for the session instead of the one its branch finds', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #8') === true), await prBadge.getAttribute('aria-label'))
   check('the link is saved with the session', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === 8))
   await row.click({ button: 'right' })
-  await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).click()
+  await github()
+  await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).click()
+  await linkDialog.getByRole('button', { name: 'Unlink #8', exact: true }).click()
+  await linkDialog.getByRole('button', { name: 'Close', exact: true }).click()
   check('letting it go brings back the one found by the branch', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7') === true), await prBadge.getAttribute('aria-label'))
   check('and the link is gone from what is saved', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === undefined))
 
@@ -290,6 +306,7 @@ try {
   const issueMark = page.locator('.sidebar li', { hasText: 'Loader work' }).locator('.s-worktree-link')
   const linkTo = async (text) => {
     await row.click({ button: 'right' })
+    await github()
     await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).click()
     await linkDialog.getByRole('textbox').fill(text)
     if (text === '#10') await shot('pr-checks-link-issue.png')
@@ -302,9 +319,12 @@ try {
   check('an issue’s address, of another repository too, takes its place', await linkTo('https://github.com/example/api/issues/5#issuecomment-1') && await until(page, async () => (await issueMark.count()) === 1 && (await issueMark.getAttribute('href')) === 'https://github.com/example/api/issues/5'))
   await shot('pr-checks-issue-row.png')
   await row.click({ button: 'right' })
+  await github()
+  await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).click()
   await shot('pr-checks-unlink-issue.png')
-  await sessionMenu.getByText('Unlink example/api#5', { exact: true }).click()
-  check('the menu takes it off, and it is gone from what is saved', await until(page, async () => (await issueMark.count()) === 0 && saved() === undefined))
+  await linkDialog.getByRole('button', { name: 'Unlink example/api#5', exact: true }).click()
+  await linkDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  check('it is taken off there, and it is gone from what is saved', await until(page, async () => (await issueMark.count()) === 0 && saved() === undefined))
 
   // Its list: failing and running first.
   await mark.click()
@@ -384,7 +404,20 @@ try {
 
   const closePr = sessionMenu.getByText('Close pull request…', { exact: true })
   const reopenPr = sessionMenu.getByText('Reopen pull request…', { exact: true })
-  const openRowMenu = () => row.click({ button: 'right' })
+  /** The session's menu with its GitHub list open, past the pull request's screen when that is still up. */
+  const openRowMenu = async () => {
+    const screen = page.locator('dialog.pr-activity')
+    if (await screen.count()) {
+      await page.keyboard.press('Escape')
+      await screen.waitFor({ state: 'detached' })
+    }
+    await row.click({ button: 'right' })
+    await github()
+  }
+  const openScreen = async () => {
+    await openRowMenu()
+    await sessionMenu.getByText('Open pull request #7', { exact: true }).click()
+  }
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Close pull request #7?' })
   await openRowMenu()
   await closePr.click()
@@ -418,8 +451,7 @@ try {
   writeFileSync(reviewView, JSON.stringify({ 7: { description: '## Why\n\nIt read **past** the end.\n\n![A chart](https://example.com/chart.png)',
     comments: [{ databaseId: 5, author: { login: 'amy' }, createdAt: '2026-11-30T00:00:00Z', body: '| a | b |\n|---|---|\n| 1 | 2 |\n\n<b>Not bold</b>' }],
     reviews: [{ author: { login: 'reviewer' }, submittedAt: '2026-11-30T00:00:00Z', state: 'COMMENTED', body: '' }] } }))
-  await openRowMenu()
-  await sessionMenu.getByText('Show pull request', { exact: true }).click()
+  await openScreen()
   const activity = page.getByRole('dialog', { name: 'Pull request #7' })
   const thread = activity.locator('.pr-thread').filter({ hasText: 'Keep the fallback.' })
   await thread.waitFor()
@@ -521,8 +553,7 @@ try {
     }] }))
   }
   const showOffer = async () => {
-    await openRowMenu()
-    await sessionMenu.getByText('Show pull request', { exact: true }).click()
+    await openScreen()
     await activity.getByText('Suggested change', { exact: true }).waitFor()
   }
   const apply = activity.getByRole('button', { name: 'Apply suggestion' })
@@ -586,7 +617,7 @@ try {
   })
   await openRowMenu()
   const pressed = Date.now()
-  await sessionMenu.getByText('Show pull request', { exact: true }).click()
+  await sessionMenu.getByText('Open pull request #7', { exact: true }).click()
   const all = await until(page, async () => await activity.locator('.pr-thread').count() === 50)
   const took = Date.now() - pressed
   const longest = Math.round(Math.max(0, ...await page.evaluate(() => globalThis.longTasks)))
@@ -595,7 +626,7 @@ try {
   reviewFixture('first-user')
   writeFileSync(reviewView, JSON.stringify({ 7: { comments: [], reviews: [] } }))
   await openRowMenu()
-  await sessionMenu.getByText('GitHub issues…', { exact: true }).click()
+  await sessionMenu.getByText('List of issues…', { exact: true }).click()
   const issueList = page.getByRole('dialog', { name: 'GitHub issues' })
   const openIssue = issueList.getByRole('button', { name: '#10 Fix loading' })
   const closedIssue = issueList.getByRole('button', { name: '#11 Fix documentation' })
@@ -614,7 +645,7 @@ try {
 
   // The project's open pull requests in one list, from the session's menu.
   await openRowMenu()
-  await sessionMenu.getByText('Pull requests…', { exact: true }).click()
+  await sessionMenu.getByText('List of pull requests…', { exact: true }).click()
   const pullList = page.getByRole('dialog', { name: 'Pull requests' })
   const scope = (name) => pullList.locator('.project-prs-scopes').getByRole('button', { name: new RegExp(`^${name} \\d+$`) })
   const listedTitles = () => pullList.locator('li header button').allInnerTexts()
@@ -677,8 +708,8 @@ try {
 
   // Merging: not while it has conflicts.
   const openMerge = async () => {
-    await openRowMenu()
-    await sessionMenu.getByText('Merge pull request…', { exact: true }).click()
+    await openScreen()
+    await page.locator('dialog.pr-activity').getByRole('button', { name: 'Merge pull request…' }).click()
   }
   const merge = page.getByRole('dialog', { name: 'Merge pull request #7' })
   // The suggestion above deliberately left a local edit. Start the update check clean.
@@ -927,7 +958,7 @@ try {
   await openRowMenu()
   check('then the pull request shows as merged, with nothing left to merge or close',
     await sessionMenu.getByText('Merged', { exact: true }).isVisible() &&
-    await sessionMenu.getByText('Merge pull request…', { exact: true }).count() === 0 && await closePr.count() === 0)
+    await closePr.count() === 0)
   await page.keyboard.press('Escape')
 
   writeFileSync(join(docs, 'README.md'), 'Docs version\n')
