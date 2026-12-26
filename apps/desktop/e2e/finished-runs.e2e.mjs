@@ -1,7 +1,7 @@
 // End-to-end check of scheduled runs that are finished: the agent of one that nobody has open is
 // stopped after a while (an hour; seconds here), its row says "Sleeping", and once opened it goes on
 // with the same conversation. One that asks something, failed, still has work in the background,
-// planned to go on later by itself or did not say whether it did, watches another session or is open in a pane is left running, and so is a session nobody scheduled. Drives a build of the app
+// planned to go on later by itself or did not say whether it did, watches another session, has a message waiting for it or is open in a pane is left running, and so is a session nobody scheduled. Drives a build of the app
 // with Playwright.
 //
 //   pnpm build && node e2e/finished-runs.e2e.mjs
@@ -66,6 +66,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   await hook('UserPromptSubmit', { prompt: said })
   if (said.includes('Ask first')) return out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'a.txt', content: 'a' }, tool_use_id: 'toolu_a' } })
   if (said.includes('Watch it')) await new Promise((done) => exec('oyakata session watch "By hand"', (err, stdout, stderr) => { appendFileSync(${JSON.stringify(log + '.watch')}, String(err ?? '') + stdout + stderr); done() }))
+  // Four messages at once: the fourth waits for its turn in the minute (see SESSION_SEND_LIMITS).
+  if (said.includes('Send four')) for (const n of [1, 2, 3, 4]) setTimeout(() => exec('oyakata session send --to "Mailed run" --message "Mail ' + n + '"'), 2000 + n * 300)
   if (said.includes('Build on')) out({ type: 'system', subtype: 'task_started', task_id: 'build', task_type: 'local_bash', description: 'Long build', is_backgrounded: true })
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Heard: ' + said }] } })
   if (!said.includes('Fail')) await hook('Stop', { background_tasks: [], ...(said.includes('Tell nothing') ? {} : { session_crons: said.includes('Plan ahead') ? [{ id: 'cron-1', schedule: '7 9 * * *', recurring: false, prompt: 'Look again' }] : [] }) })
@@ -87,7 +89,7 @@ const runs = (said) => {
 
 const created = tomorrowAt(9, 30)
 const task = (id, name, prompt) => ({ id, name, enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: work, prompt, createdAt: created })
-const tasks = [{ ...task('t-done', 'Morning notes', 'Write notes'), reuseSession: true }, task('t-ask', 'Asking run', 'Ask first'), task('t-fail', 'Failing run', 'Fail now'), task('t-build', 'Building run', 'Build on'), task('t-watch', 'Watching run', 'Watch it'), task('t-plan', 'Planning run', 'Plan ahead'), task('t-quiet', 'Quiet run', 'Tell nothing'), task('t-open', 'Opened run', 'Read along')]
+const tasks = [{ ...task('t-done', 'Morning notes', 'Write notes'), reuseSession: true }, task('t-ask', 'Asking run', 'Ask first'), task('t-fail', 'Failing run', 'Fail now'), task('t-build', 'Building run', 'Build on'), task('t-watch', 'Watching run', 'Watch it'), task('t-plan', 'Planning run', 'Plan ahead'), task('t-quiet', 'Quiet run', 'Tell nothing'), task('t-open', 'Opened run', 'Read along'), task('t-recv', 'Mailed run', 'Wait for mail'), task('t-send', 'Sending run', 'Send four')]
 writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks, runs: {}, checkedAt: {} }))
 writeFileSync(
   join(userData, 'state.json'),
@@ -155,6 +157,9 @@ try {
   check('a message sent to it reaches the same conversation', await until(() => runs('And one more')) && agentOf('And one more').resumed && agentOf('And one more').session === before.session, JSON.stringify([before, agentOf('And one more')]))
   await row('Opened run').click()
   await page.getByRole('button', { name: 'Close tab Opened run' }).click()
+  // Three messages went at once, and it came to rest again: the fourth comes in the next minute.
+  check('a message waiting for its turn reaches a finished run', await until(() => !!agentOf('Mail 4'), 90_000), JSON.stringify(heard().filter((h) => h.said.includes('Mail'))))
+  check('its agent was not stopped meanwhile', agentOf('Mail 4')?.pid === agentOf('Wait for mail')?.pid, JSON.stringify([agentOf('Wait for mail'), agentOf('Mail 4')]))
   check('the other is stopped too once its tab is closed', await until(() => !runs('Read along'), RESTS_MS * 2 + 15_000))
   check('and the one opened runs on', runs('And one more'))
 } finally {
