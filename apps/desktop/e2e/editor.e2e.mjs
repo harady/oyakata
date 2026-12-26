@@ -828,7 +828,8 @@ try {
     await page.evaluate(async (path) => (await window.oyakata.readTextFile(path)).error === 'unreadable', reference))
   await page.keyboard.press('Alt+KeyK')
   check('a missing file leaves the editor open',
-    !(await firstBox.waitFor({ state: 'visible', timeout: 400 }).then(() => true, () => false)) &&
+    // The chat is not brought up to take the text (beside the editor, it is in view all along).
+    !(await page.waitForFunction(() => document.activeElement?.closest('.composer'), null, { timeout: 400 }).then(() => true, () => false)) &&
     (await sourceTab.getAttribute('class')).includes('on'))
   await page.locator('.pane .tab', { hasText: 'First chat' }).click()
   check('the old file path is not added to the chat draft', (await firstBox.inputValue()) === 'Keep this first draft')

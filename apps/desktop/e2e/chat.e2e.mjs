@@ -1456,10 +1456,12 @@ try {
   await shot('chat-25-file-paths.png')
   await pathsReply.locator('.file-link').nth(1).click()
   const editor = page.locator('.pane .file-editor .monaco-editor')
+  // It opens beside the chat, which stays in view.
+  const chatTsTab = page.locator('.pane .tab.file-tab', { hasText: 'chat.ts' })
   check('a click opens the file from the session’s folder in the editor', await soon(async () =>
-    (await page.locator('.pane .tab.on .tab-title').innerText()) === 'chat.ts' && (await editor.isVisible())))
+    (await chatTsTab.count()) === 1 && (await chatTsTab.getAttribute('class')).includes(' on') && (await editor.isVisible()) && (await chat.isVisible())))
   await shot('chat-25a-file-editor.png')
-  await page.keyboard.press(command('Control+w'))
+  await chatTsTab.locator('.tab-x').dispatchEvent('click')
   await pathsReply.waitFor()
 
   // Hold a file check until another workbench is on screen.
