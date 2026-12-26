@@ -582,7 +582,7 @@ try {
   check('and is there', await until(() => session().cwd.startsWith(machine) && session().vendorSessionId !== backId, 120_000), await dialog.innerText().catch(() => ''))
   check('with all that was said, once', await until(async () => whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
 
-  // As one that left with another account than the usual one: it goes on with that here.
+  // As one that left with an account no longer in the settings: it goes on with the one chosen in the project.
   await atRest()
   check('the account it had here is kept with where it came from', session().movedFrom?.account === null && !session().account, JSON.stringify(session()))
   mkdirSync(claudeWork, { recursive: true })
@@ -590,7 +590,8 @@ try {
     const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
     const work = { name: 'Work', folder: claudeWork }
     saved.settings.accounts.claude = [work]
-    saved.sessions.find((s) => s.id === 's_moves').movedFrom.account = work
+    saved.settings.rememberedAccounts = { [local]: { claude: claudeWork } }
+    saved.sessions.find((s) => s.id === 's_moves').movedFrom.account = { name: 'Before', folder: join(userData, 'claude-before') }
     writeFileSync(stateFile, JSON.stringify(saved))
   })
   await until(async () => (await wholeChat()).includes('Got it: home again'), 60_000)
