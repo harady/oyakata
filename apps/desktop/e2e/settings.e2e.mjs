@@ -704,8 +704,8 @@ try {
   check('the settings speak Japanese', jaNav.join(',') === '一般,外観,新しいセッション,エージェント,スマートフォン,ターミナル,ブラウザー', jaNav.join(','))
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
-  check('the update channels are in Japanese', await channelWords() === '安定版（おすすめ） | 最新版 | 出てから 1 日たち、大きな問題が見つからなかったバージョンを受け取ります。', await channelWords())
   await modal.locator('.settings-nav').getByRole('button', { name: '一般', exact: true }).click()
+  check('the update channels are in Japanese', await channelWords() === '安定版（おすすめ） | 最新版 | 出てから 1 日たち、大きな問題が見つからなかったバージョンを受け取ります。', await channelWords())
   const updateModeRow = modal.locator('[data-setting="update-mode"]')
   check('the Japanese update label and note match the choices',
     await updateModeRow.locator('.setting-name').innerText() === '自動アップデート' &&
