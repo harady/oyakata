@@ -153,7 +153,8 @@ try {
   check('the line can be dismissed', (await bar(page).count()) === 0)
   const dialog = await openResources(page)
   const rows = dialog.getByRole('list', { name: 'Sessions that have not stopped' }).getByRole('listitem')
-  check('the Resource manager lists both still', (await rows.count()) === 2 && (await rows.allInnerTexts()).join().includes('"Goes" has not stopped yet'), (await rows.allInnerTexts()).join())
+  // The dialog opens before what it lists is there.
+  check('the Resource manager lists both still', await until(async () => (await rows.count()) === 2 && (await rows.allInnerTexts()).join().includes('"Goes" has not stopped yet')), (await rows.allInnerTexts()).join())
 
   await quit(app)
   // Quit at the end, it takes its host with it.
