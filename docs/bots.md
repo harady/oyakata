@@ -6,7 +6,7 @@ A bot is a session that keeps its role and what it learns from one conversation 
 
 ## Make a bot from a template
 
-1. In the sidebar, choose **New bot** in the **Bots** group. (The group appears once a first session has started. With no bot made yet, it shows this line. Once you have started a session, it also has **Hide this group**, which removes it; and **Settings → General → Show Bots in the sidebar** brings it back.)
+1. In the sidebar, choose **New bot** in the **Bots** group. (The group appears once a first session has started. With no bot made yet, it shows this line. Once you have started a session, it also has **Hide this group**, which removes it; and **Settings → Appearance → Show Bots in the sidebar** brings it back.)
 2. Next to **Start from**, choose the chip that says **No template**. The menu lists **Loose ends**, **Docs keeper**, **Code reviewer**, **Front desk** and **Session watcher**; choose one. It fills in **Name** and **Role**, and you can change both.
 3. Under **Folders it works in**, choose **Add folder…** for each folder the bot should read and change.
 4. Choose its **Agent** (Claude Code or Codex), **Model** and **Permissions**, then **Create**.

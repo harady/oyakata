@@ -467,7 +467,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Preferences and help
 
-- Search [Settings](settings.md) to change the theme, accent color, fonts, notifications or defaults for new sessions. Choose English or Japanese under **General → Language**.
+- Search [Settings](settings.md) to change the theme, accent color, fonts, notifications or defaults for new sessions. Choose English or Japanese under **Appearance → Language**.
 - Export your settings and workbenches to a file, and import it on another computer or to go back. You see [what will change](settings.md#settings-file) first, and keys, commands and folders are never in it.
 - In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors. Text in a color too close to what is behind it is drawn darker or lighter, so that it can be read.
 - Under **Agents → Project tools**, check, add, remove, turn off or sign in to the MCP servers of Claude Code and Codex. [How each agent's servers are listed and changed](settings.md#agents).

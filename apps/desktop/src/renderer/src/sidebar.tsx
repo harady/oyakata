@@ -1009,7 +1009,7 @@ function SidebarLists(props: {
               {props.state.sessions.some((s) => !s.draft && s.vendor !== 'shell') && <>
               <p>{t('A session that keeps its role and what it learns from one conversation to the next.')}</p>
               <button type="button" className="link-button" onClick={() => props.update((s) => updateSettings(s, { hideBotsSection: true }))}
-                title={t('Turn it back on in Settings, under General.')}>{t('Hide this group')}</button>
+                title={t('Turn it back on in Settings, under Appearance.')}>{t('Hide this group')}</button>
               </>}
             </div>
           )}
