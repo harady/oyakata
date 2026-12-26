@@ -34,6 +34,10 @@ if (entry.endsWith('.e2e.mjs') || entry === 'perf.mjs' || entry === 'perf-load.m
 // The folders a check makes are its own: chats started in them need no trust answer (a check of that answer deletes this from the app's environment).
 process.env.OYAKATA_TRUST_ALL_FOLDERS = '1'
 
+// Run in a session of the app, a check has that session's name and address. A stand-in the checked app
+// starts outside its sessions would take them for its own, and what the check then asks would go there.
+for (const name of ['SESSION_ID', 'CLI_URL', 'CLI_RUNTIME', 'CLI_PORT_FILE']) delete process.env[`OYAKATA_${name}`]
+
 const OWNER_FILE = '.e2e-owner'
 const PREFIX = 'oyakata-e2e-'
 /**
