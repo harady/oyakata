@@ -116,7 +116,7 @@ export function mobileLimit(session: Session, seen: SessionLimit | undefined, li
  * soon as it takes it to send once the agent is ready.
  * `read`: it answers the reply "Your turn" shows, which waits since then, so that is read once it is sent.
  * `limit-wait` chooses that a chat its usage limit stopped goes on by itself at the reset, or takes that
- * back; `hand-off` has another agent take over from it. `limit`, the app's own, is the limit it is at:
+ * back; `hand-off` has another agent take over from it, with the account of this mark (see HandOffOffer). `limit`, the app's own, is the limit it is at:
  * a window made since does not know it.
  */
 export type MobileAct =
@@ -126,7 +126,7 @@ export type MobileAct =
   | { kind: 'archive' }
   | { kind: 'unarchive' }
   | { kind: 'limit-wait'; on: boolean; limit?: SessionLimit }
-  | { kind: 'hand-off'; vendor: VendorId; limit?: SessionLimit }
+  | { kind: 'hand-off'; vendor: VendorId; account?: string; limit?: SessionLimit }
 
 /** A phone's answer to an approval as it came, checked; null when it is not one. */
 export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
@@ -211,7 +211,7 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
   if (a.kind === 'limit-wait' && typeof a.on === 'boolean') return { kind: 'limit-wait', on: a.on }
   if (a.kind === 'hand-off') {
     const to = VENDORS.find((v) => v.id === a.vendor && v.id !== 'shell')
-    return to ? { kind: 'hand-off', vendor: to.id } : null
+    return to && (a.account === undefined || (typeof a.account === 'string' && a.account && a.account.length <= 100)) ? { kind: 'hand-off', vendor: to.id, ...(a.account ? { account: a.account as string } : {}) } : null
   }
   if (a.kind === 'keys' && Array.isArray(a.steps) && a.steps.length > 0 && a.steps.length <= 200) {
     const steps: KeyStep[] = []
