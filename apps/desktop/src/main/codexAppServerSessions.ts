@@ -39,6 +39,8 @@ import {
   codexNetwork,
   codexChosenPermission,
   codexFolderSettings,
+  codexNamesPermission,
+  codexTurnOverrides,
   codexSettingsFolders,
   codexHasRules,
   type CodexFolderSettings,
@@ -95,7 +97,7 @@ interface StartingTurn {
   endedTurnId?: string
 }
 
-type ServerPermissions = Pick<AgentInfo, 'codexActivePermission' | 'codexNextPermission' | 'codexNetwork' | 'codexTurnOptions'>
+type ServerPermissions = Pick<AgentInfo, 'codexBeganWith' | 'codexActivePermission' | 'codexNextPermission' | 'codexNetwork' | 'codexTurnOptions'>
 
 interface CodexSession {
   p: Terminal
@@ -197,6 +199,8 @@ const sessions = new Map<string, CodexSession>()
 
 /** How long a chat's start waits for Codex to say its own settings. */
 const OWN_SANDBOX_WAIT_MS = 5000
+/** What a chat in a trusted folder begins with where nothing says what it may do (see workspaceIfTrusted). */
+const WORKSPACE = { permission: 'workspace-write' } as const
 /**
  * How long Codex has each time it is asked for a conversation taken up, before it is asked again. Right
  * after an update the computer can be slow for a while: an answer counts whenever it comes. After the
@@ -244,6 +248,12 @@ export interface CodexServerStart {
    * is, or is in. They are used then, within the chat's permission (see codexFolderSettings.ts).
    */
   folderTrust?: readonly string[]
+  /**
+   * Set for a new conversation with no permission chosen, in a folder the person trusts: the folders
+   * Codex may have a record of trust under for it (see trustRecords.ts), null when they are not told.
+   * It begins as a workspace unless Codex's settings say otherwise.
+   */
+  workspaceIfTrusted?: readonly string[] | null
 }
 
 /**
@@ -388,6 +398,18 @@ export function codexServerStarted(
       else if (!left) tell(false)
     })
   }
+  /** Whether an administrator's requirements refuse a workspace that asks; a Codex too old to know the request has none. */
+  function lookForRequirements(then: (refused: boolean) => void): void {
+    let told = false
+    const tell = (refused: boolean) => {
+      if (told) return
+      told = true
+      clearTimeout(timer)
+      then(refused)
+    }
+    const timer = setTimeout(() => tell(true), OWN_SANDBOX_WAIT_MS)
+    quietRequest('configRequirements/read', {}, (result, error) => tell(error ? !/unknown|not found/i.test(error) : codexRequirementsRefuse(result, codexTurnOverrides(undefined, WORKSPACE)!)))
+  }
   const compactFailed = (message: string) => report({ kind: 'compaction-failed', message })
   function compact(): void {
     if (s.compaction) return
@@ -469,7 +491,8 @@ export function codexServerStarted(
     const initializeId = s.nextId++
     const [hello, ready] = codexInitializeLines(initializeId, start.version, true)
     let folderSettings: CodexFolderSettings = { config: {}, unused: [] }
-    const threadOptions = () => ({ ...codexThreadOptions(start.cwd, start.options, start.writableRoots?.length ? [...new Set([...s.ownSandbox.writableRoots, ...start.writableRoots])] : [], folderSettings.config), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) })
+    let options = start.options
+    const threadOptions = () => ({ ...codexThreadOptions(start.cwd, options, start.writableRoots?.length ? [...new Set([...s.ownSandbox.writableRoots, ...start.writableRoots])] : [], folderSettings.config), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) })
     const then = (result: unknown, error?: string) => {
       const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown; serviceTier?: unknown; approvalPolicy?: unknown; approvalsReviewer?: unknown; sandbox?: { type?: unknown } } | undefined
       const resumedThread = openedThread?.thread
@@ -479,9 +502,10 @@ export function codexServerStarted(
       if (typeof openedThread?.reasoningEffort === 'string' || openedThread?.reasoningEffort === null) s.effort = openedThread.reasoningEffort
       if (typeof openedThread?.serviceTier === 'string') s.speed = openedThread.serviceTier
       if (typeof id === 'string' && id !== start.fork && verified) {
-        if (openedThread?.sandbox && openedThread.approvalPolicy) {
-          s.reportPermissions({ codexActivePermission: codexThreadPreset(openedThread.approvalPolicy, openedThread.sandbox.type, openedThread.approvalsReviewer) ?? 'custom', codexNetwork: codexNetwork(openedThread.sandbox) })
-        }
+        const active = openedThread?.sandbox && openedThread.approvalPolicy ? codexThreadPreset(openedThread.approvalPolicy, openedThread.sandbox.type, openedThread.approvalsReviewer) ?? 'custom' : undefined
+        // Kept only as Codex opened it: on Windows with no sandbox set up, it only reads all the same.
+        const began = start.workspaceIfTrusted !== undefined ? { codexBeganWith: options !== start.options && active === WORKSPACE.permission ? active : null } : {}
+        if (active || start.workspaceIfTrusted !== undefined) s.reportPermissions({ ...began, ...(active ? { codexActivePermission: active, codexNetwork: codexNetwork(openedThread!.sandbox) } : {}) })
         reportTurnOptions(s)
         // For a later change of permission.
         if (!settingsFirst) readSettings(start.cwd, () => {})
@@ -492,17 +516,24 @@ export function codexServerStarted(
     }
     // The folders it is given replace those of the user's own settings, which are read first and given
     // with them. What the folder itself sets is read first too.
-    const settingsFirst = !!start.writableRoots?.length || !!start.folderTrust
+    const settingsFirst = !!start.writableRoots?.length || !!start.folderTrust || !!start.workspaceIfTrusted
     const openThread = () => {
       write(ready!)
       if (!settingsFirst) return askForThread()
       readSettings(start.cwd, (settings) => {
-        if (!start.folderTrust) return askForThread()
-        const trusted = start.folderTrust
-        lookForRules(settings, (rules) => {
-          folderSettings = codexFolderSettings(settings, start.cwd, trusted, codexChosenPermission(start.options), rules)
-          s.folderRules = folderSettings.rules
-          askForThread()
+        const withFolder = () => {
+          if (!start.folderTrust) return askForThread()
+          const trusted = start.folderTrust
+          lookForRules(settings, (rules) => {
+            folderSettings = codexFolderSettings(settings, start.cwd, trusted, codexChosenPermission(options), rules)
+            s.folderRules = folderSettings.rules
+            askForThread()
+          })
+        }
+        if (!start.workspaceIfTrusted || codexNamesPermission(settings, start.workspaceIfTrusted)) return withFolder()
+        lookForRequirements((refused) => {
+          if (!refused) options = { ...start.options, ...WORKSPACE }
+          withFolder()
         })
       })
     }

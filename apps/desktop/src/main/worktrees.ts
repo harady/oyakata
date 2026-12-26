@@ -90,7 +90,8 @@ export async function repositoryWithCheckout(folder: string): Promise<string | n
   return (await Promise.all((await registeredWorktrees(root)).map((entry) => has(entry.path)))).includes(true) ? root : null
 }
 
-async function commonGitDir(folder: string): Promise<string | null> {
+/** The `.git` that all the checkouts of a repository share; null in none, and where git does not say. */
+export async function commonGitDir(folder: string): Promise<string | null> {
   const common = await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'], 10_000)
   return common.ok ? onItsDrive(folder, normalize(common.out.replace(/\r?\n$/, ''))) : null
 }

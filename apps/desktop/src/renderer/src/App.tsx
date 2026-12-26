@@ -102,6 +102,7 @@ import {
   stampArchived,
   unreadCount,
   withAttentionMarks,
+  codexChatBegan,
   followAgentChange,
   VENDOR_DEFAULT_PERMISSION,
   cycleTab,
@@ -736,6 +737,9 @@ export function App() {
           }
           return
         }
+        // Begun with no permission chosen: it goes on with the one it began with.
+        const began = info.codexBeganWith
+        if (session?.workspaceIfTrusted && began !== undefined) update((s) => codexChatBegan(s, id, began))
         // With Default chosen, the agent saying its own default mode leaves it Default.
         // A Codex chat can already have a permission selected for its next turn. Its rollout
         // describes the earlier turn and must not overwrite that choice.

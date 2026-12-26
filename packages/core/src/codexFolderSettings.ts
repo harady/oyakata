@@ -5,6 +5,7 @@
 
 import { codexSettingKind, isCodexSettingTable, type CodexSettingKind } from './codexSettingKinds.ts'
 import { isRecord } from './records.ts'
+import { insideTrusted } from './trustedFolders.ts'
 
 type Table = Record<string, unknown>
 
@@ -149,6 +150,23 @@ function layersOf(answer: unknown): { folder: Table[]; own: Table[]; used: boole
 export function codexOwnConfig(answer: unknown): Record<string, unknown> | undefined {
   const layers = layersOf(answer)
   return layers ? merged(layers.own) : undefined
+}
+
+/** What says how much Codex may do: any of these in its settings, and the app adds none of its own. */
+const PERMISSION_SETTINGS = ['sandbox_mode', 'approval_policy', 'approvals_reviewer', 'default_permissions', 'profile']
+
+/**
+ * Whether Codex's settings for a folder (its answer to `config/read` with its layers), the person's or
+ * the folder's own, say what a chat may do there, or that one of these folders, or one it is in, is
+ * not trusted. True too when they could not be read.
+ */
+export function codexNamesPermission(answer: unknown, folders: readonly string[]): boolean {
+  const layers = layersOf(answer)
+  if (!layers) return true
+  const all = [...layers.own, ...layers.folder]
+  if (all.some((layer) => PERMISSION_SETTINGS.some((name) => layer[name] !== undefined && layer[name] !== null))) return true
+  return layers.own.some(({ projects }) => isRecord(projects) && Object.entries(projects).some(([path, said]) =>
+    isRecord(said) && said.trust_level === 'untrusted' && folders.some((folder) => insideTrusted(folder, path.replace(/^\\\\\?\\/, '')))))
 }
 
 /**

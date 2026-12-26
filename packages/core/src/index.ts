@@ -183,6 +183,11 @@ export interface Session {
    * which follows what the agent reports about itself, the agent cannot raise it.
    */
   chosenPermission?: string
+  /**
+   * A Codex chat a person started with no permission chosen, whose conversation has not begun: it begins
+   * as a workspace in a folder they trust, unless Codex's settings say otherwise (see codexNamesPermission).
+   */
+  workspaceIfTrusted?: true
   /** Its usage limit stopped it, and the person chose that it go on by itself once that is lifted (see limitWait.ts). */
   limitWait?: LimitWait
   /** A Codex chat: what was chosen for its next turn, until that turn takes it. */
@@ -194,7 +199,7 @@ export type SessionView = 'terminal' | 'chat'
 import type { SessionWorktree } from './worktrees.ts'
 import { cleanWorktree, githubWorkItem } from './worktrees.ts'
 import { parseLimitWait, type LimitWait } from './limitWait.ts'
-import { cleanCodexNextTurn, type CodexNextTurn } from './codexAppServer.ts'
+import { cleanCodexNextTurn, usesCodexAppServer, type CodexNextTurn } from './codexAppServer.ts'
 import { parseTabOrigin, type TabOrigin } from './tabWindow.ts'
 import { archivedWorkbenchStands, type ArchivedWorkbench } from './archivedWorkbenches.ts'
 export * from './archivedWorkbenches.ts'
@@ -1020,7 +1025,24 @@ export function startDraft(
         delete next.chosenPermission
       }
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
+      else if (usesCodexAppServer(next)) next.workspaceIfTrusted = true
       return next
+    }),
+  }
+}
+
+/**
+ * A Codex chat began its conversation. `permission`: the one it began with where none was chosen, which
+ * it keeps from now on; as nobody chose it, it is not among the chosen ones (`chosenPermission`).
+ */
+export function codexChatBegan(state: AppState, id: string, permission: string | null): AppState {
+  return {
+    ...state,
+    sessions: state.sessions.map((s): Session => {
+      if (s.id !== id || !s.workspaceIfTrusted) return s
+      const { workspaceIfTrusted: _begun, ...rest } = s
+      const launch = permission && !s.launch?.permission ? cleanLaunchOptions({ ...s.launch, permission }) : s.launch
+      return { ...rest, ...(launch ? { launch } : {}) }
     }),
   }
 }
@@ -1351,7 +1373,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1420,6 +1442,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (cleanLaunch) out.launch = cleanLaunch
     // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
+    if (out.vendor === 'codex' && workspaceIfTrusted === true) out.workspaceIfTrusted = true
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
     if (chatOnly === true && (hasChatView(out.vendor) || acpAgentArgs(out.vendor))) out.chatOnly = true
     if ((hasChatView(out.vendor) || acpForksChat(out.vendor)) && !out.vendorSessionId && isValidVendorSessionId(forkOf)) {

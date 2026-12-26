@@ -624,6 +624,8 @@ export interface ClaudeStreamStart {
   /** The file with `resume`'s conversation, for as long as it has no record there of its own (see Session.carried and claudeCarriedStart). */
   carried?: string
   options?: LaunchOptions
+  /** Codex: with no permission in `options`, a new conversation in a trusted folder begins as a workspace (see Session.workspaceIfTrusted). */
+  workspaceIfTrusted?: true
   /** Has it write what it thinks as a summary, which its conversation file keeps (see claudeShowsThinking). */
   showThinking?: boolean
   /** Has it say what it predicts the person sends next (see claudeOffersSuggestions). */

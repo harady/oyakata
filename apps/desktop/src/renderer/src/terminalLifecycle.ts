@@ -720,7 +720,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   const beforeTurn = fork ? session.forkAt : undefined
   const options = startLaunchOptions(session)
   const plan = named
-    ? { start: { resume: conversation, fork, beforeTurn, options }, resumed: !!conversation }
+    ? { start: { resume: conversation, fork, beforeTurn, options, ...(session.workspaceIfTrusted && !conversation && !fork && !options?.permission ? { workspaceIfTrusted: true as const } : {}) }, resumed: !!conversation }
     : claudeStreamPlan(kept, session.vendorSessionId && !kept.vendorSessionId ? session.vendorSessionId : crypto.randomUUID())
   const res = await spawnSaying(session, e, null, {
     sessionId: session.id,
