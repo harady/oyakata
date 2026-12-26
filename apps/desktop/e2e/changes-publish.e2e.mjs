@@ -8,10 +8,13 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
+const shotsDir = resolve(appDir, '..', '..', '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
 const repo = join(userData, 'work')
 const origin = join(userData, 'bare origin')
 const changedOrigin = join(userData, 'changed origin')
@@ -132,8 +135,20 @@ try {
   check('an origin keeps Push in its usual place', await publish.count() === 0)
   const commitDialog = page.getByRole('dialog', { name: 'Commit staged changes' })
   const message = commitDialog.getByRole('textbox', { name: 'Commit message' })
+  // As where a repository for work would get the personal email.
+  git(repo, ['config', 'user.email', 'private@example.com'])
+  await commit.click()
+  const emailNote = commitDialog.getByRole('note').filter({ hasText: 'This commit uses' })
+  await emailNote.waitFor()
+  check('an email not committed with here yet is said, with the usual one', (await emailNote.innerText()) === 'This commit uses private@example.com. Your earlier commits in this repository use test@example.com.')
+  await message.fill('Add the sign-in page')
+  await captureWindow(app, join(shotsDir, 'commit-email.png'))
+  check('and the commit can be made all the same', await commitDialog.getByRole('button', { name: 'Commit', exact: true }).isEnabled())
+  await commitDialog.getByRole('button', { name: 'Cancel' }).click()
+  git(repo, ['config', 'user.email', 'test@example.com'])
   await commit.click()
   await message.fill('Stale selection')
+  check('nothing is said of the usual one', (await emailNote.count()) === 0)
   check('the commit lists the selected staged file only', await commitDialog.getByText('picked.txt', { exact: true }).isVisible() &&
     await commitDialog.getByText('private.txt', { exact: true }).count() === 0)
   git(repo, ['add', 'private.txt'])

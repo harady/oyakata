@@ -643,6 +643,10 @@ test('what the page asks for is done there, once, and a cut says that it may hav
   setFarFolders([place(root)], [place(root)])
   assert.deepEqual(await invoke('changes:commit', place(root), state.commitRevision, 'From here'), { ok: true })
   assert.equal(git('log', '-1', '--format=%s'), 'From here')
+  // Whose email a commit there gets is that machine's to say.
+  assert.equal(await invoke('changes:commit-email', place(root)), null)
+  git('config', 'user.email', 'private@example.com')
+  assert.deepEqual(await invoke('changes:commit-email', place(root)), { email: 'private@example.com', usual: 't@example.com' })
   // Asked for again with what was shown before, it is not done twice.
   assert.equal(((await invoke('changes:commit', place(root), state.commitRevision, 'From here')) as { ok: boolean }).ok, false)
   // An agent at work there is known by its folder there; one here, or on another machine, is not in the way.

@@ -104,7 +104,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const plan = await planHere(session, target)
     if (!plan || plan.blocked) return plan
     const settings = savedSettings()
-    return await folderTrusted(settings, session.vendor, plan.root, vendorEnv(settings, session.vendor, null)) ? plan : { ...plan, trust: plan.root }
+    return await folderTrusted(settings, session.vendor, plan.root, vendorEnv(settings, session.vendor, plan.here?.account)) ? plan : { ...plan, trust: plan.root }
   }
 
   /**

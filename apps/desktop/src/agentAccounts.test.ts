@@ -44,8 +44,6 @@ const USUAL: Record<string, { uses: number; why: string }> = {
   'acpHistory.ts': { uses: 1, why: 'agents with no accounts here' },
   'lookAround.ts': { uses: 1, why: 'a bot has no account of its own' },
   'memoryTidy.ts': { uses: 1, why: 'a bot has no account of its own' },
-  'moveHere.ts': { uses: 1, why: 'a conversation come from another machine, whose account it had there' },
-  'workLocation.ts': { uses: 1, why: 'the same conversation, asked about before it comes' },
 }
 
 /** Functions that make a session and give it no account, and why. */

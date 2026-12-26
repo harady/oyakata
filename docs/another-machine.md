@@ -119,6 +119,8 @@ It always comes back to a new worktree. The folder it once left is not touched, 
 
 The commits that are not here yet come along, and so do the uncommitted changes, still uncommitted. Files Git ignores there do not. The same limits hold as on the way there, with the merge, the submodule and the Git LFS file looked for there. A move that fails takes back what it made here, and the chat goes on there.
 
+When its agent has [more than one account](features.md#accounts-and-defaults), the chat goes on with the one it had before it left. Where that is no longer in the settings, it is the one last chosen in the project. The dialog names it.
+
 When you no longer need the folders it was in, tidy them up yourself, after a look at whether something was changed there since:
 
 - The worktree on the other machine: run `git worktree remove <folder>` in the repository there. Git refuses while it has uncommitted changes; `--force` deletes them with it.
@@ -236,7 +238,7 @@ Over SSH, Oyakata connects again by itself. Meanwhile the session says **Reconne
 
 - It tries after 1, 2, 5, 10 and 30 seconds, then every minute, and stops after 10 minutes. **Restart** tries at once.
 - It also tries at once when the computer wakes or has a network again, even after it stopped at 10 minutes. After a sleep it can take a minute until ssh notices that a connection is gone.
-- It starts no agent and sends no message again. A session that ended there meanwhile shows **Restart**. So does a chat with any other agent.
+- It starts no agent and sends no message again. A session that ended there meanwhile shows **Restart**. So does a chat with any other agent: that agent may still work there, and is ended when you press **Restart**, or when the next run of its scheduled task starts.
 - It stops at once when the machine turns it away, such as for a key it does not take. The session then says what to put right before you press **Restart**. When the machine's host key has changed, neither Oyakata nor **Restart** connects until you have updated the old key in `known_hosts`.
 
 These are not connected again by themselves, as connecting could ask you something, or start what you stopped. **Restart** in one session connects, and the others there come back with it:
