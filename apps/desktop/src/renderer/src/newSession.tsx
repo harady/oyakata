@@ -731,8 +731,8 @@ export function NewSessionPage(props: {
             <span />
           )}
           <span className="new-chips">
-            {/* With which of the agent's accounts: shown only once one was added in the settings. */}
-            {!also.length && (props.accounts.length > 0 || session.account) && (
+            {/* With which of the agent's accounts: shown only once one was added in the settings, and not on another machine, which has its own. */}
+            {!there && !also.length && (props.accounts.length > 0 || session.account) && (
               <ChipMenu className={`account-chip ${session.account ? 'on' : ''}`} title={t('Account')} label={session.account?.name ?? t('Default account')}>
                 {(close) => (
                   <MenuList>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { sessionArchiveRefusal, newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, SPLIT_PANES_MAX, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, accountStartedBy, projectMuted, projectFolder } from '@oyakata/core'
+import { sessionArchiveRefusal, newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, SPLIT_PANES_MAX, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, accountSaid, accountStartedBy, projectMuted, projectFolder } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { knownPlace } from '../sameProjects'
 import { startProblem } from '../missingAgent'
@@ -224,7 +224,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const where = worktree ? (worktree.existing ? `, in the worktree ${worktreeLabel(worktree)}` : `, in a new worktree ${worktreeLabel(worktree)} (branch ${worktree.branch})`) : ''
     // What was asked for, by the name the app shows it by.
     const model = request.model && (findModel(list?.models ?? [], request.model)?.label ?? request.model)
-    const how = [vendorById(vendor).label, session.account && `account ${session.account.name}`, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
+    const how = [vendorById(vendor).label, accountSaid(latest.settings, vendor, session.account, cwd), model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
     const place = !request.split || shown === 'pane' ? (request.split ? '; it is in a pane beside this session' : '') : shown === 'tab' ? `; it is a tab: the workbench has ${SPLIT_PANES_MAX} panes already` : '; it is in no pane: this session is on no workbench'
     const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''
