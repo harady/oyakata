@@ -784,6 +784,7 @@ try {
   await updated.getByText('Resolve the conflicts in Changes, then commit and push.').waitFor()
   await shot('pr-update-conflicts.png')
   await updated.getByRole('button', { name: 'Open Changes' }).click()
+  check('the pull request’s screen does not stay over Changes', await until(page, async () => (await page.locator('dialog.pr-activity').count()) === 0))
   await page.getByRole('button', { name: 'Compare and resolve base.txt' }).waitFor()
   await page.getByRole('button', { name: 'Abort merge…' }).waitFor()
   check('Changes offers the conflict and a way to abort in this worktree', git(folder, 'ls-files', '--unmerged').includes('base.txt'))

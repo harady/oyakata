@@ -500,6 +500,15 @@ function SidebarLists(props: {
       ...byAddress.map((url) => ({ name: pullRequestName(url), onUnlink: () => props.update((st) => unlinkPullRequest(st, s.id, url)) })),
     ]
   }
+  /** Showing the branch's session closes what would stay over it: the pull request's screen and the project's list. */
+  const uncovered = (checkout: ReturnType<typeof props.pullCheckout>) => checkout && {
+    ...checkout,
+    show: () => {
+      setPrActivity(null)
+      setProjectPulls(null)
+      checkout.show()
+    },
+  }
   const closePrActivity = useCallback(() => {
     setPrActivity(null)
     prActivity?.from?.focus()
@@ -1890,7 +1899,7 @@ function SidebarLists(props: {
       </ShowSuggestionChange.Provider>}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} seen={prLand.seen} onClose={closePrLand}
         // A fork's branch can have the name of one here: only a session on this very pull request can bring it up to date.
-        checkout={props.state.sessions.some((s) => props.pullRequestOf(s)?.url === prLand.pr.url || props.pullRequestsOf(s).some((o) => o.pr?.url === prLand.pr.url)) ? props.pullCheckout(prLand.root, prLand.branch) : undefined}
+        checkout={props.state.sessions.some((s) => props.pullRequestOf(s)?.url === prLand.pr.url || props.pullRequestsOf(s).some((o) => o.pr?.url === prLand.pr.url)) ? uncovered(props.pullCheckout(prLand.root, prLand.branch)) : undefined}
         deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}
         onDeleteMergedIn={(deleteMergedIn) => props.update((s) => setRepositoryPreference(s, prLand.root, { deleteMergedIn }, window.oyakata.platform))}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
