@@ -29,6 +29,8 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
   const [step, setStep] = useState<Step>('reading')
   // Read back from origin after an answer was lost: said over what is still to send.
   const [missing, setMissing] = useState(false)
+  // Where origin says the branch's review is started or goes on.
+  const [link, setLink] = useState<string>()
   const gone = useRef(false)
   useEffect(() => {
     gone.current = false
@@ -59,6 +61,7 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
     setMissing(false)
     setStep('sending')
     const done = await pushPhoneCommits(sessionId, push.stamp)
+    if (!gone.current) setLink(done.ok ? done.url : undefined)
     if (!gone.current) setStep(done.ok ? 'sent' : done.why === 'unsure' ? 'unknown' : done.why)
   }
   const askOrigin = async () => {
@@ -110,6 +113,7 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
         )}
         {(step === 'changed' || step === 'unread' || step === 'busy' || step === 'untrusted') && <button type="button" className="phone-new phone-push-go" onClick={() => void read()}>{t('Read it again')}</button>}
         {unsure && <button type="button" className="phone-new phone-push-go" disabled={step === 'asking'} onClick={() => void askOrigin()}>{step === 'asking' ? t('Checking…') : t('Check whether it arrived')}</button>}
+        {sent && link && <a className="phone-new" href={link} target="_blank" rel="noreferrer">{t('Open on {host}', { host: new URL(link).hostname })}</a>}
         {sent && onMakePull && <button type="button" className="phone-new phone-push-go" onClick={onMakePull}>{t('Create pull request…')}</button>}
         {looking || step === 'changed' ? back(t('Cancel')) : step !== 'reading' && back(t('Back to changes'))}
       </div>

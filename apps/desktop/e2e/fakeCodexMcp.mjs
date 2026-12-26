@@ -2,10 +2,13 @@
 // settings of `codex app-server`. It starts no server and opens no sign-in. What it holds is in the file
 // named by FAKE_CODEX_MCP: { version, user: {name: table}, project: {name: table}, auth, asked, refuse, lost }.
 // With `refuse` it changes nothing and says why; with `lost` it makes the change and answers with an error.
-import { readFileSync, writeFileSync } from 'node:fs'
+// With a fake-mcp.json in CODEX_HOME, that one is used: each account has its own.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
-const file = process.env.FAKE_CODEX_MCP
+const own = join(process.env.CODEX_HOME ?? '', 'fake-mcp.json')
+const file = existsSync(own) ? own : process.env.FAKE_CODEX_MCP
 const read = () => JSON.parse(readFileSync(file, 'utf8'))
 const save = (all) => writeFileSync(file, JSON.stringify(all, null, 1))
 const [group, action, name] = process.argv.slice(2)

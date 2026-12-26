@@ -247,6 +247,12 @@ try {
     await box.fill(text)
     await box.press('Enter')
   }
+  // While the machine is being connected to again, a command is turned away, and told so: sent again a moment later, as a person would.
+  const command = async (text) => {
+    await say(text)
+    const refused = page.locator('.composer-note', { hasText: 'The message could not be sent. Try again in a moment.' })
+    for (const end = Date.now() + 60_000; Date.now() < end && (await refused.count()) && (await box.inputValue()) === text; await new Promise((r) => setTimeout(r, 500))) await box.press('Enter')
+  }
   check('it runs the agent’s ACP command there, in the folder', await until(() => read('started.log').includes('["acp"'), 240_000), await shown())
   check('and opens a session in that folder, by its path there', await until(() => sent().some((m) => m.method === 'session/new' && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(0, 600))
   await until(() => box.isEnabled(), 30_000)
@@ -330,7 +336,7 @@ try {
   if (setThere) {
     const askBeside = async (text) => {
       const started = variables().length
-      await say(`/btw ${text}`)
+      await command(`/btw ${text}`)
       const beside = page.locator('section.side-question')
       check(`a side question is answered (${text})`, await until(async () => (await beside.innerText()).toLowerCase().includes(answer(text).replace('got it:', 'beside it:')), 60_000), await shown())
       // The next question is asked of a copy of its own.
@@ -350,7 +356,7 @@ try {
     check('connected to again, what starts has them as they are now', later === 'second', variables().join())
   }
   const sentBefore = sent().length
-  await say('/fork')
+  await command('/fork')
   check('/fork copies the conversation there', await until(() => sent().slice(sentBefore).some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
   check('and opens the copy', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPY), 60_000), read('sent.log').slice(-600))
 

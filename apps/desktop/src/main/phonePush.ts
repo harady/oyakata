@@ -91,7 +91,7 @@ export async function pushFromPhone(folder: string | undefined, stamp: string): 
     sent.set(sentKey(repo, stamp), { branch: state.head.branch, oid: state.head.oid, origin: state.origin.raw })
     if (sent.size > SENT_KEPT) sent.delete(sent.keys().next().value!)
     const pushed = await pushTip(repo, state.head, undefined, SHORT_WRITE_MS)
-    if (pushed.ok) return { ok: true }
+    if (pushed.ok) return { ok: true, ...(pushed.url ? { url: pushed.url } : {}) }
     if (pushed.why === 'diverged') return { ok: false, why: 'diverged' }
     // Cut off, or refused by Git: origin says which it is.
     const arrived = await originHas(repo, state.head.branch, state.head.oid)

@@ -32,6 +32,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
 const { home } = there
 const folder = there.run('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
+const begunIn = there.run('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
 const place = there.place(folder)
 const gitThere = (...args) => there.run('git', '-C', folder, ...args)
 changedRepository((name, text) => there.write(`${folder}/${name}`, text), gitThere, `${folder}/.git/pushed.git`)
@@ -285,14 +286,14 @@ try {
   // Removed, its conversation stays there, and the History tab resumes it.
   const record = (id) => `${home}/.claude/projects/e2e-project/${id}.jsonl`
   await checkHistoryThere(app, page, check, until, {
-    folder, title: 'Chat in WSL', machine: there.name, said: answer,
+    begunIn, ranThere: () => there.run('ls', '--', begunIn).includes('priority.log'), title: 'Chat in WSL', machine: there.name, said: answer,
     writeRecord: (id, text) => there.write(record(id), text), readRecord: (id) => there.run('cat', record(id)), deleteRecord: (id) => there.run('rm', '--', record(id)),
     moveFolder: (away) => there.run('mv', '--', ...(away ? [folder, `${folder}-away`] : [`${folder}-away`, folder])),
   })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {
-    there.run('rm', '-rf', '--', folder)
+    there.run('rm', '-rf', '--', folder, begunIn)
   } catch {
     // Left in a machine thrown away after the run.
   }

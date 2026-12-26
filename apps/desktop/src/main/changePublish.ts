@@ -10,6 +10,8 @@ import { signingOf, signingRefusal } from './commitSigning'
 import { heldWhile } from './folderHold'
 import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
+import { linkFromPush } from './pushLink'
+import { surelyNotGitHub } from './githubName'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { pullRequestTemplate } from './pullRequestTemplate'
 import { repositoryTrusted, TRUST_FIRST } from './folderTrust'
@@ -272,13 +274,13 @@ export function undoLastCommit(folder: unknown, revision: unknown): Promise<Publ
 /** Every path of the files, a moved one's old one too. */
 const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
 
-/** The submodules with changes to files of theirs that are not committed in them, whichever commit they are at; null when Git cannot tell. */
+/** The submodules with changes to files of theirs, or new ones, that are not committed in them, whichever commit they are at; null when Git cannot tell. */
 async function changedInside(repo: Repo): Promise<string[] | null> {
   if (!await lstat(join(repo.top, '.gitmodules')).catch(() => null)) return []
-  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=no'])
+  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=normal'])
   if (!out.ok || out.partial) return null
-  // "1 .M SCM. <three modes> <two ids> <path>": M in the third place of the submodule's field is a file changed in it.
-  return out.out.split('\0').flatMap((entry) => /^1 \S\S S.M. (?:\S+ ){5}([^]+)$/.exec(entry)?.[1] ?? [])
+  // "1 .M SCM. <three modes> <two ids> <path>": M in the third place of the submodule's field is a file changed in it, U in the fourth a new one.
+  return out.out.split('\0').flatMap((entry) => /^1 \S\S S.(?:M.|.U) (?:\S+ ){5}([^]+)$/.exec(entry)?.[1] ?? [])
 }
 
 /** All the changes of a checkout, or why they are not offered as one commit: only what the person can look through is. */
@@ -317,11 +319,13 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   ])
   const all = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length ? await everythingIn(repo, folder, revision) : undefined
   const everything = where.dirty || all === 'submodules' ? all : undefined
+  const alone = !origin && await noRemotes(repo)
   return {
     branch: head.branch,
     revision,
     staged: index?.files ?? [],
-    noRemotes: !origin && await noRemotes(repo),
+    noRemotes: alone,
+    ...(alone || (origin && surelyNotGitHub(origin.raw)) ? { notOnGitHub: true as const } : {}),
     commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
     ...(history === 'default-unknown' ? { defaultUnknown: true as const } : { history }),
@@ -578,7 +582,10 @@ export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: str
   const env = await quietSsh(repo)
   const result = await followedWrite(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
     'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, timeout, env)
-  if (result.ok) return { ok: true }
+  if (result.ok) {
+    const url = linkFromPush(result.err, (await originOf(repo))?.raw ?? '')
+    return { ok: true, ...(url ? { url } : {}) }
+  }
   if (result.stopped) return { ...await afterStoppedPush(repo, ref, head.oid), why: 'stopped' }
   if (/\[rejected\].*\((non-fast-forward|fetch first|stale info)\)/i.test(result.err)) {
     return expected ? stale() : { ...failed('Origin has different commits. Integrate them before pushing.'), why: 'diverged' }
@@ -653,7 +660,8 @@ async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameB
   if (result.ok) return { ok: true, conflicts: 0 }
   const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
   if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
-  return failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.')
+  // Not a conflict (no name for the merge commit, a hook that refused it, …): what Git said goes with it.
+  return { ...failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.'), ...detailOf(`${result.out}\n${result.err}`) }
 }
 
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {

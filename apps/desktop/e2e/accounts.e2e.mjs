@@ -11,7 +11,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -52,11 +52,12 @@ const standIn = (name, variable, usual) => {
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 const home = process.env.${variable} || ${JSON.stringify(usual)}
-const told = args[0] === 'auth' || args[0] === 'login' ? args.join(' ') : args.includes('--version') ? 'version' : args[0] === 'debug' ? 'models' : args.includes('-p') || args[0] === 'app-server' ? 'chat' : 'terminal'
-appendFileSync(${JSON.stringify(log)}, JSON.stringify({ name: ${JSON.stringify(name)}, told, home, there: existsSync(home) }) + '\\n')
+const told = args[0] === 'exec' ? 'asked' : args[0] === 'auth' || args[0] === 'login' ? args.join(' ') : args.includes('--version') ? 'version' : args[0] === 'debug' ? 'models' : args.includes('-p') || args[0] === 'app-server' ? 'chat' : 'terminal'
+appendFileSync(${JSON.stringify(log)}, JSON.stringify({ name: ${JSON.stringify(name)}, told, home, there: existsSync(home), url: process.env.OYAKATA_CLI_URL }) + '\\n')
 const signedIn = join(home, 'signed-in')
 if (told === 'version') { console.log(${JSON.stringify(name)} === 'claude' ? '2.1.333 (Claude Code)' : 'codex-cli 0.200.0'); process.exit(0) }
 if (told === 'models') process.exit(0)
+if (told === 'asked') { console.log('answered'); process.exit(0) }
 if (told === 'auth status') { console.log(JSON.stringify({ loggedIn: existsSync(signedIn) })); process.exit(0) }
 if (told === 'login status') { console.log(existsSync(signedIn) ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(0) }
 if (told.startsWith('auth') || told === 'login') { writeFileSync(signedIn, ''); console.log('signed in'); process.exit(0) }
@@ -88,6 +89,12 @@ setInterval(() => {}, 1000)
 const ran = () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const ranWith = (name, told, home) => ran().some((r) => r.name === name && r.told === told && r.home === home)
 const commands = { claude: standIn('claude', 'CLAUDE_CONFIG_DIR', claudeUsual), codex: standIn('codex', 'CODEX_HOME', codexUsual) }
+// By its own name on PATH, as `oyakata ask` runs it.
+const bin = join(root, 'bin')
+mkdirSync(bin)
+if (process.platform === 'win32') writeFileSync(join(bin, 'codex.cmd'), `@${commands.codex} %*\r\n`)
+else writeFileSync(join(bin, 'codex'), `#!/bin/sh\nexec ${commands.codex} "$@"\n`, { mode: 0o755 })
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 writeFileSync(join(claudeUsual, 'signed-in'), '')
 writeFileSync(join(codexUsual, 'signed-in'), '')
 writeFileSync(join(claudeUsual, 'used'), '21')
@@ -111,6 +118,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
     { id: 's_usual', vendor: 'claude', cwd: work, title: 'Usual', createdAt: 3 },
     { id: 's_hobby', vendor: 'shell', cwd: hobby, title: 'Hobby', createdAt: 1, archived: true },
     { id: 's_shop', vendor: 'shell', cwd: shop, title: 'Shop', createdAt: 2, archived: true },
+    { id: 's_box', vendor: 'shell', cwd: 'ssh://box/srv/app', title: 'Box', createdAt: 0, archived: true },
     { id: 's_clerk', vendor: 'claude', cwd: clerk, title: 'Clerk', view: 'chat', chatOnly: true, createdAt: 0 },
   ],
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_usual' } }],
@@ -124,7 +132,7 @@ const usage = () => (existsSync(join(userData, 'usage.json')) ? readFileSync(joi
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeUsual, CODEX_HOME: codexUsual },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeUsual, CODEX_HOME: codexUsual, [pathKey]: `${bin}${delimiter}${process.env[pathKey] ?? ''}` },
 })
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
@@ -225,6 +233,13 @@ try {
   await page.keyboard.press('Escape')
   check("a Codex session runs with its account's folder", await until(() => ranWith('codex', 'terminal', codexSecond), 40_000), JSON.stringify(ran().slice(-4)))
 
+  // A question to another agent goes to the account last chosen for it in the project.
+  const ask = (url, cwd) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args: ['ask', '--agent', 'codex', 'How is it?'], cwd }) }).then((r) => r.json())
+  const urlOf = (name, home) => ran().find((r) => r.name === name && r.told === 'terminal' && r.home === home)?.url
+  const askedWith = () => ran().filter((r) => r.told === 'asked').map((r) => r.home)
+  const fromClaude = await ask(urlOf('claude', claudeSecond), work)
+  check("a question to Codex is asked with its account in the project", fromClaude.ok && fromClaude.message === 'answered' && askedWith().join() === codexSecond, `${JSON.stringify(fromClaude)} ${askedWith()}`)
+
   // Each project has the account last chosen there.
   const newIn = async (folder) => {
     await page.getByRole('button', { name: 'New session', exact: true }).click()
@@ -251,6 +266,10 @@ try {
   check('and the page follows the folder', await says('Default account'), await seen())
   await inFolder('work')
   check('both ways', await says('Second'), await seen())
+  await inFolder('app')
+  check('on another machine, which has its own, there is none to choose', await until(async () => (await chip.count()) === 0, 10_000), await seen())
+  await inFolder('work')
+  check('and back here it is offered again', await says('Second'), await seen())
   await inFolder('shop')
   await newPage.getByRole('button', { name: 'Also send to Codex', exact: true }).click()
   const note = newPage.locator('.composer-note', { hasText: 'Sends the same message to 2 agents.' })
@@ -291,6 +310,15 @@ try {
   check('a bot has its own, so there is none to choose', await until(async () => (await taskAccount.count()) === 0))
   await taskAgent.selectOption({ label: 'Claude' })
   check("and from a bot back to the bot's own agent the account is there again", await taskSays('Second'))
+
+  // A bot has no choice of one, so its conversation says which it has; History says one that is not the usual.
+  await page.locator('.sidebar').getByRole('button', { name: /^Clerk/ }).first().click()
+  check("a bot's conversation says it has the usual account", await until(async () => (await page.locator('.pane-account:visible').allInnerTexts()).includes('Default account')))
+  if (!(await page.locator('.right-side').count())) await page.locator('.side-toggle').click()
+  await page.locator('.right-side').getByRole('tab', { name: 'History' }).click()
+  await page.locator('.right-side').getByRole('radio', { name: 'All', exact: true }).click()
+  const pastRow = page.locator('.history-row', { hasText: 'Asked with the second account' })
+  check('a past conversation of the other account names it', await until(async () => /^work · main · Second/.test(await pastRow.locator('.history-meta').innerText().catch(() => ''))), await page.locator('.right-side').innerText())
 
   // Taken off the list, it leaves the bar; what it said is kept while a session still has it.
   await page.getByRole('button', { name: 'Settings' }).click()

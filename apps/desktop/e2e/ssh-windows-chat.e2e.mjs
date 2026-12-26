@@ -39,6 +39,8 @@ const home = there('$env:USERPROFILE')
 const user = there('$env:USERNAME')
 // A folder with a space and a quote in its name, in the home folder there; the stand-in in it.
 const folder = join(home, `oyakata it's ${Date.now().toString(36)}`)
+const begunIn = `${folder} begun`
+mkdirSync(begunIn)
 const bin = join(folder, 'bin')
 mkdirSync(bin, { recursive: true })
 changedRepository((name, text) => writeFileSync(join(folder, name), text), gitIn(folder))
@@ -268,7 +270,7 @@ try {
   }, place: `ssh://${host}/${slashed(folder)}`, chat: true })
   const record = (id) => join(home, '.claude', 'projects', 'e2e-project', `${id}.jsonl`)
   await checkHistoryThere(app, page, check, until, {
-    folder, title: 'Chat on Windows', machine: host, said: answer,
+    begunIn, ranThere: () => existsSync(join(begunIn, 'priority.log')), title: 'Chat on Windows', machine: host, said: answer,
     writeRecord: (id, text) => writeFileSync(record(id), text), readRecord: (id) => readFileSync(record(id), 'utf8'), deleteRecord: (id) => rmSync(record(id)),
   })
 } finally {

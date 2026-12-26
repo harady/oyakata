@@ -5,8 +5,9 @@
 //     seconds). A finished turn only calls for the person when they submitted input to it.
 //   - a session the person can see (shown in the window, with the window in front, and them not away
 //     from the computer) is read;
-//   - one whose agent ended by itself in the middle of a turn of theirs is unread too, and said: all
-//     that end together in one note. One a person or the app stopped is not (see endedMidway).
+//   - one whose agent ended by itself in the middle of a turn of theirs, or of a scheduled task's run,
+//     is unread too, and said: all that end together in one note, and of one task only the first until
+//     that is read. One a person or the app stopped is not (see endedMidway).
 //   - each session's last activity (a prompt, a reply, a request), for the lists' order.
 // The window shows the marks and says what it shows. They stay in the app's state (state.json),
 // as before: whatever writes it (the window, or this when no window does), they are written as
@@ -28,6 +29,8 @@ interface SessionFacts {
   worktree: Session['worktree']
   archived: boolean
   draft: boolean
+  /** The scheduled task whose run it is. */
+  task?: string
 }
 
 export interface AttentionNote {
@@ -66,8 +69,10 @@ const lastNotified = new Map<string, number>()
  * together (their host went) are said once, and a computer that shuts down has ended the app by then.
  */
 const ENDED_TOGETHER_MS = 3000
-/** Sessions whose agent ended by itself in the middle of a person's turn, not said yet. */
+/** Sessions whose agent ended by itself in the middle of a person's turn or a scheduled task's run, not said yet. */
 const endedNow = new Set<string>()
+/** Of those and of `endedMidway`, the runs nobody wrote in: they wait for the person only while they are over. */
+const endedRuns = new Set<string>()
 /** Of `replies`, those of a turn its agent ended in the middle of, said by now. */
 const endedMidway = new Set<string>()
 /** Sessions whose last turn their usage limit stopped, till they are at work again: kept for the next start. */
@@ -129,6 +134,7 @@ export function noteState(state: unknown): void {
       worktree: savedWorktree(x),
       archived: x.archived === true,
       draft: x.draft === true,
+      ...(typeof x.scheduledTask === 'string' ? { task: x.scheduledTask } : {}),
     })
     if (!known || (arrived && (x.personPending === true || x.askedByAgent === true || typeof x.lastActiveAt === 'number'))) {
       delegated.restore(id, x.personPending === true && !x.archived, x.askedByAgent === true)
@@ -150,7 +156,10 @@ export function noteState(state: unknown): void {
       // Older builds inferred ownership from missing information, even for timestamped answers.
       if (x.personReply === true) {
         replies.add(id)
-        if (x.endedMidway === true) endedMidway.add(id)
+        if (x.endedMidway === true) {
+          endedMidway.add(id)
+          if (x.endedRun === true) endedRuns.add(id)
+        }
         if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt) && x.yourTurnAt > 0) yourTurnAt.set(id, x.yourTurnAt)
       } else if (x.unreadForAgent !== true) unknownRecipient.add(id)
       if (known) changed = true
@@ -168,6 +177,7 @@ export function noteState(state: unknown): void {
     delegated.forget(id)
     replies.delete(id)
     endedMidway.delete(id)
+    endedRuns.delete(id)
     yourTurnAt.delete(id)
     if (unread.delete(id)) changed = true
   }
@@ -185,7 +195,7 @@ export function withAttention<T>(state: T): T {
 export function attentionMarks(): AttentionMarks {
   return {
     unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id) && !unknownRecipient.has(id)),
-    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), limitEnded: [...limitEnded], askedByAgent: delegated.kept(),
+    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], askedByAgent: delegated.kept(),
     lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
   }
 }
@@ -257,15 +267,20 @@ function queueAnnouncement(id: string, reason: SessionAnnouncement['reason']): v
 export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust', end?: TurnEnd, stopped = false): void {
   if (!hooks || (after === 'exited' && UNDER_WAY.includes(before) && hooks.leaving?.())) return
   if (before !== after) pendingAnnouncements.delete(sessionId)
-  if (after === 'working') endedMidway.delete(sessionId)
-  if (after !== 'exited') endedNow.delete(sessionId)
-  else if (!stopped && UNDER_WAY.includes(before) && delegated.pendingIds().includes(sessionId) && !hooks.looking(sessionId)) {
+  let changed = false
+  const persons = delegated.pendingIds().includes(sessionId)
+  if (after !== 'exited') {
+    endedNow.delete(sessionId)
+    // At work after all: only its machine had been lost, or it was started again. Opened again and idle, it is still to be read.
+    if (UNDER_WAY.includes(after) && endedRuns.delete(sessionId) && letGoEnded(sessionId)) changed = true
+    if (after === 'working') endedMidway.delete(sessionId)
+  } else if (!stopped && UNDER_WAY.includes(before) && (persons || sessions.get(sessionId)?.task) && !hooks.looking(sessionId)) {
     endedNow.add(sessionId)
+    if (!persons) endedRuns.add(sessionId)
     // From the last one, so each is waited for that long.
     clearTimeout(endedTimer)
     endedTimer = setTimeout(tellEndedMidway, ENDED_TOGETHER_MS)
   }
-  let changed = false
   // Answered, here or on a phone, and at work again. A reply from before it asked is still to be read.
   if (before === 'needs-approval' && ['working', 'background', 'running'].includes(after) && askedOnly.delete(sessionId) && unread.delete(sessionId)) changed = true
   // A host first reports what was already on screen. An idle prompt as the process opens
@@ -311,6 +326,14 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
   if (changed) hooks.changed()
 }
 
+/** Takes back that a run ended in the middle of its turn; whether that was still to be read. */
+function letGoEnded(id: string): boolean {
+  if (!endedMidway.delete(id)) return false
+  replies.delete(id)
+  yourTurnAt.delete(id)
+  return unread.delete(id)
+}
+
 /** The agents that ended in the middle of a turn: each waits for the person as a finished turn does, and all are said in one note. */
 function tellEndedMidway(): void {
   endedTimer = undefined
@@ -318,9 +341,16 @@ function tellEndedMidway(): void {
   endedNow.clear()
   if (!hooks || hooks.leaving?.()) return
   const told: { id: string; session: SessionFacts }[] = []
+  /** Tasks with an earlier run like that still to be read: the later one takes its place, and is not said again. */
+  const saidBefore = new Set<string>()
   for (const id of ended) {
     const session = sessions.get(id)
     if (!session || session.archived || session.draft || session.vendor === 'shell' || hooks.looking(id)) continue
+    if (endedRuns.has(id)) for (const before of endedRuns) {
+      if (before === id || sessions.get(before)?.task !== session.task) continue
+      endedRuns.delete(before)
+      if (letGoEnded(before)) saidBefore.add(session.task!)
+    }
     unread.add(id)
     markedAnew(id)
     askedOnly.delete(id)
@@ -334,7 +364,7 @@ function tellEndedMidway(): void {
   if (!told.length) return
   hooks.changed()
   const delivery = notificationDelivery(settings, 'finished')
-  const heard = told.filter(({ session }) => !projectMuted(settings, session, process.platform, knownPlace))
+  const heard = told.filter(({ id, session }) => !(endedRuns.has(id) && saidBefore.has(session.task!)) && !projectMuted(settings, session, process.platform, knownPlace))
   const first = heard[0]
   if (delivery === 'unread' || !first) return
   for (const { id } of heard) lastNotified.set(id, Date.now())
@@ -426,6 +456,20 @@ export function notifyTaskApart(task: { id: string; name: string; cwd: string },
     sessionId: taskNoteId(task.id),
     title: `${task.name} - ${ja ? `${machine} に接続できません` : `could not connect to ${machine}`}`,
     body: ja ? `${time} の実行は、つながりしだい始めます` : `Its ${time} run starts once ${machine} is connected`,
+  })
+}
+
+/** Its run waited for the machine until it was too late to start it: what was said of it as it began to wait is not so any more. */
+export function notifyTaskExpired(task: { id: string; name: string; cwd: string }): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  const machine = parsePlace(task.cwd)?.machine?.name
+  if (!hooks || !machine || delivery === 'unread' || projectMuted(settings, task, process.platform, knownPlace)) return
+  if (delivery === 'sound') return hooks.sound()
+  const ja = hooks.language() === 'ja'
+  hooks.notify({
+    sessionId: taskNoteId(task.id),
+    title: `${task.name} - ${ja ? '実行されませんでした' : 'did not run'}`,
+    body: ja ? `${machine} に接続できませんでした` : `Could not connect to ${machine}`,
   })
 }
 

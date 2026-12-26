@@ -43,9 +43,9 @@ const WORDS = {
 }
 
 let failures = 0
-const check = (name, ok) => {
+const check = (name, ok, said) => {
   if (!ok) failures++
-  console.log(`${ok ? 'ok' : 'FAILED'} - ${name}`)
+  console.log(`${ok ? 'ok' : 'FAILED'} - ${name}${!ok && said ? ` (${JSON.stringify(said)})` : ''}`)
 }
 
 for (const language of ['en', 'ja']) {
@@ -115,9 +115,9 @@ for (const language of ['en', 'ja']) {
       await alert.waitFor({ timeout: 40_000 })
       const said = (await alert.innerText()).trim()
       const first = said.split('\n')[0]
-      if (name === 'ssh-locked') check(`${language}: a locked key: ssh-keygen's line first, then that the passphrase cannot be typed here`, /Load key .*incorrect passphrase/.test(first) && said.includes(words.locked))
-      if (name === 'ssh-gone') check(`${language}: a key that is not there: ssh-keygen's line first, then that the key was not found`, /^Couldn't load public key /.test(first) && said.includes(words.gone))
-      if (name === 'gpg-waits') check(`${language}: gpg that is not there: the commit is said not to be signed`, said.includes(words.unsigned))
+      if (name === 'ssh-locked') check(`${language}: a locked key: ssh-keygen's line first, then that the passphrase cannot be typed here`, /Load key .*incorrect passphrase/.test(first) && said.includes(words.locked), said)
+      if (name === 'ssh-gone') check(`${language}: a key that is not there: ssh-keygen's line first, then that the key was not found`, /^Couldn't load public key /.test(first) && said.includes(words.gone), said)
+      if (name === 'gpg-waits') check(`${language}: gpg that is not there: the commit is said not to be signed`, said.includes(words.unsigned), said)
       check(`${language}: ${name}: no talk of hooks`, !said.includes(words.hook))
       check(`${language}: ${name}: nothing was committed`, run('git', ['rev-list', '--count', 'HEAD'], { cwd: join(data, name) }).out === '1')
       await capture(name)

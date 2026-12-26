@@ -4,6 +4,30 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-26
+
+### Added
+- A Codex chat uses the settings of a folder you trust, such as its MCP servers, within the chat's permission. A line in the chat says which it does not use.
+- A folder you have not trusted yet asks once where you press **Commit**, **Push**, **Pull** or switch a branch, and then goes on.
+- The row of a submodule in **Changes** opens to the files changed inside it, and each to its lines.
+- **Hand off** says what it waits for, and **Cancel** calls it off.
+
+### Changed
+- A conversation handed off takes along your images, your answers and your choices on plans, what you said on the way in a long one, and each earlier agent's own words and work.
+- The agent of a finished scheduled run is put to sleep after an hour. Opening the session goes on with it.
+- A message to a chat in WSL or over SSH can be sent before its agent is there. It waits, and goes once.
+- **Generate with AI** runs with the account of the session it is asked in.
+- A conversation handed off starts with the account a new session in that folder would. Where an agent has more than one, the list names it.
+- A command or a file sent to a chat on another machine before it is connected stays in the box, and a note says so.
+- A commit that has to be signed says why it could not be: a passphrase needed, a key not found, or what Git wrote.
+- On the phone, **Changes** and **Files** share a line where they fit.
+
+### Fixed
+- **Enter** on the New session page starts the session also while its agent is being checked again.
+- A scheduled task runs again after its agent ended in the middle of a run.
+- A message read long ago is no longer said not to have been delivered.
+- A push from the phone in a folder with no checkout on this computer says there is nothing to push.
+
 ## [0.3.8] - 2026-12-26
 
 ### Added

@@ -528,6 +528,17 @@ export function uncommittedArgs(scope: unknown): string[] {
   return scope === 'unstaged' ? [] : ['HEAD']
 }
 
+/**
+ * What goes before `diff` for a submodule with nothing but new files in it to be listed too, as
+ * `status` lists it: `diff` leaves it out by itself. What the person, or the repository for one of
+ * its submodules, set to be left out stays so.
+ */
+export async function newInSubmodules(repo: Repo): Promise<string[]> {
+  if (!await stat(join(repo.top, '.gitmodules')).catch(() => null)) return []
+  const chosen = await gitIn(repo, ['config', '--get', 'diff.ignoreSubmodules'], 10_000)
+  return !chosen.ok && chosen.code === 1 ? ['-c', 'diff.ignoreSubmodules=none'] : []
+}
+
 /** Look up one requested path, without enumerating the Changes list or its untracked-file limit. */
 export async function uncommittedFile(repo: Repo, path: string, scope: IndexDiffScope): Promise<BranchFile | null | undefined> {
   if (!indexPath(path)) return null
@@ -576,8 +587,9 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   if (!head.ok && head.code !== 1) return { ...NONE, unread: true }
   const compare = !head.ok && scope !== 'staged' && scope !== 'unstaged'
     ? await emptyComparison(repo) : uncommittedArgs(scope)
+  const inside = scope === 'staged' ? [] : await newInSubmodules(repo)
   const [tracked, untracked, committed] = await Promise.all([
-    gitIn(repo, ['diff', '--raw', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...compare, '--']),
+    gitIn(repo, [...inside, 'diff', '--raw', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...compare, '--']),
     scope === 'staged' ? null : allNewFiles(repo),
     committedChanges(repo),
   ])

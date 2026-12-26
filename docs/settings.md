@@ -199,6 +199,8 @@ Under **Project tools**, choose a **Session folder** and select **Show project t
 
 For Codex, **Show servers** lists its servers without starting them. **Turn off**, **Remove** and **Add a server** ask Codex itself to change your own settings (`config.toml`), so a change holds in every folder, from the next session you start or resume. Give only the names of environment variables: Codex reads their values when it runs. A server set up in the project's `.codex/config.toml` has **Open file** instead.
 
+Each account of an agent has its own servers. Once you have added one, **Account** chooses whose servers are shown and changed: at first, those of the account a new session in the folder would use. Before you add a server, the line above **Add server** names the account that gets it; one for everyone on the project is for every account.
+
 Below them, the folder's instruction files are listed to open:
 
 - `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and `GEMINI.md` in the project (a missing `AGENTS.md` or `CLAUDE.md` has **Create**, which makes an empty file);

@@ -2,7 +2,7 @@
 // themselves), the tools of a project, and each agent's own row (its command, accounts, environment).
 
 import { type ClipboardEvent, useEffect, useState } from 'react'
-import { hasLaunchOptions, allowsSkippingPermissions, compactsIdleClaude, continuesAfterRestart, continuesLimitedChats, suggestsPrompts, followUpsOf, FOLLOW_UP_CHOICES, keysForPlatform, setShellCommand, WINDOWS_SHELL_PRESETS, windowsShellCommand, setVendorCommand, agentShown, setAgentShown, setVendorSessionView, canStartAsChat, envFromDotenv, setVendorEnv, unusedEnvLines, updateSettings, vendorById, vendorProgram, setupLine, folderName, vendorCommand, VENDORS, allVendors, newCustomAgentId, validCustomAgents, type CustomAgent, type AppSettings, type AppState, type SessionView, type VendorId, ACCOUNTS_MAX, cleanAccount, cleanAccounts, hasAccounts, setVendorAccounts, sameAccountFolder, vendorAbilities, vendorAccounts, type AccountVendor, type VendorAccount } from '@oyakata/core'
+import { hasLaunchOptions, allowsSkippingPermissions, compactsIdleClaude, continuesAfterRestart, continuesLimitedChats, suggestsPrompts, followUpsOf, FOLLOW_UP_CHOICES, keysForPlatform, setShellCommand, WINDOWS_SHELL_PRESETS, windowsShellCommand, setVendorCommand, agentShown, setAgentShown, setVendorSessionView, canStartAsChat, envFromDotenv, setVendorEnv, unusedEnvLines, updateSettings, vendorById, vendorProgram, setupLine, folderName, vendorCommand, VENDORS, allVendors, newCustomAgentId, validCustomAgents, type CustomAgent, type AppSettings, type AppState, type SessionView, type VendorId, ACCOUNTS_MAX, cleanAccount, cleanAccounts, hasAccounts, setVendorAccounts, isHere, offeredAccount, sameAccountFolder, vendorAbilities, vendorAccounts, type AccountVendor, type VendorAccount } from '@oyakata/core'
 import { SignInNote, useAgentCheck, useAgentUpdate } from './agents'
 import { CopyTextButton } from './chatMarkdown'
 import type { ProjectTools } from '../../shared/api'
@@ -83,6 +83,28 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
   const [busy, setBusy] = useState(false)
   const folder = folders.includes(picked) ? picked : folders[0] ?? ''
   const tools = result?.folder === folder ? result.tools : undefined
+  /** The account whose servers are shown, for an agent with more than one: at first the one a new session in the folder would have. */
+  const [pickedAccounts, setPickedAccounts] = useState<{ folder: string; of: Partial<Record<VendorId, string>> }>()
+  const accountOf = (vendor: VendorId) => {
+    const accounts = isHere(folder) ? vendorAccounts(state.settings, vendor) : []
+    if (!accounts.length) return undefined
+    const own = pickedAccounts?.folder === folder ? pickedAccounts.of[vendor] : undefined
+    const account = own === undefined ? offeredAccount(state, vendor, folder) : accounts.find((a) => a.folder === own)
+    const pick = (to: string) => setPickedAccounts({ folder, of: { ...(pickedAccounts?.folder === folder ? pickedAccounts.of : {}), [vendor]: to } })
+    return {
+      shown: { name: account?.name ?? t('Default account'), folder: account?.folder },
+      row: (
+        <SettingRow name={t('Account')} htmlFor={`mcp-account-${vendor}`}>
+          <select id={`mcp-account-${vendor}`} value={account?.folder ?? ''} title={account?.folder} onChange={(e) => pick(e.currentTarget.value)}>
+            <option value="">{t('Default account')}</option>
+            {accounts.map((a) => <option key={a.folder} value={a.folder} title={a.folder}>{a.name}</option>)}
+          </select>
+        </SettingRow>
+      ),
+    }
+  }
+  const claudeAccount = accountOf('claude')
+  const codexAccount = accountOf('codex')
   const read = async () => {
     setBusy(true)
     setResult({ folder, tools: await window.oyakata.projectTools(folder).catch(() => null) })
@@ -103,9 +125,11 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
         {tools === null && <p className="hint" role="status">{t('Project tools could not be read.')}</p>}
         {tools && <>
           <h4>{t('MCP servers: {agent}', { agent: 'Claude Code' })}</h4>
-          <McpServers folder={folder} declared={tools.servers} />
+          {claudeAccount?.row}
+          <McpServers key={claudeAccount?.shown.folder ?? ''} folder={folder} declared={tools.servers} account={claudeAccount?.shown} />
           <h4>{t('MCP servers: {agent}', { agent: 'Codex' })}</h4>
-          <CodexMcpServers state={state} folder={folder} />
+          {codexAccount?.row}
+          <CodexMcpServers key={codexAccount?.shown.folder ?? ''} state={state} folder={folder} account={codexAccount?.shown} />
           <h4>{t('Skills')}</h4>
           {tools.skills.length ? <ul>{tools.skills.map(({ name, source }) => <li key={`${source}/${name}`}>{name} · <code>{source}</code></li>)}</ul>
             : <p className="hint">{t('No project skills found.')}</p>}

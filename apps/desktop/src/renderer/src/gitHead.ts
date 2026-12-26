@@ -3,7 +3,7 @@
 // shows the new one) and when the window comes back to the front; nothing runs on a timer.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { projectKey, type Session } from '@oyakata/core'
+import { projectKey, type PullRequest, type Session } from '@oyakata/core'
 import type { GitHead } from '../../shared/api'
 import { t } from './i18n'
 
@@ -23,6 +23,9 @@ export function useMissingGitHint(check: boolean): string | undefined {
 export const HEAD_CHANGED_EVENT = 'oyakata:git-head-changed'
 /** Said when a pull request was made in the app, so that its session's row shows it at once. */
 export const PULL_REQUEST_MADE_EVENT = 'oyakata:pull-request-made'
+/** Asked from Changes once a push is done: the sidebar opens its merge dialog for this pull request. */
+export const MERGE_PULL_REQUEST_EVENT = 'oyakata:merge-pull-request'
+export type MergePullRequestAsk = { folder: string; branch: string; pr: PullRequest }
 
 export function useGitHead(folder: string | undefined, busy: boolean) {
   const [current, setCurrent] = useState<{ folder: string; head: GitHead | null }>()

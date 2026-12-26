@@ -131,6 +131,14 @@ test('that another agent was the last to speak is kept over a restart, read or n
   assert.equal(withAttentionMarks(again, { unread: [], askedByAgent: [], lastActive: {} }).sessions[0]!.askedByAgent, undefined)
 })
 
+test('that a run ended in the middle is kept over a restart, and goes once it is read or put away', () => {
+  const ids = ['a', 'b']
+  const marked = withAttentionMarks(stateWith(session('a', 1), session('b', 2)), { unread: ids, personReplies: ids, endedMidway: ids, endedRuns: ['a'], lastActive: {} })
+  const again = parseState(JSON.parse(JSON.stringify(marked)))!
+  assert.deepEqual(again.sessions.map((s) => [s.id, s.endedMidway, s.endedRun]), [['a', true, true], ['b', true, undefined]])
+  for (const read of [setSessionUnread(marked, 'a', false), archiveSession(marked, 'a'), withAttentionMarks(marked, { unread: ['b'], personReplies: ids, endedMidway: ids, endedRuns: ['a'], lastActive: {} })]) assert.equal(read.sessions[0]!.endedRun, undefined)
+})
+
 test('the mark of a turn another agent asked for goes with the unread mark, and is dropped when it goes', () => {
   const base = stateWith(session('a', 1), session('b', 2))
   const marked = withAttentionMarks(base, { unread: ['a', 'b'], forAgent: ['a', 'b'], lastActive: {} })

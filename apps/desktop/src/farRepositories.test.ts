@@ -11,7 +11,7 @@ import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { asGithubName, githubNameAt, githubNameOf } = await import('./main/githubName.ts')
+const { asGithubName, githubNameAt, githubNameOf, noneOnGitHub, surelyNotGitHub } = await import('./main/githubName.ts')
 const { farRepositoryNameSoon, forgetRepositoriesOn, repositoryToAgree, startFarRepositories } = await import('./main/farRepositories.ts')
 const { setStartFarFolder } = await import('./main/farFolder.ts')
 const { FAR_ANSWER } = await import('./shared/farJobs.ts')
@@ -31,6 +31,33 @@ test('an address on github.com gives its repository, however it is written, and 
   assert.equal(asGithubName('example/app --web'), null)
   assert.equal(asGithubName('-R/app\n'), null)
   assert.equal(asGithubName({}), null)
+})
+
+test('only a folder or a service known to be another is surely not GitHub', () => {
+  for (const address of [
+    'git@gitlab.com:team/app.git', 'https://gitlab.example.com/team/app.git', 'ssh://git@gitlab.example.com:2222/team/app.git', 'https://someone@bitbucket.org/team/app.git',
+    'git@ssh.dev.azure.com:v3/team/app/app', 'https://team.visualstudio.com/app/_git/app', 'gitea.example.com:team/app', '/srv/git/app.git', '../app.git', 'C:\\git\\app.git', 'D:/git/app.git', 'file:///srv/git/app.git',
+  ]) assert.equal(surelyNotGitHub(address), true, address)
+  // A company's own GitHub, a name from the settings of ssh, and what cannot be read.
+  for (const address of [
+    'https://github.com/example/app.git', 'git@github.com:example/gitlab.git', 'git@github.example.com:team/app.git', 'git@code.example.com:team/app.git', 'https://git.example.com/gitlab/app.git',
+    'work:example/app.git', 'https://notgitlab.example.com/team/app', '',
+  ]) assert.equal(surelyNotGitHub(address), false, address)
+})
+
+test('a repository is elsewhere when none of its remotes can be on GitHub', async () => {
+  const root = mkdtempSync(join(dir, 'remotes-'))
+  assert.equal(await noneOnGitHub(join(root, 'missing')), false)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true })
+  git('init', '-q')
+  assert.equal(await noneOnGitHub(root), true)
+  git('remote', 'add', 'origin', 'git@gitlab.example.com:team/app.git')
+  git('remote', 'add', 'copy', join(root, 'a copy.git'))
+  assert.equal(await noneOnGitHub(root), true)
+  git('remote', 'add', 'server', 'git@code.example.com:team/app.git')
+  assert.equal(await noneOnGitHub(root), false)
+  git('remote', 'set-url', 'server', 'https://github.com/example/app.git')
+  assert.equal(await noneOnGitHub(root), false)
 })
 
 test('of several remotes the one gh would take counts', async () => {

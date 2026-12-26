@@ -133,6 +133,8 @@ export interface Session {
   personReply?: true
   /** With `personReply`: its agent ended by itself in the middle of the turn, so there may be no answer. */
   endedMidway?: true
+  /** With `endedMidway`: it was a scheduled task's run nobody had written in, so the task's next one that ends so takes its place. */
+  endedRun?: true
   /** Its last turn was stopped by its usage limit: taken up again after a restart, its agent's host only knows that the turn failed. */
   limitEnded?: true
   /** With `unread`: what it finished was a turn another agent asked for (see delegatedTurns.ts), not one of the person's. */
@@ -890,7 +892,7 @@ export function openDraft(
   return { state: updateLayout(withSession, wb.id, place), session }
 }
 
-/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account offered for it; `account: null` is the usual account. Another folder brings its own account, unless one was picked on the page. */
+/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account offered for it; `account: null` is the usual account. Another folder brings its own account, unless one was picked on the page; one on another machine has none of these. */
 export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions; useWorktree?: boolean; account?: VendorAccount | null }): AppState {
   return {
     ...state,
@@ -901,7 +903,7 @@ export function updateDraft(state: AppState, id: string, patch: { vendor?: Vendo
       if (patch.cwd !== undefined) next.cwd = patch.cwd
       const asOffered = next.vendor !== s.vendor || sameAccountFolder(s.account?.folder, offeredAccount(state, s.vendor, s.cwd)?.folder)
       const account = patch.account !== undefined ? patch.account : asOffered ? offeredAccount(state, next.vendor, next.cwd) : s.account
-      if (account && hasAccounts(next.vendor)) next.account = account
+      if (account && hasAccounts(next.vendor) && isHere(next.cwd)) next.account = account
       else delete next.account
       if (patch.useWorktree === true) next.useWorktree = true
       else if (patch.useWorktree === false) delete next.useWorktree
@@ -1302,7 +1304,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, limitEnded, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1332,7 +1334,10 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (unread === true) {
         out.unread = true
         if (personReply === true) out.personReply = true
-        if (personReply === true && endedMidway === true) out.endedMidway = true
+        if (personReply === true && endedMidway === true) {
+          out.endedMidway = true
+          if (endedRun === true) out.endedRun = true
+        }
         if (unreadForAgent === true && !out.personReply) out.unreadForAgent = true
         else if (typeof yourTurnAt === 'number' && Number.isFinite(yourTurnAt) && yourTurnAt > 0) out.yourTurnAt = yourTurnAt
       }
@@ -1362,7 +1367,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     const folders = Array.isArray(addedFolders) ? cleanProjectFolders(addedFolders, out.cwd) : undefined
     if (folders) out.addedFolders = folders
     if (out.vendor === 'claude' && out.vendorSessionId && typeof clearedAt === 'number' && Number.isFinite(clearedAt) && clearedAt > 0) out.clearedAt = clearedAt
-    const cleanedAccount = hasAccounts(out.vendor) ? cleanAccount(account) : undefined
+    const cleanedAccount = hasAccounts(out.vendor) && isHere(out.cwd) ? cleanAccount(account) : undefined
     if (cleanedAccount) out.account = cleanedAccount
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch
