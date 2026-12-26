@@ -10,9 +10,9 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { app } from 'electron'
-import { cleanStartingPoint, machineKey, parsePlace, placeText, worktreeOptions, type Session } from '@oyakata/core'
+import { accountComingBack, cleanStartingPoint, machineKey, parsePlace, placeText, vendorAccounts, worktreeOptions, type AppState, type Session, type VendorAccount } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES, type GoesOn, type MoveProblem, type WorkLocationPlan, type WorkLocationResult } from '../shared/api'
-import { savedSettings } from './appState'
+import { appState, savedSettings } from './appState'
 import { dropCarriedFolder, makeCarriedFolder } from './carriedFiles'
 import { codexOverOn } from './chatWatch'
 import { handOverToCodex, linesHandedOver, takesHandOver } from './codexHandOver'
@@ -32,6 +32,8 @@ interface Here {
   branch: MoveIn['branch']
   /** Claude is in a worktree there it entered by itself: what it does is not in the session's folder. */
   entered: boolean
+  /** The one it goes on with here; undefined is the agent's usual one. */
+  account: VendorAccount | undefined
 }
 export type PlanHere = WorkLocationPlan & { here?: Here }
 type Moving = Session & { vendorSessionId: string }
@@ -42,16 +44,16 @@ const CODEX_REFUSED = 'Codex here did not take the conversation, so it stays whe
 /** A folder in a checkout, as another machine says it: nothing that leads out of one. */
 const staysInside = (path: unknown): path is string => typeof path === 'string' && !isAbsolute(path) && !/^[A-Za-z]:/.test(path) && !path.split(/[\\/]/).includes('..')
 
-/** Codex on this computer, run in `folder` beside the sessions. With no account of the session's own: that was let go of as it went there. */
-const codexIn = (folder: string): StartPiped => {
-  const { command, env } = agentHere(savedSettings(), 'codex', null)
+/** Codex on this computer, run in `folder` beside the sessions with the account the conversation goes on with. */
+const codexIn = (folder: string, account: VendorAccount | undefined): StartPiped => {
+  const { command, env } = agentHere(savedSettings(), 'codex', account)
   return sideProgramHere(command, folder, env)
 }
 
 /** Whether Codex here can be given a conversation. */
-async function codexHere(folder: string): Promise<MoveProblem | null> {
+async function codexHere(folder: string, account: VendorAccount | undefined): Promise<MoveProblem | null> {
   try {
-    return (await takesHandOver(codexIn(folder), app.getVersion())) ? null : 'old-agent'
+    return (await takesHandOver(codexIn(folder, account), app.getVersion())) ? null : 'old-agent'
   } catch {
     return 'no-agent'
   }
@@ -76,7 +78,9 @@ export async function planHere(session: Moving, target: string): Promise<PlanHer
     const found = await lookAtTarget(target, { first: source.first, recent: source.recent, branch: source.branch })
     if (!found) return blockedBy('no-repository-there')
     if (!found.same) return blockedBy('other-repository', found.root)
-    const wrong = codex ? await codexHere(found.root) : null
+    const state = appState() as AppState | null
+    const account = state ? accountComingBack(state, session, found.root) : undefined
+    const wrong = codex ? await codexHere(found.root, account) : null
     if (wrong) return blockedBy(wrong, found.root)
     const at = found.branch
     const sends = await farMoveSends(session.cwd, { top: source.top, commit: source.commit, tips: found.tips, ...(at ? { at: at.commit } : {}) })
@@ -92,8 +96,9 @@ export async function planHere(session: Moving, target: string): Promise<PlanHer
       to: { path: found.root, cwd: found.root, branch: branch?.name ?? null, commit: source.commit, dirty },
       blocked: null,
       sends: { machine: machineKey(session.cwd)!, back: true, recordBytes: said.recordBytes, ...(said.compacted ? { compacted: said.compacted } : {}), commits: sends.commits, changed: source.changed, deleted: source.deleted, stays: source.stays },
-      revision: JSON.stringify([source.state, found.root, branch, session.vendorSessionId, sends.which]),
-      here: { source, known: sends.known, branch, entered: said.entered },
+      ...(vendorAccounts(savedSettings(), session.vendor).length ? { account: account?.name ?? null } : {}),
+      revision: JSON.stringify([source.state, found.root, branch, session.vendorSessionId, sends.which, account?.folder ?? null]),
+      here: { source, known: sends.known, branch, entered: said.entered, account },
     }
   } catch (err) {
     console.warn(`A move back from another machine could not be looked at: ${err instanceof Error ? err.message : String(err)}`)
@@ -107,7 +112,7 @@ export async function planHere(session: Moving, target: string): Promise<PlanHer
  * on there.
  */
 export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep: (set: Record<string, unknown>, unset: string[]) => Promise<boolean>): Promise<WorkLocationResult> {
-  const { source, known, branch } = here
+  const { source, known, branch, account } = here
   // Looked for before the worktree is made: when it is gone, the new one can take its place by name.
   const left = session.movedFrom && existsSync(session.movedFrom.cwd) ? session.movedFrom.cwd : undefined
   const id = randomUUID()
@@ -127,16 +132,17 @@ export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep
       {
         cwd: made.cwd,
         ...goesOn,
+        ...(account ? { account } : {}),
         earlierVendorSessionIds: [...(session.earlierVendorSessionIds ?? []).filter((v) => v !== session.vendorSessionId), session.vendorSessionId].slice(-20),
         ...(made.keepsBranch ? { worktreeOnBranch: tree } : { worktree: tree }),
       },
-      ['movedFrom', 'existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', 'account', 'addedFolders'],
+      ['movedFrom', 'existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', ...(account ? [] : ['account']), 'addedFolders'],
     )
     const kept = await keepMade(made, { branch, commit: source.commit }, async () => {
       if (!codex) return keepAs()
       why = CODEX_REFUSED
       const items = await linesHandedOver(await readFile(got.record, 'utf8'))
-      const thread = await handOverToCodex(codexIn(made.cwd), { cwd: made.cwd, items, version: app.getVersion() }, async (thread) => {
+      const thread = await handOverToCodex(codexIn(made.cwd, account), { cwd: made.cwd, items, version: app.getVersion() }, async (thread) => {
         const here = (await codexOverOn(null, thread))?.count
         if (here !== items.length) throw new Error(`it holds ${here ?? 'none'} of ${items.length} entries`)
         why = NOT_SAVED
@@ -151,7 +157,7 @@ export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep
     // The file that came is Claude Code's to go on from; Codex has it all in a record of its own.
     done = kept.ok && !codex
     if (!kept.ok) return { ok: false, error: kept.left ? `${why} A worktree made for it is still there:` : why, ...(kept.left ? { left: kept.left } : {}) }
-    return { ok: true, cwd: made.cwd, goesOn, stays: plan.from.path, ...(left ? { left } : {}) }
+    return { ok: true, cwd: made.cwd, goesOn: { ...goesOn, account }, stays: plan.from.path, ...(left ? { left } : {}) }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {

@@ -219,6 +219,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
               {where.commit && <dd>{where.branch ?? ((machine || plan.newWorktree) && where === plan.to ? t('A new branch') : where.commit.slice(0, 12))} · {t(where.dirty ? 'Has uncommitted changes' : 'Clean')}</dd>}
             </div>
           ))}
+          {plan.account !== undefined && <div><dt>{t('Account')}</dt><dd>{plan.account ?? t('Default account')}</dd></div>}
         </dl>
       )}
       {plan?.blocked && <p>{plan.blocked === 'changes' ? t('Save or remove the uncommitted changes in both locations before moving.') : plan.blocked === 'different-commit' ? t('Both locations must be on the same commit.') : plan.newWorktree ? freshProblem(plan.blocked) : moveProblem(plan.blocked, session.vendor, back)}</p>}

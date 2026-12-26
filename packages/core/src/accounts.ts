@@ -138,6 +138,18 @@ export function accountStartedBy(state: AppState, by: Pick<Session, 'vendor' | '
   return by.vendor === vendor ? by.account : (projectAccount(state, vendor, folder) ?? undefined)
 }
 
+/**
+ * The account of a conversation that comes back from another machine to a folder here: the one it had
+ * before it left; where that is not known or is no longer in the settings, the one last chosen in the
+ * folder's project.
+ */
+export function accountComingBack(state: AppState, { vendor, movedFrom }: Pick<Session, 'vendor' | 'movedFrom'>, folder: string): VendorAccount | undefined {
+  if (!isHere(folder) || !hasAccounts(vendor)) return undefined
+  const had = movedFrom?.account
+  if (had === null) return undefined
+  return (had && vendorAccounts(state.settings, vendor).find((a) => sameAccountFolder(a.folder, had.folder))) ?? projectAccount(state, vendor, folder) ?? undefined
+}
+
 /** The account the New session page offers in a folder: its project's, else the last one chosen anywhere. None on another machine, which has its own. */
 export function offeredAccount(state: AppState, vendor: VendorId, cwd: string): VendorAccount | undefined {
   if (!isHere(cwd)) return undefined
