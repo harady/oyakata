@@ -232,7 +232,7 @@ An item is a piece of work you care about that outlives one turn. You see them u
 
 ### `oyakata ask --agent <codex|grok|antigravity> [options] <question>`
 
-Asks another vendor's agent a one-off question and prints its answer. It may read files and never change them.
+Asks another vendor's agent a one-off question and prints its answer. It may read files and never change them. With more than one account of an agent, a question to the caller's own agent uses the caller's account, and one to another agent uses the account last chosen for it in the project.
 
 | Option | Meaning |
 | --- | --- |
