@@ -69,6 +69,14 @@ export class SessionWatches {
     return this.watches.has(target)
   }
 
+  /** Whether a word is still to come to, or of, a session: of one it watches that runs, of one it started to report that is at work, or to one that watches it. */
+  wordToCome(sessionId: string, runs: (sessionId: string) => boolean, works: (sessionId: string) => boolean): boolean {
+    if (this.watched(sessionId)) return true
+    for (const [target, by] of this.watches) if (by.has(sessionId) && runs(target)) return true
+    for (const [started, to] of this.reports) if (to === sessionId && works(started)) return true
+    return false
+  }
+
   /** How many sessions each session, or bot, watches now, of those that run: one a bot watched before a restart may never be started again. */
   counts(runs: (sessionId: string) => boolean): Map<string, number> {
     const counts = new Map<string, number>()

@@ -179,7 +179,7 @@ export function RightSidebar(props: {
   /** For the History tab (see HistoryView). */
   history: {
     workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>; names: ReadonlyMap<string, string>
-    far?: readonly FarConversation[]; onForgetFar: (c: PastConversation) => void
+    far?: readonly FarConversation[]; accountOf: (c: PastConversation) => string | undefined; onForgetFar: (c: PastConversation) => void
     onResume: (c: PastConversation, view?: HistoryDestination) => void; commandFor: (vendor: VendorId) => string
   }
   /** Notes on the folder's changes, for an agent (the Changes tab). */

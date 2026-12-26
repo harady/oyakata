@@ -6,14 +6,17 @@ import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
 import { submodulesToPush } from './submodulesToPush'
+import { signingOf, signingRefusal } from './commitSigning'
 import { heldWhile } from './folderHold'
 import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
+import { linkFromPush } from './pushLink'
+import { surelyNotGitHub } from './githubName'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { pullRequestTemplate } from './pullRequestTemplate'
-import { TRUST_FIRST } from './folderTrust'
-import { ownFiltersBeforeTrust } from './repoFilters'
-import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, BlockedSwitch, SwitchBranchResult, HistoryChange, PublishResult, UndoCommit, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import { repositoryTrusted, TRUST_FIRST } from './folderTrust'
+import { askTrust, trustFirst } from './trustFirst'
+import type { NeedsTrust, UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, BlockedSwitch, SwitchBranchResult, HistoryChange, PublishResult, UndoCommit, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -27,12 +30,9 @@ const detailOf = (output: string): { detail?: string } => {
   return detail ? { detail } : {}
 }
 
-/** Commands that take files from disk through their filters, or put them there. */
-const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
-
 async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000, stoppable?: Pick<GitRun, 'started' | 'output' | 'env'>, settings: readonly string[] = []): Promise<GitResult> {
-  // Left out, a filter would have the wrong text committed: nothing is written until the folder is trusted.
-  if (FILTERS_FILES.has(args[0]!) && await ownFiltersBeforeTrust(repo.top)) return { ok: false, out: '', err: TRUST_FIRST }
+  // The question was put before this (see inTrusted): nothing is written without its answer.
+  if (!(await repositoryTrusted(repo.top))) return { ok: false, out: '', err: TRUST_FIRST }
   return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...settings, ...args], timeout, input, { optional: true, ...stoppable })
 }
 
@@ -44,13 +44,16 @@ const LONG_WRITE_MS = 30 * 60_000
 /** Where nothing shows how long it runs nor stops it (the phone, a repository being created): as other writes. */
 export const SHORT_WRITE_MS = 120_000
 /** The push or commit under way in each repository, by its Git folder: how to stop it, when it began, and the last line it wrote. */
-const pushes = new Map<string, { stop: () => void; began: number; last: string }>()
+const pushes = new Map<string, { stop: () => void; began: number; last: string; keyWindow?: true }>()
 const pushKey = (repo: Repo) => (process.platform === 'win32' ? repo.gitDir.toLowerCase() : repo.gitDir)
 
-/** A push or commit, followed (changesPushProgress) and stoppable (stopChangesPush) while it runs. */
-async function followedWrite(repo: Repo, args: string[], input: string | undefined, timeout: number, env?: Record<string, string>): Promise<GitResult> {
+/**
+ * A push or commit, followed (changesPushProgress) and stoppable (stopChangesPush) while it runs.
+ * `keyWindow`: a window of gpg may ask for the key's passphrase meanwhile.
+ */
+async function followedWrite(repo: Repo, args: string[], input: string | undefined, timeout: number, env?: Record<string, string>, keyWindow = false): Promise<GitResult> {
   const key = pushKey(repo)
-  const write = { stop: () => {}, began: Date.now(), last: '' }
+  const write = { stop: () => {}, began: Date.now(), last: '', ...(keyWindow ? { keyWindow: true as const } : {}) }
   try {
     return await writeGit(repo, args, input, timeout, {
       started: (stop) => pushes.set(key, Object.assign(write, { stop })),
@@ -74,11 +77,14 @@ export async function stopChangesPush(folder: unknown): Promise<boolean> {
   return true
 }
 
-/** How long the push or commit under way in a session's folder has run, and the last line it (or a hook of it) wrote. */
-export async function changesPushProgress(folder: unknown): Promise<{ seconds: number; last: string } | null> {
+/**
+ * How long the push or commit under way in a session's folder has run, and the last line it (or a hook
+ * of it) wrote. `keyWindow`: a commit signed with GPG, whose passphrase gpg may be asking for in a window.
+ */
+export async function changesPushProgress(folder: unknown): Promise<{ seconds: number; last: string; keyWindow?: true } | null> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   const push = repo && pushes.get(pushKey(repo))
-  return push ? { seconds: Math.floor((Date.now() - push.began) / 1000), last: push.last } : null
+  return push ? { seconds: Math.floor((Date.now() - push.began) / 1000), last: push.last, ...(push.keyWindow ? { keyWindow: true as const } : {}) } : null
 }
 
 async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | null> {
@@ -232,6 +238,8 @@ async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push')
   const counts = await gitIn(repo, ['rev-list', '--left-right', '--count', `${expected}...${head.oid}`, '--'])
   const [replaced, ahead] = counts.out.trim().split(/\s+/).map(Number)
   if (!counts.ok || !replaced || !ahead || !await rewroteTip(repo, head, expected)) return
+  // In a trusted folder, origin says whether the branch was rewritten or moved on.
+  if (!(await repositoryTrusted(repo.top))) return
   // The default can change on the server independently of origin/HEAD. Never guess its name.
   const refs = await writeGit(repo, ['-c', 'protocol.ext.allow=never', 'ls-remote', '--symref', '--', 'origin', 'HEAD', `refs/heads/${head.branch}`], undefined, 10_000)
   const currentDefault = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs.out)?.[1]
@@ -252,7 +260,7 @@ async function undoOf(repo: Repo, state: Snapshot): Promise<UndoCommit & { paren
 
 /** The last commit is taken back as `git reset --soft` does: the files and what is staged stay as they are. */
 export function undoLastCommit(folder: unknown, revision: unknown): Promise<PublishResult> {
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inTrusted(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     const undo = state && await undoOf(repo, state)
     if (!undo || undo.revision !== revision) return stale()
@@ -266,13 +274,13 @@ export function undoLastCommit(folder: unknown, revision: unknown): Promise<Publ
 /** Every path of the files, a moved one's old one too. */
 const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
 
-/** The submodules with changes to files of theirs that are not committed in them, whichever commit they are at; null when Git cannot tell. */
+/** The submodules with changes to files of theirs, or new ones, that are not committed in them, whichever commit they are at; null when Git cannot tell. */
 async function changedInside(repo: Repo): Promise<string[] | null> {
   if (!await lstat(join(repo.top, '.gitmodules')).catch(() => null)) return []
-  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=no'])
+  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=normal'])
   if (!out.ok || out.partial) return null
-  // "1 .M SCM. <three modes> <two ids> <path>": M in the third place of the submodule's field is a file changed in it.
-  return out.out.split('\0').flatMap((entry) => /^1 \S\S S.M. (?:\S+ ){5}([^]+)$/.exec(entry)?.[1] ?? [])
+  // "1 .M SCM. <three modes> <two ids> <path>": M in the third place of the submodule's field is a file changed in it, U in the fourth a new one.
+  return out.out.split('\0').flatMap((entry) => /^1 \S\S S.(?:M.|.U) (?:\S+ ){5}([^]+)$/.exec(entry)?.[1] ?? [])
 }
 
 /** All the changes of a checkout, or why they are not offered as one commit: only what the person can look through is. */
@@ -311,11 +319,13 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   ])
   const all = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length ? await everythingIn(repo, folder, revision) : undefined
   const everything = where.dirty || all === 'submodules' ? all : undefined
+  const alone = !origin && await noRemotes(repo)
   return {
     branch: head.branch,
     revision,
     staged: index?.files ?? [],
-    noRemotes: !origin && await noRemotes(repo),
+    noRemotes: alone,
+    ...(alone || (origin && surelyNotGitHub(origin.raw)) ? { notOnGitHub: true as const } : {}),
     commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
     ...(history === 'default-unknown' ? { defaultUnknown: true as const } : { history }),
@@ -379,11 +389,16 @@ export async function inCheckout<T>(folder: unknown, work: (repo: Repo) => Promi
   }
 }
 
+/** The same, once the person trusts the folder. */
+async function inTrusted<T>(folder: unknown, work: (repo: Repo) => Promise<T>): Promise<T | { ok: false; error: string; trust?: string }> {
+  return inCheckout<T | NeedsTrust>(folder, async (repo) => (await trustFirst(repo.top)) ?? work(repo))
+}
+
 export function commitStagedChanges(folder: unknown, revision: unknown, message: unknown): Promise<PublishResult> {
   if (typeof message !== 'string' || !message.trim() || message.includes('\0') || message.length > 16000) {
     return Promise.resolve(failed('Write a commit message.'))
   }
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inTrusted(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state || state.occupied || !state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
     return commitIndex(repo, message, false)
@@ -393,6 +408,8 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
 /** Commits every change as the person was shown them, with nothing staged then or now. */
 export async function commitAllChanges(folder: unknown, revision: unknown, message: unknown): Promise<PublishResult> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
+  const asked = repo && await trustFirst(repo.top)
+  if (asked) return asked
   const state = repo && await snapshot(repo)
   if (!repo || !state || state.occupied || !state.index || state.index.files.length) return stale()
   const now = await everythingIn(repo, folder, state.revision)
@@ -402,7 +419,7 @@ export async function commitAllChanges(folder: unknown, revision: unknown, messa
 
 /** Stages the given changed files (every path of them, a moved file's old one too) and commits them as one (the hooks run as they do for any commit). */
 export function commitEverything(folder: unknown, message: unknown, paths: readonly string[], timeout = LONG_WRITE_MS): Promise<PublishResult> {
-  return inCheckout(folder, async (repo) => {
+  return inTrusted(folder, async (repo) => {
     const state = await snapshot(repo)
     if (!state || state.occupied) return stale()
     return stageAndCommit(repo, message, paths, timeout)
@@ -464,10 +481,13 @@ const NO_IDENTITY = 'Git does not know your name and email yet. Set user.name an
 async function commitIndex(repo: Repo, message: string, amend: boolean, timeout = LONG_WRITE_MS): Promise<PublishResult> {
   // Keep the configured hooks and pass no paths, so unstaged edits stay outside the commit.
   const args = ['commit', ...(amend ? ['--amend'] : [])]
-  const before = (await headOf(repo))?.oid
+  const [head, signing] = await Promise.all([headOf(repo), signingOf(repo)])
+  const before = head?.oid
+  // Only gpg opens a window for a passphrase; ssh-keygen, with no terminal, refuses at once.
+  const keyWindow = signing === 'openpgp' || signing === 'x509'
   const result = message.trim()
-    ? await followedWrite(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n', timeout)
-    : await followedWrite(repo, [...args, '--no-edit'], undefined, timeout)
+    ? await followedWrite(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n', timeout, undefined, keyWindow)
+    : await followedWrite(repo, [...args, '--no-edit'], undefined, timeout, undefined, keyWindow)
   if (result.ok) return { ok: true }
   if (result.err === TRUST_FIRST) return failed(TRUST_FIRST)
   // No index lock is left: git lets it go before the hooks of a commit of what is staged.
@@ -476,6 +496,8 @@ async function commitIndex(repo: Repo, message: string, amend: boolean, timeout 
   const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
   // Asked of Git itself: what it said of the commit is in the person's language.
   if (detail && !(await gitIn(repo, ['var', 'GIT_AUTHOR_IDENT'], 10_000)).ok) return { ...failed(NO_IDENTITY), detail }
+  const refused = detail ? signingRefusal(detail, signing) : null
+  if (refused) return { ...failed(refused.error), ...(refused.said ? { said: refused.said } : {}), detail }
   return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
 }
 
@@ -493,7 +515,7 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
     return Promise.resolve(stale())
   }
   const reviewed = change as Partial<HistoryChange>
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inTrusted(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state || state.head.oid !== reviewed.head || (reviewed.kind !== 'amend' && reviewed.kind !== 'lease')) return stale()
     const checked = await historyOf(repo, state, reviewed.kind === 'amend' ? 'commit' : 'push')
@@ -522,7 +544,7 @@ async function afterDivergence(repo: Repo, state: Snapshot, error: string): Prom
 }
 
 export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
-  return inCheckout(folder, async (repo): Promise<PushResult> => {
+  return inTrusted(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
     const result = await pushTip(repo, state.head)
@@ -560,7 +582,10 @@ export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: str
   const env = await quietSsh(repo)
   const result = await followedWrite(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
     'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, timeout, env)
-  if (result.ok) return { ok: true }
+  if (result.ok) {
+    const url = linkFromPush(result.err, (await originOf(repo))?.raw ?? '')
+    return { ok: true, ...(url ? { url } : {}) }
+  }
   if (result.stopped) return { ...await afterStoppedPush(repo, ref, head.oid), why: 'stopped' }
   if (/\[rejected\].*\((non-fast-forward|fetch first|stale info)\)/i.test(result.err)) {
     return expected ? stale() : { ...failed('Origin has different commits. Integrate them before pushing.'), why: 'diverged' }
@@ -590,10 +615,10 @@ async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {
 
 /** Merge the confirmed base into the local checkout, leaving any conflicts there for Changes. */
 export function updateCheckout(folder: string, repository: string, branch: string, head: string, base: string, fixture?: string): Promise<UpdateBranchResult> {
-  return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
+  return inTrusted(folder, async (repo): Promise<UpdateBranchResult> => {
     if (branch === base || !base || !(await gitIn(repo, ['check-ref-format', `refs/heads/${base}`])).ok) return stale()
     const { previewTrusted } = await import('./folderTrust')
-    if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
+    if (!await previewTrusted(repo.top)) return askTrust(repo.top)
     const state = await snapshot(repo)
     if (!state?.origin?.fetchRaw || state.head.branch !== branch || state.head.oid !== head || state.occupied) return stale()
     const origin = state.origin
@@ -605,7 +630,7 @@ export function updateCheckout(folder: string, repository: string, branch: strin
 
 /** Only on an explicit request after a refusal. Never merge a different upstream into the push branch. */
 export function mergeChangesBranch(folder: unknown, revision: unknown): Promise<UpdateBranchResult> {
-  return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
+  return inTrusted(folder, async (repo): Promise<UpdateBranchResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision || state.origin.raw !== state.origin.fetchRaw) return stale()
     return mergeFromOrigin(repo, state.revision, state.head.branch, true)
@@ -614,7 +639,7 @@ export function mergeChangesBranch(folder: unknown, revision: unknown): Promise<
 
 async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameBranch = false): Promise<UpdateBranchResult> {
   const { previewTrusted } = await import('./folderTrust')
-  if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
+  if (!await previewTrusted(repo.top)) return askTrust(repo.top)
   const clean = async () => {
     const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
     return status.ok && !status.out
@@ -635,11 +660,12 @@ async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameB
   if (result.ok) return { ok: true, conflicts: 0 }
   const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
   if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
-  return failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.')
+  // Not a conflict (no name for the merge commit, a hook that refused it, …): what Git said goes with it.
+  return { ...failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.'), ...detailOf(`${result.out}\n${result.err}`) }
 }
 
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
-  return inCheckout(folder, async (repo): Promise<PushResult> => {
+  return inTrusted(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision) return stale()
     const branch = state.head.branch
@@ -731,7 +757,7 @@ export async function switchBranch(folder: unknown, name: unknown, create: unkno
     return failed('That is not a branch name.')
   }
   const folders = Array.isArray(working) ? working.filter(folderOk) : []
-  return inCheckout(folder, async (repo): Promise<SwitchBranchResult> => {
+  return inTrusted(folder, async (repo): Promise<SwitchBranchResult> => {
     if (confirmed !== true) {
       const theirs = await Promise.all(folders.map(repoOf))
       if (theirs.some((other) => other && sameFolder(other.gitDir, repo.gitDir))) return { ok: false, error: 'agents-at-work' }
@@ -779,7 +805,7 @@ export function publishChangesRepository(folder: unknown, revision: unknown, dra
     return Promise.resolve(failed('Choose a repository name with letters, numbers, dots, hyphens or underscores.'))
   }
   const reviewed = { login: input.login, name: input.name, private: input.private }
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inTrusted(folder, async (repo): Promise<PublishResult> => {
     const reviewedState = async () => {
       const state = await snapshot(repo)
       return state?.head.oid && !state.occupied && state.revision === revision && await noRemotes(repo) ? state : null

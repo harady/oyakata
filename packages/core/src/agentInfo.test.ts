@@ -90,10 +90,14 @@ test('a Codex conversation file gives the latest turn’s model, effort, preset 
     JSON.stringify({ type: 'turn_context', payload: { model, effort: 'high', approval_policy: approval, sandbox_policy: { type: sandbox } } })
   const tokens = (total: number) => JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { total_tokens: total }, model_context_window: 258400 } } })
   const lines = [turn('gpt-a', 'read-only', 'on-request'), tokens(1000), turn('gpt-b', 'workspace-write', 'on-request'), tokens(40670), '{"type":"event_msg","payload":{"type":"agent_message"}}']
-  assert.deepEqual(codexRolloutInfo(lines), { model: 'gpt-b', effort: 'high', permission: 'workspace-write', context: { used: 40670, size: 258400, percent: 16 } })
+  assert.deepEqual(codexRolloutInfo(lines), { model: 'gpt-b', effort: 'high', permission: 'workspace-write', codexNetwork: false, context: { used: 40670, size: 258400, percent: 16 } })
   // Policies that match none of the presets name none.
   assert.equal(codexRolloutInfo([turn('gpt-c', 'workspace-write', 'never')])?.permission, undefined)
   assert.equal(codexRolloutInfo(['not json', '{}']), null)
+  // Whether the commands of its workspace reach the network, where Codex says so.
+  for (const [policy, network] of [[{ type: 'workspace-write', network_access: true }, true], [{ type: 'workspace-write', network_access: false }, false], [{ type: 'read-only' }, false]] as const) {
+    assert.equal(codexRolloutInfo([JSON.stringify({ type: 'turn_context', payload: { model: 'm', approval_policy: 'on-request', sandbox_policy: policy } })])?.codexNetwork, network)
+  }
 })
 
 test('a change the agent made itself becomes the session’s launch option; a first reading does not', () => {

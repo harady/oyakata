@@ -1,9 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  accountComingBack,
   accountEnv,
   accountFolders,
   accountOfFolder,
+  accountSaid,
+  accountStartedBy,
   addStartedSession,
   cleanAccounts,
   createInitialState,
@@ -29,6 +32,31 @@ const work = { name: 'Work', folder: 'C:\\Users\\me\\.claude-work' }
 const home = { name: 'Home', folder: '/home/me/.claude-home' }
 const withWork = (): AppState => setVendorAccounts(createInitialState(), 'claude', [work, home])
 
+test("an agent started for a session has that session's account, or for another agent the one last chosen in the project", () => {
+  const state = rememberAccount(withWork(), 'claude', home, '/dev/shop')
+  const by = { vendor: 'claude' as const, account: work }
+  assert.deepEqual(accountStartedBy(state, by, 'claude', '/dev/shop'), work)
+  assert.equal(accountStartedBy(state, { vendor: 'claude' }, 'claude', '/dev/shop'), undefined, "the usual one is the session's too")
+  assert.deepEqual(accountStartedBy(state, { vendor: 'codex', account: work }, 'claude', '/dev/shop'), home)
+  assert.equal(accountStartedBy(state, { vendor: 'codex' }, 'claude', '/dev/other'), undefined, 'the usual one where none was chosen')
+  assert.equal(accountStartedBy(state, by, 'claude', 'ssh://box/dev/shop'), undefined, 'another machine has its own')
+  assert.equal(accountStartedBy(state, by, 'grok', '/dev/shop'), undefined)
+})
+
+test('a conversation back from another machine goes on with the account it had, else with the one last chosen in the project', () => {
+  const state = rememberAccount(withWork(), 'claude', home, '/dev/shop')
+  const back = (account: { name: string; folder: string } | null | undefined, folder = '/dev/shop') =>
+    accountComingBack(state, { vendor: 'claude', movedFrom: { cwd: '/dev/shop', commit: 'a'.repeat(40), ...(account !== undefined ? { account } : {}) } }, folder)
+  assert.deepEqual(back({ name: 'As it was called', folder: work.folder }), work, 'by its folder, with its name now')
+  assert.equal(back(null), undefined, 'the usual one is one it had too')
+  assert.deepEqual(back(undefined), home, 'not known')
+  assert.deepEqual(back({ name: 'Old', folder: '/home/me/.claude-old' }), home, 'no longer in the settings')
+  assert.equal(back(undefined, '/dev/other'), undefined, 'the usual one where none was chosen')
+  assert.deepEqual(accountComingBack(state, { vendor: 'claude' }, '/dev/shop'), home)
+  assert.equal(accountComingBack(state, { vendor: 'codex', movedFrom: { cwd: '/dev/shop', commit: 'a'.repeat(40), account: work } }, '/dev/shop'), undefined, "another agent's is not taken")
+  assert.equal(back(work, 'ssh://box/dev/shop'), undefined, 'another machine has its own')
+})
+
 test('keeps only accounts with a name and a full folder path, each once', () => {
   assert.deepEqual(cleanAccounts([work, { name: ' Home\n', folder: ' /home/me/.claude-home ' }, { name: 'Again', folder: 'c:/users/me/.claude-work/' }, { name: 'Work', folder: '/other' }]), [work, home])
   for (const folder of ['', 'relative', '~/.claude', '/', 'C:\\', '\\\\server\\share', '//server/share', '/a\nb']) assert.deepEqual(cleanAccounts([{ name: 'x', folder }]), [], folder)
@@ -38,7 +66,7 @@ test('keeps only accounts with a name and a full folder path, each once', () => 
 test("an account's sessions start with its folder, over a variable set by hand; others are unchanged", () => {
   const { settings } = setVendorEnv(withWork(), 'claude', 'CLAUDE_CONFIG_DIR=/by/hand\nA=1')
   assert.deepEqual(vendorEnv(settings, 'claude', work), { CLAUDE_CONFIG_DIR: work.folder, A: '1' })
-  assert.deepEqual(vendorEnv(settings, 'claude'), { CLAUDE_CONFIG_DIR: '/by/hand', A: '1' })
+  assert.deepEqual(vendorEnv(settings, 'claude', null), { CLAUDE_CONFIG_DIR: '/by/hand', A: '1' })
   // On another machine, that machine's own command and account: nothing set here goes there.
   const own = { ...settings, commands: { claude: 'C:\\Tools\\claude.exe' } }
   assert.deepEqual(vendorStart(own, { vendor: 'claude', cwd: '/work/app', account: work }), { command: 'C:\\Tools\\claude.exe', env: { CLAUDE_CONFIG_DIR: work.folder, A: '1' } })
@@ -65,6 +93,29 @@ test('a new session starts with the account last used for its agent, until it is
   assert.equal(lastAccount(without.settings, 'claude'), undefined)
   assert.deepEqual(accountFolders(without), { claude: [work.folder], codex: [] }, 'its session keeps its conversations findable')
   assert.equal(rememberAccount(state, 'claude', undefined, '/p').settings?.lastAccounts, undefined)
+})
+
+test('a folder on another machine is offered none, keeps none and changes no choice made here', () => {
+  const state = rememberAccount(withWork(), 'claude', work, '/dev/shop')
+  const far = 'ssh://box/srv/app'
+  assert.equal(offeredAccount(state, 'claude', far), undefined)
+  const here = openDraft(state, { vendor: 'claude', cwd: '/dev/shop' }, 'd').state
+  const of = (s: AppState) => s.sessions.find((x) => x.id === 'd')!.account
+  const picked = updateDraft(here, 'd', { account: home })
+  const gone = updateDraft(picked, 'd', { cwd: far })
+  assert.equal(of(gone), undefined, 'also one picked on the page')
+  assert.deepEqual(of(updateDraft(gone, 'd', { cwd: '/dev/shop' })), work, "back here, the project's")
+  assert.equal(rememberAccount(state, 'claude', undefined, far), state)
+  const saved = { ...state, sessions: [{ id: 's', vendor: 'claude' as const, cwd: far, title: 's', createdAt: 1, account: work }] }
+  assert.equal(parseState(JSON.parse(JSON.stringify(saved)))!.sessions[0]!.account, undefined)
+})
+
+test('the answer to a command names the account once an agent has more than one', () => {
+  const { settings } = withWork()
+  assert.equal(accountSaid(settings, 'claude', work, '/dev/shop'), 'account Work')
+  assert.equal(accountSaid(settings, 'claude', undefined, '/dev/shop'), 'default account')
+  assert.equal(accountSaid(settings, 'codex', undefined, '/dev/shop'), undefined)
+  assert.equal(accountSaid(settings, 'claude', undefined, 'ssh://box/srv/app'), undefined)
 })
 
 test('each project is offered the account last chosen in it, the usual one too', () => {

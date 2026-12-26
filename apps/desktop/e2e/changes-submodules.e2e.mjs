@@ -1,8 +1,8 @@
-// A checkout with a submodule: what changed inside it is told apart in Changes, and the rest is committed.
+// A checkout with a submodule: what changed inside it is told apart in Changes and can be read there, and the rest is committed.
 // A push that names a commit of it that is only here says so first.
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,6 +38,8 @@ git(userData, 'init', '-q', '--bare', '-b', 'main', origin)
 git(shop, 'remote', 'add', 'origin', origin)
 git(shop, 'push', '-q', 'origin', 'main')
 writeFileSync(join(shop, 'libs', 'ui', 'button.txt'), 'wide\n')
+mkdirSync(join(shop, 'libs', 'ui', 'icons'))
+writeFileSync(join(shop, 'libs', 'ui', 'icons', 'plus.txt'), 'a plus sign\n')
 writeFileSync(join(shop, 'page.txt'), 'uses the button\n')
 
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
@@ -64,6 +66,20 @@ try {
   check('a submodule with changes inside it says so, and has nothing to stage or discard', (await row('ui').innerText()).includes('Changes inside a submodule') &&
     await row('ui').locator('.changes-index-action').count() === 0, await row('ui').innerText())
   await page.screenshot({ path: join(shots, 'changes-submodules-list.png') })
+  await row('ui').locator('.changes-file-row').first().click()
+  const inside = side.getByRole('list', { name: 'Files changed in libs/ui' })
+  const file = (name) => inside.locator('.changes-file', { hasText: name })
+  await file('button.txt').waitFor()
+  check('its row opens to the files changed inside it, a new one with them', await inside.locator('.changes-file').count() === 2 &&
+    (await file('plus.txt').innerText()).includes('New') && await inside.locator('.changes-index-action').count() === 0, await inside.innerText())
+  await file('button.txt').getByRole('button').first().click()
+  await file('button.txt').locator('.diff-line.add', { hasText: 'wide' }).waitFor()
+  await file('plus.txt').getByRole('button').first().click()
+  await file('plus.txt').locator('.diff-line.add', { hasText: 'a plus sign' }).waitFor()
+  check('and each of those to its lines', await file('button.txt').locator('.diff-line.del', { hasText: 'one' }).count() === 1)
+  await page.screenshot({ path: join(shots, 'changes-submodules-inside.png') })
+  await row('ui').locator('.changes-file-row').first().click()
+  await inside.waitFor({ state: 'detached' })
 
   const next = side.locator('[data-publish-next]')
   await next.getByText('Commit', { exact: true }).waitFor()
@@ -85,8 +101,36 @@ try {
   await page.keyboard.press('Escape')
 
   // The library's own commit is made, and the shop is moved to it. Only the shop is pushed.
-  git(join(shop, 'libs', 'ui'), 'commit', '-qam', 'A wide button')
+  git(join(shop, 'libs', 'ui'), 'add', '.')
+  git(join(shop, 'libs', 'ui'), 'commit', '-qm', 'A wide button')
+  writeFileSync(join(shop, 'libs', 'ui', 'draft.txt'), 'not committed yet\n')
+  await row('ui').locator('.changes-file-row').first().click()
+  await file('draft.txt').waitFor()
+  await file('button.txt').waitFor()
+  check('moved to another commit with more not committed in it, its row opens to both', await inside.locator('.changes-file').count() === 3, await inside.innerText())
+  await page.screenshot({ path: join(shots, 'changes-submodules-both.png') })
+  await row('ui').locator('.changes-file-row').first().click()
+  await inside.waitFor({ state: 'detached' })
+  rmSync(join(shop, 'libs', 'ui', 'draft.txt'))
   git(shop, 'commit', '-qam', 'Use the newer library')
+  writeFileSync(join(shop, 'libs', 'ui', 'only-new.txt'), 'only this is new\n')
+  await side.getByRole('region', { name: 'Unstaged changes' }).locator('.changes-file', { hasText: 'Changes inside a submodule' }).waitFor()
+  await side.getByRole('region', { name: 'Unstaged changes' }).locator('.changes-file-row').first().click()
+  await inside.getByText('only-new.txt').waitFor()
+  check('with nothing but a new file in it, it has a row too, which opens to that file', await inside.locator('.changes-file').count() === 1)
+  await page.screenshot({ path: join(shots, 'changes-submodules-new.png') })
+  await side.getByRole('button', { name: 'Commit…', exact: true }).click()
+  await page.getByText('The only changes are inside submodules.').waitFor()
+  check('and the commit says that it is committed there', true)
+  await page.screenshot({ path: join(shots, 'changes-submodules-new-commit.png') })
+  await page.keyboard.press('Escape')
+  rmSync(join(shop, 'libs', 'ui', 'only-new.txt'))
+  await inside.waitFor({ state: 'detached' })
+  const committed = side.getByRole('region', { name: 'Committed' }).locator('.changes-file', { hasText: 'ui' }).first()
+  await committed.locator('.changes-file-row').first().click()
+  await inside.getByText('button.txt').waitFor()
+  check('moved to another commit, its row opens to the files between the two', await inside.locator('.changes-file').count() === 2)
+  await page.screenshot({ path: join(shots, 'changes-submodules-committed.png') })
   const push = page.getByRole('dialog', { name: 'Push branch to origin' })
   await side.getByRole('button', { name: 'Push…', exact: true }).click()
   await push.getByText('No remote is known to have the current commit of libs/ui.').waitFor()

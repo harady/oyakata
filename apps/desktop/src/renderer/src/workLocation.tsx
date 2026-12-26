@@ -6,6 +6,7 @@ import { t } from './i18n'
 import { worktreeProblem } from './ownWords'
 import { CopiesList, freshProblem, machineOf, MoveSendsList, moveProblem, placeName } from './moveSends'
 import { statusOf } from './terminalStatus'
+import { trustWords } from './folderTrustPath'
 
 /** Chosen in the list to pick a folder that is not in it. */
 const OTHER_FOLDER = '?'
@@ -218,6 +219,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
               {where.commit && <dd>{where.branch ?? ((machine || plan.newWorktree) && where === plan.to ? t('A new branch') : where.commit.slice(0, 12))} · {t(where.dirty ? 'Has uncommitted changes' : 'Clean')}</dd>}
             </div>
           ))}
+          {plan.account !== undefined && <div><dt>{t('Account')}</dt><dd>{plan.account ?? t('Default account')}</dd></div>}
         </dl>
       )}
       {plan?.blocked && <p>{plan.blocked === 'changes' ? t('Save or remove the uncommitted changes in both locations before moving.') : plan.blocked === 'different-commit' ? t('Both locations must be on the same commit.') : plan.newWorktree ? freshProblem(plan.blocked) : moveProblem(plan.blocked, session.vendor, back)}</p>}
@@ -231,7 +233,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
         <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
           <strong>{t('Do you trust the files in this folder?')}</strong>
           <code className="folder-trust-path">{plan.trust}</code>
-          <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
+          <span>{session.vendor === 'codex' ? trustWords('codex') : t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
           <span className="folder-trust-answers">
             <button type="button" autoFocus onClick={() => setAsking(false)}>{t('Cancel')}</button>
             <button type="button" className="primary" onClick={() => void move(plan.trust)}>{t('Trust and move')}</button>

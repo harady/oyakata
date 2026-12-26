@@ -216,12 +216,13 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
           ...(source.branch ? { branch: source.branch } : {}),
           ...(packed.tree ? { tree: packed.tree } : {}),
           ...(session.worktree ? { worktree: session.worktree } : {}),
+          account: session.account ?? null,
         } satisfies MovedFrom,
         vendorSessionId,
         earlierVendorSessionIds: [...(session.earlierVendorSessionIds ?? []).filter((v) => v !== session.vendorSessionId), session.vendorSessionId].slice(-20),
         ...(made.keepsBranch ? { worktreeOnBranch: tree } : { worktree: tree }),
       },
-      // The account and the other folders are of this computer.
+      // The account and the other folders are of this computer; the account is there again once it comes back.
       ['existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', 'account', 'addedFolders'],
     )
     if (items) {

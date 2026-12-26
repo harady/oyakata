@@ -152,6 +152,13 @@ jobs:
           cache: pnpm
       - if: steps.chosen.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
+      # node-pty has no prebuilt binary for Linux. It uses Node-API, so one built against this
+      # Node also loads in Electron. Before the tests, which use it: the cache pnpm
+      # installs from can hold one built on a newer Ubuntu, which does not load here.
+      - name: Build the terminal library for Linux
+        if: steps.chosen.outputs.run == 'true' && startsWith(matrix.system, 'linux')
+        working-directory: apps/desktop/node_modules/node-pty
+        run: npx --yes node-gyp@11 rebuild
       - name: Check this is the commit and the version to release
         if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true'
         shell: bash
@@ -173,12 +180,6 @@ jobs:
       - if: steps.chosen.outputs.run == 'true'
         run: pnpm test
         timeout-minutes: 15
-      # node-pty has no prebuilt binary for Linux. It uses Node-API, so one built against this
-      # Node also loads in Electron.
-      - name: Build the terminal library for Linux
-        if: steps.chosen.outputs.run == 'true' && startsWith(matrix.system, 'linux')
-        working-directory: apps/desktop/node_modules/node-pty
-        run: npx --yes node-gyp@11 rebuild
       # electron-builder makes the .rpm with rpmbuild, which the runner does not have.
       - name: Add the tool that makes the .rpm
         if: steps.chosen.outputs.run == 'true' && startsWith(matrix.system, 'linux')

@@ -29,6 +29,7 @@ To see what the bot did, right-click it and choose **Open its work conversation*
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently, and loads the bot's notes in `MEMORY.md`.
 - To read the notes, right-click the bot, choose **Bot settings…**, then **Open its memory**. If you change the role in **Bot settings…**, it takes effect in the next conversation.
 - To recover notes after a tidy, open **Memory history** in **Bot settings…**, choose a date and check the preview. **Restore this version** replaces `MEMORY.md` immediately. The previous contents become the newest entry, so you can restore them too. Topic files stay as they are. If the bot changed its notes in the meantime, review the latest version before trying again.
+- A bot runs with the default account of its agent. Once you have added another in **Settings → Agents**, the line under its conversation says so.
 - Open a bot from the **Bots** group to see its workbench. Sessions it starts appear beside your conversation. To have the conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu.
 
 More about what a bot may do and how often it wakes is in [Features](features.md#bots).

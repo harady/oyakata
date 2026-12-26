@@ -106,6 +106,22 @@ test('changes are read there once the machine is reached, and nothing connects b
   assert.equal(made.length, 1)
 })
 
+test('what changed inside a submodule there is read, and the lines of each file', async () => {
+  there = real
+  const root = repository('with-library')
+  execFileSync('git', ['-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repository('library'), 'libs/ui'], { cwd: root, windowsHide: true })
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'library'], { cwd: root, windowsHide: true })
+  writeFileSync(join(root, 'libs', 'ui', 'a.txt'), 'other\n')
+  writeFileSync(join(root, 'libs', 'ui', 'new.txt'), 'new\n')
+  setFarFolders([place(root)], [place(root)])
+  farFoldersReached(box)
+  const inside = await askFar<{ files: { path: string }[] }>(place(root), 'changes:submodule', (path) => [path, 'uncommitted', 'libs/ui'])
+  assert.ok(inside.ok)
+  assert.deepEqual(inside.value.files.map((file) => file.path), ['a.txt', 'new.txt'])
+  const diff = await askFar<{ lines: { kind: string; text: string }[] }>(place(root), 'changes:submodule-diff', (path) => [path, 'uncommitted', 'libs/ui', 'new.txt'])
+  assert.ok(diff.ok && diff.value.lines.some((line) => line.kind === 'add' && line.text === 'new'))
+})
+
 test('a worktree made there that the app never heard of is taken back, and one it heard of stays', async () => {
   const root = repository('unheard')
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' })
@@ -622,8 +638,15 @@ test('what the page asks for is done there, once, and a cut says that it may hav
   assert.equal(await invoke('changes:stage', place(root), true, 'a.txt', undefined, false), 'ok')
   const state = (await invoke('changes:publish-state', place(root), 'commit')) as { commitRevision: string; staged: string[] }
   assert.deepEqual(state.staged, ['a.txt'])
+  // Asked about first, by its place there.
+  assert.equal(((await invoke('changes:commit', place(root), state.commitRevision, 'From here')) as { trust?: string }).trust, place(root))
+  setFarFolders([place(root)], [place(root)])
   assert.deepEqual(await invoke('changes:commit', place(root), state.commitRevision, 'From here'), { ok: true })
   assert.equal(git('log', '-1', '--format=%s'), 'From here')
+  // Whose email a commit there gets is that machine's to say.
+  assert.equal(await invoke('changes:commit-email', place(root)), null)
+  git('config', 'user.email', 'private@example.com')
+  assert.deepEqual(await invoke('changes:commit-email', place(root)), { email: 'private@example.com', usual: 't@example.com' })
   // Asked for again with what was shown before, it is not done twice.
   assert.equal(((await invoke('changes:commit', place(root), state.commitRevision, 'From here')) as { ok: boolean }).ok, false)
   // An agent at work there is known by its folder there; one here, or on another machine, is not in the way.

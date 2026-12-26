@@ -26,6 +26,7 @@ import {
   tabsOf,
   hasChatView,
   hasLaunchOptions,
+  runsChatOnly,
   FILE_PATH_DRAG,
   type SessionView,
   type LaunchOptions,
@@ -46,6 +47,9 @@ import {
   type SetupStep,
   type VendorAccount,
   isHere,
+  type handOffAccount,
+  type HandOffOffer,
+  type VendorUsage,
   handOffTargets,
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
@@ -84,6 +88,7 @@ import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { KeysNotSentBar } from './keysNotSentBar'
 import { WaitingTaskBar } from './waitingTaskBar'
+import { HandOffWaitingBar, turnUnderWay } from './handOffWaiting'
 import { SetupBar } from './setupBar'
 import { AttentionBadge, ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
@@ -187,6 +192,9 @@ type PaneProps = {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
+  /** The account an agent takes over a session with, and those that can, each with its usage (see handOffOffers in core). */
+  handOffAccountFor: (session: Session, vendor: VendorId) => ReturnType<typeof handOffAccount>
+  handOffOffersOf: (session: Session, vendors: readonly VendorId[], usage: readonly VendorUsage[]) => HandOffOffer[]
   onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
@@ -328,6 +336,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onSetupAllow={props.onSetupAllow}
           onQuickCommands={props.onQuickCommands}
           onContinueIn={props.onContinueIn}
+          handOffAccountFor={props.handOffAccountFor}
+          handOffOffersOf={props.handOffOffersOf}
           onHandOff={props.onHandOff}
           commandFor={props.commandFor}
           shownFor={props.shownFor}
@@ -535,6 +545,9 @@ export function Pane(props: {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
+  /** The account an agent takes over a session with, and those that can, each with its usage (see handOffOffers in core). */
+  handOffAccountFor: (session: Session, vendor: VendorId) => ReturnType<typeof handOffAccount>
+  handOffOffersOf: (session: Session, vendors: readonly VendorId[], usage: readonly VendorUsage[]) => HandOffOffer[]
   onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
@@ -627,6 +640,15 @@ export function Pane(props: {
   const stopped = !gone && !isDraft && props.status === 'exited' ? session : null
   // One on another machine is looked for there, as it starts: this computer's programs say nothing of it.
   const agent = useMissingAgent(stopped && isHere(stopped.cwd) ? stopped.vendor : undefined, stopped ? props.commandFor(stopped.vendor) : '')
+  // Pressed twice while its program is looked for, it is started again once.
+  const restarting = useRef<string | null>(null)
+  const restart = async (one: Session) => {
+    if (restarting.current === one.id) return
+    restarting.current = one.id
+    const absent = await agent.check()
+    restarting.current = null
+    if (!absent) terminals.restart(one)
+  }
   const conversationGone = useConversationGone(stopped, stopped ? props.commandFor(stopped.vendor) : '')
   const branchFolder = session && !isDraft && !gone ? session.cwd : null
 
@@ -908,7 +930,7 @@ export function Pane(props: {
         tabIndex={on ? 0 : -1}
         className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${!props.drag?.wholePane && props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
         data-vendor={tab.vendor}
-        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(readsReconnecting(tab.id) ? 'Reconnecting…' : STATUS_LABEL[terminals.shownStatusOf(tab.id, st)])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
+        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(readsReconnecting(tab.id) ? 'Reconnecting…' : STATUS_LABEL[terminals.shownStatusOf(tab.id, st)])}${!tab.draft && hasChatView(tab.vendor) && !runsChatOnly(tab) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
         onContextMenu={(e) => {
           e.preventDefault()
           setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
@@ -1072,8 +1094,15 @@ export function Pane(props: {
           onNewConversation={!menuSession.draft && menuSession.vendorSessionId && canResume(menuSession.vendor) && ['running', 'waiting', 'exited'].includes(props.statusOf(menuSession.id)) ? () => {
             if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
           } : undefined}
-          handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor).filter((v) => !handOffTo || handOffTo.includes(v.id)) : undefined}
-          onHandOff={(vendor) => void props.onHandOff(menuSession, vendor)}
+          handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor).filter((v) => !handOffTo || handOffTo.includes(v.id)).map((v) => {
+            const { account, several } = props.handOffAccountFor(menuSession, v.id)
+            return { id: v.id, label: v.label, ...(several ? { account: account?.name ?? t('Default account') } : {}) }
+          }) : undefined}
+          onHandOff={(vendor) => {
+            // It waits for the turn to end: shown, so the line that says so is seen.
+            if (menuSession.id !== shownTab && turnUnderWay(props.statusOf(menuSession.id))) props.onActivate(menuSession.id)
+            void props.onHandOff(menuSession, vendor)
+          }}
           onClose={closeTabMenu}
         />
       )}
@@ -1144,7 +1173,7 @@ export function Pane(props: {
               <button
                 className="mini"
                 title={session.vendorSessionId && !session.clearedAt ? t('Start again and resume the conversation') : t('Start again')}
-                onClick={async () => { if (!(await agent.check())) terminals.restart(session) }}
+                onClick={() => void restart(session)}
               >
                 {t('Restart')}
               </button>
@@ -1207,6 +1236,7 @@ export function Pane(props: {
           {session.vendor === 'shell' && !gone && <SetupBar sessionId={session.id} tabs={props.tabs} onBack={props.onActivate} />}
           {!isDraft && !gone && !chat && <KeysNotSentBar key={`keys:${session.id}`} sessionId={session.id} />}
           {!isDraft && !gone && <WaitingTaskBar key={`task:${session.id}`} sessionId={session.id} />}
+          {!isDraft && !gone && <HandOffWaitingBar key={`hand-off:${session.id}`} sessionId={session.id} status={props.status} />}
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
@@ -1219,7 +1249,7 @@ export function Pane(props: {
               session={session}
               hasSession={props.scheduled.hasSession}
               onOpenSession={props.scheduled.onOpenSession}
-              handOff={canHandOffNow(session) && <LimitHandOff session={session} commandFor={props.commandFor} onHandOff={(vendor) => props.onHandOff(session, vendor)} />}
+              handOff={canHandOffNow(session) && <LimitHandOff session={session} commandFor={props.commandFor} offersOf={(vendors, usage) => props.handOffOffersOf(session, vendors, usage)} onHandOff={(vendor) => props.onHandOff(session, vendor)} />}
             />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
@@ -1304,7 +1334,11 @@ export function Pane(props: {
                 onNewSession={() => props.onNewLike(session)}
                 onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />
-              {session.account && <span className="pane-account" title={`${t('Account')}: ${session.account.folder}`}>{session.account.name}</span>}
+              {session.account ? <span className="pane-account" title={`${t('Account')}: ${session.account.folder}`}>{session.account.name}</span>
+                // A bot has no choice of account on any page, so which one it runs with is said here, once its agent has more than one.
+                : isHere(session.cwd) && props.botNameOf?.(session) && props.draft.accountsFor(session.vendor).length > 0 && (
+                  <span className="pane-account" title={`${t('Account')}: ${t('The one {agent} uses outside Oyakata', { agent: vendorById(session.vendor).label })}`}>{t('Default account')}</span>
+                )}
               {acpAnnouncesOptions(session.vendor) && session.chatOnly && <AcpSessionOptions sessionId={session.id} />}
               {hasLaunchOptions(session.vendor) && (
                 <SessionOptionsChips

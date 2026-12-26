@@ -18,7 +18,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
   - Each answer can be copied, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side chat, the shortcut says so.
   - The side chat knows the conversation as it was when it started; **Start over** begins again from the conversation as it is now. What was said stays until the app closes, while you close the tab or look at other sessions.
   - A copy not asked anything for 10 minutes is ended to free its memory, and the next question goes to a new one that is told what was said.
-- In a Claude chat with no terminal, `/mcp` opens a panel above the box that shows how each of its MCP servers stands (connected, sign-in needed, failed, off) and turns one off or on, connects it again, or signs in to it (through Claude Code's own `claude mcp login`, after which the chat connects it again). Adding and removing servers is in Settings → Agents → Project tools. Where Claude Code runs in a terminal, `/mcp` opens its own screen.
+- In a Claude chat with no terminal, `/mcp` opens a panel above the box that shows how each of its MCP servers stands (connected, sign-in needed, failed, off) and turns one off or on, connects it again, or signs in to it (through Claude Code's own `claude mcp login`, for the account the chat runs with, after which the chat connects it again). Adding and removing servers is in Settings → Agents → Project tools. Where Claude Code runs in a terminal, `/mcp` opens its own screen.
 - When what you typed or pasted looks like an API key, a line above the box says so, showing only how the key begins, and **Remove** takes it out. Nothing stops you from sending it. It knows the keys of Anthropic, OpenAI, OpenRouter, GitHub, Google, AWS (access key IDs), Stripe (live keys), npm and Slack by their form; it does not notice passwords or other keys. Examples such as `sk-xxxx…` and variables a web page shows to everyone (`VITE_…`, `NEXT_PUBLIC_…`) are passed over.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
 
@@ -75,7 +75,15 @@ These sit at the bottom right of the pane, under the box. Select one to open its
 
 For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To use your own Codex settings, open the permissions menu and choose **Default**. If a mode appears in parentheses after **Default**, that mode is set in Oyakata.
 
+In a project that Claude Code itself trusts, a command on the project's list of allowed ones (`permissions.allow` in `.claude/settings.json`) runs without asking in every permission mode, as it does in Claude Code's terminal.
+
 A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
+
+## A folder's settings in a Codex chat
+
+A folder can have settings for Codex in `.codex/config.toml`, such as MCP servers. A chat uses them once you have said that you trust the folder, or the repository of a worktree. The permission shown on the chip stays the one chosen for the chat, or the one of your own Codex settings where none is chosen: a setting of the folder that would widen it, such as a live web search, is not used, and a line in the chat names it. Neither is one that would send the conversation elsewhere, change a server of your own, or that Oyakata does not know; where such a setting has no value of yours to go back to, the chat uses none of the folder's settings. This is so with `set` under `[shell_environment_policy]`, for example.
+
+Commands the folder's rules (`.codex/rules`) allow run without asking and outside the sandbox, as the question about trust says. A chat you start in **Read only** in a folder with such rules uses none of the folder's settings, and says so. Where the commands of the chat's workspace can reach the network, the chip says **network on**.
 
 ## Hooks in a Codex chat
 

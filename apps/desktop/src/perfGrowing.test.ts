@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error The checks' scripts are plain JavaScript.
-import { completeRounds, difference, judge, ORDERS, perComputer, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
+import { completeRounds, difference, judge, ORDERS, partLines, perComputer, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
 
 type Round = Record<'previous' | 'again' | 'candidate' | 'fixed', number> & { computer: number }
 /** Rounds of computers, four each, that swing by a few percent around `level`, evenly to both sides. */
@@ -67,6 +67,16 @@ test('growth since the previous version is looked into, and so is growth that ad
 test('when the same version differs from itself, all else says nothing', () => {
   for (const again of [3.6, 4.4]) assert.equal(judge(rounds({ again, candidate: 6 })).verdict, 'measure-again')
   assert.match(reportLines(rounds({ again: 4.4 }), { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }).join('\n'), /Measure again[^]*v1\.1\.0 with itself[^]*v1\.0\.0 to v1\.2\.0/)
+})
+
+test('a part of the work that grew is told apart from those that did not', () => {
+  const versions = { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }
+  const read = readings(8).map((reading) => ({ ...reading, parts: { script: 9.5, style: reading.name === 'candidate' ? 3.3 : 3, layout: 2.8 } }))
+  const lines = partLines(read, 8, versions)
+  assert.match(lines.join('\n'), /Running scripts \| 9\.5 ms \| 0\.0%[^]*Working out styles \| 3\.3 ms \| \+10\.0% \(\+10\.0% to \+10\.0%\) \| \+10\.0%[^]*Laying out/)
+  // Readings of before the parts were read, or with one missing, have the total alone.
+  assert.deepEqual(partLines(readings(8), 8, versions), [])
+  assert.deepEqual(partLines(read.with(3, { ...read[3]!, parts: { ...read[3]!.parts, layout: 0 } }), 8, versions), [])
 })
 
 test('only the readings settled beforehand are judged: none missing, none added', () => {

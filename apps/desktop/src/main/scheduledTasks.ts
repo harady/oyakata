@@ -108,18 +108,24 @@ const refusedNews = new Map<string, string>()
 export interface FarTaskParts {
   /** Asks for a task's folder there: null when a run can start in it, else why not (`apart`: it may another time). */
   reach: (task: ScheduledTask) => Promise<{ why: string; apart: boolean } | null>
+  /** Whether its machine is connected now: one reached a moment ago may be gone again, and what works there is not known then. */
+  connected: (task: ScheduledTask) => boolean
   /** Why nothing is started there though the folder was reached: the person does not trust it now. Null when they do. */
   untrusted: (task: ScheduledTask) => string | null
   /** How often another machine had answered to its machine's name (see timesReplaced): read with `untrusted`, its run starts on that one only. */
   replacedSeen: (task: ScheduledTask) => number | undefined
+  /** Ends the agent of the run before that was left at work there and is not taken up again (see leftAtWork in farTasks.ts), as the next run starts. */
+  endLeft: (task: ScheduledTask, sessionId: string) => Promise<void>
   /** Told of a task whose run, due at `dueAt`, starts to wait for its machine. */
   waits: (task: ScheduledTask, dueAt: number) => void
+  /** Told of a task whose run waited for its machine until it was too late to start it. */
+  expired: (task: ScheduledTask) => void
   /** Told of a task whose run was not started for `untrusted`: once, till one starts again. */
   stopped: (task: ScheduledTask) => void
   /** A machine was reached, or refused a run: the news held for its tasks is to be given again now. */
   giveNews: () => void
 }
-const NO_FAR: FarTaskParts = { reach: async () => null, untrusted: () => null, replacedSeen: () => undefined, waits: () => {}, stopped: () => {}, giveNews: () => {} }
+const NO_FAR: FarTaskParts = { reach: async () => null, connected: () => true, untrusted: () => null, replacedSeen: () => undefined, endLeft: async () => {}, waits: () => {}, expired: () => {}, stopped: () => {}, giveNews: () => {} }
 let far = NO_FAR
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
@@ -207,6 +213,7 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   reachedAt.clear()
   newsText.clear()
   refusedNews.clear()
+  expiredTold.clear()
   tryApartNow()
   const early = notSentEarly ?? []
   notSentEarly = null
@@ -276,7 +283,10 @@ export async function lookNow(now = Date.now()): Promise<void> {
       const held = saved.apart?.[task.id] && saved.waiting[task.id]
       if (held !== undefined && (decision.run !== null || pastCatchUp(task, held, now))) {
         saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [{ taskId: task.id, dueAt: held, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
-        if (decision.run === null) notWaiting(task.id)
+        if (decision.run === null) {
+          notWaiting(task.id)
+          tellExpired(task)
+        }
         // It is due: its machine is tried again, but not at every turn of a task due every minute.
         else if (now - saved.apart![task.id]!.triedAt >= apartTryAfterMs(0, 0)) saved.apart![task.id]!.triedAt = 0
       }
@@ -354,7 +364,17 @@ function tellStopped(task: ScheduledTask, why: string): void {
   if (why === far.untrusted(task) && saved.runs[task.id]?.at(-1)?.detail !== why) far.stopped(task)
 }
 
-const reachedLately = (taskId: string): boolean => Date.now() - (reachedAt.get(taskId) ?? 0) < REACHED_MS
+/** When it was last said of a task that its run had waited too long: through one night, the runs after it are not said again. */
+const expiredTold = new Map<string, number>()
+const EXPIRED_AGAIN_MS = 12 * 60 * 60_000
+const expiredLately = (id: string): boolean => Date.now() - (expiredTold.get(id) ?? 0) < EXPIRED_AGAIN_MS
+function tellExpired(task: ScheduledTask): void {
+  if (expiredLately(task.id)) return
+  expiredTold.set(task.id, Date.now())
+  far.expired(task)
+}
+
+const reachedLately = (task: ScheduledTask): boolean => Date.now() - (reachedAt.get(task.id) ?? 0) < REACHED_MS && far.connected(task)
 
 /**
  * Reaches the machines of the waiting runs that are on one, each by itself: one that does not
@@ -371,7 +391,7 @@ function reachForWaiting(): void {
 /** Reaches the machine of a task that waits for it, unless it is here, was reached lately, or was tried not long ago. */
 function reachFor(task: ScheduledTask): void {
   const { id } = task
-  if (isHere(task.cwd) || reaching.has(id) || starting.has(id) || reachedLately(id)) return
+  if (isHere(task.cwd) || reaching.has(id) || starting.has(id) || reachedLately(task)) return
   const before = saved.apart?.[id]
   if (before && Date.now() < before.triedAt + tryAfterMs(before)) return
   reaching.add(id)
@@ -386,7 +406,7 @@ function reachFor(task: ScheduledTask): void {
       const held = newsText.get(id)
       if (held) held.restored = false
       // Told once, however long it waits, and though a later run takes its place meanwhile.
-      if (!saved.apart?.[id]) far.waits(task, (dueAt ?? news)!)
+      if (!saved.apart?.[id] && !expiredLately(id)) far.waits(task, (dueAt ?? news)!)
       saved.apart = { ...saved.apart, [id]: { since: saved.apart?.[id]?.since ?? now, triedAt: now } }
     } else {
       if (saved.apart) delete saved.apart[id]
@@ -404,6 +424,7 @@ function reachFor(task: ScheduledTask): void {
         if (before && dueAt !== undefined && pastCatchUp(task, dueAt, now)) {
           notWaiting(id)
           saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
+          tellExpired(task)
         }
         // The watch gives the news again after this, possibly with newer news.
         const held = newsText.get(id)
@@ -446,7 +467,7 @@ async function startWaiting(): Promise<void> {
   /** Here, gone, or on a machine that was reached. */
   const ready = (id: string): boolean => {
     const task = saved.tasks.find((t) => t.id === id)
-    return !task || isHere(task.cwd) || reachedLately(id)
+    return !task || isHere(task.cwd) || reachedLately(task)
   }
   while (runningCount() < MAX_RUNNING) {
     // The one that was due first, not the first one listed.
@@ -635,13 +656,19 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
     }
   }
   // One the schedule asked for had its machine reached before (see reachForWaiting).
-  const unreached = isHere(task.cwd) ? null : (reachedLately(task.id) ? null : await far.reach(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err) }))) ?? untrustedNow(task)
+  const unreached = isHere(task.cwd) ? null : (reachedLately(task) ? null : await far.reach(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err) }))) ?? untrustedNow(task)
   const replacedSeen = isHere(task.cwd) ? undefined : far.replacedSeen(task)
   if (unreached) {
     tellStopped(task, unreached.why)
     const record: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: unreached.why, ...(check || trigger ? {} : { manual: true }) }
     if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
     return record
+  }
+  // Reached just now, its machine may have said that the run before still works there. News of a pull request is let go by now: it runs.
+  if (!isHere(task.cwd) && !task.chat && !trigger && lastGoesOn(task)) {
+    const skipped: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'skipped-running' }
+    saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
+    return skipped
   }
   // A shell task kept in the background has no session: it is started here, and recorded when it ends.
   if (task.vendor === 'shell' && task.background) return runInBackground(task, dueAt, !check)
@@ -664,6 +691,9 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
       saved.runs[id] = addRuns(saved.runs[id] ?? [], [paused])
       return paused
     }
+    // Two agents at once would mix their changes to the folder.
+    const left = isHere(task.cwd) || task.chat ? undefined : lastSession(task)
+    if (left) await far.endLeft(task, left)
     started = await startRun(previous ? { ...task, continueSessionId: previous } : task, replacedSeen)
   } catch (err) {
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -678,6 +708,8 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
     return record
   }
   saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
+  // Its machine is there again: gone once more, that is news.
+  if (started.ok) expiredTold.delete(task.id)
   // Started after all as the app quits: it does not come due again.
   if (started.ok && check) saved.checkedAt[task.id] = Math.max(saved.checkedAt[task.id] ?? 0, dueAt)
   return record
@@ -796,8 +828,14 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
  */
 function goingOn(task: ScheduledTask): boolean {
   if (task.chat) return starting.has(task.id) || chats.held(task.id)
-  const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-  return starting.has(task.id) || backgroundRunning.has(task.id) || !!(last?.sessionId && isGoingOn(last.sessionId))
+  return starting.has(task.id) || backgroundRunning.has(task.id) || lastGoesOn(task)
+}
+
+const lastSession = (task: ScheduledTask): string | undefined => saved.runs[task.id]?.findLast((r) => r.status === 'started')?.sessionId
+
+function lastGoesOn(task: ScheduledTask): boolean {
+  const last = lastSession(task)
+  return !!last && isGoingOn(last)
 }
 
 /**
@@ -852,6 +890,7 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
     const late = refused === undefined && held && !held.restored && !newer && (held.expired || (saved.apart?.[id] && pastCatchUp(task, cameAt, now)))
     if (refused !== undefined || late) {
       if (refused !== undefined) tellStopped(task, refused)
+      else tellExpired(task)
       saved.runs[id] = addRuns(saved.runs[id] ?? [], [refused !== undefined
         ? { taskId: id, dueAt: cameAt, at: now, status: 'failed', detail: refused }
         : { taskId: id, dueAt: cameAt, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
@@ -859,7 +898,7 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
       save()
       return true
     }
-    if (!reachedLately(id)) {
+    if (!reachedLately(task)) {
       // Only the time survived a restart. Until a connection fails, it may belong to older news.
       if (!held || newer) newsText.set(id, { text: news, restored: !held && saved.news?.[id] !== undefined })
       if (saved.news?.[id] !== cameAt) {

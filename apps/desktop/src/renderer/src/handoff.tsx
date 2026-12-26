@@ -5,15 +5,16 @@
 // usage limit stopped offers the same where it says so (LimitHandOff).
 
 import { useEffect, useRef, useState } from 'react'
-import { agentsFound, handoffPrompt, handOffOffers, handOffTargets, hasChatView, isHere, machineKey, parsePlace, reduceChat, vendorById, type ChatItem, type HandOffOffer, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
+import { agentsFound, handoffBrief, handOffTargets, hasChatView, isHere, machineKey, parsePlace, reduceChat, vendorById, type ChatAttachment, type ChatItem, type HandOffOffer, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList } from './agents'
 import { sentences, t } from './i18n'
 
 /**
  * The brief for the receiving agent (null when the conversation cannot be read now): from the source's own conversation file as the chat view reads
- * it, or, for another agent, as the main process finds it (see handoffSource.ts).
+ * it, or, for another agent, as the main process finds it (see handoffSource.ts). The pictures the
+ * person gave go with it, as the app's copies of them.
  */
-export async function buildHandoff(session: Session): Promise<string | null> {
+export async function buildHandoff(session: Session): Promise<{ text: string; attachments: ChatAttachment[] } | null> {
   let source: { items: readonly ChatItem[]; path: string | null }
   if (hasChatView(session.vendor)) {
     const read = session.vendorSessionId ? await window.oyakata.readConversation(session.vendor, session.vendorSessionId) : { entries: [], path: null }
@@ -23,7 +24,12 @@ export async function buildHandoff(session: Session): Promise<string | null> {
   }
   // Nothing to pass on (its file gone, its chat no longer running): no brief, and no session opened for one.
   if (!source.items.length) return null
-  return handoffPrompt({ from: vendorById(session.vendor).label, items: source.items, transcriptPath: source.path, cwd: session.cwd })
+  const brief = handoffBrief({ from: vendorById(session.vendor).label, items: source.items, transcriptPath: source.path, cwd: session.cwd })
+  const paths = await Promise.all(brief.pictures.map((picture) => window.oyakata.chatImagePath(picture).catch(() => null)))
+  return {
+    text: brief.text(brief.pictures.filter((_, i) => paths[i])),
+    attachments: paths.flatMap((path) => (path ? [{ path, image: true }] : [])),
+  }
 }
 
 /** What was found on other machines, by machine and agent: asking there takes a second or two. */
@@ -72,7 +78,7 @@ export function useHandOffTargets(session: Session | null, commandFor: (vendor: 
 }
 
 /** In what a chat says of the limit that stopped it: another vendor's agent to go on with its work. None there, nothing is shown. */
-export function LimitHandOff(props: { session: Session; commandFor: (vendor: VendorId) => string; onHandOff: (vendor: VendorId) => Promise<void> }) {
+export function LimitHandOff(props: { session: Session; commandFor: (vendor: VendorId) => string; offersOf: (vendors: readonly VendorId[], usage: readonly VendorUsage[]) => HandOffOffer[]; onHandOff: (vendor: VendorId) => Promise<void> }) {
   const { session } = props
   const targets = useHandOffTargets(session, props.commandFor, true)
   const [busy, setBusy] = useState(false)
@@ -88,7 +94,7 @@ export function LimitHandOff(props: { session: Session; commandFor: (vendor: Ven
   if (!targets?.length) return null
   return (
     <HandOffMenu
-      offers={handOffOffers(targets, usage, isHere(session.cwd), Date.now())}
+      offers={props.offersOf(targets, usage)}
       goesOn={!!session.limitWait}
       disabled={busy}
       onOpen={readUsage}
@@ -109,7 +115,8 @@ export function HandOffMenu(props: {
   /** The list lies over the page from its foot, as on a phone. */
   sheet?: boolean
   onOpen: () => void
-  onPick: (vendor: VendorId) => void
+  /** `account`: the mark of the account shown beside it. */
+  onPick: (vendor: VendorId, account?: string) => void
 }) {
   return (
     <ChipMenu className="limit-hand-off" label={t('Hand off…')} title={t('Hand off to')} disabled={props.disabled} onOpen={props.onOpen} below minRoomBelow={260}>
@@ -119,15 +126,16 @@ export function HandOffMenu(props: {
           {props.sheet && <div className="menu-shade" onClick={() => close()} />}
           {props.sheet && <p className="menu-title">{t('Hand off to')}</p>}
           <MenuList>
-            {props.offers.map(({ vendor, used, full }) => (
+            {props.offers.map(({ vendor, account, used, full }) => (
               <MenuItem
                 key={vendor}
                 label={vendorById(vendor).label}
+                detail={account && (account.name ?? t('Default account'))}
                 hint={full ? t('At its limit') : used ? t('{label} · {percent}% used', { label: used.label.split(' · ').map((part) => t(part)).join(' · '), percent: used.percent }) : undefined}
                 unavailable={full}
                 onPick={() => {
                   close()
-                  props.onPick(vendor)
+                  props.onPick(vendor, account?.mark)
                 }}
               />
             ))}
@@ -140,14 +148,4 @@ export function HandOffMenu(props: {
       )}
     </ChipMenu>
   )
-}
-
-/**
- * Waits for the source's turn to end, so the brief has its whole last reply: a hand-off asked for
- * while it is answering or waiting for approval goes through once it is done (at most `limitMs`;
- * after that the conversation so far is handed over).
- */
-export async function waitForTurnEnd(statusOf: (id: string) => string, id: string, limitMs = 10 * 60_000): Promise<void> {
-  const until = Date.now() + limitMs
-  while (['working', 'needs-approval'].includes(statusOf(id)) && Date.now() < until) await new Promise((r) => setTimeout(r, 1000))
 }

@@ -82,7 +82,7 @@ test('in PowerShell there, `oyakata` runs the command, in its terminal and after
   try {
     const folder = folderWithCommand()
     const cli = farCliEnv({ sessionId: 's_a', url: far.url, folder, helper: ['node.exe'], windows: true, home: process.execPath.replace(/\\node\.exe$/i, '') })!
-    const env = withFarCliPath({ ...(process.env as Record<string, string>), ...cli }, cli[CLI_BIN_VAR]!)
+    const env = withFarCliPath({ ...(process.env as Record<string, string>), OYAKATA_CLI_PORT_FILE: '', ...cli }, cli[CLI_BIN_VAR]!)
     for (const command of ['', "Write-Output 'agent'"]) {
       const spawned = machineWindowsTerminal(folder.replace(/\\/g, '/'), command, { cols: 80, rows: 24 }, '1', env)
       // The shell left (-NoExit) is given its command on stdin's end: run it as a script once instead.

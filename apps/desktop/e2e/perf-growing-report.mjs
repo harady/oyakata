@@ -85,10 +85,36 @@ const WORDS = {
   fine: '**No growth found.** The low end of neither range is above 0.',
 }
 
+/** What the page spends its time on, in milliseconds a second (see perf-load.mjs). */
+const PARTS = { script: 'Running scripts', style: 'Working out styles', layout: 'Laying out' }
+
+/**
+ * The same comparison for each part of the page's work. The parts swing less than their total, so one can
+ * show what the total hides: it says where to look, and is not judged. Nothing where they were not read.
+ */
+export function partLines(readings, computers, versions) {
+  if (!readings.every(({ parts }) => parts && Object.keys(PARTS).every((part) => parts[part] > 0))) return []
+  const [previous, candidate, fixed] = [versions.previous, versions.candidate, versions.fixed].map(short)
+  return [
+    '',
+    'Where its time goes, with the 95% range (this is not judged; it says where to look):',
+    '',
+    `| Part | ${candidate}, a second | ${previous} to ${candidate} | ${fixed} to ${candidate} |`,
+    '| --- | ---: | ---: | ---: |',
+    ...Object.entries(PARTS).map(([part, label]) => {
+      const own = perComputer(completeRounds(readings.map((reading) => ({ ...reading, cpu: reading.parts[part] })), computers))
+      const cell = ({ change, low, high }) => `${signed(change)} (${signed(low)} to ${signed(high)})`
+      return `| ${label} | ${mean(own.map((computer) => computer.candidate)).toFixed(1)} ms | ${cell(difference(own, ['previous', 'again'], ['candidate']))} | ${cell(difference(own, ['fixed'], ['candidate']))} |`
+    }),
+  ]
+}
+
+const short = (ref) => ref.replace(/^([0-9a-f]{7})[0-9a-f]{33}$/, '$1')
+const signed = (value) => `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
+
 export function reportLines(rounds, versions) {
   const { same, sincePrevious, sinceFixed, verdict } = judge(rounds)
-  const [previous, candidate, fixed] = [versions.previous, versions.candidate, versions.fixed].map((ref) => ref.replace(/^([0-9a-f]{7})[0-9a-f]{33}$/, '$1'))
-  const signed = (value) => `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
+  const [previous, candidate, fixed] = [versions.previous, versions.candidate, versions.fixed].map(short)
   const row = (label, { change, low, high }) => `| ${label} | ${signed(change)} | ${signed(low)} to ${signed(high)} |`
   return [
     '## CPU while conversations grow',
@@ -110,5 +136,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const files = readdirSync(folder, { recursive: true }).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(folder, name), 'utf8')))
   if (!files.length) throw new Error(`No readings in ${folder}.`)
   if (new Set(files.map(({ versions }) => JSON.stringify(versions))).size > 1) throw new Error('The computers measured different versions.')
-  console.log(reportLines(completeRounds(files.flatMap(({ readings }) => readings), Number(computers)), files[0].versions).join('\n'))
+  const readings = files.flatMap((file) => file.readings)
+  console.log([...reportLines(completeRounds(readings, Number(computers)), files[0].versions), ...partLines(readings, Number(computers), files[0].versions)].join('\n'))
 }

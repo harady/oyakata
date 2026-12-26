@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { sessionArchiveRefusal, newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, SPLIT_PANES_MAX, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectAccount, projectMuted, projectFolder } from '@oyakata/core'
+import { sessionArchiveRefusal, newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, SPLIT_PANES_MAX, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, accountSaid, accountStartedBy, projectMuted, projectFolder } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { knownPlace } from '../sameProjects'
 import { startProblem } from '../missingAgent'
@@ -124,7 +124,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     // The agent there is not this computer's: which models it takes is not known here.
     if (!isHere(base) && (request.model !== undefined || request.effort !== undefined)) return { ok: false, message: 'oyakata: --model and --effort are for a folder on this computer; leave them out for one on another machine' }
     // It stays with the account of a caller of the same agent (see addStartedSession); another agent has the one last chosen for it in the project.
-    const chosen = !isHere(base) ? undefined : vendor === caller.vendor ? caller.account : (projectAccount(current, vendor, project) ?? undefined)
+    const chosen = accountStartedBy(current, caller, vendor, project)
     const account = chosen?.folder
     // Each agent's own default, as its settings set it: the caller's runs in it when none was
     // chosen, and the new one starts in it when the app passes none.
@@ -224,7 +224,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const where = worktree ? (worktree.existing ? `, in the worktree ${worktreeLabel(worktree)}` : `, in a new worktree ${worktreeLabel(worktree)} (branch ${worktree.branch})`) : ''
     // What was asked for, by the name the app shows it by.
     const model = request.model && (findModel(list?.models ?? [], request.model)?.label ?? request.model)
-    const how = [vendorById(vendor).label, session.account && `account ${session.account.name}`, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
+    const how = [vendorById(vendor).label, accountSaid(latest.settings, vendor, session.account, cwd), model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
     const place = !request.split || shown === 'pane' ? (request.split ? '; it is in a pane beside this session' : '') : shown === 'tab' ? `; it is a tab: the workbench has ${SPLIT_PANES_MAX} panes already` : '; it is in no pane: this session is on no workbench'
     const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''

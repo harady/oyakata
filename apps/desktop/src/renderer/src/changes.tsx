@@ -7,10 +7,12 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { changeLineBreakdown, changeTotals, isHere, parsePlace, REVIEW_INSTRUCTIONS_MAX, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chatDiff'
 import { watchFolder } from './files'
+import { trusting } from './folderTrustAsk'
 import { newNoteKey, NoteCard, NoteEditor, NotesBar, unfinishedNoteLines, type ChangesNotes } from './diffNotes'
 import { useMissingGitHint } from './gitHead'
 import { dateLocale, sentences, t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
+import { FollowContext, followed, forgetOpened, noteClosed, noteOpened } from './changesFollow'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { someNames } from './someNames'
 import { shortPath } from './chatFormat'
@@ -19,6 +21,7 @@ import { changesOwner, FILES_KEPT_DAYS, type FilesBefore, type Unkept } from '..
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { changesRestMs, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
+import { SubmoduleFiles } from './changesSubmodule'
 import type { BranchTree } from './branchRecovery'
 import { BranchSwitch } from './branchSwitch'
 import { HtmlComparison } from './htmlComparison'
@@ -238,6 +241,19 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   // On another machine, files are not opened, and drafts by an agent and what is done on GitHub are left out.
   const here = isHere(folder)
   const requestedChange = useContext(RequestedChangeContext)?.request
+  // The repository the folder is a worktree of: the file last opened in another of its worktrees opens here too.
+  const [repository, setRepository] = useState<{ folder: string; root?: string }>()
+  useEffect(() => {
+    let live = true
+    window.oyakata.listWorktrees(folder).then((list) => { if (live) setRepository({ folder, root: list?.root }) }, () => { if (live) setRepository({ folder }) })
+    return () => { live = false }
+  }, [folder])
+  const root = repository?.folder === folder ? repository.root : undefined
+  const follow = useMemo(() => {
+    const path = root ? followed(root, folder) : undefined
+    let taken = false
+    return { root, folder, take: (file: string) => !taken && file === path && (taken = true) }
+  }, [root, folder])
   const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
   const comparison = choice?.folder === folder ? choice.comparison : undefined
   const commit = typeof comparison === 'object' ? comparison.commit : undefined
@@ -432,12 +448,14 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     setIndexPending(true)
     setOperationError(undefined)
     try {
-      const go = (withMarks: boolean) => window.oyakata.continueGitOperation(folder, current.kind, current.token, withMarks).catch(() => 'failed' as const)
+      const go = (withMarks: boolean) => trusting(() => window.oyakata.continueGitOperation(folder, current.kind, current.token, withMarks), setIndexPending).catch(() => 'failed' as const)
       let result = await go(false)
-      if (typeof result === 'object' && confirm([t('These files still have conflict markers (<<<<<<< and >>>>>>>), which would be committed. Continue anyway?'),
+      if (typeof result === 'object' && 'marks' in result && confirm([t('These files still have conflict markers (<<<<<<< and >>>>>>>), which would be committed. Continue anyway?'),
         result.marks.slice(0, 10).map((path) => JSON.stringify(path)).join('\n') + (result.marks.length > 10 ? '\n…' : '')].join('\n\n'))) result = await go(true)
-      if (result !== 'ok' && typeof result !== 'object') {
-        const message = result === 'filtered' ? t('Use the terminal to continue because this repository has Git filters.')
+      if (!result) return
+      if (result !== 'ok' && !(typeof result === 'object' && 'marks' in result)) {
+        const message = typeof result === 'object' ? t('The folder is not trusted yet')
+          : result === 'filtered' ? t('Use the terminal to continue because this repository has Git filters.')
           : result === 'stale' ? t('The Git operation has changed. Review it and try again.')
           : t('Git could not continue this operation.')
         setOperationError({ folder, message })
@@ -498,6 +516,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     </label>
   )
   return (
+    <FollowContext.Provider value={follow}>
     <ChangesFindScope
       onKeyDown={(e) => {
         // Ctrl+Enter sends the notes still to send, to the one agent working in the folder (with
@@ -592,6 +611,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {!reading && !gitHint && !comparison && !changes.base && !changes.unread && !changes.outside && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
+    </FollowContext.Provider>
   )
 }
 
@@ -1004,6 +1024,17 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const requested = 'cliPreviewOnly' in file
   const action = file.insideOnly || (requested && file.cliPreviewOnly === true) ? undefined : indexAction
   const [shown, setShown] = useState(requested)
+  const follow = useContext(FollowContext)
+  useEffect(() => {
+    if (!follow?.take(file.path)) return
+    setShown(true)
+    if (follow.root) noteOpened({ root: follow.root, folder: follow.folder, path: file.path })
+  }, [follow, file.path])
+  const toggle = () => {
+    setShown(!shown)
+    if (shown) noteClosed(file.path, follow?.root)
+    else if (follow?.root) noteOpened({ root: follow.root, folder: follow.folder, path: file.path })
+  }
   const pending = useContext(RequestedChangeContext)
   const showRequested = props.group === 'uncommitted' && pending?.request.folder === props.folder &&
     pending.request.scope === props.scope && pending.request.file.path === file.path ? pending.shown : undefined
@@ -1172,18 +1203,51 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     setShown(true)
   }, [step])
   useEffect(() => { if (shown) return registerOpen?.() }, [shown, registerOpen])
-  useLayoutEffect(() => { setShown(false) }, [collapseVersion])
+  // Only when Collapse all diffs is pressed, not as the row first shows (it may have been opened as it did).
+  const collapsedAt = useRef(collapseVersion)
+  useLayoutEffect(() => {
+    if (collapsedAt.current === collapseVersion) return
+    collapsedAt.current = collapseVersion
+    setShown(false)
+    forgetOpened()
+  }, [collapseVersion])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   const canDiscard = action?.discard && !file.oldPath && !props.conflicted
   const actionLabel = action && t(action.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })
+  const difference = diff === undefined ? (
+    <p className="changes-note">{t('Loading…')}</p>
+  ) : diff && lines ? (
+    <>
+      {action && 'hunkTooLarge' in diff && diff.hunkTooLarge === true && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
+      <DiffView
+        lines={lines}
+        ignoreTrim={hideTrim}
+        trimUnavailable={truncated}
+        onToggleIgnoreTrim={() => setIgnoreTrim((hidden) => !hidden)}
+        findMatch={hit}
+        lineInSight={lineInSight}
+        lineControls={controls}
+        notes={
+          notes && {
+            onAdd: (line) => setWriting(line),
+            under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} onDone={() => setWriting(null)} all={notes} folder={props.folder} group={props.group} file={file.path} />,
+          }
+        }
+      />
+      {hideTrim && action && <p className="changes-note">{t('Show all changes to stage or unstage hunks.')}</p>}
+      {notes && <MovedNotes lines={lines} notes={fileNotes} all={notes} />}
+    </>
+  ) : (
+    <p className="changes-note">{t('This change cannot be shown line by line')}</p>
+  )
   return (
     <li className={`changes-file ${shown ? 'open' : ''}${viewed ? ' viewed' : ''}`} ref={row}>
       <div className="changes-file-heading">
         <input type="checkbox" className="changes-viewed" checked={viewed} onChange={toggleViewed}
           title={t(viewed ? 'Remove the viewed mark' : 'Mark as viewed')}
           aria-label={t(viewed ? 'Remove the viewed mark from {file}' : 'Mark {file} as viewed', { file: file.path })} />
-        <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={() => setShown((s) => !s)}>
+        <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={toggle}>
           <span className="changes-name">{name}</span>
           {dir && <span className="changes-dir">{dir}</span>}
           {(file.untracked || file.created) && <span className="changes-tag">{t('New')}</span>}
@@ -1231,33 +1295,9 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
         </div>
       )}
       {shown && html && asPages && <HtmlComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
-      {shown && !image && !(html && asPages) &&
-        (diff === undefined ? (
-          <p className="changes-note">{t('Loading…')}</p>
-        ) : diff && lines ? (
-          <>
-            {action && 'hunkTooLarge' in diff && diff.hunkTooLarge === true && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
-            <DiffView
-              lines={lines}
-              ignoreTrim={hideTrim}
-              trimUnavailable={truncated}
-              onToggleIgnoreTrim={() => setIgnoreTrim((hidden) => !hidden)}
-              findMatch={hit}
-              lineInSight={lineInSight}
-              lineControls={controls}
-              notes={
-                notes && {
-                  onAdd: (line) => setWriting(line),
-                  under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} onDone={() => setWriting(null)} all={notes} folder={props.folder} group={props.group} file={file.path} />,
-                }
-              }
-            />
-            {hideTrim && action && <p className="changes-note">{t('Show all changes to stage or unstage hunks.')}</p>}
-            {notes && <MovedNotes lines={lines} notes={fileNotes} all={notes} />}
-          </>
-        ) : (
-          <p className="changes-note">{t('This change cannot be shown line by line')}</p>
-        ))}
+      {shown && !image && !(html && asPages) && (file.submodule && recorded === undefined
+        ? <SubmoduleFiles folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file}>{difference}</SubmoduleFiles>
+        : difference)}
     </li>
   )
 }

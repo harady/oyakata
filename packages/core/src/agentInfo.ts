@@ -50,6 +50,8 @@ export interface AgentInfo {
   /** What the running Codex server accepted, apart from the selection for a future turn. */
   codexActivePermission?: string
   codexNextPermission?: string | null
+  /** Codex: whether the commands of its workspace sandbox reach the network. */
+  codexNetwork?: boolean
   /**
    * A running Codex chat: the model, effort and speed tier its turns run with now, and what of them
    * the next turn takes, chosen while it ran (null: nothing waits for it).
@@ -242,6 +244,13 @@ export function codexThreadPreset(approval: unknown, sandbox: unknown, reviewer:
   return preset === 'workspace-write' && (reviewer === 'auto_review' || reviewer === 'guardian_subagent') ? undefined : preset
 }
 
+/** Whether a sandbox as Codex reports it lets the commands in it reach the network; undefined when it says nothing of one. */
+export function codexNetwork(sandbox: unknown): boolean | undefined {
+  const s = obj(sandbox)
+  if (!s || !str(s.type)) return undefined
+  return (s.type === 'workspaceWrite' || s.type === 'workspace-write') && (s.networkAccess === true || s.network_access === true)
+}
+
 /** Reads the latest model, effort, permissions and context usage from lines of a Codex conversation file. */
 export function codexRolloutInfo(lines: readonly string[]): AgentInfo | null {
   const info: AgentInfo = {}
@@ -256,6 +265,8 @@ export function codexRolloutInfo(lines: readonly string[]): AgentInfo | null {
       if (str(payload.model)) info.model = str(payload.model)
       if (str(payload.effort)) info.effort = str(payload.effort)
       const preset = codexThreadPreset(str(payload.approval_policy), str(obj(payload.sandbox_policy)?.type), payload.approvals_reviewer)
+      const network = codexNetwork(payload.sandbox_policy)
+      if (network !== undefined) info.codexNetwork = network
       // One Codex reviews itself is none of them, and is said so: saying nothing would leave an
       // earlier preset standing, and a switch away from it unfollowed.
       if (preset) info.permission = preset

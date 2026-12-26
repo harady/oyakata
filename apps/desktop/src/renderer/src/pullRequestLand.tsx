@@ -7,6 +7,7 @@ import { canAutoMerge, pullChangedSince, pullRequestAsked, type MergeMethod, typ
 import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
 import { inOneLine, sentences, t } from './i18n'
 import { mergeNotice, PublishDialog } from './changesPublish'
+import { trusting } from './folderTrustAsk'
 import { BLOCKER_TEXT, METHOD_LABEL } from './mergeWords'
 import type { SeenCommit } from './checks'
 
@@ -77,6 +78,8 @@ export function PullRequestMergeDialog({ root, branch, pr, seen, checkout, metho
   const remove = !!repo && repo === deleteMergedIn
   const [beforeBranch, afterBranch] = t('Delete {branch} on GitHub after merging').split('{branch}')
   const [error, setError] = useState('')
+  /** Git's own words under the error, when Update branch could not merge. */
+  const [detail, setDetail] = useState('')
   const open = useRef(false)
   useEffect(() => {
     open.current = true
@@ -89,10 +92,15 @@ export function PullRequestMergeDialog({ root, branch, pr, seen, checkout, metho
     if (!checkout || !merge?.base || sending) return
     setSending(true)
     setError('')
-    const done = await window.oyakata.updatePullBranch(checkout.id, root, branch, pr.url, merge.head, merge.base)
+    setDetail('')
+    const done = await trusting(() => window.oyakata.updatePullBranch(checkout.id, root, branch, pr.url, merge.head, merge.base!), setSending)
       .catch(() => ({ ok: false as const, error: 'Git could not merge the base branch. Check Changes before trying again.' }))
     setSending(false)
-    if (!done.ok) return setError(done.error)
+    if (!done) return
+    if (!done.ok) {
+      setDetail(('detail' in done ? done.detail : undefined) ?? '')
+      return setError(done.error)
+    }
     setUpdated({ base: merge.base, conflicts: done.conflicts })
   }
   if (pushing && checkout) return <PublishDialog folder={checkout.folder} expectedBranch={branch} action="push" inOperation={false}
@@ -123,6 +131,7 @@ export function PullRequestMergeDialog({ root, branch, pr, seen, checkout, metho
     if (!view?.ok || !merge || !action || (needsMethod && !chosen) || newer || sending) return
     setSending(true)
     setError('')
+    setDetail('')
     if (action === 'ready') {
       const reply = await window.oyakata.readyPullRequest(root, branch, pr.url, view.login).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
       setSending(false)
@@ -211,7 +220,10 @@ export function PullRequestMergeDialog({ root, branch, pr, seen, checkout, metho
         {newer ? <div role="alert">
           <p>{t('The pull request has new commits. Look at them before merging.')}</p>
           <button type="button" className="mini" onClick={() => { onClose(); seen.latest() }}>{t('Show the latest changes')}</button>
-        </div> : error && <p role="alert">{t(error)}</p>}
+        </div> : error && <div className="changes-publish-error" role="alert">
+          <p>{t(error)}</p>
+          {detail && <pre>{detail}</pre>}
+        </div>}
         <div className="pr-land-actions">
           <button type="button" className="primary" disabled={!action || (needsMethod && !chosen) || newer || sending} onClick={() => void send()}>
             {action === 'ready' ? t('Ready for review') : action === 'auto-off' ? t('Turn off auto-merge') : action === 'auto-on' ? t('Enable auto-merge') : chosen ? t(METHOD_LABEL[chosen]) : t('Merge')}

@@ -644,7 +644,7 @@ export function NewSessionPage(props: {
         )}
         {attempt?.trust && attempt.trust.folder === session.cwd && (attempt.trust.terminal ? attempt.trust.terminal === session.vendor : worktree) && (
           <FolderTrustQuestion folder={attempt.trust.root} disabled={starting} onTrust={() => start(attempt.view, { root: attempt.trust?.root })}
-            words={attempt.trust.terminal ? trustWords(session.vendor) : t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')} />
+            words={attempt.trust.terminal || session.vendor === 'codex' ? trustWords(session.vendor) : t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')} />
         )}
         {attempt?.trustPullRequest && attempt.trustPullRequest.folder === session.cwd && worktree && choice.mode === 'pullRequest' && (
           <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this pull request?')}>
@@ -731,8 +731,8 @@ export function NewSessionPage(props: {
             <span />
           )}
           <span className="new-chips">
-            {/* With which of the agent's accounts: shown only once one was added in the settings. */}
-            {!also.length && (props.accounts.length > 0 || session.account) && (
+            {/* With which of the agent's accounts: shown only once one was added in the settings, and not on another machine, which has its own. */}
+            {!there && !also.length && (props.accounts.length > 0 || session.account) && (
               <ChipMenu className={`account-chip ${session.account ? 'on' : ''}`} title={t('Account')} label={session.account?.name ?? t('Default account')}>
                 {(close) => (
                   <MenuList>

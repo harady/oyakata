@@ -78,7 +78,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     } else if (m.method === 'thread/read') {
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: turn ? 'active' : m.params.threadId === threadId ? 'idle' : 'notLoaded' } } } })
     } else if (m.method === 'config/read') {
-      out({ id: m.id, result: { config: {} } })
+      out({ id: m.id, result: { config: {}, layers: [] } })
     } else if (m.method === 'thread/fork') {
       out({ id: m.id, result: { thread: { id: '${SIDE}', ephemeral: true, path: null }, model: m.params.model, modelProvider: 'stand-in', sandbox: { type: 'readOnly' }, approvalPolicy: 'never' } })
     } else if (m.method === 'turn/start' && m.params.threadId === '${SIDE}') {

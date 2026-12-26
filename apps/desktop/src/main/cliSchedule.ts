@@ -2,14 +2,13 @@
 // added by a command is the same as one saved on the page, and the page is told of it as of any other.
 
 import {
+  accountSaid,
+  accountStartedBy,
   allowsSkippingPermissions,
   botSendPermission,
   editedTask,
   findScheduledTask,
-  hasAccounts,
-  isHere,
   newId,
-  projectAccount,
   projectFolder,
   parseState,
   scheduleAddPermission,
@@ -77,8 +76,7 @@ async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cw
 function accountFor(sessionId: string, vendor: VendorId, folder: string): VendorAccount | undefined {
   const state = parseState(appState())
   const by = state?.sessions.find((s) => s.id === sessionId)
-  if (!state || !by || !isHere(folder) || !hasAccounts(vendor)) return undefined
-  return by.vendor === vendor ? by.account : (projectAccount(state, vendor, folder) ?? undefined)
+  return state && by ? accountStartedBy(state, by, vendor, folder) : undefined
 }
 
 /** Tasks that wait for a pull request at one time: each is read every couple of minutes while it waits. */
@@ -188,7 +186,8 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
       return { ok: false, message: `oyakata: ${added ? added.error : 'the app is still loading'}` }
     }
   }
-  return { ok: true, message: `Added the scheduled task "${task.name}" (${task.id})${account ? `, account ${account.name}` : ''}${permission.note ? `, ${permission.note}` : ''}` }
+  const said = accountSaid(savedSettings(), request.agent, account, folder)
+  return { ok: true, message: `Added the scheduled task "${task.name}" (${task.id})${said ? `, ${said}` : ''}${permission.note ? `, ${permission.note}` : ''}` }
 }
 
 /**

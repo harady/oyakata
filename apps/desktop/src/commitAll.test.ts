@@ -1,7 +1,7 @@
 // Commit with nothing staged: every change is listed first, and only what was listed is committed.
 
 import { strict as assert } from 'node:assert'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,9 +17,12 @@ loadAsBuilt({
 })
 const { setSessionFolders } = await import('./main/changes.ts')
 const { changesPublishState, commitAllChanges, commitEverything } = await import('./main/changePublish.ts')
+const { noteTrustSettings } = await import('./main/folderTrust.ts')
 
-const base = mkdtempSync(join(tmpdir(), 'oyakata-commit-all-'))
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-commit-all-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }))
+const trust = (...folders: string[]) => noteTrustSettings({ commands: {}, trustedFolders: folders })
+trust(base)
 
 function repository(name: string) {
   const root = join(base, name)
@@ -53,6 +56,28 @@ test('every change is listed, new files marked, and committed together', async (
   assert.ok(done.ok, JSON.stringify(done))
   assert.equal(git('status', '--porcelain'), '')
   assert.equal(git('log', '-1', '--format=%s').trim(), 'All of it')
+})
+
+test('the folder is asked about first, and what was shown is committed once it is trusted', async () => {
+  const { root, git, write, state } = repository('asked')
+  write('a.txt', 'edited\n')
+  trust()
+  try {
+    const shown = (await state())?.everything
+    const asked = await commitAllChanges(root, shown?.revision, 'All of it')
+    assert.ok(!asked.ok && asked.trust === root, JSON.stringify(asked))
+    // A worktree is trusted as its repository is.
+    const tree = join(base, 'asked-tree')
+    git('worktree', 'add', '-q', '-b', 'tree', tree)
+    setSessionFolders([root, tree])
+    const there = await commitEverything(tree, 'Nothing yet', ['a.txt'])
+    assert.equal(there.ok ? undefined : there.trust, root)
+    assert.equal(git('log', '--format=%s').trim(), 'Start')
+    trust(root)
+    assert.deepEqual(await commitAllChanges(root, shown?.revision, 'All of it'), { ok: true })
+  } finally {
+    trust(base)
+  }
 })
 
 test('a commit Git has no name for says so, and goes through once it has one', async (t) => {
@@ -146,6 +171,26 @@ test('what changed inside a submodule stays out of the commit, and the rest goes
   git('config', 'submodule.libs/ui.ignore', 'all')
   const ignored = await state()
   assert.ok(ignored && !ignored.dirty && !ignored.everything && !ignored.notEverything)
+})
+
+test('a new file inside a submodule is named as staying out of the commit too', async () => {
+  const library = repository('library-new')
+  const { root, git, write, state } = repository('with-new-inside')
+  git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library.root, 'libs/ui')
+  git('commit', '-q', '-m', 'Add the library')
+  write('libs/ui/fresh.txt', 'new inside\n')
+  const only = await state()
+  assert.equal(only?.notEverything, 'submodules')
+  assert.ok(!only?.everything && !only?.dirty, 'there is nothing to commit here')
+  write('a.txt', 'edited\n')
+  const shown = (await state())?.everything
+  assert.deepEqual([shown?.files, shown?.submodules], [[{ path: 'a.txt' }], ['libs/ui']])
+  assert.ok((await commitAllChanges(root, shown?.revision, 'The rest')).ok)
+  assert.equal(git('show', '--format=', '--name-only').trim(), 'a.txt')
+  // Another commit of it is taken in, and what is new in it is told of.
+  git('-C', 'libs/ui', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'Inside')
+  const moved = (await state())?.everything
+  assert.deepEqual([moved?.files, moved?.submodules], [[{ path: 'libs/ui' }], ['libs/ui']])
 })
 
 test('a commit that a hook refuses leaves what was staged as it was', async () => {

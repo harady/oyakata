@@ -27,6 +27,7 @@ export const gitApi: GitApi = {
   checkoutBranches: (folder) => ipcRenderer.invoke('changes:checkout-branches', folder),
   switchBranch: (folder, name, create, working, confirmed, commit) => ipcRenderer.invoke('changes:switch', folder, name, create, working, confirmed, commit),
   comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
+  commitEmail: (folder) => ipcRenderer.invoke('changes:commit-email', folder),
   changesPublishState: (folder, dialog) => ipcRenderer.invoke('changes:publish-state', folder, dialog),
   confirmHistoryChange: (folder, change, message) => ipcRenderer.invoke('changes:confirm-history', folder, change, message),
   undoLastCommit: (folder, revision) => ipcRenderer.invoke('changes:undo-commit', folder, revision),
@@ -56,6 +57,8 @@ export const gitApi: GitApi = {
   openChangePreviews: (folder, group, path, oldPath, scope, comparison, known) =>
     ipcRenderer.invoke('html-preview:open-change', folder, group, path, oldPath, scope, comparison, known),
   changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
+  submoduleChanges: (folder, group, path, scope, comparison, oldPath) => ipcRenderer.invoke('changes:submodule', folder, group, path, scope, comparison, oldPath),
+  submoduleDiff: (folder, group, path, file, oldFile, scope, comparison, oldPath) => ipcRenderer.invoke('changes:submodule-diff', folder, group, path, file, oldFile, scope, comparison, oldPath),
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
   changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
   conflictPlaces: (folder, path) => ipcRenderer.invoke('changes:conflict-places', folder, path),

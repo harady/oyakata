@@ -82,6 +82,7 @@ import { McpPanel } from './mcpPanel'
 import { SideChat } from './sideChat'
 import { askSideChat, leaveSideChat, openSideChat } from './sideChats'
 import { firstLine, MESSAGE_BOX_EVENT, SIDE_QUESTION_EVENT, type MessageBoxRequest, type SideQuestionRequest } from './sideQuestion'
+import { holdUntilConnected, useConnecting } from './heldUntilConnected'
 import { changeHeld, heldOf, keepWhileChanging, queueMissing, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows } from './queuedMessageRows'
@@ -156,7 +157,7 @@ export function Composer(props: {
   status: SessionStatus
   sent: readonly SentMessage[]
   previousPrompt: () => string
-  onSent: (text: string, files: number, paths?: readonly string[]) => void
+  onSent: (text: string, files: number, paths?: readonly string[], at?: number) => void
   /** Takes a message off the list of those not shown yet. */
   onDropSent: (id: number) => void
   /** Messages kept back while the agent works (Claude Code cannot take one back once it has it). */
@@ -210,6 +211,9 @@ export function Composer(props: {
   // From a phone there is no Restart to press: a message starts a session that is not running.
   const startsIt = !props.agentMissing && chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')
   const running = RUNNING.includes(status) || startsIt
+  /** Its agent, on another machine, is not there yet after the app was opened again: what is sent waits for it. */
+  const connecting = useConnecting(session.id)
+  const takesWords = running || connecting
   const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id) !== null)
   const label = vendorById(session.vendor).label
   // An agent that said in its hello that it takes no images (see acpPromptImages).
@@ -617,6 +621,12 @@ export function Composer(props: {
     if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
     setMissingCommand(undefined)
+    // Only words wait for an agent that is not there yet (see below): a command stays in the box, to send in a moment.
+    if (connecting && !running && /^\s*[/!]/.test(text)) {
+      setFailed(true)
+      return false
+    }
+    setFailed(false)
     if (exportDraft) {
       await saveConversation()
       return false
@@ -800,6 +810,15 @@ export function Composer(props: {
       setFailed(false)
       return true
     }
+    // One with files, or a command, does not wait for its agent to be there: it is told, as before, that it could not go.
+    if (!request && !attachments.length && !claudeSideDraft && !/^\s*[/!]/.test(outgoing) && holdUntilConnected(session.id, outgoing.trim(), session.vendor)) {
+      setText('')
+      if (replying) setReply('')
+      noteSent()
+      dropPromptSuggestion(session.id)
+      setFailed(false)
+      return true
+    }
     sending.current = true
     setDraftSending(session.id, true)
     setText('')
@@ -807,6 +826,7 @@ export function Composer(props: {
     let accepted = false
     let waits = false
     let paths: string[] = []
+    const at = Date.now()
     try {
       accepted = await sendWithAttachments(session.id, attachments, async (prepared) => {
         paths = prepared.map((a) => a.path)
@@ -833,7 +853,7 @@ export function Composer(props: {
       dropPromptSuggestion(session.id)
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
-        props.onSent(outgoing.trim(), attachments.length, chatTerminal().remote ? undefined : paths)
+        props.onSent(outgoing.trim(), attachments.length, chatTerminal().remote ? undefined : paths, at)
       }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
@@ -1166,7 +1186,7 @@ export function Composer(props: {
       )}
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
       {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
-      {((failed && running) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || 'The message could not be sent. Try again in a moment.')}</div>}
+      {((failed && takesWords) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || 'The message could not be sent. Try again in a moment.')}</div>}
       {session.vendor === 'claude' && <ClaudeSettingsNote sessionId={session.id} cwd={session.cwd} />}
       {codex && <CodexHooksNote sessionId={session.id} />}
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
@@ -1251,7 +1271,7 @@ export function Composer(props: {
       {exportNote && <div className="composer-note" role="status">{t(exportNote)}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
       {missingCommand && <div className="composer-note ask" role="alert">{t('{agent} has no /{name}, so the message was not sent.', { agent: label, name: missingCommand })}</div>}
-      {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
+      {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} account={session.account?.folder} onClose={() => setMcpOpen(false)} />}
       {sideFrame && <SideChat session={session} frame onClose={() => {
         setSideFrame(false)
         leaveSideChat(session.id)
@@ -1308,8 +1328,8 @@ export function Composer(props: {
           dir="auto"
           rows={1}
           value={text}
-          placeholder={suggestion || (!running ? t('{agent} is not running', { agent: label }) : working ? (whileWorking(false).into ? t('Message {agent} while it works…', { agent: label }) : t('Add a message to the queue…')) : t('Message {agent}…', { agent: label }))}
-          disabled={!running}
+          placeholder={suggestion || (!takesWords ? t('{agent} is not running', { agent: label }) : working ? (whileWorking(false).into ? t('Message {agent} while it works…', { agent: label }) : t('Add a message to the queue…')) : t('Message {agent}…', { agent: label }))}
+          disabled={!takesWords}
           aria-label={t('Message {agent}', { agent: label })}
           title={draftHint}
           onChange={(e) => {
@@ -1342,7 +1362,7 @@ export function Composer(props: {
             ■
           </button>
         ) : (
-          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => void submit(false)} aria-label={t('Send')} title={draftHint ?? t('Send')}>
+          <button className="primary send" disabled={!takesWords || !canSend || queueing} onClick={() => void submit(false)} aria-label={t('Send')} title={draftHint ?? t('Send')}>
             ↑
           </button>
         )}

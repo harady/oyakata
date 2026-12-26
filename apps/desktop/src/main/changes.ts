@@ -15,6 +15,7 @@ import { LeadsElsewhere, realInside, realPlace } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
+import { trustFirst } from './trustFirst'
 import { git } from './worktrees'
 import { clashed, marksToCommit, rememberMeant, withMarks } from './conflictMarks'
 import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, ContinueResult, GitOperation, ImageChange, OperationResult, StageChangeResult, StageHunkResult } from '../shared/api'
@@ -60,14 +61,14 @@ export function gitIn(repo: Repo, args: string[], timeout?: number, input?: stri
 }
 
 /** A path as git takes it from outside the folder: from its top, and as it is (no patterns). */
-const pathspec = (p: string) => `:(top,literal)${p}`
+export const pathspec = (p: string) => `:(top,literal)${p}`
 
 /** A new file larger than this is counted and shown as one that cannot be read line by line. */
 const NEW_FILE_MAX = 1024 * 1024
 /** New files read to count their lines, in all, at one look; the rest show no count. */
-const NEW_FILES_READ_MAX = 8 * 1024 * 1024
+export const NEW_FILES_READ_MAX = 8 * 1024 * 1024
 /** New files listed at most. */
-const NEW_FILES_MAX = 500
+export const NEW_FILES_MAX = 500
 const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
 
 const toSlash = (p: string) => p.replace(/\\/g, '/')
@@ -132,14 +133,20 @@ export function indexPath(path: unknown): path is string {
 
 // Escape the last character as well as any metacharacters. A literal pathspec can match
 // descendants after a file becomes a directory, whereas this matches only the file itself.
-const exactIndexPathspec = (file: string, ignoreCase = false) =>
+export const exactIndexPathspec = (file: string, ignoreCase = false) =>
   `:(top,glob${ignoreCase ? ',icase' : ''})${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
+/** Those of the paths that are a folder here: a repository of its own, a submodule as a rule. */
+export async function repositoriesAmong(repo: Repo, paths: readonly string[]): Promise<Set<string>> {
+  const folders = await Promise.all(paths.map((path) => lstat(join(repo.top, path)).then((found) => found.isDirectory(), () => false)))
+  return new Set(paths.filter((_, i) => folders[i]))
+}
 export const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 
 async function indexFilterOptions(repo: Repo, paths: string[], checkout = false): Promise<string[] | 'filtered' | 'failed'> {
   const attrs = await gitIn(repo, ['check-attr', '-z', '--stdin', 'filter'], undefined, paths.join('\0') + '\0')
   if (!attrs.ok) return 'failed'
   if (attrs.out.split('\0').some((value, i) => i % 3 === 2 && value !== 'unspecified' && value !== 'unset')) return 'filtered'
+  if (!checkout && (await repositoriesAmong(repo, paths)).size && await ownFiltersBeforeTrust(repo.top)) return 'filtered'
   return disabledFilters(repo, checkout)
 }
 
@@ -287,7 +294,8 @@ export async function continueGitOperation(folder: unknown, kind: unknown, token
   if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
-  if (await ownFiltersBeforeTrust(repo.top)) return 'filtered'
+  const asked = await trustFirst(repo.top)
+  if (asked) return { trust: asked.trust }
   const filters = await disabledFilters(repo, true)
   if (filters === 'failed') return filters
   const found = await gitOperation(folder)
@@ -447,7 +455,7 @@ async function comparisonBase(repo: Repo, branch?: unknown): Promise<CommittedRa
   return ancestor ? { label: branch, before: ancestor, after: 'HEAD' } : null
 }
 
-async function committedRange(repo: Repo, comparison: unknown): Promise<CommittedRange | null> {
+export async function committedRange(repo: Repo, comparison: unknown): Promise<CommittedRange | null> {
   if (!comparison || typeof comparison !== 'object' || !('commit' in comparison)) return comparisonBase(repo, comparison)
   const { commit } = comparison
   if (typeof commit !== 'string' || !OBJECT_ID.test(commit)) return null
@@ -461,7 +469,7 @@ async function committedRange(repo: Repo, comparison: unknown): Promise<Committe
   return { label: commit, before: firstParent, after: commit, selectedCommit: selectedCommit(object.out) }
 }
 
-function committedDiff(range: CommittedRange, options: string[], paths: string[] = []): string[] {
+export function committedDiff(range: CommittedRange, options: string[], paths: string[] = []): string[] {
   const diff = range.before === null ? ['diff-tree', '--root', '-r', '--no-commit-id'] : ['diff']
   const refs = range.before === null ? [range.after] : [range.before, range.after]
   return [...diff, ...options, '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...refs, '--', ...paths]
@@ -479,7 +487,7 @@ async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<
  * A new file's text, when it is a plain file in the folder that can be read line by line;
  * 'binary' for one that is not text, and null for one not read (too large, a link, gone).
  */
-async function newFileText(root: string, path: string): Promise<string | 'binary' | null> {
+export async function newFileText(root: string, path: string): Promise<string | 'binary' | null> {
   if (!insidePath(path)) return null
   const file = join(root, path)
   try {
@@ -514,10 +522,21 @@ export async function allNewFiles(repo: Repo): Promise<string[] | null> {
   return out.out.split('\0').filter((entry) => entry.startsWith('?? ')).map((entry) => entry.slice(3))
 }
 
-function uncommittedArgs(scope: unknown): string[] {
+export function uncommittedArgs(scope: unknown): string[] {
   // With no HEAD yet, Git compares the index with the empty tree.
   if (scope === 'staged') return ['--cached']
   return scope === 'unstaged' ? [] : ['HEAD']
+}
+
+/**
+ * What goes before `diff` for a submodule with nothing but new files in it to be listed too, as
+ * `status` lists it: `diff` leaves it out by itself. What the person, or the repository for one of
+ * its submodules, set to be left out stays so.
+ */
+export async function newInSubmodules(repo: Repo): Promise<string[]> {
+  if (!await stat(join(repo.top, '.gitmodules')).catch(() => null)) return []
+  const chosen = await gitIn(repo, ['config', '--get', 'diff.ignoreSubmodules'], 10_000)
+  return !chosen.ok && chosen.code === 1 ? ['-c', 'diff.ignoreSubmodules=none'] : []
 }
 
 /** Look up one requested path, without enumerating the Changes list or its untracked-file limit. */
@@ -536,7 +555,7 @@ export async function uncommittedFile(repo: Repo, path: string, scope: IndexDiff
   return found ? describeNewFile(found, await newFileText(repo.top, found)) : null
 }
 
-function describeNewFile(path: string, text: string | null): BranchFile {
+export function describeNewFile(path: string, text: string | null): BranchFile {
   const file: BranchFile = { path, added: 0, removed: 0, untracked: true }
   if (text === 'binary') file.binary = true
   else if (text === null) file.uncounted = true
@@ -568,8 +587,9 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   if (!head.ok && head.code !== 1) return { ...NONE, unread: true }
   const compare = !head.ok && scope !== 'staged' && scope !== 'unstaged'
     ? await emptyComparison(repo) : uncommittedArgs(scope)
+  const inside = scope === 'staged' ? [] : await newInSubmodules(repo)
   const [tracked, untracked, committed] = await Promise.all([
-    gitIn(repo, ['diff', '--raw', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...compare, '--']),
+    gitIn(repo, [...inside, 'diff', '--raw', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...compare, '--']),
     scope === 'staged' ? null : allNewFiles(repo),
     committedChanges(repo),
   ])
@@ -631,7 +651,7 @@ async function withUnchangedLines(repo: Repo, patch: ChangePatch | null, diff: R
 }
 
 /** The empty tree is known to Git in both SHA-1 and SHA-256 repositories. */
-async function emptyComparison(repo: Repo): Promise<string[]> {
+export async function emptyComparison(repo: Repo): Promise<string[]> {
   const tree = await gitIn(repo, ['hash-object', '-t', 'tree', '--stdin'], 10_000, '')
   return tree.ok && OBJECT_ID.test(tree.out.trim()) ? [tree.out.trim()] : ['--cached']
 }

@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { commandKey, isHere, type BranchChanges, type PullRequest } from '@oyakata/core'
 import { PullRequestFields } from './pullRequestFields'
-import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
+import type { ChangesPublishState, CommitEmail, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
+import { trusting } from './folderTrustAsk'
 import { FollowedWrite, useFollowedWrite } from './followedWrite'
 import { inOneLine, sentences, t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
-import { PULL_REQUEST_MADE_EVENT } from './gitHead'
+import { MERGE_PULL_REQUEST_EVENT, PULL_REQUEST_MADE_EVENT, type MergePullRequestAsk } from './gitHead'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
 
@@ -29,7 +30,7 @@ export function mergeNotice(base: string, conflicts: number) {
     : t('Merged {base} locally. Nothing has been pushed yet.', { base })
 }
 
-const mergeOrigin = (folder: string, revision: string) => window.oyakata.mergeChangesBranch(folder, revision)
+const mergeOrigin = (folder: string, revision: string, working: (now: boolean) => void) => trusting(() => window.oyakata.mergeChangesBranch(folder, revision), working)
   .catch(() => ({ ok: false as const, error: 'Git could not merge the incoming commits. Check Changes before trying again.' }))
 
 /** Asks the agent to take in what origin has and this checkout does not. The push stays the person's. */
@@ -38,6 +39,9 @@ const integrateText = (branch: string): string => [
   'Do not push, and never force a push: I will push myself. Leave my uncommitted changes as they are; if they are in the way, stop and tell me.',
   "If origin's commits are only earlier versions of commits that were rewritten here, change nothing and tell me.",
 ].join('\n')
+
+/** Folders last seen with no way to make a pull request: the button is not shown while one is read again, only to go. */
+const notOnGitHub = new Set<string>()
 
 /**
  * Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it.
@@ -60,7 +64,11 @@ function usePublishState(folder: string, refresh: BranchChanges, turn: unknown, 
   useEffect(() => {
     let live = true
     readingChanges(folder, window.oyakata.changesPublishState(folder)).then(
-      (current) => { if (live) setState({ folder, state: current }) },
+      (current) => {
+        if (current?.notOnGitHub) notOnGitHub.add(folder)
+        else notOnGitHub.delete(folder)
+        if (live) setState({ folder, state: current })
+      },
       () => { if (live) setState({ folder, state: null }) })
     return () => { live = false }
   }, [folder, refresh, again, looked])
@@ -131,13 +139,14 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     setPulling(true)
     try {
       if (canMerge) {
-        const outcome = await mergeOrigin(folder, state.revision)
-        if (outcome.ok) merged('origin/' + state.branch, outcome.conflicts)
-        else setPullError({ branch: state.branch, error: outcome.error })
+        const outcome = await mergeOrigin(folder, state.revision, setPulling)
+        if (outcome?.ok) merged('origin/' + state.branch, outcome.conflicts)
+        else if (outcome) setPullError({ branch: state.branch, error: outcome.error, detail: 'detail' in outcome ? outcome.detail : undefined })
         return
       }
       setPullError(undefined)
-      const result = await window.oyakata.pullChangesBranch(folder, state.revision)
+      const result = await trusting(() => window.oyakata.pullChangesBranch(folder, state.revision), setPulling)
+      if (!result) return
       if (result.ok) {
         setDone({ action: 'pull' })
         onChanged()
@@ -172,15 +181,20 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       {!canMerge && state?.origin && next !== 'pull' && <button type="button" className="mini" data-publish-pull disabled={disabled || pulling} onClick={() => void pull()}>
         {t(pulling ? 'Working…' : NEXT_LABEL.pull)}
       </button>}
-      {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).map((entry) => (
+      {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).filter((entry) => entry !== 'pr' || !notOnGitHub.has(folder)).map((entry) => (
         <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled || pulling}
           onClick={() => { if (entry === 'pr' && openPull) setViewed(openPull); else { setDone(undefined); setPullError(undefined); setAction(entry) } }}>
           {t(entry === 'pr' && openPull ? 'Open the pull request' : TEXT[entry].open)}</button>
       ))}
     </div>
-    {done && <div className="changes-publish-status" role="status">
+    {/* A push is told of, with the page origin named for it, on its own branch only. */}
+    {done && (done.action !== 'push' || done.branch === branch) && <div className="changes-publish-status" role="status">
       <span>{done.merged ?? t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
-      {done.url && (done.action === 'repository' || !openPull) && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
+      {done.url && done.action === 'push' && <button type="button" className="mini" title={done.url} onClick={() => window.open(done.url)}>{t('Open on {host}', { host: new URL(done.url).hostname })}</button>}
+      {done.url && done.action !== 'push' && (done.action === 'repository' || !openPull) && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
+      {/* Pushed to the branch of an open pull request: merging is most often what comes next. */}
+      {done.action === 'push' && openPull && state?.branch && <button type="button" className="mini"
+        onClick={() => window.dispatchEvent(new CustomEvent<MergePullRequestAsk>(MERGE_PULL_REQUEST_EVENT, { detail: { folder, branch: state.branch!, pr: openPull } }))}>{t('Merge pull request…')}</button>}
     </div>}
     {viewed && <PullRequestActivityDialog root={folder} pr={viewed} onClose={() => { setViewed(undefined); controls.current?.querySelector<HTMLButtonElement>('[data-publish-action="pr"]')?.focus() }} />}
     {pullError && pullError.branch === branch && (!pullError.mergeRevision || canMerge) && <div className="changes-publish-error" role="alert">
@@ -241,6 +255,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [detail, setDetail] = useState('')
+  /** Git's own line that says why, shown before the error (see PublishResult). */
+  const [said, setSaid] = useState('')
   // The push was refused because origin has commits that are not here.
   const [diverged, setDiverged] = useState<'merge' | 'ask'>()
   const [busy, setBusy] = useState(false)
@@ -294,6 +310,14 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     void load()
     return () => { live = false }
   }, [folder, action, expectedBranch])
+  // Beside the state, so that the dialog waits for neither.
+  const [otherEmail, setOtherEmail] = useState<CommitEmail | null>(null)
+  useEffect(() => {
+    if (action !== 'commit') return
+    let live = true
+    window.oyakata.commitEmail(folder).then((found) => { if (live) setOtherEmail(found) }, () => {})
+    return () => { live = false }
+  }, [folder, action])
   /** Nothing is staged: all the changes are listed, to be staged and committed together. */
   const everything = action === 'commit' ? state?.everything : undefined
   const canSubmit = state && (action === 'commit' ? !!(state.commitRevision || everything) && !!message.trim()
@@ -306,7 +330,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     const revision = action === 'commit' ? state.commitRevision : state.revision
     if (!revision || (action === 'pr' && !draft)) return
     setError('')
-    setDetail('')
+    setDetail(''); setSaid('')
     setDrafting(true)
     try {
       const result = await window.oyakata.draftChangesText(folder, revision, action === 'commit' ? 'commit' : 'pr', draftSessionId, draft?.base)
@@ -347,11 +371,12 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     const undo = state?.undo
     if (busy || drafting || !undo) return
     setError('')
-    setDetail('')
+    setDetail(''); setSaid('')
     setUndone(false)
     setBusy(true)
     try {
-      const result = await window.oyakata.undoLastCommit(folder, undo.revision)
+      const result = await trusting(() => window.oyakata.undoLastCommit(folder, undo.revision), setBusy)
+      if (!result) return
       const back = [undo.message, message].filter((text) => text.trim()).join('\n\n')
       if (result.ok) {
         setMessage(back)
@@ -373,30 +398,37 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   const integrate = async () => {
     if (busy || !state || !canMerge) return
     setBusy(true)
-    const outcome = await mergeOrigin(folder, state.revision)
+    const outcome = await mergeOrigin(folder, state.revision, setBusy)
     setBusy(false)
-    if (outcome.ok) onMerged('origin/' + state.branch, outcome.conflicts)
-    else setError(outcome.error)
+    if (outcome?.ok) onMerged('origin/' + state.branch, outcome.conflicts)
+    else if (outcome) {
+      setError(outcome.error)
+      setDetail(('detail' in outcome ? outcome.detail : undefined) ?? '')
+    }
   }
   const submit = async () => {
     if (canMerge || busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
     setError('')
-    setDetail('')
+    setDetail(''); setSaid('')
     setDiverged(undefined)
     setBusy(true)
     write.starts()
     try {
-      const result = confirming && history ? await window.oyakata.confirmHistoryChange(folder, history, message)
-        : action === 'commit' && state.commitRevision ? await window.oyakata.commitStagedChanges(folder, state.commitRevision, message)
-        : everything ? await window.oyakata.commitAllChanges(folder, everything.revision, message)
-        : action === 'push' ? await window.oyakata.pushChangesBranch(folder, state.revision)
-        : action === 'repository' && repository ? await window.oyakata.publishChangesRepository(folder, state.revision, repository)
+      const { commitRevision } = state
+      const result = confirming && history ? await trusting(() => window.oyakata.confirmHistoryChange(folder, history, message), setBusy)
+        : action === 'commit' && commitRevision ? await trusting(() => window.oyakata.commitStagedChanges(folder, commitRevision, message), setBusy)
+        : everything ? await trusting(() => window.oyakata.commitAllChanges(folder, everything.revision, message), setBusy)
+        : action === 'push' ? await trusting(() => window.oyakata.pushChangesBranch(folder, state.revision), setBusy)
+        : action === 'repository' && repository ? await trusting(() => window.oyakata.publishChangesRepository(folder, state.revision, repository), setBusy)
         : draft ? await window.oyakata.publishChangesPullRequest(folder, state.revision, draft) : null
+      // The person was asked whether they trust the folder, and did not.
+      if (result === undefined) return
       if (result?.ok) onDone(result, confirming && action === 'commit')
       else {
         setError(result?.error ?? 'The Git operation failed.')
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
+        setSaid((result && 'said' in result && result.said) || '')
         if (result && 'why' in result && result.why === 'diverged') {
           setDiverged('canMerge' in result && result.canMerge ? 'merge' : 'ask')
         }
@@ -460,6 +492,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
               }
             }} />
         </label>
+        {/* A commit amended keeps the author it has. */}
+        {otherEmail && !confirming && <p role="note">{t('This commit uses {email}. Your earlier commits in this repository use {usual}.', { email: otherEmail.email, usual: otherEmail.usual })}</p>}
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
       {state?.submodulesToPush && action === 'push' && <p role="note">{t('No remote is known to have the current commit of {names}. Others cannot get {names} until you push it in the submodule\'s own folder.', { names: inOneLine(state.submodulesToPush) })}</p>}
@@ -471,7 +505,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         <button type="button" className="mini" title={t('Takes back the last commit. Its changes stay, staged, and its message comes back here.')} disabled={busy || drafting} onClick={(event) => { if (event.detail < 2) void undoCommit() }}>{t('Undo last commit')}</button>
       </>}
       {history && !confirming && <button type="button" className="mini" disabled={!canRewrite || busy || drafting}
-        onClick={() => { setDiverged(undefined); setError(''); setDetail(''); setConfirming(true) }}>
+        onClick={() => { setDiverged(undefined); setError(''); setDetail(''); setSaid(''); setConfirming(true) }}>
         {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
       </button>}
       {state?.defaultUnknown && action === 'commit' && <p>{t('The last commit cannot be amended here. Oyakata cannot tell which branch is the default one of origin, and this may be it. To record it, run git fetch origin, then git remote set-head origin --auto, in a terminal, and open this again.')}</p>}
@@ -504,6 +538,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
       </>}
       <FollowedWrite under={write.under} pushing={pushing} />
       {error && <div className="changes-publish-error" role="alert">
+        {said && <p><bdi>{said}</bdi></p>}
         <p>{t(error)}</p>
         {detail && <pre>{detail}</pre>}
         {(detail || diverged) && onAskAgent && (action === 'commit' || action === 'push') && <button type="button" className="mini" disabled={busy} onClick={askToFix}>{t(ASK_AGENT)}</button>}

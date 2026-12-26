@@ -495,17 +495,17 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   instructionFiles(folder: string): Promise<InstructionFile[] | null>
   /** Makes an empty AGENTS.md or CLAUDE.md in the folder. False when it was not made. */
   createInstructionFile(folder: string, name: 'AGENTS.md' | 'CLAUDE.md'): Promise<boolean>
-  /** Claude Code's MCP servers in a folder, as its own `claude mcp list` reports them (it checks each one). */
-  mcpList(folder: string): Promise<McpListResult>
-  mcpAdd(folder: string, request: McpAddRequest): Promise<McpResult>
-  mcpRemove(folder: string, name: string, scope?: McpScope): Promise<McpResult>
+  /** Claude Code's MCP servers in a folder, as its own `claude mcp list` reports them (it checks each one). `account`, here and below: the folder of the account asked about; none for the usual one. */
+  mcpList(folder: string, account?: string): Promise<McpListResult>
+  mcpAdd(folder: string, request: McpAddRequest, account?: string): Promise<McpResult>
+  mcpRemove(folder: string, name: string, scope?: McpScope, account?: string): Promise<McpResult>
   /** Opens the CLI's own sign-in for a server (it may open the browser) and waits for it to end. */
-  mcpLogin(folder: string, name: string): Promise<McpResult>
-  mcpLogout(folder: string, name: string): Promise<McpResult>
+  mcpLogin(folder: string, name: string, account?: string): Promise<McpResult>
+  mcpLogout(folder: string, name: string, account?: string): Promise<McpResult>
   mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
   /** Codex's MCP servers in a folder, as Codex lists them. It starts none of them. */
-  codexMcpList(folder: string): Promise<CodexMcpListResult>
-  codexMcpChange(folder: string, change: CodexMcpChange): Promise<McpResult>
+  codexMcpList(folder: string, account?: string): Promise<CodexMcpListResult>
+  codexMcpChange(folder: string, change: CodexMcpChange, account?: string): Promise<McpResult>
   /** The files putting a running Claude chat's code back to before a message would change; null when it does not say. */
   streamFilesToRestore(sessionId: string, messageId: string): Promise<string[] | null>
   /** Ask a running chat what fills its context without sending a message. */

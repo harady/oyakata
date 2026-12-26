@@ -67,7 +67,7 @@ When the worktree of a session is no longer there, its pane says so instead of s
 
 Choose a folder there in the task's folder list: those your sessions used are listed under their machine, and **Folder over SSH or in WSL…** picks another. You are asked whether you trust the folder as you save the task. Where the task has no permission mode of its own, its agent is told the one the list names as the default.
 
-When the time comes, Oyakata connects by itself. While the machine cannot be reached, the run waits: a notification says so once, and the task shows it with a **Connect** button. It is tried again every five minutes for an hour, then every half hour, and it starts once the machine is reached. If the next time comes first, only the later run waits. A run past the task's catch-up time is skipped, and the history says why. News of a pull request the task waits for is kept in the same way: all that came meanwhile goes in one run.
+When the time comes, Oyakata connects by itself. While the machine cannot be reached, the run waits: a notification says so once, and the task shows it with a **Connect** button. It is tried again every five minutes for an hour, then every half hour, and it starts once the machine is reached. If the next time comes first, only the later run waits. A run past the task's catch-up time is skipped: a notification says that it did not run, once for a whole night of them, and the history says why. News of a pull request the task waits for is kept in the same way: all that came meanwhile goes in one run.
 
 ## Move a chat to another machine
 
@@ -118,6 +118,8 @@ A chat you moved there can come back, with what was done there. One you began th
 It always comes back to a new worktree. The folder it once left is not touched, even when nothing changed in it since, and the one on the other machine stays as it is too: Oyakata says where both are once the chat is back. When a folder here has the chat's branch checked out, or that branch has commits of its own here, the new worktree gets one with a number after it, such as `fix-login-2`.
 
 The commits that are not here yet come along, and so do the uncommitted changes, still uncommitted. Files Git ignores there do not. The same limits hold as on the way there, with the merge, the submodule and the Git LFS file looked for there. A move that fails takes back what it made here, and the chat goes on there.
+
+When its agent has [more than one account](features.md#accounts-and-defaults), the chat goes on with the one it had before it left. Where that is no longer in the settings, it is the one last chosen in the project. The dialog names it.
 
 When you no longer need the folders it was in, tidy them up yourself, after a look at whether something was changed there since:
 
@@ -236,7 +238,7 @@ Over SSH, Oyakata connects again by itself. Meanwhile the session says **Reconne
 
 - It tries after 1, 2, 5, 10 and 30 seconds, then every minute, and stops after 10 minutes. **Restart** tries at once.
 - It also tries at once when the computer wakes or has a network again, even after it stopped at 10 minutes. After a sleep it can take a minute until ssh notices that a connection is gone.
-- It starts no agent and sends no message again. A session that ended there meanwhile shows **Restart**. So does a chat with any other agent.
+- It starts no agent and sends no message again. A session that ended there meanwhile shows **Restart**. So does a chat with any other agent: that agent may still work there, and is ended when you press **Restart**, or when the next run of its scheduled task starts.
 - It stops at once when the machine turns it away, such as for a key it does not take. The session then says what to put right before you press **Restart**. When the machine's host key has changed, neither Oyakata nor **Restart** connects until you have updated the old key in `known_hosts`.
 
 These are not connected again by themselves, as connecting could ask you something, or start what you stopped. **Restart** in one session connects, and the others there come back with it:
