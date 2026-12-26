@@ -249,7 +249,9 @@ try {
   await box.press('Enter')
   check('an answer is being written', await until(async () => (await list()).includes('The first half of the answer')), await list())
   for (const count of [1, 2]) {
-    await box.fill('one more thing')
+    // Typed key by key: the same words put back within moments with no key pressed are dropped, as an
+    // input method's repeat is.
+    await box.pressSequentially('one more thing')
     await box.press('Enter')
     await until(async () => (await cards()).length === count)
   }
