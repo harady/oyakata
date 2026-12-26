@@ -23,19 +23,22 @@ export interface MovedFrom {
   tree?: string
   /** The worktree the session had there. */
   worktree?: SessionWorktree
+  /** The account it had here: null is the agent's usual one. Unset: not known. */
+  account?: VendorAccount | null
 }
 
 const GIT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 
 function cleanMovedFrom(saved: unknown): MovedFrom | undefined {
   if (!saved || typeof saved !== 'object') return undefined
-  const { cwd, commit, branch, tree, worktree } = saved as Record<string, unknown>
+  const { cwd, commit, branch, tree, worktree, account } = saved as Record<string, unknown>
   const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 4096 && !/[\0\r\n]/.test(v)
   // Told in part it would say that a folder is as it was when it is not.
   if (!text(cwd) || !isHere(cwd) || typeof commit !== 'string' || !GIT_ID.test(commit)) return undefined
   if ((branch !== undefined && !text(branch)) || (tree !== undefined && !(typeof tree === 'string' && GIT_ID.test(tree)))) return undefined
   const own = cleanWorktree(worktree)
-  return { cwd, commit, ...(branch ? { branch } : {}), ...(tree ? { tree: tree as string } : {}), ...(own ? { worktree: own } : {}) }
+  const had = account === null ? null : cleanAccount(account)
+  return { cwd, commit, ...(branch ? { branch } : {}), ...(tree ? { tree: tree as string } : {}), ...(own ? { worktree: own } : {}), ...(had !== undefined ? { account: had } : {}) }
 }
 
 export interface Session {

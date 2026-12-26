@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about worktrees and where a session works.
 
-import type { FolderLink, Machine, OtherWorktree, PullRequestToWorkOn, SessionWorktree, VendorId } from '@oyakata/core'
+import type { FolderLink, Machine, OtherWorktree, PullRequestToWorkOn, SessionWorktree, VendorAccount, VendorId } from '@oyakata/core'
 import type { RepositoryToAgree } from './pullRequests'
 
 /** A repository's worktrees other than its main folder, each with its branch ('' on none). */
@@ -46,6 +46,8 @@ export interface WorkLocationPlan {
   copies?: Pick<MoveSends, 'changed' | 'deleted' | 'stays'>
   /** Set when it goes to another machine or comes back from one: a worktree made in the destination, and what is sent for it. */
   sends?: MoveSends
+  /** The account it goes on with once it comes back from another machine, by name: null is the default one. Unset where the agent has only that. */
+  account?: string | null
   revision: string
 }
 
@@ -74,6 +76,8 @@ export interface MoveSends {
 export interface GoesOn {
   vendorSessionId: string
   carried?: string
+  /** Its account from now on, where that changes: undefined is the usual one. */
+  account?: VendorAccount | undefined
 }
 
 /** Why a conversation cannot go on on another machine (see main/moveSource.ts). */

@@ -40,7 +40,9 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = realpathSync.native(tempFolder())
 const stateFile = join(userData, 'state.json')
 const claudeConfig = join(userData, 'claude-config')
-const codexHere = join(userData, 'codex-home')
+/** The folder of the account its Codex chat has here. */
+const codexHere = join(userData, 'codex-work')
+const claudeWork = join(userData, 'claude-work')
 const CONVERSATION = '0a0b0c0d-4444-4444-8444-944455566677'
 
 const agent = `import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
@@ -54,7 +56,7 @@ const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : un
 const resume = value('--resume')
 const id = value('--session-id') ?? resume
 const home = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-appendFileSync(join(process.env.STAND_IN_STARTS || homedir(), 'starts.log'), JSON.stringify({ cwd: process.cwd(), id, resume, fork: args.includes('--fork-session') }) + '\\n')
+appendFileSync(join(process.env.STAND_IN_STARTS || homedir(), 'starts.log'), JSON.stringify({ cwd: process.cwd(), home, id, resume, fork: args.includes('--fork-session') }) + '\\n')
 const projects = join(home, 'projects')
 const own = join(projects, process.cwd().replace(/[^a-zA-Z0-9]/g, '-'))
 mkdirSync(own, { recursive: true })
@@ -240,11 +242,11 @@ writeFileSync(stateFile, JSON.stringify({
   sessions: [
     { id: 's_there', vendor: 'claude', cwd: place, title: 'There already', createdAt: 1, view: 'chat', chatOnly: true },
     { id: 's_moves', vendor: 'claude', cwd: join(local, 'part'), title: 'Fix the login', createdAt: 2, view: 'chat', chatOnly: true, vendorSessionId: CONVERSATION, lastActiveAt: 3 },
-    { id: 's_codex', vendor: 'codex', cwd: join(local, 'part'), title: 'Tidy the login', createdAt: 3, view: 'chat', chatOnly: true, vendorSessionId: CODEX_THREAD, lastActiveAt: 2 },
+    { id: 's_codex', vendor: 'codex', cwd: join(local, 'part'), title: 'Tidy the login', createdAt: 3, view: 'chat', chatOnly: true, vendorSessionId: CODEX_THREAD, lastActiveAt: 2, account: { name: 'Work', folder: codexHere } },
   ],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_there', tabs: ['s_there', 's_moves', 's_codex'] } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { claude: 'claude' }, trustedFolders: [place, local] },
+  settings: { commands: { claude: 'claude' }, trustedFolders: [place, local], accounts: { codex: [{ name: 'Work', folder: codexHere }] } },
 }))
 
 let failed = 0
@@ -268,7 +270,7 @@ const session = (id = 's_moves') => JSON.parse(readFileSync(stateFile, 'utf8')).
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 const launch = () => electron.launch({
   executablePath: electronPath, args: [appDir, ...rootArgs],
-  env: { ...process.env, ...env, [pathKey]: binHere + delimiter + process.env[pathKey], CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHere, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' },
+  env: { ...process.env, ...env, [pathKey]: binHere + delimiter + process.env[pathKey], CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: join(userData, 'codex-home'), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' },
 })
 const hereNow = () => JSON.stringify([git(local, 'status', '--porcelain=v2', '--branch'), git(local, 'for-each-ref'), git(local, 'stash', 'list'), readFileSync(recordHere, 'utf8'), readdirSync(join(local, 'part'))])
 
@@ -512,6 +514,7 @@ try {
   await page.locator('.tab-menu').getByText('Change working location…').click()
   check('the project it left is chosen to come back to, and it can', await until(() => fetchIt.isEnabled(), 90_000) && (await dialog.locator('select').inputValue()) === join(local, 'part'), await dialog.innerText())
   const comes = (await dialog.innerText()).replace(/\s+/g, ' ')
+  check('no account is named where there is only one', !comes.includes('Account'), comes)
   check('what comes is listed', /record of this conversation \(\d KB\)/.test(comes) && comes.includes('Commits not here yet: 1') && comes.includes('Files with uncommitted changes: 2'), comes)
   await captureWindow(app, join(shotsDir, 'move-back-dialog.png')).catch(() => {})
   check('nothing was changed by looking', thereNow() === leftThere && leftHere() === wasHere && plain(session().cwd) === plain(`${machine}${tree}/part`))
@@ -579,17 +582,33 @@ try {
   check('and is there', await until(() => session().cwd.startsWith(machine) && session().vendorSessionId !== backId, 120_000), await dialog.innerText().catch(() => ''))
   check('with all that was said, once', await until(async () => whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
 
+  // As one that left with another account than the usual one: it goes on with that here.
+  await atRest()
+  check('the account it had here is kept with where it came from', session().movedFrom?.account === null && !session().account, JSON.stringify(session()))
+  mkdirSync(claudeWork, { recursive: true })
+  await reopen(() => {
+    const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
+    const work = { name: 'Work', folder: claudeWork }
+    saved.settings.accounts.claude = [work]
+    saved.sessions.find((s) => s.id === 's_moves').movedFrom.account = work
+    writeFileSync(stateFile, JSON.stringify(saved))
+  })
+  await until(async () => (await wholeChat()).includes('Got it: home again'), 60_000)
+
   // The worktree it left is removed meanwhile: it comes back to a new one of the same repository.
   await atRest()
   git(local, 'worktree', 'remove', '--force', newTree)
   await tab.click({ button: 'right' })
   await page.locator('.tab-menu').getByText('Change working location…').click()
   check('it can come back though the worktree it left is gone', await until(() => fetchIt.isEnabled(), 90_000), await dialog.innerText())
+  check('the account it goes on with is named', (await dialog.innerText()).replace(/\s+/g, ' ').includes('Account Work'), await dialog.innerText())
+  await captureWindow(app, join(shotsDir, 'move-back-account.png')).catch(() => {})
   await fetchIt.click()
   await until(async () => (await dialog.innerText()).includes('The chat is back on this computer'), 120_000)
   check('and no folder is named that is not there', !(await dialog.innerText()).includes('before the move'), await dialog.innerText())
   await dialog.getByRole('button', { name: 'Close' }).click()
   check('with all that was said, once, here too', await until(async () => isHereNow() && whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
+  check('it goes on with that account', session().account?.folder === claudeWork && (await until(() => plain(startsHere().at(-1).home) === plain(claudeWork))), JSON.stringify([session(), startsHere().at(-1)]))
 
   // On a branch of its own: the one before went on there.
   git(local, 'switch', '-q', '-c', 'tidy-login')

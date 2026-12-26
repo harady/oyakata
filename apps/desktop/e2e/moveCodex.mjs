@@ -169,7 +169,7 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   }
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
   const now = session()
-  check('the Codex chat is in a worktree there, in a conversation of its own', plain(now.cwd).startsWith(plain(`${machine}${there}/.claude/worktrees/`)) && now.vendorSessionId !== CODEX_THREAD && now.earlierVendorSessionIds?.at(-1) === CODEX_THREAD && now.movedFrom?.cwd === cwd && !now.carried, JSON.stringify(now))
+  check('the Codex chat is in a worktree there, in a conversation of its own', plain(now.cwd).startsWith(plain(`${machine}${there}/.claude/worktrees/`)) && now.vendorSessionId !== CODEX_THREAD && now.earlierVendorSessionIds?.at(-1) === CODEX_THREAD && now.movedFrom?.cwd === cwd && now.movedFrom.account?.folder === codexHere && !now.account && !now.carried, JSON.stringify(now))
   const made = recordsThere().filter((path) => !recordsBefore.includes(path))
   check('one conversation was begun there', made.length === 1 && made[0].includes(now.vendorSessionId), made.join())
   const held = made[0] ? inThere(['cat', made[0]]) : ''
@@ -212,6 +212,7 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   await page.locator('.tab-menu').getByText('Change working location…').click()
   check('it can come back', await until(() => fetchIt.isEnabled(), 90_000), await dialog.innerText())
   check('what comes of it is listed', (await dialog.innerText()).includes('What was said and run in this conversation ('), await dialog.innerText())
+  check('and the account it goes on with here, the one it left with', (await dialog.innerText()).replace(/\s+/g, ' ').includes('Account Work'), await dialog.innerText())
   await captureWindow(app, join(shotsDir, 'move-codex-back-dialog.png')).catch(() => {})
 
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true })
@@ -236,6 +237,7 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   await dialog.getByRole('button', { name: 'Close' }).click()
   const back = session()
   check('it is in a new worktree here, in a conversation of its own again', !back.cwd.startsWith(machine) && back.cwd !== cwd && !back.movedFrom && !back.carried && ![CODEX_THREAD, now.vendorSessionId].includes(back.vendorSessionId) && back.earlierVendorSessionIds?.at(-1) === now.vendorSessionId, JSON.stringify(back))
+  check('with the account it left with', back.account?.folder === codexHere, JSON.stringify(back))
   check('one conversation was begun here for it', recordsHere().length === 2 && recordsHere().some((name) => name.includes(back.vendorSessionId)), recordsHere().join())
   check('and nothing else of the move is left here', !existsSync(join(userData, 'carried')) || !readdirSync(join(userData, 'carried')).length || !readdirSync(join(userData, 'carried')).includes(back.vendorSessionId))
   check('all that was said shows', await until(async () => (await chat()).includes('asked of Codex before') && (await chat()).includes(`Codex got: hello there on ${systemThere}`), 60_000), await pane())

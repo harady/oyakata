@@ -119,6 +119,8 @@ It always comes back to a new worktree. The folder it once left is not touched, 
 
 The commits that are not here yet come along, and so do the uncommitted changes, still uncommitted. Files Git ignores there do not. The same limits hold as on the way there, with the merge, the submodule and the Git LFS file looked for there. A move that fails takes back what it made here, and the chat goes on there.
 
+When its agent has [more than one account](features.md#accounts-and-defaults), the chat goes on with the one it had before it left. Where that is no longer in the settings, it is the one last chosen in the project. The dialog names it.
+
 When you no longer need the folders it was in, tidy them up yourself, after a look at whether something was changed there since:
 
 - The worktree on the other machine: run `git worktree remove <folder>` in the repository there. Git refuses while it has uncommitted changes; `--force` deletes them with it.
