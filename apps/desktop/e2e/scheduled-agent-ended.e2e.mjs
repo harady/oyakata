@@ -1,6 +1,6 @@
 // End-to-end check of scheduled tasks whose agent ended in the middle of its turn: it is at work no
 // longer, so the task's next run starts, and it keeps no other task waiting for its place. It waits in
-// "Your turn", and is said once for each task however many of its runs end so. One whose agent still
+// "Your turn", here and on a phone, and is said once for each task however many of its runs end so. One whose agent still
 // works is left out as before. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e
@@ -26,6 +26,8 @@ const shotsDir = join(appDir, '../..', '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 /** Longer than the app waits before it says that agents ended (attention.ts). */
 const SAID_BY_MS = 6000
+
+const port = 20000 + Math.floor(Math.random() * 20000)
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -63,7 +65,7 @@ writeFileSync(
 )
 writeFileSync(
   join(userData, 'state.json'),
-  JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { commands: { claude: `node '${fakeClaude}'` } } }),
+  JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { commands: { claude: `node '${fakeClaude}'` }, mobile: true } }),
 )
 const statuses = (id) => (JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs[id] ?? []).map((r) => r.status).join()
 const all = () => ['t-a', 't-b', 't-c'].map((id) => `${id}: ${statuses(id)}`).join('; ')
@@ -72,7 +74,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !==
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir, ...rootArgs],
-  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_SCHEDULED_WAITING_LOOK_MS: '1000', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
+  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_MOBILE_PORT: String(port), OYAKATA_SCHEDULED_WAITING_LOOK_MS: '1000', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
 })
 const lookAt = (at) => app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), at)
 try {
@@ -105,6 +107,27 @@ try {
   await page.locator('.sidebar .side-turn').click()
   check('"Your turn" says how to go on', await until(async () => (await page.getByRole('dialog', { name: 'Your turn' }).locator('.turn-note').innerText()) === 'Claude stopped before finishing. Your message starts it again.'))
   await shot('your-turn')
+
+  // The phone says the same of them.
+  const code = await page.evaluate(async () => (await window.oyakata.mobilePair())?.code)
+  const opened = app.waitForEvent('window')
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 900, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+  }, `http://127.0.0.1:${port}/#pair=${code}`)
+  const phone = await opened
+  await phone.locator('.phone-session').first().waitFor()
+  const listed = phone.locator('.phone-turns')
+  check('a phone lists the same three', await until(async () => (await listed.locator('.turn-count').innerText()) === '3' && (await listed.locator('.turn-row').count()) === 3), await listed.innerText())
+  check('and says how to go on', (await listed.locator('.turn-note').innerText()) === 'Claude stopped before finishing. Your message starts it again.', await listed.innerText())
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const c = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('http:')).webContents
+    c.invalidate()
+    await new Promise((r) => setTimeout(r, 500))
+    return (await c.capturePage()).toPNG().toString('base64')
+  }).catch(() => null)
+  if (png) writeFileSync(join(shotsDir, 'scheduled-agent-ended-phone.png'), Buffer.from(png, 'base64'))
 } finally {
   if (!(await closeApp(app, 'the schedule'))) failures++
 }
