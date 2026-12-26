@@ -39,6 +39,13 @@ test('a folder reported as a whole marks everything in it', () => {
   assert.equal(markFor(inner, 'apps/web/buildings', true), null)
 })
 
+test('in a new folder with an ignored one in it, the outer mark is shown, wherever the list starts', () => {
+  const out = '?? new/\0!! new/build/\0'
+  assert.equal(markFor(parseFileMarks(out), 'new/build/js/a.js', false), 'untracked')
+  assert.equal(markFor(parseFileMarks(out, 'new'), 'build/js/a.js', false), 'untracked')
+  assert.equal(markFor(parseFileMarks(out, 'new/build'), 'js/a.js', false), 'untracked')
+})
+
 test('a folder shows the mark that matters most of its files, but not an ignored one', () => {
   const marks = parseFileMarks(status)
   assert.equal(markFor(marks, 'src', true), 'conflict')

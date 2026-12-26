@@ -89,7 +89,8 @@ export function parseFileMarks(out: string, under = ''): FileMarks {
     if (prefix) {
       // A folder reported as a whole that holds the listed one: all of it is so.
       if (path.endsWith('/') && prefix.startsWith(path)) {
-        marks.wholeFolders.set('', mark)
+        // An ignored folder in a new one is listed after it: the outer one's mark stays, as for a row (markFor).
+        if (!marks.wholeFolders.has('')) marks.wholeFolders.set('', mark)
         continue
       }
       if (!path.startsWith(prefix)) continue
