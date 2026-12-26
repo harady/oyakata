@@ -10,8 +10,6 @@ import {
   lookAroundArgs,
   lookAroundPrompt,
   parseLookAroundReply,
-  vendorCommand,
-  vendorEnv,
   type Bot,
   type LookAroundInput,
   type LookAroundSuggestion,
@@ -19,6 +17,7 @@ import {
 import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { startAsSession } from '../shared/sessionPriority'
+import { agentHere } from './agentHere'
 import { savedSettings } from './appState'
 import { listBots } from './bots'
 import { allItems, changeKeptItem } from './items'
@@ -149,7 +148,7 @@ export async function lookAroundOnce(bot: Bot): Promise<boolean | string | null>
     const result = await runLookAround(
       bot,
       { name: bot.name, role: bot.role, focus: bot.lookAround.focus, items, ...(memory ? { memory } : {}) },
-      { command: vendorCommand(settings, 'claude'), env: { ...process.env, ...vendorEnv(settings, 'claude') }, signal: stop.signal },
+      { ...agentHere(settings, 'claude', null), signal: stop.signal },
     )
     // Cut short, not finished: neither a failed look nor one that went through.
     if (stop.signal.aborted || stoppedAll || !listBots().some((b) => b.id === bot.id)) return null

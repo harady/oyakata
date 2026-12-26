@@ -10,6 +10,7 @@ import { signingOf, signingRefusal } from './commitSigning'
 import { heldWhile } from './folderHold'
 import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
+import { surelyNotGitHub } from './githubName'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { pullRequestTemplate } from './pullRequestTemplate'
 import { repositoryTrusted, TRUST_FIRST } from './folderTrust'
@@ -317,11 +318,13 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   ])
   const all = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length ? await everythingIn(repo, folder, revision) : undefined
   const everything = where.dirty || all === 'submodules' ? all : undefined
+  const alone = !origin && await noRemotes(repo)
   return {
     branch: head.branch,
     revision,
     staged: index?.files ?? [],
-    noRemotes: !origin && await noRemotes(repo),
+    noRemotes: alone,
+    ...(alone || (origin && surelyNotGitHub(origin.raw)) ? { notOnGitHub: true as const } : {}),
     commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
     ...(history === 'default-unknown' ? { defaultUnknown: true as const } : { history }),
@@ -653,7 +656,8 @@ async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameB
   if (result.ok) return { ok: true, conflicts: 0 }
   const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
   if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
-  return failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.')
+  // Not a conflict (no name for the merge commit, a hook that refused it, …): what Git said goes with it.
+  return { ...failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.'), ...detailOf(`${result.out}\n${result.err}`) }
 }
 
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {

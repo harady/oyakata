@@ -109,7 +109,7 @@ writeFileSync(
       { id: 's_plain', vendor: 'shell', cwd: plain, title: 'Plain folder', createdAt: 1, lastActiveAt: RECENT + 101 },
       { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: RECENT + 102 },
       { id: 's_claude', vendor: 'claude', cwd: handed, title: 'Handed work', createdAt: 3, lastActiveAt: RECENT + 90, vendorSessionId: ID, worktree: { root: repo, path: handed, branch: 'worktree-handed' } },
-      { id: 's_local', vendor: 'claude', cwd: repo, title: 'Local agent', createdAt: 5, lastActiveAt: RECENT + 80, vendorSessionId: ID },
+      { id: 's_local', vendor: 'claude', cwd: repo, title: 'Local agent', createdAt: 5, lastActiveAt: RECENT + 80, vendorSessionId: ID, launch: { model: 'claude-opus-9' } },
       { id: 's_handed_shell', vendor: 'shell', cwd: handed, title: 'Worktree shell', createdAt: 4, worktree: { root: repo, path: handed, branch: 'worktree-handed' } },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo', tabs: ['s_plain', 's_repo', 's_claude'] } }],
@@ -213,6 +213,11 @@ try {
   check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review, Approved', await badge.getAttribute('aria-label'))
   const markBox = await badge.locator('.pr-review').boundingBox()
   check('and the mark of its review is no larger than the row’s text', markBox.height <= 20 && markBox.width <= 20, `${markBox.width} x ${markBox.height}`)
+  // Two sessions of one vendor tell apart on hover: the branch, and the model when one was chosen.
+  const handedHover = await handedRow.getAttribute('title')
+  check('the row says its agent and branch on hover', handedHover.includes('\nClaude · ') && handedHover.includes(' · worktree-handed · '), handedHover)
+  const localHover = await page.locator('.sidebar .session', { hasText: 'Local agent' }).getAttribute('title')
+  check('and its model, when one was chosen', localHover.includes('\nClaude (Opus 9) · '), localHover)
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
   check('the sidebar lists the sessions with and without a pull request together', await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 1)
   await shot('worktree-0-pull-request.png')
@@ -393,6 +398,8 @@ try {
   await questions.sayNoTo('not committed')
   await removeSessionRow(second.title)
   check('changes not committed are asked about, naming them', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('draft.txt'))), (await questions.asked()).join(' | '))
+  // Sessions started together share a title: the question names the agent and the worktree's folder too.
+  check('and naming the worktree and its agent', (await questions.asked()).some((m) => m.includes(`The worktree ${basename(second.worktree.path)} of `)), (await questions.asked()).join(' | '))
   check(
     'a no leaves the session as it was: listed, running, its worktree there',
     await until(page, async () => saved().sessions.some((s) => s.id === second.id) && existsSync(join(second.worktree.path, 'draft.txt')) && (await secondRow.innerText()).includes('Idle')),

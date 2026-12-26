@@ -40,6 +40,9 @@ const integrateText = (branch: string): string => [
   "If origin's commits are only earlier versions of commits that were rewritten here, change nothing and tell me.",
 ].join('\n')
 
+/** Folders last seen with no way to make a pull request: the button is not shown while one is read again, only to go. */
+const notOnGitHub = new Set<string>()
+
 /**
  * Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it.
  * GitHub is not asked again for each file written, but when `turn` changes (an agent's turn started or ended).
@@ -61,7 +64,11 @@ function usePublishState(folder: string, refresh: BranchChanges, turn: unknown, 
   useEffect(() => {
     let live = true
     readingChanges(folder, window.oyakata.changesPublishState(folder)).then(
-      (current) => { if (live) setState({ folder, state: current }) },
+      (current) => {
+        if (current?.notOnGitHub) notOnGitHub.add(folder)
+        else notOnGitHub.delete(folder)
+        if (live) setState({ folder, state: current })
+      },
       () => { if (live) setState({ folder, state: null }) })
     return () => { live = false }
   }, [folder, refresh, again, looked])
@@ -134,7 +141,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       if (canMerge) {
         const outcome = await mergeOrigin(folder, state.revision, setPulling)
         if (outcome?.ok) merged('origin/' + state.branch, outcome.conflicts)
-        else if (outcome) setPullError({ branch: state.branch, error: outcome.error })
+        else if (outcome) setPullError({ branch: state.branch, error: outcome.error, detail: 'detail' in outcome ? outcome.detail : undefined })
         return
       }
       setPullError(undefined)
@@ -174,7 +181,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       {!canMerge && state?.origin && next !== 'pull' && <button type="button" className="mini" data-publish-pull disabled={disabled || pulling} onClick={() => void pull()}>
         {t(pulling ? 'Working…' : NEXT_LABEL.pull)}
       </button>}
-      {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).map((entry) => (
+      {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).filter((entry) => entry !== 'pr' || !notOnGitHub.has(folder)).map((entry) => (
         <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled || pulling}
           onClick={() => { if (entry === 'pr' && openPull) setViewed(openPull); else { setDone(undefined); setPullError(undefined); setAction(entry) } }}>
           {t(entry === 'pr' && openPull ? 'Open the pull request' : TEXT[entry].open)}</button>
@@ -381,7 +388,10 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     const outcome = await mergeOrigin(folder, state.revision, setBusy)
     setBusy(false)
     if (outcome?.ok) onMerged('origin/' + state.branch, outcome.conflicts)
-    else if (outcome) setError(outcome.error)
+    else if (outcome) {
+      setError(outcome.error)
+      setDetail(('detail' in outcome ? outcome.detail : undefined) ?? '')
+    }
   }
   const submit = async () => {
     if (canMerge || busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return

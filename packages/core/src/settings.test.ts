@@ -167,8 +167,8 @@ test('environment variables are read one NAME=value a line', () => {
 test("each agent's environment variables are kept as written, and none for a shell", () => {
   let s = setVendorEnv(createInitialState(), 'copilot', 'GH_HOST=example.com\r\n# note')
   assert.equal(s.settings?.agentEnv?.copilot, 'GH_HOST=example.com\n# note')
-  assert.deepEqual(vendorEnv(s.settings, 'copilot'), { GH_HOST: 'example.com' })
-  assert.deepEqual(vendorEnv(s.settings, 'shell'), {})
+  assert.deepEqual(vendorEnv(s.settings, 'copilot', null), { GH_HOST: 'example.com' })
+  assert.deepEqual(vendorEnv(s.settings, 'shell', null), {})
   assert.equal(setVendorEnv(s, 'shell', 'A=b'), s)
   s = setVendorEnv(s, 'copilot', '  ')
   assert.equal(s.settings?.agentEnv, undefined)
