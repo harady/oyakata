@@ -141,6 +141,7 @@ export const common: Readonly<Record<string, string>> = {
   weekly: '週間',
   usage: '利用',
   'Open on GitHub': 'GitHub で開く',
+  'Open on {host}': '{host} で開く',
   'Open repository on GitHub': 'GitHub でリポジトリを開く',
   'Changes requested': '変更要求',
   Dismissed: '取り消し済み',
