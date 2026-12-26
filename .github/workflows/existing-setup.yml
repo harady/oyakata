@@ -1,67 +1,71 @@
-# Someone who already uses Claude Code and Codex starts using Oyakata, and later stops: do their
-# conversations and settings go on, and are they left as they were? The real CLIs and the published
-# installer, on GitHub's Windows machines, with no sign-in: the CLIs' settings name a stand-in for the
-# model services. It runs only when asked for, before a release that says so or after one of the CLIs changed:
-#
-#   gh workflow run existing-setup.yml -f version=0.2.0
-name: Start with an existing setup
-
+name: Newcomer walk (a trial)
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Published version to install
-        required: true
-        default: '0.2.0'
-
+      version: { description: "A pre-release to walk on Windows instead (from GitHub, without the home page)", required: false, default: '' }
 permissions:
   contents: read
-
 jobs:
-  existing:
-    runs-on: windows-latest
-    timeout-minutes: 15
+  walk:
+    name: ${{ matrix.machine }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        agent: [claude, codex]
+        machine: ${{ fromJSON(inputs.version == '' && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest"]') }}
     env:
-      CHECK_AGENT: ${{ matrix.agent }}
-      VERSION: ${{ inputs.version }}
-      OYAKATA_LANGUAGE: en
       DO_NOT_TRACK: '1'
+      VERSION: ${{ inputs.version }}
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-      - name: Prepare the driver, the agents' own CLIs and the installer
+        with: { node-version: 24 }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: From the home page to the file
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a version number' }
-          pnpm install --frozen-lockfile --ignore-scripts
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $root = Join-Path $env:RUNNER_TEMP 'existing-check'
-          New-Item -Type Directory -Path $root | Out-Null
-          gh release download "v$env:VERSION" --repo harady/oyakata --pattern "Oyakata-Setup-$env:VERSION.exe" --output "$root/setup.exe"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "CHECK_ROOT=$root" >> $env:GITHUB_ENV
-      # A variable of the user reaches a program started through the Windows shell too, so the test machine is never counted as a user.
-      - name: Turn usage counts off for every program of this user
-        run: "[Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')"
-      - name: Start with what they had, and stop again
-        run: node --experimental-strip-types apps/desktop/e2e/existing-setup.mjs
-      - name: Keep the pictures
+          base="${RUNNER_TEMP//\\//}"
+          [ "$RUNNER_OS" != Linux ] || { sudo apt-get update -q; sudo apt-get install -yq xvfb fonts-noto-cjk; }
+          if [ -n "$VERSION" ]; then
+            mkdir -p "$base/file"; gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "Oyakata-Setup-$VERSION.exe" -D "$base/file"
+            echo "INSTALLER=$base/file/Oyakata-Setup-$VERSION.exe" >> "$GITHUB_ENV"
+          else
+            # The first language takes the file; the second finds it there and only reads the pages.
+            for lang in en ja; do
+              mkdir -p "$base/$lang"
+              GH_TOKEN= CHECK_ROOT="$base/$lang" WALK_LANG=$lang PART=site node --no-warnings apps/desktop/e2e/newcomer-walk.mjs
+              export INSTALLER=$(sed -n 's/^INSTALLER=//p' "$GITHUB_ENV" | tail -1)
+            done
+          fi
+      - name: Install Oyakata
+        run: |
+          echo "installer: $INSTALLER"; started=$SECONDS
+          case "$RUNNER_OS" in
+            Windows) MSYS_NO_PATHCONV=1 "$INSTALLER" /S; exe="${LOCALAPPDATA//\\//}/Programs/oyakata/Oyakata.exe" ;;
+            macOS) hdiutil attach "$INSTALLER" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/volume" | tail -1
+              ditto "$RUNNER_TEMP/volume/Oyakata.app" /Applications/Oyakata.app
+              spctl --assess --type exec --verbose=4 /Applications/Oyakata.app || true
+              hdiutil detach "$RUNNER_TEMP/volume" -force; exe=/Applications/Oyakata.app/Contents/MacOS/Oyakata ;;
+            Linux) cd "$(dirname "$INSTALLER")"; sudo apt install -y "./$(basename "$INSTALLER")" 2>&1 | tail -5; exe=$(readlink -f "$(command -v oyakata)") ;;
+          esac
+          echo "installed in $((SECONDS - started)) s: $exe"; [ -x "$exe" ]; echo "APP_EXE=$exe" >> "$GITHUB_ENV"
+      - name: From the first start to the first commit
+        run: |
+          base="${RUNNER_TEMP//\\//}"
+          run=(node --experimental-strip-types --no-warnings apps/desktop/e2e/newcomer-walk.mjs)
+          [ "$RUNNER_OS" != Linux ] || run=(xvfb-run -a -s "-screen 0 1440x900x24" "${run[@]}")
+          # Claude Code in English and Codex in Japanese; the other way round on Linux.
+          langs='en ja'; [ -z "$VERSION" ] || langs=ja
+          for lang in $langs; do
+            agent=codex; if { [ $lang = en ] && [ "$RUNNER_OS" != Linux ]; } || { [ $lang = ja ] && [ "$RUNNER_OS" = Linux ]; }; then agent=claude; fi
+            echo "=== $lang, $agent ==="; mkdir -p "$base/$lang"
+            CHECK_ROOT="$base/$lang" WALK_LANG=$lang AGENT=$agent PART=app "${run[@]}"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: shots-${{ matrix.agent }}
-          path: ${{ runner.temp }}/existing-check/shots
-          if-no-files-found: ignore
-          retention-days: 7
+        with: { name: "walk-${{ matrix.machine }}", path: "${{ runner.temp }}/*/shots", retention-days: 7 }
