@@ -8,21 +8,9 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| **Theme** | The look of the app: Match the system, Light or Dark. | Match the system |
-| **Accent color** | The app's accent color: Default, Blue or Purple. | Default |
-| **Diff colors** | The colors of added and removed lines, their counts and the marks on added and deleted files: Red & green, or Blue & orange for those who do not tell red from green apart. A paired phone shows the same ones. | Red & green |
-| **Interface density** | The spacing of the app: Standard or Compact spacing. | Standard |
-| **Language** | The language of the app's own words: Match the system, English or 日本語. Agents, terminals and conversations are never translated. | Match the system |
-| **Interface font** | The font of the app's own text. Empty uses the system font. | System font |
-| **Editor font** | The font of the file editor. Empty follows the terminal font. | Follow terminal font |
-| **Editor minimap** | Shows the small overview along the side of the editor. | Off |
 | **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
 | **Format on save** | Formats JSON, CSS, SCSS, Less, HTML, JavaScript and TypeScript files with the editor’s own formatters when you press Ctrl+S or **Save**. Auto save leaves the text as it is. Formatters of the project, such as Prettier, are not run. | Off |
 | **Spell check** | Underlines misspelled words in what you write, in Oyakata and in pages of the built-in browser. On Linux, it needs [a dictionary downloaded from Google](privacy.md#what-oyakata-sends). | On |
-| **Subscription usage** | Hiding an agent stops usage checks for its accounts, except for the usual account while an active bot needs it for its wake limit. Show the agent again to refresh. Click the bar and choose **Used** (% used) or **Left** (% left). | All shown, Used |
-| **Show Bots in the sidebar** | Shows the Bots group with no bot made yet too, with a **New bot** line to start one. Turn it off to hide the group until you make a bot; a group with bots in it stays. | On |
-| **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
-| **Chat width** | How wide the chat's messages and message box grow in a large window: Standard, Wide, or Full. | Standard |
 | **Send messages with** | Turn on to send a message with Ctrl+Enter (Cmd+Enter on macOS) and use Enter for a new line. Applies to the message box, the new session page and side chats. While on, Ctrl+Alt+Enter does what Ctrl+Enter does otherwise (the other way to send while an agent works, or the other view on the new session page). | Off: Enter sends, Shift+Enter adds a new line |
 | **Notifications** | What happens **when an agent finishes** and **when an agent needs you**, each one: System notification, Sound only, or Unread mark only. Nothing is sent for the session you are viewing while Oyakata is in front, unless the screen is locked or you have not touched the computer for three minutes. **Send a test notification** shows whether they arrive, and a line says so when the computer refused the last one ([what to do](troubleshooting.md#notifications-do-not-arrive)). | System notification, for both |
 | **Notification sound** | The sound of a notification: your computer's own, Two tone, Ding, Blip or Bong. With one of the last four, the system notification is silent, so only that sound is heard. | System default |
@@ -32,18 +20,6 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Run agents at low priority** | Agents, and everything they start (builds, tests, installs), run below normal priority: they give way to what you are doing and still use the time you leave unused. A change applies at once to agents running and what they have started; on macOS and Linux, turning it off applies to agents started next (the system lets only an administrator raise a priority again). Agents in a WSL distribution follow it too; those on a machine reached over SSH run at the usual priority. | On |
 | **Keep processors free for using the computer** | Windows only. Agents, and everything they start, use three quarters of the processors, leaving the rest for you. Low priority already lets what you do go first; this keeps processors free as well, and agents get less done meanwhile. A change applies at once, to agents running and what they have started. | Off |
 | **Memory usage** | A button, **Measure memory usage**, that shows the computer's free memory and what Oyakata's own windows and services use. Agents and the session host are not counted. | (A button; nothing is saved) |
-
-### Built-in browser
-
-| Setting | What it changes | Default |
-| --- | --- | --- |
-| **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. To use the other one for one link, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal (Command+Shift+click on macOS). | System browser |
-| **Terminal URL clicks** | What a click on a web address in a terminal does: Show link actions, Open directly, or Require Ctrl or Command. | Show link actions |
-| **Browser user agent** | How the built-in browser names itself to sites: Native, or Chromium. | Native |
-| **Default zoom** | The zoom pages open at, from 25% to 500%. A page you zoom keeps its own, and Ctrl and `0` brings it back to this. | 100% |
-| **Memory Saver** | Free memory after a tab has been out of view for 1, 2, 4, 8, 12 or 24 hours, or choose Off. Tabs stay loaded if they have edits, data in session storage (`sessionStorage`), audio or video playing or paused partway through, downloads, an agent, developer tools or back and forward history. | 4 hours |
-| **Browser profiles** | Extra profiles for the built-in browser, each with its own cookies and site data (to sign in to a site as two people). **Add profile** names one; **Remove** deletes it and what it kept. **Profile for new tabs** is the one new tabs, and the tabs agents open, use. A tab's profile can be changed from its **⋯** menu. With none added, the browser works as before. | No extra profiles |
-| **Browsing data** | **Clear browsing data…** lets you remove recent local page suggestions across workbenches by last visit (last hour, 24 hours, 7 days or all time). **All time** also includes undated suggestions and lets you select cookies, cached images and files, or site data across all built-in browser profiles. Clearing cookies or site data may sign you out. | All time, nothing selected |
 
 ### Updates
 
@@ -74,6 +50,23 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 - Importing only adds workbenches, with empty panes. One with the name of a workbench you have is not added.
 - Before it imports, Oyakata saves your settings to `settings-before-import.json` in its data folder, in place of the one from the import before, and shows where it is. Import that file to put the settings back. Workbenches and terminal themes that were added stay; remove them by hand if you do not want them.
 - Keyboard shortcuts are imported only on the same operating system. Settings this version does not know, or cannot use, are skipped and counted.
+
+## Appearance
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Theme** | The look of the app: Match the system, Light or Dark. | Match the system |
+| **Accent color** | The app's accent color: Default, Blue or Purple. | Default |
+| **Diff colors** | The colors of added and removed lines, their counts and the marks on added and deleted files: Red & green, or Blue & orange for those who do not tell red from green apart. A paired phone shows the same ones. | Red & green |
+| **Interface density** | The spacing of the app: Standard or Compact spacing. | Standard |
+| **Language** | The language of the app's own words: Match the system, English or 日本語. Agents, terminals and conversations are never translated. | Match the system |
+| **Interface font** | The font of the app's own text. Empty uses the system font. | System font |
+| **Editor font** | The font of the file editor. Empty follows the terminal font. | Follow terminal font |
+| **Editor minimap** | Shows the small overview along the side of the editor. | Off |
+| **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
+| **Chat width** | How wide the chat's messages and message box grow in a large window: Standard, Wide, or Full. | Standard |
+| **Subscription usage** | Hiding an agent stops usage checks for its accounts, except for the usual account while an active bot needs it for its wake limit. Show the agent again to refresh. Click the bar and choose **Used** (% used) or **Left** (% left). | All shown, Used |
+| **Show Bots in the sidebar** | Shows the Bots group with no bot made yet too, with a **New bot** line to start one. Turn it off to hide the group until you make a bot; a group with bots in it stays. | On |
 
 ## New sessions
 
@@ -219,6 +212,7 @@ Where a relay is set up on this computer (a `relay.json` in the app's data folde
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
+| **Terminal URL clicks** | What a click on a web address in a terminal does: Show link actions, Open directly, or Require Ctrl or Command. | Show link actions |
 | **Terminal text size** | The size of the text in terminals, from 10 to 22 px. | 13 px |
 | **Terminal color theme** | The colors of terminals: Match the app theme, Light, Dark, Midnight blue, or a theme you import (**Import theme…** takes a Ghostty theme file or a Warp YAML theme; **Remove theme** deletes an imported one). | Match the app theme |
 | **Terminal font** | The font of terminals, a list of fonts of which the first one found is used. | Cascadia Mono, Consolas, Menlo, monospace |
@@ -229,3 +223,14 @@ Where a relay is set up on this computer (a `relay.json` in the app's data folde
 | **Terminal scrollback** | How many lines each terminal keeps to scroll back to: 5,000, 10,000, 25,000 or 50,000. More lines use more memory. | 5,000 lines |
 | **Terminal clipboard** | Lets programs in a terminal copy to the clipboard (OSC 52). Editors, tmux and agents copy this way. They can never read the clipboard. | On |
 | **Japanese yen key** | macOS only. Sends a backslash when the yen key is pressed in a terminal. | Off |
+
+## Browser
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. To use the other one for one link, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal (Command+Shift+click on macOS). | System browser |
+| **Browser user agent** | How the built-in browser names itself to sites: Native, or Chromium. | Native |
+| **Default zoom** | The zoom pages open at, from 25% to 500%. A page you zoom keeps its own, and Ctrl and `0` brings it back to this. | 100% |
+| **Memory Saver** | Free memory after a tab has been out of view for 1, 2, 4, 8, 12 or 24 hours, or choose Off. Tabs stay loaded if they have edits, data in session storage (`sessionStorage`), audio or video playing or paused partway through, downloads, an agent, developer tools or back and forward history. | 4 hours |
+| **Browser profiles** | Extra profiles for the built-in browser, each with its own cookies and site data (to sign in to a site as two people). **Add profile** names one; **Remove** deletes it and what it kept. **Profile for new tabs** is the one new tabs, and the tabs agents open, use. A tab's profile can be changed from its **⋯** menu. With none added, the browser works as before. | No extra profiles |
+| **Browsing data** | **Clear browsing data…** lets you remove recent local page suggestions across workbenches by last visit (last hour, 24 hours, 7 days or all time). **All time** also includes undated suggestions and lets you select cookies, cached images and files, or site data across all built-in browser profiles. Clearing cookies or site data may sign you out. | All time, nothing selected |

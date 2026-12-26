@@ -54,6 +54,7 @@ try {
   const hour = 3_600_000
   const settings = async value => {
     await win.getByRole('button', { name: 'Settings', exact: true }).click()
+    await win.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Browser', exact: true }).click()
     const select = win.locator('#browser-memory')
     if (value === '0') assert.equal(await select.inputValue(), '4')
     await select.selectOption(value)

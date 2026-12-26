@@ -1793,6 +1793,7 @@ await page.evaluate(() => {
   await page.locator('.pane .tab').first().click()
   await box.fill('A separate draft')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.locator('.modal.settings').getByRole('radio', { name: '日本語' }).click()
   await page.keyboard.press('Escape')
   const editButton = oldTyped.getByRole('button', { name: 'メッセージを編集' })
@@ -1851,6 +1852,7 @@ await page.evaluate(() => {
     (await page.locator('.chat-user').getByText(oldText, { exact: true }).count()) === 0) &&
     !(await page.locator('.chat-list').innerText()).includes('A separate draft') && await box.inputValue() === 'A separate draft')
   await page.getByRole('button', { name: '設定', exact: true }).click()
+  await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: '外観', exact: true }).click()
   await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
   await page.keyboard.press('Escape')
 

@@ -415,6 +415,7 @@ try {
   })
   const usual = await colors()
   await page.getByRole('button', { name: 'Settings' }).click()
+  await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   const choice = page.locator('.modal.settings').getByLabel('Diff colors')
   await choice.selectOption('blue-orange')
   check('blue and orange chosen on the computer reach the open phone', await until(async () => (await colors()).counts === 'rgb(29, 78, 216) / rgb(166, 75, 6)') && (await colors()).lines !== usual.lines, JSON.stringify([usual, await colors()]))

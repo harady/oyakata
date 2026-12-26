@@ -249,12 +249,12 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Choose **Browser options → Copy visible area as image** to copy the current viewport at the selected page size, without the toolbar.
 - Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
 - Click the speaker on a tab to mute just that tab.
-- [Memory Saver](settings.md#built-in-browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.
+- [Memory Saver](settings.md#browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.
 - Switch workbenches without losing what you typed in a page, a video partway through, a download or a tab an agent uses: those pages stay loaded. The others load again when you come back.
 - Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
-- Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it differs from the [default zoom](settings.md#built-in-browser) (click it to go back). Pages of one site shown side by side zoom together.
+- Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it differs from the [default zoom](settings.md#browser) (click it to go back). Pages of one site shown side by side zoom together.
 - Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.
-- In [Settings](settings.md#built-in-browser), clear recent local pages by time range or choose **All time** to clear cookies, cache or site data across browser profiles.
+- In [Settings](settings.md#browser), clear recent local pages by time range or choose **All time** to clear cookies, cache or site data across browser profiles.
 - With your approval, a Claude Code chat can read a page, click buttons, fill fields and take screenshots. It leaves password fields alone and stops when you take over the tab.
 
 ## Git and GitHub

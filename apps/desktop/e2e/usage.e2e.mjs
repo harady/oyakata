@@ -349,6 +349,7 @@ try {
   await page.waitForSelector('.pane .xterm-rows')
   check('hidden vendors stay hidden after reload', (await bar.locator('.usage-summary').count()) === 0)
   await page.getByRole('button', { name: 'Settings' }).click()
+  await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   const options = page.locator('.modal.settings').getByRole('group', { name: 'Subscription usage' })
   check('settings reflects the choices made from the usage bar', !(await options.getByRole('checkbox', { name: 'Claude' }).isChecked()) &&
     !(await options.getByRole('checkbox', { name: 'Codex' }).isChecked()) && !(await options.getByRole('checkbox', { name: 'Grok Build' }).isChecked()))
@@ -397,6 +398,7 @@ try {
   await signedOut.getByRole('button', { name: 'Refresh' }).waitFor()
   await signedOut.keyboard.press('Escape')
   await signedOut.getByRole('button', { name: 'Settings' }).click()
+  await signedOut.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   const visible = signedOut.locator('.modal.settings').getByRole('group', { name: 'Subscription usage' })
   await visible.waitFor()
   check('hidden agents are not asked on startup, focus or refresh', !existsSync(claudeRan) && !codexSaved() && codexRuns() === 0)

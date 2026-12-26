@@ -189,7 +189,7 @@ try {
   const modal = page.locator('.modal.settings')
   await modal.waitFor()
   const groups = await modal.locator('.settings-nav button').allInnerTexts()
-  check('settings groups are listed in order', groups.join(',') === 'General,New sessions,Agents,Phone,Terminal', groups.join(','))
+  check('settings groups are listed in order', groups.join(',') === 'General,Appearance,New sessions,Agents,Phone,Terminal,Browser', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
   // The dialog grows with the window, up to what is comfortable to read, in the middle of it. A row has
   // its name and description on the left and its control at the right end, or under them when there is no room.
@@ -351,6 +351,12 @@ try {
   check('a memory sample shows the computer and app readings', await memory.getByText(/GiB free of/).waitFor().then(() => true, () => false) &&
     await memory.getByText(/Oyakata windows and services: \d+ MiB/).isVisible())
   check('using these read-only tools adds no settings', !Object.keys(saved().settings ?? {}).some((key) => /memory|projectTools/.test(key)))
+  for (const [name, group, at] of [['Default zoom', 'Browser', 'browser-zoom'], ['Terminal URL clicks', 'Terminal', 'terminal-url-click'], ['Theme', 'Appearance', 'theme']]) {
+    await search.fill(name)
+    await modal.getByRole('button', { name: `${name} ${group}`, exact: true }).click()
+    check(`search opens ${name} in ${group}`, (await modal.locator('.settings-nav [aria-current=page]').innerText()) === group &&
+      (await modal.locator(`[data-setting="${at}"]:focus`).count()) === 1)
+  }
   await search.fill('not-a-setting')
   check('a search with no matches says so', await modal.getByText('No settings found', { exact: true }).isVisible())
   await search.fill('ＳＥＳＳＩＯＮＳ start')
@@ -417,7 +423,9 @@ try {
   check('search opens the fold where updates come from', (await modal.locator('details.update-from[open] [data-setting="update-source"]:focus').count()) === 1)
   await modal.locator('.update-from > summary').click()
   await modal.getByRole('button', { name: 'General', exact: true }).click()
+  await modal.locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   check('the theme follows the system at first', (await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
+  await modal.locator('.settings-nav').getByRole('button', { name: 'General', exact: true }).click()
   // Updates: a development build shows its version and never checks. The version is read once the group opens.
   await page.waitForFunction(() => /\d/.test(document.querySelector('.modal .update-version')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
   check('the version is shown', /^\d+\.\d+\.\d+$/.test(await modal.locator('.update-version').innerText()))
@@ -471,6 +479,7 @@ try {
   await onQuit.check()
 
   // Theme: the app, the terminals and the window frame turn dark at once.
+  await modal.locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   const lightBg = await termBackground()
   await modal.getByRole('radio', { name: 'Dark' }).click()
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
@@ -555,7 +564,7 @@ try {
   check('more can be chosen', (await scrollback.getByRole('radio', { checked: true }).innerText()) === '10,000 lines')
   await shot('settings-2-dark.png')
 
-  await modal.getByRole('button', { name: 'General', exact: true }).click()
+  await modal.getByRole('button', { name: 'Appearance', exact: true }).click()
   const interfaceFont = modal.getByRole('textbox', { name: 'Interface font' })
   const editorFont = modal.getByRole('textbox', { name: 'Editor font' })
   await interfaceFont.fill('Georgia')
@@ -681,7 +690,7 @@ try {
   await page.getByRole('button', { name: 'Settings' }).click()
   await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
   check('the default set from the form appears in Settings', (await modal.getByLabel('Agent', { exact: true }).inputValue()) === 'shell')
-  await modal.locator('.settings-nav').getByRole('button', { name: 'General' }).click()
+  await modal.locator('.settings-nav').getByRole('button', { name: 'Appearance' }).click()
   await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).click()
   await page.waitForTimeout(500)
   check('returning to the system theme stores nothing', !('theme' in saved().settings))
@@ -692,10 +701,11 @@ try {
   await page.waitForTimeout(500)
   check('choosing 日本語 is saved', saved().settings.language === 'ja')
   const jaNav = await page.locator('.modal.settings .settings-nav button').allInnerTexts()
-  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント,スマートフォン,ターミナル', jaNav.join(','))
+  check('the settings speak Japanese', jaNav.join(',') === '一般,外観,新しいセッション,エージェント,スマートフォン,ターミナル,ブラウザー', jaNav.join(','))
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   check('the update channels are in Japanese', await channelWords() === '安定版（おすすめ） | 最新版 | 出てから 1 日たち、大きな問題が見つからなかったバージョンを受け取ります。', await channelWords())
+  await modal.locator('.settings-nav').getByRole('button', { name: '一般', exact: true }).click()
   const updateModeRow = modal.locator('[data-setting="update-mode"]')
   check('the Japanese update label and note match the choices',
     await updateModeRow.locator('.setting-name').innerText() === '自動アップデート' &&
@@ -731,7 +741,7 @@ try {
   await modal.getByRole('searchbox', { name: '設定を検索' }).fill('開始形式')
   await modal.getByRole('button', { name: 'セッションの開始形式 新しいセッション' }).click()
   check('a Japanese search opens the corresponding setting', (await modal.locator('[data-setting="session-view"]:focus').count()) === 1)
-  await modal.getByRole('button', { name: '一般', exact: true }).click()
+  await modal.getByRole('button', { name: '外観', exact: true }).click()
   await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
   await page.locator('.side-new', { hasText: 'New session' }).waitFor().catch(() => {})
   check('back to the system language stores nothing, and shows English here', await waitUntil(() => !('language' in saved().settings)) && (await page.locator('.side-new').innerText()).includes('New session'))
@@ -757,6 +767,7 @@ try {
     // Reloading from the ☰ menu tells the page the theme in use then, not the one it started with.
     await first.getByRole('button', { name: 'Settings' }).click()
     check('the opt-out survives a restart', !await first.getByRole('checkbox', { name: 'Share usage data' }).isChecked())
+    await first.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
     check('both font choices survive an app restart', (await first.getByRole('textbox', { name: 'Interface font' }).inputValue()) === 'Arial' &&
       (await first.getByRole('textbox', { name: 'Editor font' }).inputValue()) === 'Courier New')
     check('both appearance choices survive an app restart', (await first.getByLabel('Accent color').inputValue()) === 'blue' &&
@@ -782,6 +793,7 @@ try {
     // (before it is written) finds it.
     await first.waitForSelector('.sidebar')
     await first.getByRole('button', { name: 'Settings' }).click()
+    await first.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
     await first.locator('.modal.settings').getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click()
     await first.waitForTimeout(120)
     await first.evaluate(() => window.oyakata.menuAction('reload'))
