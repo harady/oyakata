@@ -393,6 +393,8 @@ try {
   await questions.sayNoTo('not committed')
   await removeSessionRow(second.title)
   check('changes not committed are asked about, naming them', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('draft.txt'))), (await questions.asked()).join(' | '))
+  // Sessions started together share a title: the question names the agent and the worktree's folder too.
+  check('and naming the worktree and its agent', (await questions.asked()).some((m) => m.includes(`The worktree ${basename(second.worktree.path)} of `)), (await questions.asked()).join(' | '))
   check(
     'a no leaves the session as it was: listed, running, its worktree there',
     await until(page, async () => saved().sessions.some((s) => s.id === second.id) && existsSync(join(second.worktree.path, 'draft.txt')) && (await secondRow.innerText()).includes('Idle')),
