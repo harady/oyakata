@@ -381,7 +381,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Between 3:00 and 8:00, once a day, a Claude Code bot whose `MEMORY.md` has 40 or more entries has its memory tidied: its agent, with no tools, says which entries to merge, retire or move into `memory/<topic>.md`. A tidy counts as one of the bot's wakes toward its daily and usage limits.
 - In a tidy, Oyakata only removes or moves whole entries (a quarter at most) and never rewrites them. **Bot settings… → Memory history** lets you preview and restore one of the ten latest versions in `memory/.history`. Restoring also saves the current contents first.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
-- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line. Hide it with **Hide this group** if you have no use for bots.
+- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line, once you have started a first session. Hide it with **Hide this group** if you have no use for bots.
 - Open a bot from the **Bots** group to see its workbench, where the sessions it starts appear beside your conversation.
 - To have a bot's conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
 - A bot knows the other bots (what each is for and its folders) and hands work to one by sending it to the bot's name, so the one that does it keeps what it learns.

@@ -326,6 +326,9 @@ function SidebarLists(props: {
   const locale = dateLocale()
   const ranAt = useMemo(() => runTimes(props.state.sessions, locale), [props.state.sessions, locale])
   const openItems = useItems().filter((i) => !isClosed(i)).length
+  // On a first run, until its first session has started (see spreadFirstWorkbench), the sidebar shows only the way
+  // to one. Anyone who has used the app sees it as before, sessions or none.
+  const started = !props.state.workbenches.some((w) => w.spreadsOnFirstSession)
   // The subagent whose conversation is open to read.
   const [readingChild, setReadingChild] = useState<{ sessionId: string; child: AgentChild } | null>(null)
   const [listView, setListView] = useState<ListView>(loadListView)
@@ -973,19 +976,22 @@ function SidebarLists(props: {
         </button>
       </div>
       {showScheduledTasks && <ScheduledTaskLinks chosen={props.selectedScheduledTask} onChoose={props.onScheduled} />}
+      {/* Items and Bots wait for a first session: before one, they are only more to read. */}
+      {(started || openItems > 0) && (
       <button className="side-nav" onClick={props.onItems}>
         <ListIcon />
         {t('Items')}
         {openItems > 0 && <span className="side-nav-count">{openItems}</span>}
       </button>
+      )}
       {readingChild && (
         <SubagentDialog sessionId={readingChild.sessionId} agentId={readingChild.child.id}
           title={readingChild.child.description || readingChild.child.type || t('Subagent')} done={!!readingChild.child.done}
           onClose={() => setReadingChild(null)} />
       )}
 
-      {/* Bots: sessions that keep a role and a memory. Shown with none made too, so there is a way in; hidden in the settings, or from its menu, for someone who has no use for them. */}
-      {(props.bots.length > 0 || !hidesBotsSection(props.state.settings)) && (
+      {/* Bots: sessions that keep a role and a memory. Shown with none made too, once a session has started, so there is a way in; hidden in the settings, or from its menu, for someone who has no use for them. */}
+      {(props.bots.length > 0 || (started && !hidesBotsSection(props.state.settings))) && (
         <section className="side-section bots" aria-label={t('Bots')}>
           <div className="section-head">
             <button className="section-toggle" aria-expanded={!isFolded('section:bots')} onClick={() => toggleFolded('section:bots')}>
@@ -993,7 +999,8 @@ function SidebarLists(props: {
               <span className="section-name">{t('Bots')}</span>
               {isFolded('section:bots') && shownBot && <span className="section-current">{shownBot.name}</span>}
             </button>
-            <button className="head-action" title={t('New bot')} aria-label={t('New bot')} onClick={props.onNewBot}><PlusIcon /></button>
+            {/* With none yet, New bot is right below: one way in is enough. */}
+            {props.bots.length > 0 && <button className="head-action" title={t('New bot')} aria-label={t('New bot')} onClick={props.onNewBot}><PlusIcon /></button>}
           </div>
           {!isFolded('section:bots') && !props.bots.length && (
             <div className="bots-empty">
