@@ -4,7 +4,7 @@ import type { CodexMcpChange } from '../../shared/api'
 import { openFile } from './files'
 import { t } from './i18n'
 import { originIn } from './instructionFilesList'
-import { words } from './mcpServers'
+import { type McpAccount, words } from './mcpServers'
 import { SettingRow } from './settingRow'
 
 const EMPTY = { name: '', transport: 'stdio' as CodexMcpAdd['transport'], target: '', args: '', variables: '' }
@@ -12,8 +12,9 @@ const EMPTY = { name: '', transport: 'stdio' as CodexMcpAdd['transport'], target
 /**
  * Codex's MCP servers: those of the person's own settings can be added, turned off, removed and signed in
  * to; a project's are shown, with their file to open. Codex itself makes each change (see main/codexMcp.ts).
+ * `account`: the one they are of, once there is more than one.
  */
-export function CodexMcpServers({ state, folder }: { state: AppState; folder: string }) {
+export function CodexMcpServers({ state, folder, account }: { state: AppState; folder: string; account?: McpAccount }) {
   const [servers, setServers] = useState<CodexMcpServer[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
@@ -27,7 +28,7 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
     setMessage('')
   }
   const list = async () => {
-    const result = await window.oyakata.codexMcpList(folder).catch(() => ({ ok: false as const, error: '' }))
+    const result = await window.oyakata.codexMcpList(folder, account?.folder).catch(() => ({ ok: false as const, error: '' }))
     if (result.ok) setServers(result.servers)
     else setMessage(t(result.error || 'The servers could not be checked.'))
   }
@@ -42,7 +43,7 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
     setBusy(key)
     setAdding(key === 'add')
     setMessage('')
-    const result = await window.oyakata.codexMcpChange(folder, what).catch(() => ({ ok: false as const, error: '' }))
+    const result = await window.oyakata.codexMcpChange(folder, what, account?.folder).catch(() => ({ ok: false as const, error: '' }))
     if (result.ok) await list()
     else {
       // Codex may have made it all the same, and only its answer been late.
@@ -135,6 +136,7 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
           <input id="codex-mcp-variables" value={form.variables} placeholder="API_KEY" onChange={(e) => setForm({ ...form, variables: e.currentTarget.value })} />
         </SettingRow>
         <p className="hint">{t('Codex gets this server in every folder.')}</p>
+        {account && <p className="hint">{t('Added to this account only: {name}', { name: account.name })}</p>}
         {message && adding && <p className="hint mcp-problem" role="alert">{message}</p>}
         <p><button type="button" className="mini" disabled={busy !== null || !form.name.trim() || !form.target.trim()} onClick={() => void add()}>{t('Add server')}</button></p>
       </details>

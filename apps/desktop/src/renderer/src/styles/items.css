@@ -35,6 +35,8 @@
 .mcp-actions { grid-column: 2; display: flex; gap: 4px; justify-self: end; }
 .mcp-add { margin-top: 8px; }
 .mcp-servers .mcp-problem { color: var(--ask); }
+/* Below the row that chooses the account, whose line the first words would touch. */
+.setting + .codex-mcp > .hint:first-child { margin-top: 10px; }
 .mcp-add > .hint { margin: 10px 0; }
 .mcp-add input, .mcp-add textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); min-width: 0; }
 
