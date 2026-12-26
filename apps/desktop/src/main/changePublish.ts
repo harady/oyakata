@@ -273,13 +273,13 @@ export function undoLastCommit(folder: unknown, revision: unknown): Promise<Publ
 /** Every path of the files, a moved one's old one too. */
 const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
 
-/** The submodules with changes to files of theirs that are not committed in them, whichever commit they are at; null when Git cannot tell. */
+/** The submodules with changes to files of theirs, or new ones, that are not committed in them, whichever commit they are at; null when Git cannot tell. */
 async function changedInside(repo: Repo): Promise<string[] | null> {
   if (!await lstat(join(repo.top, '.gitmodules')).catch(() => null)) return []
-  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=no'])
+  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=normal'])
   if (!out.ok || out.partial) return null
-  // "1 .M SCM. <three modes> <two ids> <path>": M in the third place of the submodule's field is a file changed in it.
-  return out.out.split('\0').flatMap((entry) => /^1 \S\S S.M. (?:\S+ ){5}([^]+)$/.exec(entry)?.[1] ?? [])
+  // "1 .M SCM. <three modes> <two ids> <path>": M in the third place of the submodule's field is a file changed in it, U in the fourth a new one.
+  return out.out.split('\0').flatMap((entry) => /^1 \S\S S.(?:M.|.U) (?:\S+ ){5}([^]+)$/.exec(entry)?.[1] ?? [])
 }
 
 /** All the changes of a checkout, or why they are not offered as one commit: only what the person can look through is. */
