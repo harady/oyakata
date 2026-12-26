@@ -208,6 +208,7 @@ try {
   check('nor is the New session page opened for them', (await page.locator('.new-page').count()) === 0)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
   check('their sidebar is as before, with no session too: bots and items', (await page.locator('.sidebar .side-section.bots').count()) === 1 && (await page.locator('.sidebar .side-nav', { hasText: 'Items' }).count()) === 1)
+  await capture('first-run-used-before.png')
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   await page.locator('.new-page .agent.missing[data-vendor="codex"]').waitFor()
   check('an existing default is kept even if only another agent is installed',
