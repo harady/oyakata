@@ -224,7 +224,6 @@ function ChangesTotal(props: { folder: string }) {
 /** A folder's changes in two groups, each file opening its diff in place. */
 export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; draftSessionId?: string; onAskToResolve?: (paths: string[]) => string | null; onAskAgent?: (message: string) => string | null; branchTree: BranchTree; workingFolders: () => readonly string[]; onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml: (path: string) => void }) {
   const sending = useRef(false)
-  const [scope, setScope] = useState<UncommittedScope>('all')
   const [selectedChange, setSelectedChange] = useState<OpenChangeRequest>()
   const [indexPending, setIndexPending] = useState(false)
   const [gitState, setGitState] = useState<{ folder: string; operation: GitOperation | null }>()
@@ -264,7 +263,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const all = useChanges(props.folder)
   const branchRefresh = all !== NONE && !all.unread && (all.base || all.uncommitted.length || branches.length || commits.length) ? all : undefined
   const comparisonRefresh = typeof comparison === 'string' || sinceCommit ? all : undefined
-  const changes = useChanges(props.folder, scope)
+  const stagedRead = useChanges(props.folder, 'staged')
+  const unstagedRead = useChanges(props.folder, 'unstaged')
   const operation = gitState?.folder === folder ? gitState.operation : null
   useEffect(() => {
     let active = true
@@ -278,14 +278,15 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   useEffect(() => {
     if (!requestedChange) return
     setSelectedChange(requestedChange)
-    setScope(requestedChange.scope)
     setTurnScope(undefined)
     setIndexError(undefined)
-    refreshChanges(folder, 0, requestedChange.scope)
+    refreshChanges(folder)
   }, [folder, requestedChange])
+  // What is staged and what is not are read again whenever the whole of it is.
   useEffect(() => {
-    if (scope !== 'all') refreshChanges(props.folder, 0, scope)
-  }, [props.folder, scope, all])
+    refreshChanges(props.folder, 0, 'staged')
+    refreshChanges(props.folder, 0, 'unstaged')
+  }, [props.folder, all])
   useEffect(() => {
     let live = true
     // References and history can load independently of each other and of the file diffs.
@@ -313,10 +314,9 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     void window.oyakata.branchChanges(folder, undefined, comparison).then(settle, () => settle(NONE))
     return () => { live = false }
   }, [folder, comparison, comparisonRefresh])
-  const title = t(scope === 'staged' ? 'Staged changes' : scope === 'unstaged' ? 'Unstaged changes' : 'Not committed')
   /** True once it is done: what is shown of the file is over then. */
-  const updateIndex = async (file: BranchFile, hunk?: SelectedHunk): Promise<boolean> => {
-    if (scope === 'all' || indexPending) return false
+  const updateIndex = async (scope: IndexSide, file: BranchFile, hunk?: SelectedHunk): Promise<boolean> => {
+    if (indexPending) return false
     setIndexPending(true)
     setIndexError(undefined)
     try {
@@ -351,7 +351,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     return unkept(second) ? null : second
   }
   const discard = async (file: BranchFile, hunk?: SelectedHunk): Promise<boolean> => {
-    if (indexPending || scope !== 'unstaged') return false
+    if (indexPending) return false
+    const scope = 'unstaged'
     const question = file.untracked
       ? here ? 'Move this untracked file to the trash?' : 'Permanently delete this untracked file?'
       : hunk ? 'Discard only this hunk (from line {line})? The other changes will be kept.'
@@ -379,7 +380,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     }
   }
   /** What came of doing it to all: nothing is said when it was done to each. */
-  const settleAll = (result: AtOnceResult | 'failed', stage: boolean) => {
+  const settleAll = (scope: IndexSide, result: AtOnceResult | 'failed', stage: boolean) => {
     const left = result === 'failed' ? [] : [...result.failed, ...result.filtered]
     if (result === 'failed' || left.length) setIndexError({ folder, scope, message: result === 'failed'
       ? t(stage ? 'Could not change the staging. Try again.' : 'Could not discard the changes. Try again.')
@@ -387,18 +388,18 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         result.filtered.length > 0 && t('Use the terminal for files that have a Git filter.')) })
     refreshChanges(folder)
   }
-  const updateAll = async (files: readonly BranchFile[]) => {
-    if (scope === 'all' || indexPending) return
+  const updateAll = async (scope: IndexSide, files: readonly BranchFile[]) => {
+    if (indexPending) return
     setIndexPending(true)
     setIndexError(undefined)
     try {
-      settleAll(await window.oyakata.stageChangeFiles(folder, scope === 'unstaged', files.map(({ path, oldPath }) => ({ path, ...(oldPath ? { oldPath } : {}) }))).catch(() => 'failed' as const), true)
+      settleAll(scope, await window.oyakata.stageChangeFiles(folder, scope === 'unstaged', files.map(({ path, oldPath }) => ({ path, ...(oldPath ? { oldPath } : {}) }))).catch(() => 'failed' as const), true)
     } finally {
       setIndexPending(false)
     }
   }
   const discardAll = async (files: readonly BranchFile[]) => {
-    if (indexPending || scope !== 'unstaged') return
+    if (indexPending) return
     const fresh = files.filter((file) => file.untracked)
     const edited = files.length - fresh.length
     setIndexPending(true)
@@ -417,7 +418,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       ].join('\n\n'))) return
       const asked = files.map(({ path, untracked }, i) => ({ path, stamp: stamps[i] ?? '', ...(untracked ? { untracked } : {}) }))
       const result = await keptFirst((unkeptToo) => window.oyakata.discardChangeFiles(folder, asked, unkeptToo).catch(() => 'failed' as const))
-      if (result !== null) settleAll(result, false)
+      if (result !== null) settleAll('unstaged', result, false)
     } finally {
       setIndexPending(false)
     }
@@ -467,18 +468,20 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       setIndexPending(false)
     }
   }
-  const committed = !comparison ? changes : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
+  const committed = !comparison ? all : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
   const selected = requestedChange ?? selectedChange
-  const selectedFile = selected?.folder === folder && selected.scope === scope ? selected.file : undefined
-  const uncommitted = useMemo(() => {
-    if (!selectedFile) return changes.uncommitted
-    const listed = changes.uncommitted.find((file) => file.path === selectedFile.path)
-    return listed ? changes.uncommitted.map((file) => file === listed ? { ...file, cliPreviewOnly: false } : file)
-      : [{ ...selectedFile, cliPreviewOnly: true }, ...changes.uncommitted]
-  }, [changes.uncommitted, selectedFile])
-  const reading = changes === NONE
-  const empty = !reading && !comparison && !uncommitted.length && !changes.committed.length
-  const gitHint = useMissingGitHint(here && empty && !changes.base && !lastTurn)
+  const asked = selected?.folder === folder ? selected : undefined
+  const conflicts = operation?.conflicts
+  // A file in conflict has no staged side: it is listed as unstaged, where it is resolved and staged.
+  const stagedFiles = useMemo(() => conflicts?.length ? stagedRead.uncommitted.filter((file) => !conflicts.includes(file.path)) : stagedRead.uncommitted,
+    [stagedRead.uncommitted, conflicts])
+  // The file the CLI asked to see is listed on the side it asked for, also when Git lists it on neither.
+  const staged = useMemo(() => withAsked(stagedFiles, asked?.scope === 'staged' ? asked.file : undefined), [stagedFiles, asked])
+  const unstaged = useMemo(() => withAsked(unstagedRead.uncommitted, asked?.scope === 'unstaged' ? asked.file : undefined), [unstagedRead.uncommitted, asked])
+  const unstagedPaths = useMemo(() => new Set(unstaged.map((file) => file.path)), [unstaged])
+  const reading = all === NONE || stagedRead === NONE || unstagedRead === NONE
+  const empty = !reading && !comparison && !staged.length && !unstaged.length && !all.committed.length
+  const gitHint = useMissingGitHint(here && empty && !all.base && !lastTurn)
   const notes = lastTurn ? undefined : props.notes
   const comparePicker = (reviewSessionId || branches.length > 0 || commits.length > 0) && (
     <label className="changes-review">
@@ -565,27 +568,28 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           </button>
         </div>}
         {operationError?.folder === folder && <p className="changes-note" role="alert">{operationError.message}</p>}
-        {!changes.outside && <label className="changes-review">
-          {t('Show uncommitted changes')}
-          <select value={scope} onChange={(e) => { setSelectedChange(undefined); setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
-            <option value="all">{t('All uncommitted changes')}</option>
-            <option value="staged">{t('Staged changes')}</option>
-            <option value="unstaged">{t('Unstaged changes')}</option>
-          </select>
-        </label>}
-        {reading && <ReadingChanges key={folder + ':' + scope} />}
-        {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t(changes.outside ? OUTSIDE : 'No changes')}</p>}
-        {!gitHint && <WhyUnread changes={changes} folder={folder} />}
-        {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
+        {reading && <ReadingChanges key={folder} />}
+        {empty && (gitHint || !(all.unread || all.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t(all.outside ? OUTSIDE : 'No changes')}</p>}
+        {!gitHint && <WhyUnread changes={all} folder={folder} />}
+        {indexError?.folder === folder && <p className="changes-note" role="alert">{indexError.message}</p>}
         {here && <FilesBeforeNote key={`kept-${folder}`} owner={changesOwner(folder)} folder={folder} busy={indexPending} discarded onDone={() => refreshChanges(folder)} />}
-        <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
-          notes={scope === 'all' ? props.notes : undefined}
-          conflicts={operation?.conflicts}
+        <ChangeGroupList key="staged" folder={props.folder} group="uncommitted" scope="staged" title={t('Staged changes')} files={staged} more={stagedRead.more}
+          notes={props.notes}
+          // The note's line is one of the file as it is now: a side staged in part has other numbers.
+          row={(file) => unstagedPaths.has(file.path) ? { notes: undefined, viewedAs: 'staged' } : {}}
           onOpenFile={here ? props.onOpenFile : undefined}
-          onPreviewHtml={here && scope === 'all' ? props.onPreviewHtml : undefined}
-          indexAction={scope === 'all' ? undefined : {
-            stage: scope === 'unstaged', pending: indexPending, run: updateIndex, runAll: updateAll,
-            discard: scope === 'unstaged' ? discard : undefined, discardAll: scope === 'unstaged' ? discardAll : undefined,
+          onPreviewHtml={here ? props.onPreviewHtml : undefined}
+          indexAction={{ stage: false, pending: indexPending, run: (file, hunk) => updateIndex('staged', file, hunk), runAll: (files) => updateAll('staged', files) }} />
+        <ChangeGroupList key="unstaged" folder={props.folder} group="uncommitted" scope="unstaged" title={t('Unstaged changes')} files={unstaged} more={unstagedRead.more}
+          notes={props.notes}
+          // What differs from the last commit is what there is to see of a conflict.
+          row={(file) => conflicts?.includes(file.path) ? { scope: 'all', asked: 'unstaged' } : {}}
+          conflicts={conflicts}
+          onOpenFile={here ? props.onOpenFile : undefined}
+          onPreviewHtml={here ? props.onPreviewHtml : undefined}
+          indexAction={{
+            stage: true, pending: indexPending, run: (file, hunk) => updateIndex('unstaged', file, hunk), runAll: (files) => updateAll('unstaged', files),
+            discard, discardAll,
           }} />
         {!reviewSessionId && comparePicker}
         {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
@@ -608,7 +612,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onOpenFile={here ? props.onOpenFile : undefined}
         />}
         {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
-        {!reading && !gitHint && !comparison && !changes.base && !changes.unread && !changes.outside && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+        {!reading && !gitHint && !comparison && !all.base && !all.unread && !all.outside && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
     </FollowContext.Provider>
@@ -925,10 +929,24 @@ function ChangedTreeRows({ node, fileRow }: { node: ChangedFolder; fileRow: (fil
   </>
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; conflicts?: readonly string[]; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml?: (path: string) => void }) {
+/** The two sides of what is not committed yet. */
+type IndexSide = 'staged' | 'unstaged'
+/** `asked` is the side a row answers to when its diff is not of that side. */
+type RowAs = { scope?: UncommittedScope; notes?: ChangesNotes; viewedAs?: string; asked?: IndexSide }
+
+/** The list with the file the CLI asked to see in it, whether Git lists it or not. */
+function withAsked(files: readonly BranchFile[], asked: BranchFile | undefined): readonly (BranchFile & { cliPreviewOnly?: boolean })[] {
+  if (!asked) return files
+  const listed = files.find((file) => file.path === asked.path)
+  return listed ? files.map((file) => file === listed ? { ...file, cliPreviewOnly: false } : file) : [{ ...asked, cliPreviewOnly: true }, ...files]
+}
+
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; conflicts?: readonly string[]; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml?: (path: string) => void
+  /** What one file's row does otherwise than the rest of the list. */
+  row?: (file: BranchFile) => RowAs }) {
   const tree = useMemo(() => changedTree(props.files), [props.files])
   const marks = useViewedMarks()
-  const viewedCount = props.files.filter((f) => stillViewed(marks[viewedKey(props.folder, props.group, f)], f)).length
+  const viewedCount = props.files.filter((f) => stillViewed(marks[viewedKey(props.folder, props.row?.(f).viewedAs ?? props.group, f)], f)).length
   if (!props.files.length) return null
   const action = props.indexAction
   // So is a submodule with changes only inside it, which Git stages nothing of. One that clashes is left out: staged, it would count as resolved, and discarded, what was resolved so far would be lost.
@@ -948,7 +966,7 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
         <ChangedTreeRows node={tree} fileRow={(f) => (
           <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction} conflicted={props.conflicts?.includes(f.path)}
             recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} operation={props.operations?.get(f.path)}
-            onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} />
+            onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} {...props.row?.(f)} />
         )} />
       </ul>
     </section>
@@ -1015,7 +1033,7 @@ function ConflictVersions({ versions }: { versions: ChangeConflict }) {
   </section>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; conflicted?: boolean; recorded?: RecordedPatch | null; operation?: TurnDiffOperation; onOpenFile?: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml?: (path: string) => void }) {
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; conflicted?: boolean; recorded?: RecordedPatch | null; operation?: TurnDiffOperation; onOpenFile?: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml?: (path: string) => void; viewedAs?: string; asked?: IndexSide }) {
   const { file, notes, indexAction, recorded, onOpenFile, onPreviewHtml } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
@@ -1037,7 +1055,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   }
   const pending = useContext(RequestedChangeContext)
   const showRequested = props.group === 'uncommitted' && pending?.request.folder === props.folder &&
-    pending.request.scope === props.scope && pending.request.file.path === file.path ? pending.shown : undefined
+    pending.request.scope === (props.asked ?? props.scope) && pending.request.file.path === file.path ? pending.shown : undefined
   useEffect(() => {
     if (!showRequested) return
     setShown(true)
@@ -1125,7 +1143,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   }, [shown, props.folder, props.group, props.scope, props.comparison, file, requestKey, image, recorded, waits])
   // Marked "viewed": folded, and unmarked as soon as the file's counts or lines are not what they were.
   const marks = useViewedMarks()
-  const viewKey = viewedKey(props.folder, props.group, file)
+  const viewKey = viewedKey(props.folder, props.viewedAs ?? props.group, file)
   const mark = marks[viewKey]
   const linesHash = fresh && diff ? viewedLinesHash(diff.lines) : undefined
   const viewed = stillViewed(mark, file, linesHash)

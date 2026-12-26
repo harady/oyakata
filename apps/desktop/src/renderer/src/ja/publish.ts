@@ -69,7 +69,7 @@ export const publish: Readonly<Record<string, string>> = {
   'Nothing is staged on {branch}. All of these changes will be staged and committed. Files: {count}': '{branch} にステージ済みの変更はありません。次の変更をすべてステージしてコミットします（{count} 個のファイル）。',
   'Changes that are not staged stay as they are: only the message is replaced.': 'ステージしていない変更はそのまま残ります。メッセージだけを置き換えます。',
   'A conflict is not resolved yet. Resolve it, then stage the files to commit.': 'まだ解決していない競合があります。解決してから、コミットするファイルをステージしてください。',
-  'Choose Unstaged changes in the Changes panel, and stage the files to commit.': '「変更点」で「未ステージ」を選び、コミットするファイルをステージしてください。',
+  'Stage the files to commit under Unstaged changes in the Changes panel.': '「変更点」の「未ステージ」で、コミットするファイルをステージしてください。',
   'Git could not stage the changes.': 'Git が変更をステージできませんでした。もう一度お試しください。',
   'Git could not read what is staged, so nothing was committed. Try again.': 'Git がステージされている変更を読み込めなかったため、コミットしていません。もう一度お試しください。',
   'What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.': 'ステージされている変更が表示されていたものと違うため、コミットしていません。コンピューターで変更を確認してください。',

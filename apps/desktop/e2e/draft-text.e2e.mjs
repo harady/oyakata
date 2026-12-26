@@ -94,7 +94,7 @@ try {
   const dialog = page.getByRole('dialog', { name: 'Commit staged changes' })
   const message = dialog.getByRole('textbox', { name: 'Commit message' })
   const refused = async (agentName) => {
-    await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
+    await sidebar.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
     await dialog.getByText('notes.txt', { exact: true }).waitFor()
     await dialog.getByRole('button', { name: 'Generate with AI' }).click()
     const said = await dialog.getByRole('alert').first().innerText({ timeout: 15_000 }).catch(() => '')
@@ -103,7 +103,7 @@ try {
     await dialog.getByRole('button', { name: 'Cancel' }).click()
   }
   const draft = async () => {
-    await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
+    await sidebar.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
     await dialog.getByText('notes.txt', { exact: true }).waitFor()
     await dialog.getByRole('button', { name: 'Generate with AI' }).click()
     for (const end = Date.now() + 30_000; Date.now() < end && !(await message.inputValue()).startsWith('Draft by'); ) await page.waitForTimeout(50)
@@ -141,7 +141,7 @@ try {
 
   const refusedFor = async (why) => {
     const before = askedFor().length
-    await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
+    await sidebar.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
     await dialog.getByText('notes.txt', { exact: true }).waitFor()
     await dialog.getByRole('button', { name: 'Generate with AI' }).click()
     const said = await dialog.getByRole('alert').first().innerText({ timeout: 15_000 }).catch(() => '')
@@ -157,7 +157,7 @@ try {
   renameSync(second + '-away', second)
 
   await page.locator('.pane .tab-title', { hasText: /^Shell work$/ }).click()
-  await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
+  await sidebar.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
   await dialog.getByText('notes.txt', { exact: true }).waitFor()
   check('a session of another kind offers no draft', await dialog.getByRole('button', { name: 'Generate with AI' }).count() === 0)
   await dialog.getByRole('button', { name: 'Cancel' }).click()

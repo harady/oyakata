@@ -72,7 +72,7 @@ try {
   await row('a-short.txt').waitFor()
   check('the list starts with the two files changed', await names() === 'a-short.txt,b-long.txt', await names())
 
-  await row('a-short.txt').locator('.changes-file-row').click()
+  if (await row('a-short.txt').locator('.changes-file-row').getAttribute('aria-expanded') !== 'true') await row('a-short.txt').locator('.changes-file-row').click()
   const short = row('a-short.txt').locator('.diff')
   await short.getByText('two, changed').waitFor()
   put('a-short.txt', 'one\ntwo, changed again\n')
@@ -173,8 +173,7 @@ try {
   check('back in sight, they are', await until(async () => (await names()).includes('while-away.txt')))
 
   // While the panel is read again and again, a hunk can be pressed at any moment.
-  await side.locator('select', { has: page.locator('option[value="unstaged"]') }).selectOption('unstaged')
-  await row('a-short.txt').locator('.changes-file-row').click()
+  if (await row('a-short.txt').locator('.changes-file-row').getAttribute('aria-expanded') !== 'true') await row('a-short.txt').locator('.changes-file-row').click()
   const stage = row('a-short.txt').getByRole('button', { name: 'Stage hunk from line 1' })
   await stage.waitFor()
   await until(() => stage.isEnabled())
@@ -192,7 +191,8 @@ try {
   check('the button of a hunk stays, and stays enabled, as the panel is read again', heldUp.disabled === 0 && heldUp.gone === 0, JSON.stringify(heldUp))
   await stage.dblclick()
   check('pressed twice in a row, the hunk is staged and nothing is said', await until(() => git('diff', '--cached', '--name-only').trim() === 'a-short.txt') &&
-    await until(async () => await row('a-short.txt').count() === 0) && await side.locator('[role="alert"]').count() === 0)
+    await until(async () => await side.getByRole('region', { name: 'Unstaged changes', exact: true }).locator('.changes-file', { hasText: 'a-short.txt' }).count() === 0) &&
+    await side.getByRole('region', { name: 'Staged changes', exact: true }).locator('.changes-file', { hasText: 'a-short.txt' }).count() === 1 && await side.locator('[role="alert"]').count() === 0)
 
   git('add', '.')
   git('commit', '-q', '-m', 'second')

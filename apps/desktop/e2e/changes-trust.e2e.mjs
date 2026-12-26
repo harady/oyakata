@@ -115,7 +115,7 @@ try {
   const question = page.getByRole('alertdialog', { name: 'Trust this folder?' })
   const answer = (name) => question.getByRole('button', { name }).click()
   const kept = () => JSON.parse(readFileSync(stateFile, 'utf8')).settings.trustedFolders ?? []
-  await side.getByRole('button', { name: 'Commit…', exact: true }).click()
+  await side.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
   const commit = page.getByRole('dialog', { name: 'Stage all and commit' })
   await commit.getByRole('textbox', { name: 'Commit message' }).fill('Add the second')
   const press = commit.getByRole('button', { name: 'Stage all and commit' })

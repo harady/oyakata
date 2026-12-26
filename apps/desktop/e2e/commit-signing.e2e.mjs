@@ -99,7 +99,7 @@ for (const language of ['en', 'ja']) {
     const side = page.getByRole('complementary', { name: words.side })
     for (const name of names) {
       await page.locator('.pane .tab-title', { hasText: new RegExp(`^${name}$`) }).click()
-      await side.getByRole('button', { name: words.open, exact: true }).click()
+      await side.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
       const dialog = page.getByRole('dialog', { name: words.dialog })
       await dialog.getByRole('textbox', { name: words.message }).fill('Signed')
       await dialog.getByRole('button', { name: words.commit, exact: true }).click()
