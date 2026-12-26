@@ -80,6 +80,9 @@ try {
   const log = join(userData, 'logs', 'main.log')
   assert.doesNotMatch(existsSync(log) ? readFileSync(log, 'utf8') : '', /started following the conversation|main process has been busy/)
   console.log(`A chat no longer kept loaded once after ${TABS - 1} others.`)
+} catch (error) {
+  console.log(`FAIL ${error?.stack ?? error}`)
+  process.exitCode = 1
 } finally {
   await app.close().catch(() => {})
 }
