@@ -304,6 +304,19 @@ try {
   check('Antigravity detail shows ticks and elapsed percentage for each window',
     (await agyCard.locator('.usage-tick').count()) === 4 &&
     agyResets.length === 4 && agyResets.every((r) => /· \d+% elapsed$/.test(r)), agyResets.join(' | '))
+  // Not used yet, a window of five hours has no reset time: Claude's says what starts it, Antigravity's nothing.
+  const unused = { usedPercent: 0, resetsAt: null }
+  const unusedWindows = (reading, label) => ({ ...reading, windows: reading.windows.map((w) => (w.label === label ? { ...w, ...unused } : w)) })
+  writeFileSync(fixture, JSON.stringify([unusedWindows(claude, '5h'), codex(), unusedWindows(agy, 'Claude/GPT · 5h'), grokUsage]))
+  await panel.getByRole('button', { name: 'Refresh' }).click()
+  const resetOf = (vendor, label) => panel.locator(`.usage-card[data-vendor="${vendor}"] .usage-row`).filter({ has: page.getByText(label, { exact: true }) }).locator('.usage-reset')
+  for (let i = 0; i < 100 && (await text(resetOf('claude', '5h'))) !== 'Starts with your first message'; i++) await page.waitForTimeout(100)
+  check('a five hour window of Claude not used yet says what starts it', (await text(resetOf('claude', '5h'))) === 'Starts with your first message', await text(resetOf('claude', '5h')))
+  check('its week still says when it resets', /^Resets /.test(await text(resetOf('claude', 'Week'))), await text(resetOf('claude', 'Week')))
+  check('one of Antigravity says nothing', (await text(resetOf('antigravity', 'Claude/GPT · 5h'))) === '', await text(resetOf('antigravity', 'Claude/GPT · 5h')))
+  await captureWindow(app, join(shotsDir, 'usage-not-started.png'))
+  writeFileSync(fixture, JSON.stringify([claude, codex(), agy, grokUsage]))
+  await panel.getByRole('button', { name: 'Refresh' }).click()
   await panel.getByRole('button', { name: 'Compact' }).click()
   const agyRows = await panel.locator('.usage-card[data-vendor="antigravity"] .usage-row-label').allTextContents()
   check('Antigravity detail shows the four windows even in compact mode', agyRows.join(',') === 'Gemini · 5h,Gemini · Week,Claude/GPT · 5h,Claude/GPT · Week', agyRows.join(','))
