@@ -7,6 +7,7 @@ import {
   activateTab,
   besidePlace,
   canSplit,
+  roomToOpenBeside,
   fileTabId,
   findPane,
   htmlPreviewTabId,
@@ -31,15 +32,21 @@ import { forgetText } from '../outsideFiles'
 import * as terminals from '../terminalPool'
 import { pathsOf } from '../terminalSearch'
 
-/** Whether a pane on screen has room to be split in two side by side. One not on screen has not. */
+/** Whether a pane on screen has room for a file or page split off beside it (see MIN_BESIDE_PANE). One not on screen has not. */
 export function roomBeside(paneId: string): boolean {
+  const box = document.querySelector(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
+  return !!box && roomToOpenBeside(box.width)
+}
+
+/** Whether the pane can be split at all, as by hand: for a preview the person asked to see to the side. */
+const roomToSplit = (paneId: string): boolean => {
   const box = document.querySelector(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
   return !!box && box.width > 0 && canSplit(box.width, box.height, 'right')
 }
 
 /** A layout with `tab` beside `paneId` (see besidePlace), and the pane it is in. */
 export function placeBeside(layout: LayoutNode, paneId: string, tab: string, keepShown = false): { layout: LayoutNode; paneId: string } {
-  const place = besidePlace(layout, paneId, roomBeside(paneId), keepShown)
+  const place = besidePlace(layout, paneId, keepShown ? roomToSplit(paneId) : roomBeside(paneId), keepShown)
   if ('splitFrom' in place) return splitPane(layout, place.splitFrom, 'right', tab)
   return { layout: setPaneSession(layout, place.paneId, tab), paneId: place.paneId }
 }

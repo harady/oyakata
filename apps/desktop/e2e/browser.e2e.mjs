@@ -171,13 +171,14 @@ try {
   check('a web address’s menu offers to open it in the app, beside the browser', items.join(',') === 'Open link,Open in Oyakata,Copy link,Quick commands…', items.join(','))
   await menu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
   const webTab = win.locator('.pane .tab.web-tab')
-  check('it opens as a tab of the pane in use, named by the page', await until(win, async () => (await webTab.count()) === 1 && (await webTab.innerText()).includes('Home page')), await webTab.allInnerTexts().then((t) => t.join('|')))
+  check('it opens as a tab beside the session, named by the page', await until(win, async () => (await webTab.count()) === 1 && (await webTab.innerText()).includes('Home page')), await webTab.allInnerTexts().then((t) => t.join('|')))
   const address = win.getByRole('combobox', { name: 'Address' })
   check('its bar shows where it is', (await address.inputValue()) === home, await address.inputValue())
   check('the page is kept apart from the app: its own session, no Node', (await guests()).every((g) => g.apart) && (await inPage(home, 'typeof require')) === 'undefined')
   await inPage(home, 'globalThis.keptWhenReopened = 1')
   await win.locator('.pane .tab', { hasText: 'Site work' }).click()
-  await address.waitFor({ state: 'hidden' })
+  // With room, the page went beside the session and stays in view; in the same pane, the session hides it.
+  await until(win, async () => (await win.locator('.pane').count()) > 1 || !(await address.isVisible()))
   await win.evaluate((url) => window.dispatchEvent(new CustomEvent('oyakata:open-in-browser', { detail: url })), home)
   check('opening the same link selects the existing browser tab without reloading', await until(win, async () =>
     await address.isVisible() && (await webTab.count()) === 1 && (await inPage(home, 'globalThis.keptWhenReopened')) === 1,

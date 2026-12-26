@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   activateTab,
   besidePlace,
+  roomToOpenBeside,
   canSplit,
   clearSession,
   closePane,
@@ -364,6 +365,10 @@ test('a pane is split only while both halves keep room', () => {
 test('a file or a page opened from a session goes beside it, and never makes pane after pane', () => {
   const pane = (id: string, ...tabs: string[]): LayoutNode => ({ kind: 'pane', id, sessionId: tabs[0] ?? null, ...(tabs.length > 1 ? { tabs } : {}) })
   const row = (...children: LayoutNode[]): LayoutNode => ({ kind: 'split', id: 'n', direction: 'row', sizes: children.map(() => 100 / children.length), children })
+  // Room means both halves stay readable, more than a split by hand needs.
+  assert.equal(roomToOpenBeside(726), true)
+  assert.equal(roomToOpenBeside(725), false)
+  assert.equal(canSplit(725, 600, 'right'), true)
   // Alone, it is split once, with room; without room, the tab goes where the session is, as before.
   assert.deepEqual(besidePlace(pane('chat', 's1'), 'chat', true), { splitFrom: 'chat' })
   assert.deepEqual(besidePlace(pane('chat', 's1'), 'chat', false), { paneId: 'chat' })

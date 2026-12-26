@@ -569,6 +569,16 @@ export function canSplit(width: number, height: number, side: 'right' | 'bottom'
   return ((side === 'right' ? width : height) - 6) / 2 >= MIN_SPLIT_PANE
 }
 
+/**
+ * The width each half keeps when a file or page is opened beside a session by splitting its pane
+ * (see besidePlace). Wider than MIN_SPLIT_PANE: a split the person did not ask for must leave the
+ * session readable and the file's tabs and tools usable, or the file opens in the same pane instead.
+ */
+export const MIN_BESIDE_PANE = 360
+
+/** Whether a pane of this width has room for a file or page beside it (see MIN_BESIDE_PANE). */
+export const roomToOpenBeside = (width: number): boolean => (width - 6) / 2 >= MIN_BESIDE_PANE
+
 /** Which way to split a pane so the two halves stay closest to square, given its width and height. */
 export function splitSideFor(width: number, height: number): 'right' | 'bottom' {
   return width >= height ? 'right' : 'bottom'

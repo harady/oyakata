@@ -213,6 +213,13 @@ try {
     ipcMain.handle('draft-attachments:prepare', () => new Promise((done) => setTimeout(() => done(null), 4000)))
   })
   const sentBefore = submitted().length
+  // The file opened beside the chat: brought into the chat's pane, its tab hides the chat.
+  if (await page.locator('.pane').count() > 1) {
+    await page.locator('.pane .tab', { hasText: 'notes.txt' }).dragTo(page.locator('.pane .tab', { hasText: 'Images' }))
+    await until(async () => (await page.locator('.pane').count()) === 1)
+    await page.locator('.pane .tab', { hasText: 'Images' }).click()
+    await box.waitFor()
+  }
   await box.fill('Does this one come back?')
   await box.press('Enter')
   check('the box is empty as the message goes', await until(async () => (await box.inputValue()) === ''))

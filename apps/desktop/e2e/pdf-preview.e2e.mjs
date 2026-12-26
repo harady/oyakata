@@ -111,7 +111,8 @@ try {
   writeFileSync(join(shotsDir, 'pdf-preview.png'), Buffer.from(png, 'base64'))
   assert.equal(position?.index, 1, 'The native PDF viewer should show the second page')
   await session.click()
-  await page.locator('.web-frame.hidden').waitFor({ state: 'attached' })
+  // With room, the PDF went beside the chat and stays in view; in the same pane, the chat hides it.
+  await page.waitForFunction(() => document.querySelector('.web-frame.hidden') || document.querySelectorAll('.pane').length > 1)
   await page.locator('.chat .file-link').filter({ hasText: 'the report' }).click()
   await page.locator('.pane .web-tab[aria-selected="true"]').waitFor()
   await page.locator('.web-frame:not(.hidden)').waitFor({ state: 'attached' })
