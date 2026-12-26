@@ -106,7 +106,7 @@ import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullReques
 import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { LinkPullRequestDialog } from './linkPullRequest'
-import { useDetachedWorktreePaths } from './gitHead'
+import { MERGE_PULL_REQUEST_EVENT, useDetachedWorktreePaths, type MergePullRequestAsk } from './gitHead'
 import { knownPlace, useSameProjects } from './sameProjects'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
@@ -500,6 +500,21 @@ function SidebarLists(props: {
     else document.querySelector<HTMLElement>('dialog.pr-activity[open] .modal-head button:last-child')?.focus()
   }, [prLand])
   const [renaming, setRenaming] = useState<string | null>(null)
+  // From Changes after a push: the same dialog as from the row's menu, for the repository of the folder's session.
+  const sessionsNow = useRef(props.state.sessions)
+  sessionsNow.current = props.state.sessions
+  const branchOfNow = useRef(props.branchOf)
+  branchOfNow.current = props.branchOf
+  useEffect(() => {
+    const ask = (event: Event) => {
+      const { folder, branch, pr } = (event as CustomEvent<MergePullRequestAsk>).detail
+      const session = sessionsNow.current.find((s) => !s.archived && !s.draft && (s.worktree?.path ?? s.cwd) === folder)
+      const root = (session && branchOfNow.current(session)?.root) ?? folder
+      setPrLand({ kind: 'merge', root, branch, pr, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })
+    }
+    window.addEventListener(MERGE_PULL_REQUEST_EVENT, ask)
+    return () => window.removeEventListener(MERGE_PULL_REQUEST_EVENT, ask)
+  }, [])
   const sessionList = useRef<HTMLElement>(null)
   const renameReturn = useRef<string | null>(null)
   useLayoutEffect(() => {

@@ -8,7 +8,7 @@ import { FollowedWrite, useFollowedWrite } from './followedWrite'
 import { inOneLine, sentences, t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
-import { PULL_REQUEST_MADE_EVENT } from './gitHead'
+import { MERGE_PULL_REQUEST_EVENT, PULL_REQUEST_MADE_EVENT, type MergePullRequestAsk } from './gitHead'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
 
@@ -190,6 +190,9 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     {done && <div className="changes-publish-status" role="status">
       <span>{done.merged ?? t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
       {done.url && (done.action === 'repository' || !openPull) && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
+      {/* Pushed to the branch of an open pull request: merging is most often what comes next. */}
+      {done.action === 'push' && openPull && state?.branch && <button type="button" className="mini"
+        onClick={() => window.dispatchEvent(new CustomEvent<MergePullRequestAsk>(MERGE_PULL_REQUEST_EVENT, { detail: { folder, branch: state.branch!, pr: openPull } }))}>{t('Merge pull request…')}</button>}
     </div>}
     {viewed && <PullRequestActivityDialog root={folder} pr={viewed} onClose={() => { setViewed(undefined); controls.current?.querySelector<HTMLButtonElement>('[data-publish-action="pr"]')?.focus() }} />}
     {pullError && pullError.branch === branch && (!pullError.mergeRevision || canMerge) && <div className="changes-publish-error" role="alert">
