@@ -28,7 +28,7 @@ const there = {
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-taken-up-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
 
-const { idle, besides } = idleImports(['sessionRuntime', 'startOnMachine', 'startParts'], ['./startOnMachine', './startParts', './machineIdentity', './machineSessions', './farConversations', './mainContext', '../host/hookServer'])
+const { idle, besides } = idleImports(['sessionRuntime', 'startOnMachine', 'startParts'], ['./startOnMachine', './startParts', './machineIdentity', './machineSessions', './farConversations', './mainContext', './codexChatArgs', '../host/hookServer'])
 const terminal = `(name) => {
   let ended = () => {}
   return { onData() {}, onStatus() {}, onExit: (f) => { ended = f }, kill() { there.did.push('ended'); ended({}) } }
