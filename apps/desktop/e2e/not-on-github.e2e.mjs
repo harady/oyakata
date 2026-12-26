@@ -28,7 +28,11 @@ const bin = join(data, 'bin')
 mkdirSync(bin)
 // What gh says to someone who has not signed in, whatever is asked.
 writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n`, { mode: 0o755 })
-const env = { ...process.env, PATH: bin + delimiter + process.env.PATH }
+// Opened on a Mac, the app takes its PATH from the person's shell, whose startup files put the system's own first.
+const home = join(data, 'home')
+mkdirSync(home)
+for (const file of ['.bash_profile', '.zprofile']) writeFileSync(join(home, file), `PATH='${bin}':$PATH\n`)
+const env = { ...process.env, HOME: home, PATH: bin + delimiter + process.env.PATH }
 delete env.GH_TOKEN
 delete env.GITHUB_TOKEN
 

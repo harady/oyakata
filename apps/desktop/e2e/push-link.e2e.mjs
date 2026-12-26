@@ -29,7 +29,11 @@ const bare = join(data, 'team', 'app.git')
 mkdirSync(bin)
 mkdirSync(bare, { recursive: true })
 writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\ncase "$last" in git-*) cd '${data}' && exec sh -c "$last";; esac\nexit 255\n`, { mode: 0o755 })
-const env = { ...process.env, PATH: bin + delimiter + process.env.PATH }
+// Opened on a Mac, the app takes its PATH from the person's shell, whose startup files put the system's own first.
+const home = join(data, 'home')
+mkdirSync(home)
+for (const file of ['.bash_profile', '.zprofile']) writeFileSync(join(home, file), `PATH='${bin}':$PATH\n`)
+const env = { ...process.env, HOME: home, PATH: bin + delimiter + process.env.PATH }
 const repo = join(data, 'app')
 mkdirSync(repo)
 const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
