@@ -40,7 +40,7 @@ test('the reply names a file and says never to print it; a refusal asks not to a
   }
 })
 
-test('the MCP server lists its one tool and passes a call to the app as words', async () => {
+test('the MCP server lists its one tool and passes a call to the app as words', async (t) => {
   const seen: unknown[] = []
   const server = createServer((req, res) => {
     let body = ''
@@ -57,8 +57,13 @@ test('the MCP server lists its one tool and passes a call to the app as words', 
   const script = join(dir, 'cli.js')
   writeFileSync(script, CLI_SCRIPT)
   const child = spawn(process.execPath, [script, 'mcp'], {
-    env: { ...process.env, [CLI_URL_VAR]: `http://127.0.0.1:${port}/cli/token`, [CLI_SESSION_VAR]: 's1' },
+    env: { ...process.env, [CLI_URL_VAR]: `http://127.0.0.1:${port}/cli/token`, [CLI_SESSION_VAR]: 's1', OYAKATA_CLI_PORT_FILE: '' },
     stdio: ['pipe', 'pipe', 'inherit'],
+  })
+  // Ended with the test, however it ends: one left keeps the whole run from ending.
+  t.after(() => {
+    child.kill()
+    server.close()
   })
   const lines: Record<string, unknown>[] = []
   let buffer = ''
