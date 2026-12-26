@@ -653,7 +653,8 @@ async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameB
   if (result.ok) return { ok: true, conflicts: 0 }
   const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
   if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
-  return failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.')
+  // Not a conflict (no name for the merge commit, a hook that refused it, …): what Git said goes with it.
+  return { ...failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.'), ...detailOf(`${result.out}\n${result.err}`) }
 }
 
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {

@@ -12,10 +12,11 @@ import { spawnSyncHidden } from './shared/hiddenChild.ts'
 
 const agent = { prompt: '', env: {} as Record<string, string>, session: { vendor: 'claude' } as { vendor: string; account?: { name: string; folder: string } } }
 ;(globalThis as { draftAgent?: unknown }).draftAgent = agent
+for (const name of ['TEAM', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) delete process.env[name]
 loadAsBuilt({
   './appState': `export const savedSettings = () => ({ agentEnv: { claude: 'TEAM=web' } }); export const sessionById = () => globalThis.draftAgent.session`,
   './folderTrust': `export const folderTrusted = async () => true, repositoryTrusted = async () => true, TRUST_FIRST = ''`,
-  './draftAgent': `export const askAgentOnce = async (_agent, prompt, _cwd, env) => { Object.assign(globalThis.draftAgent, { prompt, env }); return { ok: true, text: 'A title\\n\\nA body' } }
+  './draftAgent': `export const askAgentOnce = async (_agent, prompt, _cwd, run) => { const { TEAM, CLAUDE_CONFIG_DIR, CODEX_HOME } = run.env; Object.assign(globalThis.draftAgent, { prompt, env: JSON.parse(JSON.stringify({ TEAM, CLAUDE_CONFIG_DIR, CODEX_HOME })) }); return { ok: true, text: 'A title\\n\\nA body' } }
     export const DRAFT_AGENTS = { claude: 'Claude Code' }, isDraftAgent = () => true`,
   './pullRequests': `export const createGitHubRepository = 0, repositoryOwner = 0, createGitHubPullRequest = 0, openPullRequest = async () => null, knownWithoutPullRequest = () => true, notePullRequest = 0
     export const prepareGitHubPullRequest = async (_root, repository, branch, head) => ({ ok: true, draft: { login: 'me', base: 'main', repository, branch, head, title: branch, body: '' } })`,

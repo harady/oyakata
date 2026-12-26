@@ -134,7 +134,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       if (canMerge) {
         const outcome = await mergeOrigin(folder, state.revision, setPulling)
         if (outcome?.ok) merged('origin/' + state.branch, outcome.conflicts)
-        else if (outcome) setPullError({ branch: state.branch, error: outcome.error })
+        else if (outcome) setPullError({ branch: state.branch, error: outcome.error, detail: 'detail' in outcome ? outcome.detail : undefined })
         return
       }
       setPullError(undefined)
@@ -384,7 +384,10 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     const outcome = await mergeOrigin(folder, state.revision, setBusy)
     setBusy(false)
     if (outcome?.ok) onMerged('origin/' + state.branch, outcome.conflicts)
-    else if (outcome) setError(outcome.error)
+    else if (outcome) {
+      setError(outcome.error)
+      setDetail(('detail' in outcome ? outcome.detail : undefined) ?? '')
+    }
   }
   const submit = async () => {
     if (canMerge || busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
