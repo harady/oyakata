@@ -122,7 +122,7 @@ export const common: Readonly<Record<string, string>> = {
   'Try again': '再試行',
   'No folder': 'フォルダーなし',
   'More files are not shown': 'ほかのファイルは表示していません',
-  'The changes could not be read from the computer.': 'コンピューターから変更点を読み込めませんでした。もう一度お試しください。',
+  'The changes could not be read from the computer.': '変更点を読み込めませんでした。もう一度お試しください。',
   Modified: '変更',
   Added: '追加',
   Deleted: '削除',
