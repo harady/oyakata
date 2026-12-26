@@ -84,6 +84,7 @@ export const usage: Readonly<Record<string, string>> = {
   'Read {ago}': '{ago}に読み取り',
   '{percent}% used': '{percent}% 使用',
   'Resets {when} (in {time})': '{when} にリセット（あと {time}）',
+  'Starts with your first message': '最初のメッセージで始まります',
   '{percent}% elapsed': '{percent}% 経過',
   '{window}: {percent}% elapsed': '{window}の {percent}% が経過',
   Month: '月',

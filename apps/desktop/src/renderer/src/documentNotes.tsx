@@ -116,7 +116,7 @@ const OnBlocksContext = createContext<OnBlocks | null>(null)
 /** The words of a range of the document, without those of the notes in it. */
 export function wordsInRange(range: Range): string {
   const part = range.cloneContents()
-  part.querySelectorAll('.diff-notes').forEach((el) => el.remove())
+  part.querySelectorAll('.diff-notes, .quote-selection').forEach((el) => el.remove())
   return part.textContent ?? ''
 }
 

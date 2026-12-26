@@ -426,6 +426,7 @@ function VendorDetail(props: { usage: VendorUsage; account?: string; now: number
             {show === 'used' ? t('{percent}% used', { percent: shownPercent(w, show) }) : t('{percent}% left', { percent: shownPercent(w, show) })}
           </span>
           <span className="usage-reset">
+            {notStarted(u, w) && t('Starts with your first message')}
             {w.resetsAt ? t('Resets {when} (in {time})', { when: resetWhen(w.resetsAt, now), time: resetText(w.resetsAt, now) }) : ''}
             {elapsedOf(w, now) !== null && `${w.resetsAt ? ' · ' : ''}${t('{percent}% elapsed', { percent: elapsedOf(w, now)! })}`}
           </span>
@@ -434,6 +435,14 @@ function VendorDetail(props: { usage: VendorUsage; account?: string; now: number
       {gone > 0 && u.state === 'ok' && <p className="usage-state">{gone === 1 ? t('A window has reset since this reading.') : t('Some windows have reset since this reading.')}</p>}
     </section>
   )
+}
+
+/**
+ * Whether a window waits for a message to start. Only Claude's five hours are known to: Antigravity
+ * says when its own is renewed, not what starts it.
+ */
+function notStarted(u: VendorUsage, w: UsageWindow): boolean {
+  return u.vendor === 'claude' && u.state === 'ok' && w.label === '5h' && w.usedPercent === 0 && w.resetsAt === null
 }
 
 /** How much of a window has passed, in whole percent; null when its length is not known. */

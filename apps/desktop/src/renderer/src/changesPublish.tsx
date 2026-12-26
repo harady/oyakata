@@ -228,6 +228,7 @@ const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string 
     : state.notEverything === 'conflict' ? 'A conflict is not resolved yet. Resolve it, then stage the files to commit.'
     : state.notEverything === 'submodules' ? 'The only changes are inside submodules. Commit them in the submodule\'s own folder.'
     : state.staged.length ? 'Finish the current Git operation before committing.'
+    : !state.dirty ? 'There is nothing to commit.'
       : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
 
 export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onUndone, onClose, onDone }: {

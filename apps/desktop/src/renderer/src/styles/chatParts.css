@@ -36,10 +36,16 @@
 .side-question .side-actions { display: flex; align-items: center; gap: 6px; }
 .chat-drop { position: absolute; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--focus); border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--ink); font-weight: 700; pointer-events: none; }
 /* Selected text in a reply offers itself to the message box as a quote. */
-.quote-offer { position: absolute; z-index: 20; display: inline-flex; gap: 4px; }
+.quote-offer { position: absolute; z-index: 20; display: inline-flex; gap: 4px; user-select: none; }
+/* In the reply it offers to quote; the reply's last block keeps no margin below, as without it. */
+.md:has(> .quote-offer) { position: relative; }
+.md > :has(+ .quote-offer:last-child) { margin-bottom: 0; }
 .quote-selection { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
 .quote-selection:hover { background: var(--field); }
 .quote-selection-fixed { position: fixed; z-index: 20; }
+/* In a rendered document's scrolled content. */
+.quote-selection-placed { position: absolute; z-index: 20; user-select: none; }
+.file-preview:has(> .quote-selection-placed) { position: relative; }
 /* A code block's language and copy button are not part of a quoted reply. */
 .code-head, .code-float { user-select: none; }
 

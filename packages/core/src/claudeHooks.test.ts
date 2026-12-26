@@ -65,6 +65,8 @@ test('when a limit resets is read from its line, only when that is sure', () => 
   assert.equal(limitResetIn(`${hit}resets 12am`, now), at(2026, 11, 31, 0, 0))
   assert.equal(limitResetIn(`${hit}resets Dec 31, 12pm`, now), at(2026, 11, 31, 12, 0))
   assert.equal(limitResetIn(`${hit}resets Jan 2 at 9am`, now), at(2027, 0, 2, 9, 0))
+  assert.equal(limitResetIn(`${hit}resets Jan 2, 2027, 11am (${zone})`, now), at(2027, 0, 2, 11, 0))
+  assert.equal(limitResetIn(`${hit}resets Jan 2, 2027 at 11am`, now), at(2027, 0, 2, 11, 0))
   assert.equal(limitResetIn(`Claude AI usage limit reached|${now / 1000 + 60}`, now), now + 60_000)
   for (const line of [hit, `${hit}resets 3pm (Nowhere/Else)`, `${hit}resets Nov 20 at 3pm`, `Claude AI usage limit reached|${now / 1000 - 60}`]) assert.equal(limitResetIn(line, now), undefined, line)
 })
