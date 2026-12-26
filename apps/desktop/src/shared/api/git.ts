@@ -109,6 +109,8 @@ export interface ChangesPublishState {
   noRemotes: boolean
   origin?: string
   github?: string
+  /** There is no remote, or origin is surely not on GitHub: no pull request can be made. An older host on another machine does not tell. */
+  notOnGitHub?: true
   /** Anything uncommitted, staged or not, untracked files included. */
   dirty: boolean
   /** Commits on this branch that origin does not have, and commits origin has that it does not. */
