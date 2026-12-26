@@ -70,7 +70,7 @@ import {
 import { askWithChecks } from './checksRefused'
 import { isFar } from './farFiles'
 import { githubAccounts, repositoryNotSeen } from './githubAccounts'
-import { githubNameAt } from './githubName'
+import { githubNameAt, noneOnGitHub } from './githubName'
 import { editablePullRequest } from './pullRequestEdit'
 import { LOOK_AGAIN_MS, pullRequestReviewActor, REVIEW_COMMENTS_LIMIT, reviewFixture, reviewResource, reviewRow } from './pullRequestComments'
 // What other parts of the app take from here, as before the comments on pull requests had a file of their own.
@@ -389,6 +389,10 @@ export const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
   failed: 'The GitHub request failed.',
 }
 
+/** Why a repository's list could not be read. gh can end its words on a repository that is elsewhere with a suggestion to sign in. */
+const whyNotListed = (result: Extract<GhResult, { failed: true }>): string =>
+  /none of the git remotes|no git remotes/i.test(result.err) ? 'This repository is not on GitHub.' : GITHUB_READ_MESSAGES[result.kind]
+
 type GhResult = { out: string; failed: false } | { out: string; err: string; kind: GitHubReadError; failed: true }
 
 /** The commands of gh that find their repository by the folder they run in; the others name it, or need none. */
@@ -427,6 +431,9 @@ export async function gh(root: string | undefined, args: string[], maxBuffer = 4
   if (root === undefined || credential?.token) return ghOnce(root, args, maxBuffer, budgetProbe, credential)
   const as = (token?: string) => ghOnce(root, args, maxBuffer, budgetProbe, token ? { ...credential, token } : credential)
   const result = await as(await accounts.tokenFor(root))
+  // gh asks for a sign-in before it looks at the remotes: of no use where none is on GitHub.
+  if (result.failed && (result.kind === 'authentication' || result.kind === 'missing-cli') && BY_FOLDER.includes(args[0]!) && !args.includes('--repo') &&
+    !isFar(root) && await noneOnGitHub(root)) return { out: '', err: 'none of the git remotes point to GitHub', kind: 'failed', failed: true }
   if (!result.failed || !repositoryNotSeen(args, result.err)) return result
   return await accounts.another(root, async (token) => !(await as(token)).failed) ? as(await accounts.tokenFor(root)) : result
 }
@@ -860,7 +867,7 @@ export async function githubIssues(folder: unknown): Promise<{ ok: true; issues:
     const result = fixture
       ? { out: readFileSync(fixture, 'utf8'), failed: false } as const
       : await gh(root, ['issue', 'list', '--state', 'all', '--limit', String(ISSUE_LIMIT), '--json', 'number,title,state,url,updatedAt'], 256 * 1024)
-    if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+    if (result.failed) return { ok: false, error: whyNotListed(result) }
     const list: unknown = JSON.parse(result.out)
     if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
     const issues: GitHubIssue[] = []
@@ -941,7 +948,7 @@ export async function githubReferences(folder: unknown): Promise<GithubReference
             gh(root, ['pr', 'list', '--state', 'all', '--limit', String(REFERENCE_LIMIT), '--json', fields], 512 * 1024),
             gh(root, ['issue', 'list', '--state', 'all', '--limit', String(REFERENCE_LIMIT), '--json', fields], 512 * 1024),
           ])
-      if (pulls.failed && issues.failed) return { ok: false, error: /none of the git remotes|no git remotes/i.test(pulls.err) ? 'This repository is not on GitHub.' : GITHUB_READ_MESSAGES[pulls.kind] }
+      if (pulls.failed && issues.failed) return { ok: false, error: whyNotListed(pulls) }
       const rows = (kind: 'pull' | 'issue', result: { out: string; failed: boolean }): GithubReference[] => {
         if (result.failed) return []
         const list: unknown = JSON.parse(result.out)
@@ -1007,7 +1014,7 @@ async function readProjectPullRequests(root: string): Promise<ProjectPullRequest
       return { ok: true, root, pulls: parseProjectPullRequests(JSON.stringify(fixture.pulls ?? []), fixture.login ?? '') }
     }
     const result = await askWithChecks(PROJECT_PULL_REQUEST_FIELDS, (fields) => gh(root, ['pr', 'list', '--state', 'open', '--limit', String(PROJECT_PULL_REQUEST_LIMIT), '--json', fields], 8 * 1024 * 1024))
-    if (result.failed) return { ok: false, error: /none of the git remotes|no git remotes/i.test(result.err) ? 'This repository is not on GitHub.' : GITHUB_READ_MESSAGES[result.kind] }
+    if (result.failed) return { ok: false, error: whyNotListed(result) }
     let login = accounts.loginFor(root)
     if (!login) {
       signedInLogin ??= ghLogin(root, undefined).then((r) => (r.ok ? r.login : ''), () => '')
