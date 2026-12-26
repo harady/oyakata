@@ -13,8 +13,9 @@ export function noteOpened(file: OpenedFile): void {
   last = file
 }
 
-export function noteClosed(path: string): void {
-  if (last?.path === path) last = undefined
+/** Closed by hand in a worktree of the repository at `root` (unknown: any). */
+export function noteClosed(path: string, root?: string): void {
+  if (last?.path === path && (root === undefined || last.root === root)) last = undefined
 }
 
 export function forgetOpened(): void {

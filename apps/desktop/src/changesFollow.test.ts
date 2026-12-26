@@ -20,6 +20,7 @@ test('not in the folder it was opened in, nor in another repository', () => {
 test('closing it by hand, or collapsing all, forgets it', () => {
   noteOpened({ root: repo, folder: ash, path: 'src/orders.js' })
   noteClosed('README.md')
+  noteClosed('src/orders.js', '/work/api')
   assert.equal(followed(repo, birch), 'src/orders.js')
   noteClosed('src/orders.js')
   assert.equal(followed(repo, birch), undefined)

@@ -1032,7 +1032,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   }, [follow, file.path])
   const toggle = () => {
     setShown(!shown)
-    if (shown) noteClosed(file.path)
+    if (shown) noteClosed(file.path, follow?.root)
     else if (follow?.root) noteOpened({ root: follow.root, folder: follow.folder, path: file.path })
   }
   const pending = useContext(RequestedChangeContext)
