@@ -331,6 +331,7 @@ try {
   }
   const setUrlClick = async (value) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Terminal', exact: true }).click()
     const setting = page.getByRole('combobox', { name: 'Terminal URL clicks', exact: true })
     await setting.selectOption(value)
     await page.keyboard.press('Escape')

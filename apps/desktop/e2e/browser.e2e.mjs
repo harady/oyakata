@@ -490,7 +490,7 @@ try {
     await win.keyboard.press(command('Control+,'))
     const dialog = win.getByRole('dialog', { name: 'Settings', exact: true })
     await dialog.getByRole('searchbox', { name: 'Search settings' }).fill('default zoom')
-    await dialog.getByRole('button', { name: /Default zoom.*General/ }).click()
+    await dialog.getByRole('button', { name: /Default zoom.*Browser/ }).click()
     await dialog.getByRole('combobox', { name: 'Default zoom' }).selectOption(value)
     await dialog.getByRole('button', { name: 'Close settings' }).click()
   }
@@ -848,7 +848,7 @@ try {
   const openBrowserSettings = async () => {
     await restored.keyboard.press(command('Control+,'))
     await settings.getByRole('searchbox', { name: 'Search settings' }).fill('browser user agent')
-    await settings.getByRole('button', { name: /Browser user agent.*General/ }).click()
+    await settings.getByRole('button', { name: /Browser user agent.*Browser/ }).click()
   }
   await openBrowserSettings()
   const linkBrowser = settings.getByRole('combobox', { name: 'Open web links in' })

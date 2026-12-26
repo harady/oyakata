@@ -1108,6 +1108,7 @@ try {
   // The Chat width setting widens that column, rows and input box together.
   const chooseWidth = async (name) => {
     await page.getByRole('button', { name: 'Settings' }).click()
+    await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
     await page.getByRole('radiogroup', { name: 'Chat width' }).getByRole('radio', { name, exact: true }).click()
     await page.keyboard.press('Escape')
   }
@@ -2192,6 +2193,7 @@ try {
   const proseSize = () => chat.locator('.md p').last().evaluate((el) => getComputedStyle(el).fontSize)
   check('chat text is 13px by default', (await proseSize()) === '13px', await proseSize())
   await page.getByRole('button', { name: 'Settings' }).click()
+  await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Large' }).click()
   await page.keyboard.press('Escape')
   check('Large makes the chat text larger', (await proseSize()) === '14px', await proseSize())
@@ -2199,6 +2201,7 @@ try {
   check('the message box grows with the larger text instead of scrolling', await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
   await shot('chat-9-large.png')
   await page.getByRole('button', { name: 'Settings' }).click()
+  await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Standard' }).click()
   await page.keyboard.press('Escape')
 
@@ -2231,6 +2234,7 @@ try {
   // Dark theme, for the report.
   await showAs('Chat')
   await page.getByRole('button', { name: 'Settings' }).click()
+  await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('radio', { name: 'Dark' }).click()
   await page.keyboard.press('Escape')
   await scrollUpUntilDrawn('.md table')

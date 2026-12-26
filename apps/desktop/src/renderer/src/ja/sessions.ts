@@ -127,7 +127,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Show in this workbench': 'このワークベンチに表示',
   'A session that keeps its role and what it learns from one conversation to the next.': '会話を新しくしても、役割と覚えたことを持ち続けるセッションです。',
   'Hide this group': 'このグループを非表示',
-  'Turn it back on in Settings, under General.': '設定の「一般」で、もう一度表示できます。',
+  'Turn it back on in Settings, under Appearance.': '設定の「外観」で、もう一度表示できます。',
   'Click to open its conversation': 'クリックで会話を開きます',
   '{n} at work': '{n} つ作業中',
   'Next look {time}': '次の見回り {time}',

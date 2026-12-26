@@ -177,7 +177,7 @@ Install Git, with the button in that window or any other installer, and the wind
 
 Over a long use, the data folder holds mostly what the app keeps down by itself: the pictures of chats (up to 512 MB, and nothing older than a month), the logs (a few MB) and the files of sessions you removed. What can still be large:
 
-- **The built-in browser.** Sites it showed keep a cache and offline data (service workers) in its own profile, often a few hundred MB. Use **Settings → General → Browsing data → Clear browsing data…** and select cached images and files, and site data (this may sign you out of sites).
+- **The built-in browser.** Sites it showed keep a cache and offline data (service workers) in its own profile, often a few hundred MB. Use **Settings → Browser → Browsing data → Clear browsing data…** and select cached images and files, and site data (this may sign you out of sites).
 - **The installer of an update.** The updater keeps the installer it downloaded (about 120 MB). Oyakata removes it a minute after it starts on that version. A second copy, `installer.exe`, stays: the next update is downloaded against it, and without it each would be downloaded whole.
 - **The session host.** A copy of the program the sessions run on, about 250 MB, is kept in the local data folder; copies no session uses are removed.
 

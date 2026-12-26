@@ -386,6 +386,7 @@ export const settings: Readonly<Record<string, string>> = {
     '「エージェント」は、エージェントが作業している間だけコンピューターをスリープさせません。承認や質問への返事を待っている間は止めません。',
   'A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.': 'フォルダーには自分で作ったインストーラーと latest.yml を置き、公開前のバージョンを試せます。',
   'Install a downloaded update when you quit': '終了するときに、ダウンロード済みのアップデートをインストール',
+  Appearance: '外観',
   'Update from ({source})': 'アップデートの取得元（{source}）',
   'Choose how new sessions start. Agents that only support a terminal always use it.': '新しいセッションの開始形式を選びます。チャットに対応していないエージェントはターミナルで始まります。',
   'Start sessions in': 'セッションの開始形式',
