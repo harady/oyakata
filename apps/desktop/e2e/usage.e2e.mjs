@@ -50,11 +50,14 @@ const fakeClaude = join(userData, 'fake-claude.mjs')
 // and takes longer over it than over `/usage`: the usage it said meanwhile is kept.
 // Asked for `/usage`, it prints what Claude Code prints (a model's week besides the week of all) and records how it was asked.
 const claudeRan = join(userData, 'claude-ran')
+// The model's week resets in three days, said with the year, as Claude Code says one that is not this year's.
+const modelResets = new Date(Math.floor(Date.now() / 86_400_000 + 3) * 86_400_000 + 11 * 3600_000)
+const modelResetsSaid = `${modelResets.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}, 11am (UTC)`
 writeFileSync(fakeClaude, `import { appendFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 if (args.includes('-p')) appendFileSync(${JSON.stringify(claudeRan)}, JSON.stringify({ args, cwd: process.cwd() }) + '\\n')
 if (args[0] === '--version') process.stdout.write('2.1.345 (Claude Code)\\n')
-else if (args.includes('-p')) process.stdout.write('You are currently using your subscription to power your Claude Code usage\\n\\nCurrent week (all models): 16% used · day 7 of 7 · resets Dec 12, 11am (Asia/Tokyo)\\nCurrent week (Fable): 7% used · resets Dec 12, 11am (Asia/Tokyo)\\n')
+else if (args.includes('-p')) process.stdout.write('You are currently using your subscription to power your Claude Code usage\\n\\nCurrent week (all models): 16% used · day 7 of 7 · resets Dec 12, 11am (Asia/Tokyo)\\nCurrent week (Fable): 7% used · resets ${modelResetsSaid}\\n')
 else if (args.includes('--text')) setTimeout(() => process.stdout.write('Login method: Claude Orbit account\\nEmail: someone@example.com\\n'), 6000)
 else process.stdout.write(JSON.stringify({ loggedIn: true, subscriptionType: 'max' }) + '\\n')\n`)
 const fakeCodex = join(userData, 'fake-codex.mjs')
@@ -397,6 +400,7 @@ try {
   const claudeSaved = () => JSON.parse(usageFile()).find((r) => r.vendor === 'claude')
   for (let i = 0; i < 300 && !claudeSaved()?.windows?.some((w) => w.label === 'Fable · Week'); i++) await signedOut.waitForTimeout(100)
   check("Claude Code's own /usage is read: the week, and a model's week", claudeSaved()?.windows?.map((w) => `${w.label} ${w.usedPercent}`).join(',') === 'Week 16,Fable · Week 7', usageFile())
+  check('and when it resets, said with its year', claudeSaved()?.windows?.[1]?.resetsAt === modelResets.getTime(), `${modelResetsSaid} ${usageFile()}`)
   const claudeCalls = existsSync(claudeRan) ? readFileSync(claudeRan, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
   check('it is asked without saving a session, from the data folder', claudeCalls.length === 1 && claudeCalls[0].args.join(' ') === '-p /usage --no-session-persistence --setting-sources project,local' &&
     realpathSync(claudeCalls[0].cwd) === realpathSync(userData), JSON.stringify(claudeCalls))

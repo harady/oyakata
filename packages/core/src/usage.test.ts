@@ -330,6 +330,15 @@ test('claude -p /usage: the usage lines become windows, and nothing else is read
   assert.equal(parseClaudeUsageText('', now), null)
 })
 
+test('claude -p /usage at the end of a year: a week that resets in the next one has its reset time', () => {
+  const now = Date.UTC(2026, 11, 26, 4, 19)
+  const u = parseClaudeUsageText('Current session: 12% used · resets 5pm (Asia/Tokyo)\nCurrent week (all models): 41% used · day 1 of 7 · resets Jan 2, 2027, 11am (Asia/Tokyo)', now)!
+  assert.deepEqual(u.windows, [
+    { label: '5h', usedPercent: 12, resetsAt: Date.UTC(2026, 11, 26, 8, 0) },
+    { label: 'Week', usedPercent: 41, resetsAt: Date.UTC(2027, 0, 2, 2, 0) },
+  ])
+})
+
 test('a new Claude reading keeps the windows it does not name, until their reset', () => {
   const now = Date.UTC(2026, 11, 11, 3, 0)
   const old = { vendor: 'claude' as const, state: 'ok' as const, readAt: now - 1000, windows: [
@@ -342,6 +351,9 @@ test('a new Claude reading keeps the windows it does not name, until their reset
   // A window the new reading names is the new one; nothing before it: as it is.
   assert.deepEqual(keepClaudeWindows([{ label: '5h', usedPercent: 1, resetsAt: null }], old, now).map((w) => w.usedPercent), [1, 7])
   assert.equal(keepClaudeWindows(fresh, undefined, now), fresh)
+  // Said with no reset time, one has the time said before while that is to come, unless less of it is used: then it was reset.
+  const resets = (label: string, usedPercent: number) => keepClaudeWindows([{ label, usedPercent, resetsAt: null }], old, now)[0]!.resetsAt
+  assert.deepEqual([resets('5h', 40), resets('5h', 41), resets('5h', 39), resets('Old', 9), resets('Week', 1)], [now + 3600_000, now + 3600_000, null, null, null])
 })
 
 test('claude reset times: no year means the next one that comes, in the zone named', () => {
@@ -350,6 +362,18 @@ test('claude reset times: no year means the next one that comes, in the zone nam
   assert.equal(parseClaudeResetTime('Dec 12, 11:30pm (UTC)', now), Date.UTC(2026, 11, 12, 23, 30))
   // Past this year: next year's.
   assert.equal(parseClaudeResetTime('Dec 10, 12am (UTC)', now), Date.UTC(2027, 11, 10, 0, 0))
+  // With its year, as for one that is not this year's; then it is that year's, past or not.
+  assert.equal(parseClaudeResetTime('Jan 2, 2027, 11am (Asia/Tokyo)', now), Date.UTC(2027, 0, 2, 2, 0))
+  assert.equal(parseClaudeResetTime('Jan 2, 2027 at 11:30am (America/New_York)', now), Date.UTC(2027, 0, 2, 16, 30))
+  assert.equal(parseClaudeResetTime('Dec 10, 2026, 12am (UTC)', now), Date.UTC(2026, 11, 10, 0, 0))
+  // Around the turn of the year, by the date it is where the reset is told: 1 January in Tokyo, 31 December in UTC.
+  const turn = Date.UTC(2026, 11, 31, 16, 0)
+  assert.equal(parseClaudeResetTime('Jan 1, 3am (Asia/Tokyo)', turn), Date.UTC(2026, 11, 31, 18, 0))
+  assert.equal(parseClaudeResetTime('Jan 1, 2027, 3am (Asia/Tokyo)', turn), Date.UTC(2026, 11, 31, 18, 0))
+  assert.equal(parseClaudeResetTime('Jan 1, 3am (UTC)', turn), Date.UTC(2027, 0, 1, 3, 0))
+  assert.equal(parseClaudeResetTime('Dec 31, 11pm (UTC)', turn), Date.UTC(2026, 11, 31, 23, 0))
+  assert.equal(parseClaudeResetTime('3am (UTC)', turn), Date.UTC(2027, 0, 1, 3, 0))
+  assert.equal(parseClaudeResetTime('Jan 2, 11am (Asia/Tokyo)', turn), Date.UTC(2027, 0, 2, 2, 0))
   // No date: today, or tomorrow when it has passed (3 UTC now, 12:00 in Tokyo).
   assert.equal(parseClaudeResetTime('3pm (Asia/Tokyo)', now), Date.UTC(2026, 11, 11, 6, 0))
   assert.equal(parseClaudeResetTime('9am (Asia/Tokyo)', now), Date.UTC(2026, 11, 12, 0, 0))

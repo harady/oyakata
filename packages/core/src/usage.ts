@@ -146,17 +146,18 @@ function zoneTime(zone: string | undefined, now: number, year: number, month: nu
 
 /**
  * A reset time as Claude Code prints it: "Dec 12, 11am (Asia/Tokyo)", "Dec 12, 11:30pm (UTC)" or
- * "3pm (Asia/Tokyo)". It has no year, so a time already past is read as the next year; one with no
- * date is today, or tomorrow when past. Null when it cannot be read.
+ * "3pm (Asia/Tokyo)", and with its year when that is not this one: "Jan 2, 2027, 11am (Asia/Tokyo)".
+ * One with no year that is already past is read as the next year's; one with no date is today, or
+ * tomorrow when past. Null when it cannot be read.
  */
 export function parseClaudeResetTime(text: string, now: number): number | null {
-  const m = /^(?:([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? )?(\d{1,2})(?::(\d{2}))?\s*([ap]m)(?:\s*\(([^)]+)\))?$/i.exec(text.trim())
+  const m = /^(?:([A-Za-z]{3})[a-z]*\.? (\d{1,2})(?:,? (\d{4}))?(?:,| at)? )?(\d{1,2})(?::(\d{2}))?\s*([ap]m)(?:\s*\(([^)]+)\))?$/i.exec(text.trim())
   if (!m) return null
-  const hour12 = Number(m[3])
+  const hour12 = Number(m[4])
   if (hour12 < 1 || hour12 > 12) return null
-  const hour = (hour12 % 12) + (m[5]!.toLowerCase() === 'pm' ? 12 : 0)
-  const minute = m[4] ? Number(m[4]) : 0
-  const zone = m[6]?.trim()
+  const hour = (hour12 % 12) + (m[6]!.toLowerCase() === 'pm' ? 12 : 0)
+  const minute = m[5] ? Number(m[5]) : 0
+  const zone = m[7]?.trim()
   const offset = zone ? zoneOffset(zone, now) : 0
   if (offset === null) return null
   // The date it is now where the reset is told.
@@ -165,6 +166,7 @@ export function parseClaudeResetTime(text: string, now: number): number | null {
     const month = MONTHS.indexOf(m[1].toLowerCase())
     if (month < 0) return null
     const day = Number(m[2])
+    if (m[3]) return zoneTime(zone, now, Number(m[3]), month, day, hour, minute)
     const at = zoneTime(zone, now, today.getUTCFullYear(), month, day, hour, minute)
     return at === null || at > now ? at : zoneTime(zone, now, today.getUTCFullYear() + 1, month, day, hour, minute)
   }
@@ -205,7 +207,8 @@ const unresetKeptMs = (label: string): number => (label === '5h' ? 5 : 24) * 360
 /**
  * A new Claude reading with the windows of the last one that it does not name (the status line has no
  * model's week, `/usage` may leave out the 5 hour window), except those whose reset has passed, and
- * those with no reset time that were read too long ago.
+ * those with no reset time that were read too long ago. A window it names with no reset time has the
+ * one said before while that is to come, unless less of it is used than then: it was reset since.
  */
 export function keepClaudeWindows(fresh: UsageWindow[], old: VendorUsage | undefined, now: number): UsageWindow[] {
   if (old?.state !== 'ok' && old?.state !== 'unavailable') return fresh
@@ -213,7 +216,11 @@ export function keepClaudeWindows(fresh: UsageWindow[], old: VendorUsage | undef
     .filter((w) => !fresh.some((x) => x.label === w.label))
     .map((w) => (w.resetsAt === null ? { ...w, readAt: w.readAt ?? old.readAt } : w))
     .filter((w) => (w.resetsAt === null ? now - w.readAt! <= unresetKeptMs(w.label) : w.resetsAt > now))
-  return [...fresh, ...kept]
+  const named = fresh.map((w) => {
+    const before = w.resetsAt === null ? old.windows.find((x) => x.label === w.label) : undefined
+    return before?.resetsAt && before.resetsAt > now && w.usedPercent >= before.usedPercent ? { ...w, resetsAt: before.resetsAt } : w
+  })
+  return [...named, ...kept]
 }
 
 /**
