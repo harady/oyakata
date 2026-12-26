@@ -59,11 +59,9 @@ for (const language of ['en', 'ja']) {
     await side.getByRole('tab', { name: ja ? common.Changes : 'Changes', exact: true }).click()
     const outside = 'This folder is not in a Git repository, so it has no changes to show.'
     await side.getByText(ja ? changes[outside] : outside, { exact: true }).waitFor()
-    const scope = 'Show uncommitted changes'
-    assert.equal(await side.locator('label.changes-review').filter({ hasText: ja ? changes[scope] : scope }).count(), 0)
-    assert.equal(await side.locator('select option[value="unstaged"]').count(), 0)
+    assert.equal(await side.locator('.changes-group').count(), 0)
     await captureWindow(app, join(shots, 'document-changes-' + language + '.png'))
-    console.log('PASS', language, 'a folder outside Git has no staging filter')
+    console.log('PASS', language, 'a folder outside Git lists no changes to stage')
   } finally {
     await closeApp(app)
   }

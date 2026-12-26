@@ -189,7 +189,6 @@ try {
   check('unchanged lines revealed show on both sides', await until(page, () => keptRow('line 20')))
 
   // Hunks: staged from the side by side as from one column.
-  await side.getByRole('combobox', { name: 'Show uncommitted changes' }).selectOption('unstaged')
   const unstagedRow = side.locator('.changes-file', { hasText: 'side.txt' })
   await unstagedRow.locator('.changes-file-row').click()
   const stage = unstagedRow.getByRole('button', { name: /^Stage hunk from line / })
@@ -201,7 +200,6 @@ try {
     const cached = git('diff', '--cached', '--', 'side.txt')
     return cached.includes('+changed 3') && !cached.includes('changed 50')
   }), git('diff', '--cached', '--stat'))
-  await side.getByRole('combobox', { name: 'Show uncommitted changes' }).selectOption('all')
 
   // How long a long change takes to draw, side by side and in one column.
   const big = side.locator('.changes-file', { hasText: 'big.txt' })
@@ -226,7 +224,7 @@ try {
   console.log(`INFO ${await bigDiff.evaluate((p) => p.querySelectorAll('.diff-line.add, .diff-line.del').length)} changed lines in ${lines} rows; drawn in one column in ${median(toOne).toFixed(0)} ms, side by side in ${median(toTwo).toFixed(0)} ms`)
   check('a long change shows side by side', lines > 0 && (await bigDiff.getAttribute('class')).includes('side-by-side'))
   await big.locator('.changes-file-row').click()
-  // The list read again for the scope picked shows the file closed.
+  // The list read again may show the file closed.
   if (!(await diff.count())) await row.locator('.changes-file-row').click()
   await diff.waitFor({ timeout: 10000 })
 

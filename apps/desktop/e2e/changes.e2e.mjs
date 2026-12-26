@@ -337,8 +337,9 @@ try {
 
   check('Ctrl+Shift+D opened the changes in the right sidebar', await frame.waitFor({ timeout: 5000 }).then(() => true, () => false))
   check('on its Changes tab, under the folder’s name', (await frame.locator('[role="tab"][aria-selected="true"]').textContent()) === 'Changes' && (await frame.locator('.right-side-folder').textContent()) === 'feature')
-  const group = (name) => frame.locator('.changes-group', { has: page.locator('h3', { hasText: name }) })
-  const uncommitted = group('Not committed')
+  // By its whole name where it is one of the two sides: "Staged changes" is also part of "Unstaged changes".
+  const group = (name) => /^(Staged|Unstaged) changes$/.test(name) ? frame.getByRole('region', { name, exact: true }) : frame.locator('.changes-group', { has: page.locator('h3', { hasText: name }) })
+  const uncommitted = group('Unstaged changes')
   const committed = group('Committed on this branch')
   check('what is not committed yet, the new file too', (await uncommitted.locator('.changes-name').allTextContents()).sort().join(',') === (linked ? 'README.md,linked.txt,notes.md' : 'README.md,notes.md'), (await uncommitted.locator('.changes-name').allTextContents()).join(','))
   check('apart from what the branch has committed, since its base', (await committed.locator('.changes-name').allTextContents()).join(',') === 'feature.ts' && (await committed.locator('h3').textContent()).includes('origin/main'), await committed.locator('h3').textContent())
@@ -372,7 +373,7 @@ try {
     (await compared.locator('.changes-nums').textContent()).replace(/\s+/g, '') === '+2−0' &&
     comparedAdds.some((line) => line.includes('export const c = 3')) && !comparedAdds.some((line) => line.includes('export const a = 1')))
   check('comparison leaves the checkout and working changes intact',
-    git(tree, 'branch', '--show-current') === 'feature/changes' && (await uncommitted.getByRole('button', { name: /README\.md/ }).count()) === 1)
+    git(tree, 'branch', '--show-current') === 'feature/changes' && (await uncommitted.locator('.changes-file-row', { hasText: 'README.md' }).count()) === 1)
   const selectedCommit = (id) => group(`Changes in ${id.slice(0, 8)}`)
   const chooseCommit = (id) => comparison.selectOption(`commit:${id}`)
   check('recent commits appear in their own group with a short ID and subject',
@@ -593,15 +594,12 @@ try {
   writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
   writeFileSync(join(tree, 'untracked-after-stage[1].txt'), 'A new file.\n')
   writeFileSync(join(tree, 'untracked-after-stage1.txt'), 'An unrelated new file.\n')
-  const scope = frame.getByRole('combobox', { name: 'Show uncommitted changes' })
-  await scope.selectOption('staged')
   const staged = group('Staged changes')
   await staged.locator('.changes-file-row', { hasText: 'README.md' }).click()
   check('the staged view reads what is in the index and leaves out untracked files', await until(page, async () => {
     const text = await staged.innerText()
     return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('untracked-after-stage[1].txt')
   }))
-  await scope.selectOption('unstaged')
   const unstaged = group('Unstaged changes')
   await unstaged.locator('.changes-file-row', { hasText: 'README.md' }).click()
   check('the unstaged view compares the same file with the index and includes untracked files', await until(page, async () => {
@@ -682,7 +680,6 @@ try {
     await tryStage(join(userData, 'other'), 'README.md') === 'failed' && await tryStage(tree, '../outside.txt') === 'failed')
   check('the stage action leaves conversion filters for the terminal', await tryStage(tree, 'new.filtered') === 'filtered' &&
     !git(tree, 'ls-files', '--', 'new.filtered'))
-  await scope.selectOption('staged')
   await unstageFile('README.md').click()
   await unstageFile('README.md').waitFor({ state: 'detached' })
   check('unstaging restores the index to HEAD and keeps the working copy', indexOf('README.md').includes('One line.') &&
@@ -700,13 +697,11 @@ try {
     !git(tree, 'ls-files', '--', 'new-name.txt') && workOf('new-name.txt') === 'A file to move.\n' && !existsSync(join(tree, 'old-name.txt')))
   mkdirSync(join(tree, 'deleted.txt'))
   writeFileSync(join(tree, 'deleted.txt', 'child.txt'), 'Leave this untracked.\n')
-  await scope.selectOption('unstaged')
   await stageFile('deleted.txt').click()
   await stageFile('deleted.txt').waitFor({ state: 'detached' })
   check('a file replaced by a directory does not stage its children', git(tree, 'diff', '--cached', '--name-only') === 'deleted.txt')
   check('index updates run neither the hook nor the filter named by the repository', readdirSync(marks).length === 0, readdirSync(marks).join(','))
   git(repo, 'config', '--unset', 'core.hooksPath')
-  await scope.selectOption('all')
 
   // A stale button must not apply a nearby hunk even if its immediate context still matches.
   const hunkFile = 'hunks[1].txt'
@@ -741,7 +736,6 @@ try {
   check('a hunk in the middle has unchanged context at both ends', top[0]?.oldNo === 1 && top.at(-1)?.oldNo === 12 &&
     tail[0]?.oldNo === 20 && tail[0]?.newNo === 21 && tail.at(-1)?.oldNo === 30 && tail.at(-1)?.newNo === 31)
   writeFileSync(hunkPath, toStage)
-  await scope.selectOption('unstaged')
   const hunkRow = (section) => section.locator('.changes-file', { has: page.getByText(hunkFile, { exact: true }) })
   await hunkRow(unstaged).locator('.changes-file-row').click()
   const stageFirst = hunkRow(unstaged).getByRole('button', { name: 'Stage hunk from line 1' })
@@ -787,14 +781,12 @@ try {
   rmSync(otherFile)
   const lastOnly = await rendered('unstaged')
   check('the remaining hunk can be staged separately', await applyHunk('unstaged', lastOnly?.hunkRevision, 0) === 'ok')
-  await scope.selectOption('staged')
   await hunkRow(staged).locator('.changes-file-row').click()
   await hunkRow(staged).getByRole('button', { name: 'Unstage hunk from line 1' }).click()
   check('unstaging one hunk leaves the other staged and the working text intact', await until(page, async () =>
     indexText() === contents(originalLines[0], 'last edit').trimEnd() && workOf(hunkFile) === toStage))
   git(tree, 'restore', '--staged', '--', `:(literal)${hunkFile}`)
   // One hunk taken out of the file, asked first; the other, and what is staged, stay.
-  await scope.selectOption('unstaged')
   await writeAfterGitRead(hunkPath, contents('first edit', 'last edit', 'staged edit'))
   git(tree, 'add', '--', `:(literal)${hunkFile}`)
   const stagedText = contents('first edit', 'last edit', 'staged edit')
@@ -834,7 +826,6 @@ try {
     !afterTouch.uncommitted.some((file) => file.path === spacedFile) && (await asked(tree, spacedFile)) === null)
   check('reading the changes and patch leaves the worktree index unchanged', readFileSync(indexPath).equals(indexBeforeDiff))
   writeFileSync(spacedPath, contents(`  ${originalLines[0]}  `, 'original  line 30'))
-  await scope.selectOption('unstaged')
   const spaced = unstaged.locator('.changes-file', { has: page.getByText(spacedFile, { exact: true }) })
   await spaced.locator('.changes-file-row').click()
   const whitespace = spaced.getByRole('button', { name: 'Hide changes to leading and trailing whitespace' })
@@ -879,7 +870,6 @@ try {
   const largeRow = (section) => section.locator('.changes-file', { has: page.getByText(bigFile, { exact: true }) })
   const note = 'Hunk actions are unavailable when the index version exceeds 1 MiB.'
   for (const [selection, section, label] of [['unstaged', unstaged, 'Stage'], ['staged', staged, 'Unstage']]) {
-    await scope.selectOption(selection)
     const row = largeRow(section)
     await row.locator('.changes-file-row').click()
     check('large index content explains why it cannot ' + label.toLowerCase() + ' a hunk', await until(page, async () =>
@@ -889,7 +879,6 @@ try {
     await row.waitFor({ state: 'detached' })
   }
   writeFileSync(bigPath, 'before\n' + body)
-  await scope.selectOption('all')
 
   // A repository with no remote counts what its branch committed from its own main.
   // The sidebar, open, follows the tab shown.
@@ -918,7 +907,7 @@ try {
   await page.getByRole('tab', { name: 'Files', exact: true }).click()
   await page.getByRole('tab', { name: 'Changes', exact: true }).click()
   const nestedFolder = uncommitted.locator('.changes-folder').filter({ has: page.locator('summary', { hasText: /^nested$/ }) }).last()
-  const nestedRow = nestedFolder.getByRole('button', { name: /review\.txt/ })
+  const nestedRow = nestedFolder.locator('.changes-file-row', { hasText: 'review.txt' })
   await nestedRow.click()
   const nestedDiff = nestedFolder.locator('.diff-box pre')
   await nestedDiff.waitFor()
@@ -938,11 +927,9 @@ try {
   check('viewing a conflict leaves the index and the working file intact',
     git(localTree, 'ls-files', '--unmerged') === conflictIndex && readFileSync(join(localTree, 'a.txt'), 'utf8').includes('<<<<<<<'))
   await shot('changes-conflict.png', frame)
-  await frame.getByLabel('Show uncommitted changes').selectOption('unstaged')
   const clashing = frame.getByRole('button', { name: 'Stage a.txt', exact: true })
   await clashing.first().waitFor()
   check('a file that clashes is listed once among the unstaged changes', await clashing.count() === 1, String(await clashing.count()))
-  await frame.getByLabel('Show uncommitted changes').selectOption('all')
   const abortMerge = frame.getByRole('button', { name: 'Abort merge…' })
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Abort the merge?' })
   await abortMerge.click()
@@ -973,8 +960,6 @@ try {
   check('a merge with conflicts cannot be continued', await page.evaluate(([folder, token]) =>
     window.oyakata.continueGitOperation(folder, 'merge', token), [localTree, held.token]) === 'stale')
   // A file with conflict markers left in it is staged, or committed by a continue, only when that is meant.
-  const shownScope = frame.getByLabel('Show uncommitted changes')
-  await shownScope.selectOption('unstaged')
   const stageConflict = frame.getByRole('button', { name: 'Stage a.txt', exact: true }).last()
   const questions = () => page.evaluate(() => globalThis.oyakataTestDialogs.filter((text) => text.includes('conflict markers')).length)
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'conflict markers' })
@@ -984,7 +969,6 @@ try {
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
   if (git(localTree, 'ls-files', '--unmerged')) await stageConflict.click()
   check('yes stages it as it is', await until(page, () => git(localTree, 'ls-files', '--unmerged') === '') && git(localTree, 'show', ':a.txt').includes('<<<<<<<'))
-  await shownScope.selectOption('all')
   // Staged outside the panel, by an agent say: asked about before it is committed.
   writeFileSync(join(localTree, 'a.txt'), '<<<<<<< HEAD\nleft by an agent\n=======\n>>>>>>> main\n')
   git(localTree, 'add', 'a.txt')
@@ -1184,7 +1168,7 @@ try {
       new URL(url).pathname + ' ' + (await (await viewer.fetch(new URL('style.css', url).href)).text()).trim()))
     return found.sort().join('; ')
   })
-  const moved = uncommitted.locator('.changes-file', { has: page.getByText('page.html', { exact: true }) })
+  const moved = group('Staged changes').locator('.changes-file', { has: page.getByText('page.html', { exact: true }) })
   check('the list picks up the moved page', await until(page, async () => {
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     return (await moved.count()) === 1 && (await moved.textContent()).includes('Moved')

@@ -138,7 +138,7 @@ try {
   await pick('feature/search')
   await branchName.filter({ hasText: 'feature/search' }).waitFor()
   const work = git(repo, 'rev-parse', 'HEAD')
-  await frame.getByRole('button', { name: 'Commit…', exact: true }).click()
+  await frame.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
   await dialog.getByRole('button', { name: 'Undo last commit' }).click()
   await dialog.getByText('The last commit was undone. Its changes are staged.').waitFor()
   check('returning and undoing restores the original tip, the full edits in the index and the message',

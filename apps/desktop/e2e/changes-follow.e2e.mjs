@@ -173,7 +173,6 @@ try {
   check('back in sight, they are', await until(async () => (await names()).includes('while-away.txt')))
 
   // While the panel is read again and again, a hunk can be pressed at any moment.
-  await side.locator('select', { has: page.locator('option[value="unstaged"]') }).selectOption('unstaged')
   await row('a-short.txt').locator('.changes-file-row').click()
   const stage = row('a-short.txt').getByRole('button', { name: 'Stage hunk from line 1' })
   await stage.waitFor()

@@ -3,7 +3,6 @@
 
 export const changes: Readonly<Record<string, string>> = {
   '{agent} there has not answered yet. Choose another model, or move the chat back to this computer.': '移動先の {agent} から、まだ応答がありません。別のモデルを選ぶか、会話をこのコンピューターへ戻してください。',
-  'Show uncommitted changes': '未コミットの変更の表示範囲',
   'Compare committed changes with': 'コミット済みの変更の比較元',
   'Compare changes with': '変更の比較対象',
   'Last turn': '直近のターン',
@@ -55,7 +54,6 @@ export const changes: Readonly<Record<string, string>> = {
   'Could not compare with this branch.': 'このブランチと比較できませんでした。もう一度お試しください。',
   'No committed changes for this comparison.': 'この比較元からのコミット済みの変更はありません。',
   'Review notes on committed changes are shown with the default comparison.': 'コミット済みの変更のレビューメモは、デフォルトの比較元を選ぶと表示されます。',
-  'All uncommitted changes': '未コミットの変更すべて',
   'Staged changes': 'ステージ済み',
   'Stage': 'ステージ',
   'Unstage': 'アンステージ',
