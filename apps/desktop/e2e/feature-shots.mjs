@@ -7,6 +7,7 @@
 // The scenes (a film has 30 pictures a second unless said otherwise):
 //   many    sessions side by side, writing at the same time: a still, and the frames of a film (10 a second)
 //   pair    Claude Code and Codex on one project: one reviewed the change, the other is fixing what it found
+//   apart   Claude Code and Codex on two projects of one product, side by side
 //   benches three workbenches, switched between while every agent goes on, and a question answered: a film, and a still of each
 //   handback a change sent back by the review once, fixed, and passed, in one workbench: a film, and stills of it
 //   setup   a folder opened, two agents side by side, the workbench named, and another one switched to: a film
@@ -82,6 +83,13 @@ const WORDS = {
     pairFound: 'The change does what it should, and it is easy to read. I found two things to fix.\n\n1. **Two quick clicks load the same page twice.** Turn the button off while the orders are loading.\n2. **A failed load says nothing.** The button should come back, with a line that says what happened.\n\nThe last page and an empty list are both right. I ran the 9 tests, and they pass.',
     pairFix: 'Fix both points of the review, and add a test for each.',
     pairFixing: 'Both are right. The button is now off while the orders load, so a second click does nothing.\n\nNext is the failed load.',
+    apartWeb: 'Web: items left', apartApi: 'API: items left',
+    apartWebAsk: 'Show how many are left on the product page.',
+    apartWebDone: 'The product page now has a line for it, under the price.\n\n- "5 left" from 1 to 5, and "Sold out" at 0\n- Nothing is shown above 5\n\nThe API does not send the number yet, so I tried it with a sample.',
+    apartApiAsk: 'Add the number left to the answer for one product.',
+    apartApiDone: 'The answer of `GET /products/:id` now has `stock`.\n\n- It is a whole number, and 0 when sold out\n- The other fields are as they were\n- I added 3 tests, and all 14 pass',
+    apartWebMore: 'The API sends it as "stock" now. Switch over from the sample.',
+    apartWebNow: 'I will read `stock` and take the sample out.',
     item: 'Mail the shop when stock is low', itemGoal: 'One mail a day with every item at its low mark or below.\nThe mark can be set for each item.',
     itemsMore: [['Release 2.3', 'Published, with its notes'], ['Faster order list', 'The first page shows within half a second']],
     lead: 'Shop: lead',
@@ -122,6 +130,13 @@ const WORDS = {
     pairFound: '頼まれたとおりに動き、読みやすい変更です。直したい所が 2 つあります。\n\n1. **続けて 2 回押すと、同じページを 2 度読みます。** 読んでいる間は、ボタンを押せなくしてください。\n2. **読み込みに失敗しても、何も出ません。** ボタンを戻して、何が起きたかを 1 行で伝えてください。\n\n最後のページと、注文が 1 件も無いときは、正しく動きます。試験 9 本も通りました。',
     pairFix: 'レビューの 2 点を直して、それぞれ試験を足してください。',
     pairFixing: 'どちらも指摘のとおりです。読んでいる間はボタンを押せなくしたので、続けて押しても 1 度しか読みません。\n\n次は、読み込みに失敗したときです。',
+    apartWeb: '画面：残りの数', apartApi: 'API：残りの数',
+    apartWebAsk: '商品のページに、残りの数を出してください。',
+    apartWebDone: '商品のページの値段の下に出しました。\n\n- 1〜5 個のときは「残り 5 個」、0 個は「売り切れ」\n- 6 個からは何も出しません\n\nAPI がまだ数を返さないので、見本の数で確かめました。',
+    apartApiAsk: '商品 1 つの答えに、残りの数を足してください。',
+    apartApiDone: '`GET /products/:id` の答えに `stock` を足しました。\n\n- 整数で、売り切れは 0 です\n- ほかの項目は変えていません\n- 試験を 3 本足し、14 本が全部通りました',
+    apartWebMore: 'API が stock で返すようになりました。見本から切り替えてください。',
+    apartWebNow: '`stock` を読むようにして、見本を外します。',
     item: '在庫が少なくなったら、お店にメールで知らせる', itemGoal: '残りわずかの商品を、1 日 1 通にまとめて送る。\n知らせる数は、商品ごとに決められる。',
     itemsMore: [['2.3 を出す', '変更点を添えて公開する'], ['注文の一覧を速くする', '最初のページが 0.5 秒以内に出る']],
     lead: 'お店：進行',
@@ -396,6 +411,40 @@ const SCENES = {
       await scene.named()
       await scene.rest()
       await take(scene.app, picture(lang, 'pair'), { settle: 3000 })
+    } finally {
+      await closeApp(scene.app)
+    }
+  },
+
+  async apart(lang, w) {
+    const page = 'src/pages/product.tsx'
+    const scene = await open(lang, {
+      size: [1416, 780],
+      stories: {
+        s_web: [
+          [{ read: page }, { edit: page, patch: patch(['  <Price value={item.price} />'], ['  <Price value={item.price} />', '  <Left count={sample.stock} />']) }, { say: w.apartWebDone }],
+          [{ say: w.apartWebNow }, { edit: page, patch: patch(['  <Left count={sample.stock} />'], ['  <Left count={item.stock} />']) }, { hold: true }],
+        ],
+        s_api: [[{ read: 'src/products/read.ts' }, { run: 'pnpm test products', says: '14 passed' }, { say: w.apartApiDone }]],
+      },
+      prepare: ({ projects }) => { for (const name of ['shop-web', 'shop-api']) repository(join(projects, name), { 'README.md': `# ${name}\n` }) },
+      sessions: (projects) => [
+        { id: 's_web', vendor: 'claude', cwd: join(projects, 'shop-web'), title: w.apartWeb },
+        { id: 's_api', vendor: 'codex', cwd: join(projects, 'shop-api'), title: w.apartApi, launch: { model: 'gpt-6.2-sol' } },
+      ],
+      workbenches: [{ id: 'wb_shop', name: w.shop, layout: split('sp', 'row', pane('p_1', 's_web'), pane('p_2', 's_api')) }],
+    })
+    try {
+      const shown = (title, text) => until(text, () => scene.paneOf(title).getByText(text.slice(0, 12)).first().isVisible())
+      await scene.say(w.apartWeb, w.apartWebAsk)
+      await shown(w.apartWeb, w.apartWebDone)
+      await scene.say(w.apartApi, w.apartApiAsk)
+      await until('the answer of the API', () => scene.paneOf(w.apartApi).getByText('GET /products/:id').first().isVisible())
+      await scene.say(w.apartWeb, w.apartWebMore)
+      await until('the product page read on', () => scene.paneOf(w.apartWeb).getByText(w.apartWebNow.slice(-8)).first().isVisible())
+      await scene.named()
+      await scene.rest()
+      await take(scene.app, picture(lang, 'apart'), { settle: 3000 })
     } finally {
       await closeApp(scene.app)
     }
