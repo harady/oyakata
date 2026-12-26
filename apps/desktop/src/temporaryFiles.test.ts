@@ -53,7 +53,7 @@ test('the answer an agent writes to a file is in a folder only the person can op
     if (process.platform !== 'win32') assert.equal(mode(dirname(file)), 0o700)
     return 0
   }
-  assert.deepEqual(await askAgentOnce('codex', 'Write', temp, {}), { ok: true, text: 'A draft' })
+  assert.deepEqual(await askAgentOnce('codex', 'Write', temp, { command: 'codex', env: {} }), { ok: true, text: 'A draft' })
   assert.notEqual(dirname(file), temp)
   assert(await gone(dirname(file)), 'the folder of the answer stays')
 })
@@ -61,6 +61,6 @@ test('the answer an agent writes to a file is in a folder only the person can op
 test('an agent that answers by its output is given no folder', async () => {
   const before = readdirSync(temp)
   seen.ran = () => 0
-  assert.equal((await askAgentOnce('claude', 'Write', temp, {})).ok, false)
+  assert.equal((await askAgentOnce('claude', 'Write', temp, { command: 'claude', env: {} })).ok, false)
   assert.deepEqual(readdirSync(temp), before)
 })

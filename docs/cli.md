@@ -173,7 +173,7 @@ oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --pr
 oyakata schedule add --name "New commits" --agent codex --cron "0 */2 * * *" --file review.md --precheck "node has-new-commits.js"
 ```
 
-With more than one account of an agent, a task added for the caller's own agent uses the caller's account, and one for another agent uses the account last chosen for it in the project. The answer and `schedule list` name it, and you can change it on the Scheduled page.
+With more than one account of an agent, a task added for the caller's own agent uses the caller's account, and one for another agent uses the account last chosen for it in the project. The answer names it, the default one too, `schedule list` names one you added, and you can change it on the Scheduled page.
 
 ### `oyakata schedule add --here --name <name> <when> --prompt <text>`
 
@@ -232,7 +232,7 @@ An item is a piece of work you care about that outlives one turn. You see them u
 
 ### `oyakata ask --agent <codex|grok|antigravity> [options] <question>`
 
-Asks another vendor's agent a one-off question and prints its answer. It may read files and never change them.
+Asks another vendor's agent a one-off question and prints its answer. It may read files and never change them. With more than one account of an agent, a question to the caller's own agent uses the caller's account, and one to another agent uses the account last chosen for it in the project.
 
 | Option | Meaning |
 | --- | --- |
