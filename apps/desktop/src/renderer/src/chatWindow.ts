@@ -730,6 +730,8 @@ export function useChatWindow(props: {
     const message = block?.matches('[data-chat-find-current]') ? block : block?.querySelector<HTMLElement>('[data-chat-find-current]')
     if (!message) return
     const range = rangeOfChatMatch(message, searchMatch)
+    // A match in a folded section opens it.
+    for (let fold = range?.startContainer.parentElement?.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true
     if (range && globalThis.CSS?.highlights) CSS.highlights.set('chat-find', new Highlight(range))
     const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
     list.scrollTop += target.top - list.getBoundingClientRect().top - 44
