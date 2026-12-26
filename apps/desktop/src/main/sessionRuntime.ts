@@ -17,6 +17,7 @@ import { claudeWrote } from './chatRead'
 import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamGiveAgain, streamShowsThoughts, streamStarted, streamStarting } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
+import { CODEX_CHAT_ARGS } from './codexChatArgs'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { closeSideChat } from './sideChats'
@@ -307,7 +308,7 @@ export function createSessionRuntime() {
     if (stop.stopped()) return STOPPED_FIRST
     try {
       const p = await spawnPipe(req.sessionId, {
-        ...pipeCommand(base, env, { args: ['app-server'], cwd: req.cwd }),
+        ...pipeCommand(base, env, { args: CODEX_CHAT_ARGS, cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,

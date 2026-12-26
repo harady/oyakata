@@ -161,6 +161,7 @@ try {
   check('trusted, it can be written to', await until(() => box.isEnabled(), 240_000))
   check('it runs app-server there', await until(() => readThere('started.log').split('\n').some((l) => l.includes('"app-server"')), 240_000), readThere('started.log'))
   // What is sent before it runs is given back, as for any chat starting: sent once its conversation is open.
+  check('told there too to read a message sent while it works after its current step', readThere('started.log').includes('"app-server","-c","features.instant_interrupt=false"'), readThere('started.log'))
   check('its conversation opens', await until(() => sent().some((m) => m.method === 'thread/start'), 60_000), readThere('sent.log').slice(0, 600))
   // Which machine it works on, and its model by name: no list of this computer names the one there.
   const foot = page.locator('.pane .pane-foot')

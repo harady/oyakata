@@ -161,6 +161,7 @@ try {
   check('it shows as a chat', await until(() => page.locator('.pane .chat').count().then((n) => n > 0), 60_000))
   check('it starts app-server there, as npm’s script would start it', await until(() => read('started.log').includes('"app-server"'), 240_000), (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 600))
   // What is sent before it runs is given back, as for any chat starting: sent once its conversation is open.
+  check('told there too to read a message sent while it works after its current step', read('started.log').includes('"app-server","-c","features.instant_interrupt=false"'), read('started.log'))
   check('its conversation opens in the folder there', await until(() => sent().some((m) => m.method === 'thread/start' && m.params?.cwd?.toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(0, 600))
   const box = page.locator('.composer textarea')
   await until(() => box.isEnabled(), 30_000)
