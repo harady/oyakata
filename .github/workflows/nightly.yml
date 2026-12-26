@@ -11,7 +11,7 @@ name: Nightly
 
 on:
   schedule:
-    # 21:37 in Japan. Scheduled runs here have started five to seven hours late, so by five in the morning.
+    # 21:37 in Japan. Scheduled runs here have started five to seven hours late, so it is done by six in the morning.
     - cron: '37 12 * * *'
   workflow_dispatch:
 
