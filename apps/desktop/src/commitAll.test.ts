@@ -173,6 +173,26 @@ test('what changed inside a submodule stays out of the commit, and the rest goes
   assert.ok(ignored && !ignored.dirty && !ignored.everything && !ignored.notEverything)
 })
 
+test('a new file inside a submodule is named as staying out of the commit too', async () => {
+  const library = repository('library-new')
+  const { root, git, write, state } = repository('with-new-inside')
+  git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library.root, 'libs/ui')
+  git('commit', '-q', '-m', 'Add the library')
+  write('libs/ui/fresh.txt', 'new inside\n')
+  const only = await state()
+  assert.equal(only?.notEverything, 'submodules')
+  assert.ok(!only?.everything && !only?.dirty, 'there is nothing to commit here')
+  write('a.txt', 'edited\n')
+  const shown = (await state())?.everything
+  assert.deepEqual([shown?.files, shown?.submodules], [[{ path: 'a.txt' }], ['libs/ui']])
+  assert.ok((await commitAllChanges(root, shown?.revision, 'The rest')).ok)
+  assert.equal(git('show', '--format=', '--name-only').trim(), 'a.txt')
+  // Another commit of it is taken in, and what is new in it is told of.
+  git('-C', 'libs/ui', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'Inside')
+  const moved = (await state())?.everything
+  assert.deepEqual([moved?.files, moved?.submodules], [[{ path: 'libs/ui' }], ['libs/ui']])
+})
+
 test('a commit that a hook refuses leaves what was staged as it was', async () => {
   const { root, git, write, state } = repository('refused')
   mkdirSync(join(root, 'hooks'))
