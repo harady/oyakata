@@ -20,6 +20,7 @@ import { handOverBytes, readCodexHandOver } from '../codexHandOver'
 import { forgetOut, packOut, readOut, recordBytes, sendsOut, type OutName, type PackAsked, type SendsAsked } from '../moveOut'
 import { lookAtSource, type SourceLook } from '../moveSource'
 import { tellPlaces } from '../realPlaces'
+import { trustRecordPlaces } from '../trustRecords'
 import { placesTold } from '../../shared/placesTold'
 import { forgetSent, lookAtTarget, moveIn, takeBackMove, type MoveIn } from '../moveTarget'
 import { headOfOurs } from '../pullRequestWatches'
@@ -105,6 +106,8 @@ export const worktreeCalls = {
   'worktrees:clone-progress': (word: unknown) => cloneProgressOf(word),
   'worktrees:clone-stop': (word: unknown) => stopClone(word),
   'worktrees:root': (folder: unknown) => (isLocalPath(folder) ? repositoryRoot(folder) : null),
+  /** The folders Codex there may keep its trust in this one under (see trustRecords.ts). */
+  'worktrees:trust-records': (folder: unknown) => (isLocalPath(folder) ? trustRecordPlaces(folder) : null),
   'worktrees:list': (folder: unknown) => (isLocalPath(folder) ? listWorktrees(folder) : null),
   'worktrees:of': (folder: unknown) => (isLocalPath(folder) ? worktreeOf(folder) : null),
   'worktrees:from': (folder: unknown, bases: unknown) => (isLocalPath(folder) ? startingPoints(folder, baseOf(bases)) : null),

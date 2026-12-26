@@ -82,6 +82,9 @@ export async function farRepositoryRoot(folder: string): Promise<string | null> 
   return root && placeText(machineOf(folder), root)
 }
 
+/** The folders Codex there may keep its trust in this one under, as they are written there; null while that is not told. */
+export const farTrustRecordPlaces = (folder: string): Promise<string[] | null> => ask<string[]>(folder, 'worktrees:trust-records').catch(() => null)
+
 export async function listFarWorktrees(folder: string): Promise<WorktreeList | null> {
   const list = await ask<WorktreeList>(folder, 'worktrees:list')
   const at = (path: string) => placeText(machineOf(folder), path)

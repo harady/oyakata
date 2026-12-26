@@ -6,6 +6,7 @@
 //   pnpm build && node e2e/codex-trusted-workspace.e2e.mjs
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -20,7 +21,12 @@ const codexHome = join(data, 'codex-home')
 // `old` has a chat begun before; in `set`, the person's own settings of Codex name a permission.
 const FOLDERS = ['new-app', 'set-app', 'old-app']
 const at = (name) => join(data, name)
-for (const dir of [shotsDir, codexHome, join(data, 'claude-home'), ...FOLDERS.map(at)]) mkdirSync(dir, { recursive: true })
+for (const dir of [shotsDir, codexHome, join(data, 'claude-home'), at('repo-app'), ...FOLDERS.map(at)]) mkdirSync(dir, { recursive: true })
+// `tree-app` is a worktree, trusted in the app, of `repo-app`, which Codex has as not trusted.
+const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: at('repo-app'), windowsHide: true, stdio: 'ignore' })
+git('init', '-q', '-b', 'main')
+git('commit', '-q', '--allow-empty', '-m', 'first')
+git('worktree', 'add', '-q', '-b', 'tree', at('tree-app'))
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -41,8 +47,8 @@ if (args.join(' ') === 'debug models') { console.log(JSON.stringify({ models: [{
 if (!args.includes('app-server')) { console.log('codex-cli 0.180.0'); process.exit(0) }
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 const folder = basename(process.cwd())
-const own = { windows: { sandbox: 'unelevated' }, ...(folder === 'set-app' ? { sandbox_mode: 'read-only' } : {}) }
-const ids = { 'new-app': 1, 'set-app': 2, 'old-app': 3 }
+const own = { windows: { sandbox: 'unelevated' }, ...(folder === 'set-app' ? { sandbox_mode: 'read-only' } : {}), projects: { [${JSON.stringify(at('repo-app'))}]: { trust_level: 'untrusted' } } }
+const ids = { 'new-app': 1, 'set-app': 2, 'old-app': 3, 'tree-app': 4 }
 const threadId = '0a0b0c0d-1111-7222-8333-94445556661' + (ids[folder] ?? 5)
 const types = { 'read-only': 'readOnly', 'workspace-write': 'workspaceWrite', 'danger-full-access': 'dangerFullAccess' }
 let rest = ''
@@ -70,10 +76,10 @@ const shell = (name) => ({ id: `s_${name}_shell`, vendor: 'shell', title: `${nam
 writeFileSync(stateFile, JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [shell('new-app'), shell('set-app'), { id: 's_old', vendor: 'codex', title: 'Begun before', view: 'chat', chatOnly: true, cwd: at('old-app'), createdAt: 1, lastActiveAt: 1, vendorSessionId: '0a0b0c0d-1111-7222-8333-944455566613' }],
+  sessions: [shell('new-app'), shell('set-app'), shell('tree-app'), { id: 's_old', vendor: 'codex', title: 'Begun before', view: 'chat', chatOnly: true, cwd: at('old-app'), createdAt: 1, lastActiveAt: 1, vendorSessionId: '0a0b0c0d-1111-7222-8333-944455566613' }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_old' } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { codex: process.platform === 'win32' ? `node "${stand}"` : `node '${stand}'` }, trustedFolders: [at('set-app'), at('old-app')] },
+  settings: { commands: { codex: process.platform === 'win32' ? `node "${stand}"` : `node '${stand}'` }, trustedFolders: [at('set-app'), at('old-app'), at('tree-app')] },
 }))
 const saved = () => JSON.parse(readFileSync(stateFile, 'utf8'))
 const chatIn = (name) => saved().sessions.find((s) => s.vendor === 'codex' && s.cwd === at(name))
@@ -118,6 +124,10 @@ try {
   await newChat('set-app')
   check('where Codex’s settings name a permission, that one counts', await until(() => sent('set-app', 'thread/start').length === 1) && sent('set-app', 'thread/start')[0].sandbox === undefined, JSON.stringify(sent('set-app', 'thread/start')))
   check('and the chip says that one', await until(async () => (await chip()) === 'Read only'), await chip())
+
+  await newChat('tree-app')
+  check('a worktree of a repository Codex has as not trusted begins as its settings say', await until(() => sent('tree-app', 'thread/start').length === 1) && sent('tree-app', 'thread/start')[0].sandbox === undefined, JSON.stringify(sent('tree-app', 'thread/start')))
+  check('and its chip says so too', await until(async () => (await chip()) === 'Read only'), await chip())
 
   await until(() => !!chatIn('set-app')?.vendorSessionId && chatIn('set-app').workspaceIfTrusted === undefined)
   await app.close()

@@ -250,9 +250,10 @@ export interface CodexServerStart {
   folderTrust?: readonly string[]
   /**
    * Set for a new conversation with no permission chosen, in a folder the person trusts: the folders
-   * they trust that it is, or is in. It begins as a workspace unless Codex's settings say otherwise.
+   * Codex may have a record of trust under for it (see trustRecords.ts), null when they are not told.
+   * It begins as a workspace unless Codex's settings say otherwise.
    */
-  workspaceIfTrusted?: readonly string[]
+  workspaceIfTrusted?: readonly string[] | null
 }
 
 /**
@@ -503,8 +504,8 @@ export function codexServerStarted(
       if (typeof id === 'string' && id !== start.fork && verified) {
         const active = openedThread?.sandbox && openedThread.approvalPolicy ? codexThreadPreset(openedThread.approvalPolicy, openedThread.sandbox.type, openedThread.approvalsReviewer) ?? 'custom' : undefined
         // Kept only as Codex opened it: on Windows with no sandbox set up, it only reads all the same.
-        const began = start.workspaceIfTrusted ? { codexBeganWith: options !== start.options && active === WORKSPACE.permission ? active : null } : {}
-        if (active || start.workspaceIfTrusted) s.reportPermissions({ ...began, ...(active ? { codexActivePermission: active, codexNetwork: codexNetwork(openedThread!.sandbox) } : {}) })
+        const began = start.workspaceIfTrusted !== undefined ? { codexBeganWith: options !== start.options && active === WORKSPACE.permission ? active : null } : {}
+        if (active || start.workspaceIfTrusted !== undefined) s.reportPermissions({ ...began, ...(active ? { codexActivePermission: active, codexNetwork: codexNetwork(openedThread!.sandbox) } : {}) })
         reportTurnOptions(s)
         // For a later change of permission.
         if (!settingsFirst) readSettings(start.cwd, () => {})
@@ -529,7 +530,7 @@ export function codexServerStarted(
             askForThread()
           })
         }
-        if (!start.workspaceIfTrusted || codexNamesPermission(settings, [start.cwd, ...start.workspaceIfTrusted])) return withFolder()
+        if (!start.workspaceIfTrusted || codexNamesPermission(settings, start.workspaceIfTrusted)) return withFolder()
         lookForRequirements((refused) => {
           if (!refused) options = { ...start.options, ...WORKSPACE }
           withFolder()

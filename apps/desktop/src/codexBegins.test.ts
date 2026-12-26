@@ -57,6 +57,20 @@ test('it begins as a workspace that asks the person for more', async () => {
   assert.equal(chat.active, 'workspace-write')
 })
 
+test('with a record of no trust on any folder Codex may look it up under, it begins as its settings say', async () => {
+  const start = { workspaceIfTrusted: [CWD, '/work/other/app'] }
+  const chat = await begins({ start, own: { projects: { '/work/other/app': { trust_level: 'untrusted' } } } })
+  assert.deepEqual(asks(chat), NONE)
+  assert.equal(chat.began, null)
+  assert.deepEqual(asks(await begins({ start, own: { projects: { '/work/third': { trust_level: 'untrusted' } } } })), ASKS)
+})
+
+test('where those folders are not told, it begins as its settings say', async () => {
+  const chat = await begins({ start: { workspaceIfTrusted: null } })
+  assert.deepEqual(asks(chat), NONE)
+  assert.equal(chat.began, null)
+})
+
 test('the model and effort chosen go with it', async () => {
   const chat = await begins({ start: { ...TRUSTED, options: { model: 'some-model', effort: 'low' } } })
   assert.deepEqual(asks(chat), ASKS)
