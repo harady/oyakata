@@ -1083,7 +1083,7 @@ try {
       const folder = document.querySelector('.right-side .right-side-folder')?.textContent ?? ''
       for (const img of document.querySelectorAll('.right-side img[alt="After"]')) if (seen.at(-1)?.src !== img.src || seen.at(-1)?.folder !== folder) seen.push({ folder, src: img.src })
     }
-    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] })
+    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['src'] })
   })
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
   await frame.locator('.right-side-folder', { hasText: 'feature' }).waitFor()
