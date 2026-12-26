@@ -766,6 +766,8 @@ try {
 
   // Check clearing against two isolated local sites and a separate browser partition.
   await restored.locator('button.workbench', { hasText: 'Main' }).click()
+  // The new tab opened above went to the pane in use, over the cached page: shown again, as the home page.
+  await restored.locator('.tab.web-tab', { hasText: 'Cached page' }).click()
   await restored.locator('.tab.web-tab', { hasText: 'Home page' }).click()
   const activeHomePane = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Home page' }) })
   const activeCachedPane = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Cached page' }) })
