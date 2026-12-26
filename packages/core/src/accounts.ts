@@ -79,6 +79,12 @@ export function vendorAccounts(settings: AppSettings | undefined, vendor: Vendor
   return hasAccounts(vendor) ? (settings?.accounts?.[vendor] ?? []) : []
 }
 
+/** How a command's answer names the account an agent starts with in a folder: nothing when it has only one, or when the machine there has its own. */
+export function accountSaid(settings: AppSettings | undefined, vendor: VendorId, account: VendorAccount | undefined, cwd: string): string | undefined {
+  if (!isHere(cwd)) return undefined
+  return account ? `account ${account.name}` : vendorAccounts(settings, vendor).length ? 'default account' : undefined
+}
+
 /** The account whose folder this is, by its name in the settings, else by the folder's own name. */
 export function accountOfFolder(settings: AppSettings | undefined, vendor: VendorId, folder: string | undefined): VendorAccount | undefined {
   if (!folder || !hasAccounts(vendor)) return undefined
@@ -123,14 +129,16 @@ export function projectAccount(state: AppState, vendor: VendorId, cwd: string): 
   return folder === '' ? null : vendorAccounts(state.settings, vendor).find((a) => sameAccountFolder(a.folder, folder))
 }
 
-/** The account the New session page offers in a folder: its project's, else the last one chosen anywhere. */
+/** The account the New session page offers in a folder: its project's, else the last one chosen anywhere. None on another machine, which has its own. */
 export function offeredAccount(state: AppState, vendor: VendorId, cwd: string): VendorAccount | undefined {
+  if (!isHere(cwd)) return undefined
   const own = projectAccount(state, vendor, cwd)
   return own === undefined ? lastAccount(state.settings, vendor) : (own ?? undefined)
 }
 
-/** Remembers the account a session was started with from the New session page (none: the usual one), for its folder's project and as the last one. */
+/** Remembers the account a session was started with from the New session page (none: the usual one), for its folder's project and as the last one. One started on another machine says nothing of the accounts here. */
 export function rememberAccount(state: AppState, vendor: VendorId, account: VendorAccount | undefined, cwd: string): AppState {
+  if (!isHere(cwd)) return state
   return rememberLastAccount(rememberProjectAccount(state, vendor, account, cwd), vendor, account)
 }
 

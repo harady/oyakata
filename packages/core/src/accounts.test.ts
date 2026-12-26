@@ -4,6 +4,7 @@ import {
   accountEnv,
   accountFolders,
   accountOfFolder,
+  accountSaid,
   addStartedSession,
   cleanAccounts,
   createInitialState,
@@ -65,6 +66,29 @@ test('a new session starts with the account last used for its agent, until it is
   assert.equal(lastAccount(without.settings, 'claude'), undefined)
   assert.deepEqual(accountFolders(without), { claude: [work.folder], codex: [] }, 'its session keeps its conversations findable')
   assert.equal(rememberAccount(state, 'claude', undefined, '/p').settings?.lastAccounts, undefined)
+})
+
+test('a folder on another machine is offered none, keeps none and changes no choice made here', () => {
+  const state = rememberAccount(withWork(), 'claude', work, '/dev/shop')
+  const far = 'ssh://box/srv/app'
+  assert.equal(offeredAccount(state, 'claude', far), undefined)
+  const here = openDraft(state, { vendor: 'claude', cwd: '/dev/shop' }, 'd').state
+  const of = (s: AppState) => s.sessions.find((x) => x.id === 'd')!.account
+  const picked = updateDraft(here, 'd', { account: home })
+  const gone = updateDraft(picked, 'd', { cwd: far })
+  assert.equal(of(gone), undefined, 'also one picked on the page')
+  assert.deepEqual(of(updateDraft(gone, 'd', { cwd: '/dev/shop' })), work, "back here, the project's")
+  assert.equal(rememberAccount(state, 'claude', undefined, far), state)
+  const saved = { ...state, sessions: [{ id: 's', vendor: 'claude' as const, cwd: far, title: 's', createdAt: 1, account: work }] }
+  assert.equal(parseState(JSON.parse(JSON.stringify(saved)))!.sessions[0]!.account, undefined)
+})
+
+test('the answer to a command names the account once an agent has more than one', () => {
+  const { settings } = withWork()
+  assert.equal(accountSaid(settings, 'claude', work, '/dev/shop'), 'account Work')
+  assert.equal(accountSaid(settings, 'claude', undefined, '/dev/shop'), 'default account')
+  assert.equal(accountSaid(settings, 'codex', undefined, '/dev/shop'), undefined)
+  assert.equal(accountSaid(settings, 'claude', undefined, 'ssh://box/srv/app'), undefined)
 })
 
 test('each project is offered the account last chosen in it, the usual one too', () => {

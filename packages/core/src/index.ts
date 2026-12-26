@@ -890,7 +890,7 @@ export function openDraft(
   return { state: updateLayout(withSession, wb.id, place), session }
 }
 
-/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account offered for it; `account: null` is the usual account. Another folder brings its own account, unless one was picked on the page. */
+/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account offered for it; `account: null` is the usual account. Another folder brings its own account, unless one was picked on the page; one on another machine has none of these. */
 export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions; useWorktree?: boolean; account?: VendorAccount | null }): AppState {
   return {
     ...state,
@@ -901,7 +901,7 @@ export function updateDraft(state: AppState, id: string, patch: { vendor?: Vendo
       if (patch.cwd !== undefined) next.cwd = patch.cwd
       const asOffered = next.vendor !== s.vendor || sameAccountFolder(s.account?.folder, offeredAccount(state, s.vendor, s.cwd)?.folder)
       const account = patch.account !== undefined ? patch.account : asOffered ? offeredAccount(state, next.vendor, next.cwd) : s.account
-      if (account && hasAccounts(next.vendor)) next.account = account
+      if (account && hasAccounts(next.vendor) && isHere(next.cwd)) next.account = account
       else delete next.account
       if (patch.useWorktree === true) next.useWorktree = true
       else if (patch.useWorktree === false) delete next.useWorktree
@@ -1362,7 +1362,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     const folders = Array.isArray(addedFolders) ? cleanProjectFolders(addedFolders, out.cwd) : undefined
     if (folders) out.addedFolders = folders
     if (out.vendor === 'claude' && out.vendorSessionId && typeof clearedAt === 'number' && Number.isFinite(clearedAt) && clearedAt > 0) out.clearedAt = clearedAt
-    const cleanedAccount = hasAccounts(out.vendor) ? cleanAccount(account) : undefined
+    const cleanedAccount = hasAccounts(out.vendor) && isHere(out.cwd) ? cleanAccount(account) : undefined
     if (cleanedAccount) out.account = cleanedAccount
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch

@@ -2,6 +2,7 @@
 // added by a command is the same as one saved on the page, and the page is told of it as of any other.
 
 import {
+  accountSaid,
   allowsSkippingPermissions,
   botSendPermission,
   editedTask,
@@ -188,7 +189,8 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
       return { ok: false, message: `oyakata: ${added ? added.error : 'the app is still loading'}` }
     }
   }
-  return { ok: true, message: `Added the scheduled task "${task.name}" (${task.id})${account ? `, account ${account.name}` : ''}${permission.note ? `, ${permission.note}` : ''}` }
+  const said = accountSaid(savedSettings(), request.agent, account, folder)
+  return { ok: true, message: `Added the scheduled task "${task.name}" (${task.id})${said ? `, ${said}` : ''}${permission.note ? `, ${permission.note}` : ''}` }
 }
 
 /**
