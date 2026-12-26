@@ -596,6 +596,9 @@ try {
     writeFileSync(stateFile, JSON.stringify(saved))
   })
   await until(async () => (await wholeChat()).includes('Got it: home again'), 60_000)
+  // The host there was just started. Where taskkill is refused, it takes some five seconds to find out (childEnd.ts),
+  // and an agent asked to end meanwhile ends later than a move waits for it.
+  if (windowsHost) await page.waitForTimeout(10_000)
 
   // The worktree it left is removed meanwhile: it comes back to a new one of the same repository.
   await atRest()
