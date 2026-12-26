@@ -1271,7 +1271,7 @@ export function Composer(props: {
       {exportNote && <div className="composer-note" role="status">{t(exportNote)}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
       {missingCommand && <div className="composer-note ask" role="alert">{t('{agent} has no /{name}, so the message was not sent.', { agent: label, name: missingCommand })}</div>}
-      {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
+      {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} account={session.account?.folder} onClose={() => setMcpOpen(false)} />}
       {sideFrame && <SideChat session={session} frame onClose={() => {
         setSideFrame(false)
         leaveSideChat(session.id)

@@ -15,10 +15,10 @@ const STATE_WORDS: Record<LiveMcpState, string> = {
 /**
  * `/mcp` in a Claude chat that runs with no terminal: how each MCP server stands in this chat, and
  * turning one on or off, connecting it again, and signing in. The chat answers for itself, so what is
- * shown is what it has; signing in goes through Claude Code's own `claude mcp login`, and the chat is
- * then asked to connect that server again.
+ * shown is what it has; signing in goes through Claude Code's own `claude mcp login`, for the chat's
+ * account (`account`: its folder), and the chat is then asked to connect that server again.
  */
-export function McpPanel({ sessionId, folder, onClose }: { sessionId: string; folder: string; onClose: () => void }) {
+export function McpPanel({ sessionId, folder, account, onClose }: { sessionId: string; folder: string; account?: string; onClose: () => void }) {
   const [servers, setServers] = useState<LiveMcpServer[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
@@ -41,7 +41,7 @@ export function McpPanel({ sessionId, folder, onClose }: { sessionId: string; fo
     if (alive.current) setBusy(null)
   }
   const signIn = async (name: string) => {
-    const signed = await window.oyakata.mcpLogin(folder, name).catch((): { ok: false; error: string } => ({ ok: false, error: '' }))
+    const signed = await window.oyakata.mcpLogin(folder, name, account).catch((): { ok: false; error: string } => ({ ok: false, error: '' }))
     if (!signed.ok) {
       if (alive.current) setMessage(signed.error || t('The sign-in could not be completed.'))
       return

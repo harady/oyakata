@@ -1,9 +1,10 @@
 // What an agent has at hand in a folder: MCP servers, the project's tools and instructions, commands and previews.
 import { app, type IpcMain } from 'electron'
-import { acpForksChat, type McpAddRequest, type McpScope, parseState, type VendorId } from '@oyakata/core'
+import { accountOfFolder, acpForksChat, type McpAddRequest, type McpScope, parseState, type VendorId } from '@oyakata/core'
 import type { CodexMcpChange } from '../../shared/api'
 import { previewTrusted, terminalAsksAbout } from '../folderTrust'
 import { agentHere } from '../agentHere'
+import { accountFolder } from './agentCheckIpc'
 import { appState, sessionById } from '../appState'
 import { codexSkills } from '../codexAppServerSessions'
 import { discoveredCommands } from '../composerSources'
@@ -28,24 +29,25 @@ export function registerAgentToolsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('project:tools', (_e, folder: unknown) => projectTools(folder))
   ipcMain.handle('project:instructions', (_e, folder: unknown) => instructionFiles(folder))
   ipcMain.handle('project:instructions-create', (_e, folder: unknown, name: unknown) => createInstructionFile(folder, name))
-  const claudeAgent = () => {
+  // `account`: the folder of the one asked about; none for the usual one.
+  const claudeAgent = (account: unknown) => {
     const state = parseState(appState())
-    return { ...agentHere(state?.settings, 'claude', null), settings: state?.settings }
+    return { ...agentHere(state?.settings, 'claude', accountOfFolder(state?.settings, 'claude', accountFolder('claude', account))), settings: state?.settings }
   }
-  const codexAgent = () => {
+  const codexAgent = (account: unknown) => {
     const state = parseState(appState())
-    return { ...agentHere(state?.settings, 'codex', null), settings: state?.settings, version: app.getVersion() }
+    return { ...agentHere(state?.settings, 'codex', accountOfFolder(state?.settings, 'codex', accountFolder('codex', account))), settings: state?.settings, version: app.getVersion() }
   }
-  ipcMain.handle('codex-mcp:list', (_e, folder: unknown) => codexMcpList(folder, codexAgent()))
-  ipcMain.handle('codex-mcp:change', (_e, folder: unknown, change: CodexMcpChange) => codexMcpChange(folder, change, codexAgent()))
+  ipcMain.handle('codex-mcp:list', (_e, folder: unknown, account: unknown) => codexMcpList(folder, codexAgent(account)))
+  ipcMain.handle('codex-mcp:change', (_e, folder: unknown, change: CodexMcpChange, account: unknown) => codexMcpChange(folder, change, codexAgent(account)))
   const mcpName = (name: unknown) => typeof name === 'string' ? name : ''
-  ipcMain.handle('mcp:list', (_e, folder: unknown) => mcpList(folder, claudeAgent()))
-  ipcMain.handle('mcp:add', (_e, folder: unknown, request: unknown) =>
-    mcpAdd(folder, request && typeof request === 'object' ? request as McpAddRequest : {} as McpAddRequest, claudeAgent()))
-  ipcMain.handle('mcp:remove', (_e, folder: unknown, name: unknown, scope: unknown) =>
-    mcpRemove(folder, mcpName(name), typeof scope === 'string' ? scope as McpScope : undefined, claudeAgent()))
-  ipcMain.handle('mcp:login', (_e, folder: unknown, name: unknown) => mcpLogin(folder, mcpName(name), claudeAgent()))
-  ipcMain.handle('mcp:logout', (_e, folder: unknown, name: unknown) => mcpLogout(folder, mcpName(name), claudeAgent()))
+  ipcMain.handle('mcp:list', (_e, folder: unknown, account: unknown) => mcpList(folder, claudeAgent(account)))
+  ipcMain.handle('mcp:add', (_e, folder: unknown, request: unknown, account: unknown) =>
+    mcpAdd(folder, request && typeof request === 'object' ? request as McpAddRequest : {} as McpAddRequest, claudeAgent(account)))
+  ipcMain.handle('mcp:remove', (_e, folder: unknown, name: unknown, scope: unknown, account: unknown) =>
+    mcpRemove(folder, mcpName(name), typeof scope === 'string' ? scope as McpScope : undefined, claudeAgent(account)))
+  ipcMain.handle('mcp:login', (_e, folder: unknown, name: unknown, account: unknown) => mcpLogin(folder, mcpName(name), claudeAgent(account)))
+  ipcMain.handle('mcp:logout', (_e, folder: unknown, name: unknown, account: unknown) => mcpLogout(folder, mcpName(name), claudeAgent(account)))
   ipcMain.handle('mcp:switch', (_e, folder: unknown, name: unknown, enabled: unknown) => mcpSwitch(folder, mcpName(name), enabled === true))
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }

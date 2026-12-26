@@ -15,6 +15,8 @@ const STATE_WORDS: Record<McpServerState, string> = {
   unknown: 'Unknown',
 }
 
+export interface McpAccount { name: string; folder?: string }
+
 /** Splits on spaces, keeping what is inside quotes together. */
 export function words(text: string): string[] {
   return [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? '')
@@ -33,9 +35,10 @@ function envOf(text: string): Record<string, string> | null {
 /**
  * Claude Code's MCP servers for one folder: how each one stands, and adding, removing, signing in
  * and turning off. Every change goes through the CLI's own `claude mcp` commands; checking starts
- * each server, so it runs when asked, not on its own.
+ * each server, so it runs when asked, not on its own. `account`: the one they are of, once there is
+ * more than one (`folder`: none for the usual one).
  */
-export function McpServers({ folder, declared }: { folder: string; declared: string[] }) {
+export function McpServers({ folder, declared, account }: { folder: string; declared: string[]; account?: McpAccount }) {
   const [servers, setServers] = useState<McpServerInfo[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
@@ -49,7 +52,7 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
     setMessage('')
   }
   const refresh = async () => {
-    const result = await window.oyakata.mcpList(folder).catch((): { ok: false; error: string } => ({ ok: false, error: '' }))
+    const result = await window.oyakata.mcpList(folder, account?.folder).catch((): { ok: false; error: string } => ({ ok: false, error: '' }))
     if (result.ok) setServers(result.servers)
     else setMessage(t(result.error || 'The servers could not be checked.'))
   }
@@ -66,7 +69,7 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
     const env = envOf(form.env)
     if (!env) return setMessage(t('Write each variable as NAME=value on its own line.'))
     void run('add', async () => {
-      const result = await window.oyakata.mcpAdd(folder, { name: form.name.trim(), scope: form.scope, transport: form.transport, target: form.target.trim(), args: form.transport === 'stdio' ? words(form.args) : undefined, env })
+      const result = await window.oyakata.mcpAdd(folder, { name: form.name.trim(), scope: form.scope, transport: form.transport, target: form.target.trim(), args: form.transport === 'stdio' ? words(form.args) : undefined, env }, account?.folder)
       if (result.ok) {
         setForm({ ...form, name: '', target: '', args: '', env: '' })
         setAdded(true)
@@ -95,12 +98,12 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
                 <span className="hint mcp-target" title={server.detail}>{server.target}</span>
                 <span className="mcp-actions">
                   {server.state === 'needs-auth' && (
-                    <button type="button" className="mini" disabled={busy !== null} onClick={() => void run(server.name, () => window.oyakata.mcpLogin(folder, server.name))}>
+                    <button type="button" className="mini" disabled={busy !== null} onClick={() => void run(server.name, () => window.oyakata.mcpLogin(folder, server.name, account?.folder))}>
                       {busy === server.name ? t('Waiting for sign-in…') : t('Sign in')}
                     </button>
                   )}
                   {server.state === 'connected' && server.target.startsWith('http') && (
-                    <button type="button" className="mini" disabled={busy !== null} onClick={() => void run(server.name, () => window.oyakata.mcpLogout(folder, server.name))}>{t('Sign out')}</button>
+                    <button type="button" className="mini" disabled={busy !== null} onClick={() => void run(server.name, () => window.oyakata.mcpLogout(folder, server.name, account?.folder))}>{t('Sign out')}</button>
                   )}
                   {server.project && (
                     <button type="button" className="mini" disabled={busy !== null} onClick={() => void run(server.name, () => window.oyakata.mcpSwitch(folder, server.name, server.off))}>
@@ -109,7 +112,7 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
                   )}
                   {!server.name.includes(':') && (
                     <button type="button" className="mini" disabled={busy !== null} onClick={() => {
-                      if (confirm(t('Remove the MCP server "{name}" from Claude Code? This cannot be undone.', { name: server.name }))) void run(server.name, () => window.oyakata.mcpRemove(folder, server.name))
+                      if (confirm(t('Remove the MCP server "{name}" from Claude Code? This cannot be undone.', { name: server.name }))) void run(server.name, () => window.oyakata.mcpRemove(folder, server.name, undefined, account?.folder))
                     }}>{t('Remove')}</button>
                   )}
                 </span>
@@ -147,6 +150,7 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
             <option value="user">{t('Me, in every folder')}</option>
           </select>
         </SettingRow>
+        {account && form.scope !== 'project' && <p className="hint">{t('Added to this account only: {name}', { name: account.name })}</p>}
         <p><button type="button" className="mini" disabled={busy !== null || !form.name.trim() || !form.target.trim()} onClick={submit}>{t('Add server')}</button></p>
         {added && <p className="hint" role="status">{t('Added. Use it in a new chat: one that is open keeps the servers it started with.')}</p>}
       </details>
