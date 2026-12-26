@@ -86,6 +86,36 @@ const finish = () => {
   record('event_msg', { type: 'task_complete', turn_id: id })
   out({ method: 'turn/completed', params: { threadId, turn: { id, status: 'completed', error: null } } })
 }
+const steered = []
+// An answer written in two halves; what was sent meanwhile is read after it, and answered in the same turn.
+const long = (text) => {
+  const id = turn
+  const item = (type, id_, more) => out({ method: type, params: { threadId, turnId: id, item: { id: id_, ...more } } })
+  const say = (id_, text_) => {
+    record('response_item', { type: 'message', role: 'assistant', id: id_, content: [{ type: 'output_text', text: text_ }] })
+    item('item/completed', id_, { type: 'agentMessage', text: text_, phase: 'final_answer' })
+  }
+  const user = (id_, text_) => {
+    record('response_item', { type: 'message', role: 'user', id: id_, content: [{ type: 'input_text', text: text_ }] })
+    item('item/started', id_, { type: 'userMessage', content: [{ type: 'text', text: text_ }] })
+    item('item/completed', id_, { type: 'userMessage', content: [{ type: 'text', text: text_ }] })
+  }
+  record('event_msg', { type: 'task_started', turn_id: id })
+  user('u-' + id, text)
+  item('item/started', 'long', { type: 'agentMessage', text: '' })
+  out({ method: 'item/agentMessage/delta', params: { threadId, turnId: id, itemId: 'long', delta: 'The first half of the answer' } })
+  const waits = setInterval(() => {
+    if (!existsSync(join(data, 'finish-long'))) return
+    clearInterval(waits)
+    out({ method: 'item/agentMessage/delta', params: { threadId, turnId: id, itemId: 'long', delta: ' and the second half.' } })
+    say('long', 'The first half of the answer and the second half.')
+    steered.forEach((t, i) => user('steered-' + i, t))
+    say('after', 'Noted both.')
+    turn = null
+    record('event_msg', { type: 'task_complete', turn_id: id })
+    out({ method: 'turn/completed', params: { threadId, turn: { id, status: 'completed', error: null } } })
+  }, 50)
+}
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
@@ -115,8 +145,13 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
         if (text.startsWith('slow')) once('finish', finish)
         else setTimeout(finish, 50)
       }
-      if (text === 'sent elsewhere') once('write', taken)
+      if (text === 'long answer') long(text)
+      else if (text === 'sent elsewhere') once('write', taken)
       else taken()
+    } else if (m.method === 'turn/steer') {
+      // Held until the answer being written is whole, as Codex does with instant_interrupt off.
+      steered.push(m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join(''))
+      out({ id: m.id, result: { turnId: turn } })
     } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
   }
 })
@@ -203,6 +238,31 @@ try {
   check('and nothing waits any more', await until(async () => (await queued(app.page)) === '' && !(await says(app.page))))
   hostNow()
   await idle(app.page)
+
+  // A message sent while an answer is being written waits above the box until Codex reads it.
+  const page = app.page
+  const box = page.locator('.composer textarea')
+  const list = () => page.locator('.chat-list').innerText()
+  const cards = async () => (await page.locator('.chat-sent-card').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '))
+  const lost = async () => (await page.locator('.composer').innerText()).includes('Not delivered?')
+  await box.fill('long answer')
+  await box.press('Enter')
+  check('an answer is being written', await until(async () => (await list()).includes('The first half of the answer')), await list())
+  for (const count of [1, 2]) {
+    await box.fill('one more thing')
+    await box.press('Enter')
+    await until(async () => (await cards()).length === count)
+  }
+  await sleep(3000)
+  const waiting = await cards()
+  check('both sends of the same words wait to be read', waiting.length === 2 && waiting.every((c) => c.includes('Waiting to be read') && c.includes('one more thing')), waiting.join(' | '))
+  check('what is written of the answer stays, and neither is called undelivered', (await list()).includes('The first half of the answer') && !(await list()).includes('one more thing') && !(await lost()), await list())
+  writeFileSync(join(data, 'finish-long'), '')
+  check('once read, nothing waits', await until(async () => (await cards()).length === 0 && (await list()).includes('Noted both.')), (await cards()).join(' | '))
+  const after = await list()
+  const whole = after.indexOf('the second half.')
+  check('both are under the whole answer', whole >= 0 && after.indexOf('one more thing') > whole && after.split('one more thing').length === 3 && !(await lost()), after)
+  await idle(page)
   await quit(app)
 } catch (err) {
   check('the check ran to its end', false, String(err))
