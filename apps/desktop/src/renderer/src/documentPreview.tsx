@@ -1,4 +1,5 @@
 import { Children, cloneElement, isValidElement, useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { editor } from 'monaco-editor/editor/editor.api'
 import Markdown, { type Components } from 'react-markdown'
 import { breakTags, githubMarkdown } from '../../shared/markdownFlavor'
@@ -90,7 +91,7 @@ function useDocumentMarkdown(text: string | null, path: string): { drawn: ReactN
   }, [text, components])
 }
 
-/** Text selected within a rendered document, and where the offer to quote it goes (in the window). */
+/** Text selected within a rendered document, and where the offer to quote it goes in what scrolls. */
 function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boolean): { text: string; top: number; left: number } | null {
   const [found, setFound] = useState<{ text: string; top: number; left: number } | null>(null)
   useEffect(() => {
@@ -119,7 +120,10 @@ function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boole
       const view = el.getBoundingClientRect()
       // Not while the end of the selection is out of the document's view.
       if (last.bottom < view.top || last.bottom + 30 > view.bottom) return setFound(null)
-      setFound({ text, top: last.bottom + 4, left: Math.max(view.left + 8, Math.min(last.right, view.right - 110)) })
+      // In the document's own scrolled content, so that the offer scrolls with the text in the same frame.
+      const top = last.bottom + 4 - view.top + el.scrollTop
+      const left = Math.max(view.left + 8, Math.min(last.right, view.right - 110)) - view.left + el.scrollLeft
+      setFound((now) => (now && now.text === text && Math.abs(now.top - top) < 1 && Math.abs(now.left - left) < 1 ? now : { text, top, left }))
     }
     const down = (e: MouseEvent) => {
       if (e.target instanceof Element && e.target.closest('.quote-selection')) return
@@ -245,15 +249,16 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
   return (
     <>
       {findRequest !== null && <DocumentFind body={body} viewport={article} request={findRequest} revision={text} onClose={onCloseFind} />}
-      {quoteOffer && onQuote && (
-        <button type="button" className="quote-selection quote-selection-fixed" style={{ top: quoteOffer.top, left: quoteOffer.left }}
+      {quoteOffer && onQuote && article.current && createPortal(
+        <button type="button" className="quote-selection quote-selection-placed" style={{ top: quoteOffer.top, left: quoteOffer.left }}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             onQuote(quoteOffer.text)
             window.getSelection()?.removeAllRanges()
           }}>
           {t('Add to chat')}
-        </button>
+        </button>,
+        article.current,
       )}
       {withNotes ? withNotes(around) : around(content)}
     </>
