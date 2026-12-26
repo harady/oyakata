@@ -65,6 +65,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pid: process.pid, session: session_id, resumed: !!resumed, said }) + '\\n')
   await hook('UserPromptSubmit', { prompt: said })
   if (said.includes('Ask first')) return out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'a.txt', content: 'a' }, tool_use_id: 'toolu_a' } })
+  // The app hears of a new session a moment after its agent starts, later than this one is ready.
+  if (said.includes('Watch it')) await new Promise((done) => setTimeout(done, 3000))
   if (said.includes('Watch it')) await new Promise((done) => exec('oyakata session watch "By hand"', (err, stdout, stderr) => { appendFileSync(${JSON.stringify(log + '.watch')}, String(err ?? '') + stdout + stderr); done() }))
   // Four messages at once: the fourth waits for its turn in the minute (see SESSION_SEND_LIMITS).
   if (said.includes('Send four')) for (const n of [1, 2, 3, 4]) setTimeout(() => exec('oyakata session send --to "Mailed run" --message "Mail ' + n + '"'), 2000 + n * 300)

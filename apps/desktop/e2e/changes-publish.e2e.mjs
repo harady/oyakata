@@ -660,6 +660,8 @@ try {
   // The commit just made is taken back, and made again from what that leaves.
   const undoCommit = commitDialog.getByRole('button', { name: 'Undo last commit' })
   const everythingMade = commits(repo)
+  // The main button goes from Commit to Push meanwhile: a click before that would land on Push.
+  await sidebar.locator('[data-publish-action="commit"]').waitFor()
   await commit.click()
   await message.fill('Typed before')
   await undoCommit.dblclick()
