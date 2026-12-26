@@ -116,12 +116,14 @@ export interface FarTaskParts {
   replacedSeen: (task: ScheduledTask) => number | undefined
   /** Told of a task whose run, due at `dueAt`, starts to wait for its machine. */
   waits: (task: ScheduledTask, dueAt: number) => void
+  /** Told of a task whose run waited for its machine until it was too late to start it. */
+  expired: (task: ScheduledTask) => void
   /** Told of a task whose run was not started for `untrusted`: once, till one starts again. */
   stopped: (task: ScheduledTask) => void
   /** A machine was reached, or refused a run: the news held for its tasks is to be given again now. */
   giveNews: () => void
 }
-const NO_FAR: FarTaskParts = { reach: async () => null, connected: () => true, untrusted: () => null, replacedSeen: () => undefined, waits: () => {}, stopped: () => {}, giveNews: () => {} }
+const NO_FAR: FarTaskParts = { reach: async () => null, connected: () => true, untrusted: () => null, replacedSeen: () => undefined, waits: () => {}, expired: () => {}, stopped: () => {}, giveNews: () => {} }
 let far = NO_FAR
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
@@ -209,6 +211,7 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   reachedAt.clear()
   newsText.clear()
   refusedNews.clear()
+  expiredTold.clear()
   tryApartNow()
   const early = notSentEarly ?? []
   notSentEarly = null
@@ -278,7 +281,10 @@ export async function lookNow(now = Date.now()): Promise<void> {
       const held = saved.apart?.[task.id] && saved.waiting[task.id]
       if (held !== undefined && (decision.run !== null || pastCatchUp(task, held, now))) {
         saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [{ taskId: task.id, dueAt: held, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
-        if (decision.run === null) notWaiting(task.id)
+        if (decision.run === null) {
+          notWaiting(task.id)
+          tellExpired(task)
+        }
         // It is due: its machine is tried again, but not at every turn of a task due every minute.
         else if (now - saved.apart![task.id]!.triedAt >= apartTryAfterMs(0, 0)) saved.apart![task.id]!.triedAt = 0
       }
@@ -356,6 +362,16 @@ function tellStopped(task: ScheduledTask, why: string): void {
   if (why === far.untrusted(task) && saved.runs[task.id]?.at(-1)?.detail !== why) far.stopped(task)
 }
 
+/** When it was last said of a task that its run had waited too long: through one night, the runs after it are not said again. */
+const expiredTold = new Map<string, number>()
+const EXPIRED_AGAIN_MS = 12 * 60 * 60_000
+const expiredLately = (id: string): boolean => Date.now() - (expiredTold.get(id) ?? 0) < EXPIRED_AGAIN_MS
+function tellExpired(task: ScheduledTask): void {
+  if (expiredLately(task.id)) return
+  expiredTold.set(task.id, Date.now())
+  far.expired(task)
+}
+
 const reachedLately = (task: ScheduledTask): boolean => Date.now() - (reachedAt.get(task.id) ?? 0) < REACHED_MS && far.connected(task)
 
 /**
@@ -388,7 +404,7 @@ function reachFor(task: ScheduledTask): void {
       const held = newsText.get(id)
       if (held) held.restored = false
       // Told once, however long it waits, and though a later run takes its place meanwhile.
-      if (!saved.apart?.[id]) far.waits(task, (dueAt ?? news)!)
+      if (!saved.apart?.[id] && !expiredLately(id)) far.waits(task, (dueAt ?? news)!)
       saved.apart = { ...saved.apart, [id]: { since: saved.apart?.[id]?.since ?? now, triedAt: now } }
     } else {
       if (saved.apart) delete saved.apart[id]
@@ -406,6 +422,7 @@ function reachFor(task: ScheduledTask): void {
         if (before && dueAt !== undefined && pastCatchUp(task, dueAt, now)) {
           notWaiting(id)
           saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
+          tellExpired(task)
         }
         // The watch gives the news again after this, possibly with newer news.
         const held = newsText.get(id)
@@ -686,6 +703,8 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
     return record
   }
   saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
+  // Its machine is there again: gone once more, that is news.
+  if (started.ok) expiredTold.delete(task.id)
   // Started after all as the app quits: it does not come due again.
   if (started.ok && check) saved.checkedAt[task.id] = Math.max(saved.checkedAt[task.id] ?? 0, dueAt)
   return record
@@ -864,6 +883,7 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
     const late = refused === undefined && held && !held.restored && !newer && (held.expired || (saved.apart?.[id] && pastCatchUp(task, cameAt, now)))
     if (refused !== undefined || late) {
       if (refused !== undefined) tellStopped(task, refused)
+      else tellExpired(task)
       saved.runs[id] = addRuns(saved.runs[id] ?? [], [refused !== undefined
         ? { taskId: id, dueAt: cameAt, at: now, status: 'failed', detail: refused }
         : { taskId: id, dueAt: cameAt, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])

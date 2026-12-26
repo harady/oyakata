@@ -26,7 +26,7 @@ function updateSession(state: AppState, id: string, fn: (s: Session) => Session)
 }
 
 /** Sets or clears a flag that is stored only when on. */
-function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'askedByAgent' | 'personPending' | 'personReply' | 'endedMidway' | 'limitEnded' | 'archived'>(s: Session, key: K, on: boolean): Session {
+function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'askedByAgent' | 'personPending' | 'personReply' | 'endedMidway' | 'endedRun' | 'limitEnded' | 'archived'>(s: Session, key: K, on: boolean): Session {
   if (Boolean(s[key]) === on) return s
   const next: Session = { ...s }
   if (on) next[key] = true
@@ -46,7 +46,7 @@ export function setSessionPinned(state: AppState, id: string, pinned: boolean): 
 export function setSessionUnread(state: AppState, id: string, unread: boolean, forAgent = false, restoredTurnAt?: number): AppState {
   return updateSession(state, id, (s) => {
     if (s.archived && unread) return s
-    const marked = withFlag(withFlag(withFlag(s, 'unread', unread), 'unreadForAgent', unread && forAgent), 'endedMidway', false)
+    const marked = withFlag(withFlag(withFlag(withFlag(s, 'unread', unread), 'unreadForAgent', unread && forAgent), 'endedMidway', false), 'endedRun', false)
     return withTurnAt(withFlag(marked, 'personReply', unread && !forAgent), unread && !forAgent ? restoredTurnAt ?? s.yourTurnAt : undefined)
   })
 }
@@ -58,7 +58,7 @@ export function restoreSessionMarks(state: AppState, before: Session): AppState 
     const pinned = withFlag(s, 'pinned', !!before.pinned)
     const unread = withFlag(pinned, 'unread', !!before.unread)
     const marked = withFlag(unread, 'unreadForAgent', !!before.unreadForAgent && !before.personReply)
-    return withTurnAt(withFlag(withFlag(marked, 'personReply', !!before.personReply), 'endedMidway', !!before.endedMidway), before.yourTurnAt)
+    return withTurnAt(withFlag(withFlag(withFlag(marked, 'personReply', !!before.personReply), 'endedMidway', !!before.endedMidway), 'endedRun', !!before.endedRun), before.yourTurnAt)
   })
 }
 
@@ -70,7 +70,7 @@ export function archiveSession(state: AppState, id: string, now = Date.now()): A
   const next = updateSession(state, id, (s) => {
     const put = withTurnAt(withFlag(withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false), 'unreadForAgent', false), undefined)
     if (put === s) return s
-    const { personReply: _reply, endedMidway: _ended, limitEnded: _limit, personPending: _pending, limitWait: _wait, ...rest } = put
+    const { personReply: _reply, endedMidway: _ended, endedRun: _run, limitEnded: _limit, personPending: _pending, limitWait: _wait, ...rest } = put
     return { ...rest, archivedAt: now }
   })
   if (next === state) return state
@@ -187,6 +187,8 @@ export interface AttentionMarks {
   personReplies?: readonly string[]
   /** Of those, the ones whose agent ended in the middle of the turn. */
   endedMidway?: readonly string[]
+  /** Of those, a scheduled task's runs nobody had written in. */
+  endedRuns?: readonly string[]
   /** Those whose last turn their usage limit stopped. */
   limitEnded?: readonly string[]
   /** Those another agent was the last to speak to (see delegatedTurns.ts). */
@@ -208,6 +210,7 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
   const replies = new Set(marks.personReplies)
   const askedByAgent = new Set(marks.askedByAgent)
   const endedMidway = new Set(marks.endedMidway)
+  const endedRuns = new Set(marks.endedRuns)
   const limitEnded = new Set(marks.limitEnded)
   let changed = false
   const sessions = state.sessions.map((s) => {
@@ -216,6 +219,7 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
     next = withFlag(next, 'personPending', !s.archived && pending.has(s.id))
     next = withFlag(next, 'personReply', !!next.unread && replies.has(s.id))
     next = withFlag(next, 'endedMidway', !!next.personReply && endedMidway.has(s.id))
+    next = withFlag(next, 'endedRun', !!next.endedMidway && endedRuns.has(s.id))
     next = withFlag(next, 'limitEnded', !s.archived && limitEnded.has(s.id))
     next = withFlag(next, 'askedByAgent', askedByAgent.has(s.id))
     next = withTurnAt(next, next.unread && !next.unreadForAgent ? marks.yourTurnAt?.[s.id] : undefined)
