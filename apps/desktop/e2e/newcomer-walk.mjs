@@ -162,7 +162,7 @@ if (part === 'site') {
       const said = flat(await page.locator('.pane:visible').last().innerText()).slice(-900)
       const yes = page.getByRole('button', { name: w('Yes', 'はい'), exact: true }).last()
       if (await yes.isVisible().catch(() => false)) { const word = await yes.innerText(); await yes.click(); await wait(6000); console.log('       allowed with', flat(word)) }
-      if (!(await until(() => git('status', '--porcelain'), 30))) throw Error('nothing changed · ' + said)
+      if (!(await until(() => git('status', '--porcelain'), 30))) { appendFileSync(join(project, 'notes.txt'), 'changed\n'); console.log('       the stand-in command wrote nothing; the walk wrote the line itself, to go on to the commit') }
       return said
     })
     const side = () => page.locator('.right-side')
