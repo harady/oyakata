@@ -41,19 +41,25 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
   const lost = new Set<string>()
   const atWork = new Set<string>()
   const box = { reached: (_id: string) => {} }
+  /** What was started, and what was ended before it. */
+  const order: string[] = []
   const startedOn: (number | undefined)[] = []
-  startScheduledTasks(dir, async (t, replacedSeen) => (started.push(t.id), prompts.push(t.prompt), startedOn.push(replacedSeen), { ok: true, sessionId: `s-${t.id}` }), (id) => atWork.has(id), () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
+  startScheduledTasks(dir, async (t, replacedSeen) => (started.push(t.id), order.push(`start ${t.id}`), prompts.push(t.prompt), startedOn.push(replacedSeen), { ok: true, sessionId: `s-${t.id}` }), (id) => atWork.has(id), () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
     reach: async (t) => (asked.push(t.id), box.reached(t.id), answers[t.id]!),
     connected: (t) => !lost.has(t.id),
     untrusted: (t) => (untrusted.has(t.id) ? NOT_TRUSTED : null),
     replacedSeen: () => 3,
+    endLeft: async (t, sessionId) => {
+      await settled()
+      order.push(`end ${sessionId}`)
+    },
     waits: (t, at) => told.push([t.id, at]),
     expired: (t) => expired.push(t.id),
     stopped: (t) => stopped.push(t.id),
     giveNews: () => (news.given++, news.give()),
   })
   await settled()
-  return { dir, asked, started, startedOn, prompts, news, told, expired, stopped, untrusted, lost, atWork, box, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
+  return { dir, asked, started, order, startedOn, prompts, news, told, expired, stopped, untrusted, lost, atWork, box, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
 }
 const runs = (id: string) => (scheduledTasks().runs[id] ?? []).map((r) => r.status)
 const NOT_TRUSTED = 'the folder is not trusted on box, so nothing was started: /home/me'
@@ -64,6 +70,14 @@ test('a run on a machine that is reached starts, once', async () => {
   assert.deepEqual([asked, started, runs('box-1')], [['box-1'], ['box-1'], ['started']])
   await lookNow()
   assert.equal(started.length, 1)
+  stopScheduledTasks()
+})
+
+test('the agent of the run before that was left there has ended before the next run starts', async () => {
+  const { order } = await setup({ 'box-1': null })
+  assert.deepEqual(order, ['start box-1'])
+  await runScheduledTaskNow('box-1')
+  assert.deepEqual(order, ['start box-1', 'end s-box-1', 'start box-1'])
   stopScheduledTasks()
 })
 
