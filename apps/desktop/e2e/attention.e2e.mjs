@@ -423,7 +423,10 @@ try {
   let menu = await openMenu('A shell')
   // The editors found here are asked for when a menu first opens, and come into it a moment later.
   await menu.getByRole('menuitem', { name: 'Open in', exact: true }).waitFor({ timeout: 4000 }).catch(() => {})
-  check('a session’s menu offers rename, read, pin, "Show more", open in, pull requests, GitHub issues, archive and remove', /^Rename…,Mark as unread,Pin to the top,Move to “Show more”,Open in split view,(File Explorer|Finder|File manager),Open in,Pull requests…,GitHub issues…,Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
+  check('a session’s menu offers rename, read, pin, "Show more", open in, GitHub, archive and remove', /^Rename…,Mark as unread,Pin to the top,Move to “Show more”,Open in split view,(File Explorer|Finder|File manager),Open in,GitHub,Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
+  await menu.getByRole('menuitem', { name: 'GitHub', exact: true }).hover()
+  const lists = await menu.getByRole('menu', { name: 'GitHub' }).locator('.mi-label').allInnerTexts()
+  check('GitHub holds the lists of pull requests and issues', lists.join(',') === 'List of pull requests…,List of issues…', lists.join(','))
   await menu.locator('.menu-item', { hasText: 'Pin to the top' }).click()
   const order = async () => page.locator('.sidebar .sessions .s-title').allInnerTexts()
   check('a pinned session goes to the top of its group', await until(page, async () => (await order())[0] === 'A shell'), (await order()).join(','))

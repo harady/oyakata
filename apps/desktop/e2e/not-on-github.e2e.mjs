@@ -83,13 +83,14 @@ try {
     for (const end = Date.now() + 5000; Date.now() < end && (await offers.count()) !== (create ? 1 : 0);) await new Promise((r) => setTimeout(r, 100))
     check(`${title}: a pull request is ${create ? '' : 'not '}offered`, (await offers.count()) === (create ? 1 : 0), await side.innerText())
     if (title === 'On GitLab') await page.screenshot({ path: join(shots, 'not-on-github-changes.png'), timeout: 10_000 }).catch(() => {})
-    for (const item of ['Pull requests…', 'GitHub issues…']) {
+    for (const item of ['List of pull requests…', 'List of issues…']) {
       await row.click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'GitHub', exact: true }).hover()
       await page.getByText(item, { exact: true }).click()
       const dialog = page.locator('dialog[open]')
       const says = dialog.getByText(elsewhere ? 'This repository is not on GitHub.' : /^First sign in to GitHub/)
       check(`${title}: ${item} says ${elsewhere ? 'that it is not on GitHub' : 'to sign in'}`, await says.waitFor().then(() => true, () => false), await dialog.innerText().catch(String))
-      if (title === 'On GitLab') await page.screenshot({ path: join(shots, `not-on-github-${item.startsWith('Pull') ? 'pulls' : 'issues'}.png`), timeout: 10_000 }).catch(() => {})
+      if (title === 'On GitLab') await page.screenshot({ path: join(shots, `not-on-github-${item.endsWith('requests…') ? 'pulls' : 'issues'}.png`), timeout: 10_000 }).catch(() => {})
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'detached' })
     }

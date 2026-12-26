@@ -122,7 +122,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Review the answer
 
 - Drag the scrollbar to jump to a different part of a long conversation. Ctrl+F searches the chat.
-- Read tables, diagrams and formulas in replies. Expand a group of tool calls to see the steps behind an answer.
+- Read tables, diagrams, formulas and folded `<details>` sections in replies. Expand a group of tool calls to see the steps behind an answer.
 - In a Codex [chat](chat.md), an MCP tool that reports progress shows its latest update while it runs.
 - An MCP tool that needs your permission asks in a Codex chat too, with the server, the tool and what it is given. Allow it once, or for the rest of the session.
 - Inspect each turn's changed files and diffs, including edits an ACP agent reports with a diff. Press F7 or Shift+F7 to move between changes.
@@ -312,20 +312,20 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Pull requests
 
-- With the GitHub CLI, browse repository issues and pull requests from a session's menu. Filter pull requests by those awaiting your review, your own or all open ones.
+- With the GitHub CLI, browse repository issues and pull requests from **GitHub** in a session's menu. Filter pull requests by those awaiting your review, your own or all open ones.
 - Read an issue in Oyakata and choose **Start session** to put its link and title in a new first message. You can also type `#` in **New session** to pick an issue or pull request before sending.
 - Signed in to the GitHub CLI with more than one account, a repository the active one cannot see is read with another that can. A comment, a review, a merge or another change to a pull request names the account it goes as first. The active account of `gh` stays as it is.
 - A session in an ordinary folder of this computer shows the pull request of the branch checked out there, with the same menu but for **Auto-fix**, and follows when the branch changes. None shows on the default branch, or when the pull request comes from someone else’s branch of the same name.
-- If the pull request found by a session's branch is not the one you mean, choose **Link an issue or pull request…** in its menu and give a number or address. **Use the pull request of its branch** undoes it.
+- If the pull request found by a session's branch is not the one you mean, choose **GitHub → Link an issue or pull request…** in its menu and give a number or address. **Unlink** in the same window undoes it.
 - The same menu item links the issue a session works on, whose number then shows in its row. **Unlink** takes it off.
 - If you can change a pull request, **Edit** beside its description lets you update its title and description. If the text changed on GitHub, copy your draft before loading the newer version.
-- The pull request number shows its state. **Show pull request** opens its description, reviews, comments, commits, checks and file diffs in Oyakata, with the comments on lines by thread under the code they are about.
+- The pull request number shows its state. **Open pull request** in its session's menu opens its description, reviews, comments, commits, checks and file diffs in Oyakata, with the comments on lines by thread under the code they are about.
 - **Apply suggestion** in a line comment replaces the highlighted lines in your local copy of the pull request's branch. Save any edits to that file first. If the suggested code or the original lines changed, the file stays as it was. **Open Changes** shows the result for you to review and commit. On a phone you can read the suggested change.
 - Tick a file under **Files changed** as you go through a pull request: it folds, the next one opens, and a count shows how far you are. The marks are kept on this computer (GitHub is not told), and one goes when what the file changes is no longer the same.
 - When commits came after your last review of a pull request, **Since your last review** under **Files changed** shows only what they changed. If the commit you reviewed is no longer in the branch, it says so and shows all changes.
 - **Write a review** in that view sends your own: comments on kept or added lines (drag the + over several, or press another + with Shift), a few words on the whole, and Comment, Approve or Request changes. All of it is shown before you press **Submit review**, stays a draft until then, and is held back if new commits arrived since you read the files. **Add a suggestion** in a comment's box puts in the lines as they are, for you to change to what you propose.
 - **Resolve conversation** under a thread on lines marks it as resolved on GitHub, and **Unresolve conversation** takes that back.
-- Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrive while its dialog is open. From the pull request’s own view, it also waits for you to look at any that arrived since you read its files or reviewed it.
+- Request a review, close or reopen a pull request (under **GitHub** in the session's menu), or merge it using a method the repository allows. A manual merge stops if new commits arrive while its dialog is open. From the pull request’s own view, it also waits for you to look at any that arrived since you read its files or reviewed it.
 - **Update branch** merges the pull request’s base into a clean local worktree when the branch is behind or has conflicts. Open **Changes** to resolve any conflicts with **Compare and resolve**, then push when ready.
 - **Merge pull request…** is also in a pull request's view, for one you just reviewed: it needs no worktree or session of its own. On a draft it offers **Ready for review** first; then you can merge it in the same window.
 - On the desktop, select **Delete … on GitHub after merging** to remove the remote branch after a manual merge. Oyakata remembers your choice per repository and keeps your local branch and worktrees.
@@ -334,7 +334,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - **Fix failing checks** puts the failures in your message box for review.
 - **Auto-fix** sends failing checks, a conflict with the base branch (once per head commit, and not while you have stopped the agent) and new review comments to an idle agent, up to five messages per pull request; a wrench in place of the pull request's icon in the sidebar shows that it is on. Oyakata does it itself, even with no window open, and keeps it on across a restart until the pull request ends or you turn it off.
 - Auto-fix accepts comments from owners, members, collaborators and bots, excluding your account.
-- An agent that opens a pull request in another repository, or from another branch than its session's, can run `oyakata pr link <URL>` to show it, and how its checks stand, in the session's row. Its menu opens the pull request or unlinks it; see the [command guide](cli.md#files-and-checkouts).
+- An agent that opens a pull request in another repository, or from another branch than its session's, can run `oyakata pr link <URL>` to show it, and how its checks stand, in the session's row. **GitHub** in its menu opens the pull request, and **Link an issue or pull request…** there unlinks it; see the [command guide](cli.md#files-and-checkouts).
 - **Items** in the sidebar also lists the open pull requests of every repository your sessions work in (in a worktree or an ordinary folder), with your own and those that ask for your review: what needs work, what is ready to merge (and whether anyone reviewed it), what an agent is at work on, what waits, and drafts. Open one to read and review it in Oyakata, go to its session, have its failing checks fixed or merge it.
 - For a pull request there that no session works on, **Start session** opens the New session page set to a worktree on its branch, with a first message to look over. One from a fork asks whether you trust it at the commit it names, before anything on its branch is there for an agent to run, and starts from that commit or asks again.
 - An agent can run `oyakata pr list` to see the open pull requests of all sessions, whatever repositories they are in, sorted by what each waits for: work, a merge, its agent, or checks and reviewers. See the [command guide](cli.md#files-and-checkouts).
