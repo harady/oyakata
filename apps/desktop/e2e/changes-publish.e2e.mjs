@@ -138,9 +138,9 @@ try {
   // As where a repository for work would get the personal email.
   git(repo, ['config', 'user.email', 'private@example.com'])
   await commit.click()
-  const emailNote = commitDialog.getByRole('note').filter({ hasText: 'The email of this commit is' })
+  const emailNote = commitDialog.getByRole('note').filter({ hasText: 'This commit uses' })
   await emailNote.waitFor()
-  check('an email not committed with here yet is said, with the usual one', (await emailNote.innerText()) === 'The email of this commit is private@example.com. In this repository you have committed with test@example.com so far.')
+  check('an email not committed with here yet is said, with the usual one', (await emailNote.innerText()) === 'This commit uses private@example.com. Your earlier commits in this repository use test@example.com.')
   await message.fill('Add the sign-in page')
   await captureWindow(app, join(shotsDir, 'commit-email.png'))
   check('and the commit can be made all the same', await commitDialog.getByRole('button', { name: 'Commit', exact: true }).isEnabled())

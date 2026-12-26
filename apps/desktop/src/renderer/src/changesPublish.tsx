@@ -481,7 +481,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
             }} />
         </label>
         {/* A commit amended keeps the author it has. */}
-        {otherEmail && !confirming && <p role="note">{t('The email of this commit is {email}. In this repository you have committed with {usual} so far.', { email: otherEmail.email, usual: otherEmail.usual })}</p>}
+        {otherEmail && !confirming && <p role="note">{t('This commit uses {email}. Your earlier commits in this repository use {usual}.', { email: otherEmail.email, usual: otherEmail.usual })}</p>}
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
       {state?.submodulesToPush && action === 'push' && <p role="note">{t('No remote is known to have the current commit of {names}. Others cannot get {names} until you push it in the submodule\'s own folder.', { names: inOneLine(state.submodulesToPush) })}</p>}

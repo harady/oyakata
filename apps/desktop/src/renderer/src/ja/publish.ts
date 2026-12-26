@@ -79,7 +79,7 @@ export const publish: Readonly<Record<string, string>> = {
   'The commit has to be signed, and the key Git is set to sign with (user.signingkey) was not found on the computer the repository is on.': 'コミットには署名が必要ですが、Git が署名に使う鍵（user.signingkey）がリポジトリのあるコンピューターに見つかりませんでした。',
   'The commit has to be signed, and Git could not sign it.': 'コミットには署名が必要ですが、Git が署名できませんでした。',
   'Git does not know your name and email yet. Set user.name and user.email in Git, then commit again.': 'Git に名前とメールアドレスがまだ設定されていません。Git の user.name と user.email を設定してから、もう一度コミットしてください。',
-  'The email of this commit is {email}. In this repository you have committed with {usual} so far.': 'このコミットのメールは {email} です。このリポジトリでは、これまで {usual} でコミットしています。',
+  'This commit uses {email}. Your earlier commits in this repository use {usual}.': 'このコミットのメールは {email} です。このリポジトリでは、これまで {usual} でコミットしています。',
   'Git could not create the commit. A Git hook may have refused it.': 'Git がコミットを作成できませんでした。Git フックが止めた可能性があります。',
   'Pull': 'プル',
   'Push': 'プッシュ',
