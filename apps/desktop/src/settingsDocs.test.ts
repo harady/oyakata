@@ -106,7 +106,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     updateFolder: 'Update from',
     updateChannel: 'Update channel',
     updateMode: 'Automatic updates',
-    installUpdatesOnQuit: 'When you quit',
+    installUpdatesOnQuit: 'Install a downloaded update when you quit',
     defaultVendor: 'Agent',
     defaultSessionView: 'Start sessions in',
     sessionViews: 'Start sessions in',

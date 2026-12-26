@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addSession,
+  createFirstRunState,
+  spreadFirstWorkbench,
   addWorkbench,
   moveSession,
   createInitialState,
@@ -41,6 +43,29 @@ test('a new session lands in the first empty pane of the active workbench', () =
   const { state, session } = addSession(s0, { vendor: 'claude', cwd: '/work/api' })
   assert.deepEqual(panes(state), [session.id, null])
   assert.equal(session.title, 'Claude · api')
+})
+
+test('a first run starts with one pane, given an empty one beside it once a session has started', () => {
+  const first = createFirstRunState()
+  assert.deepEqual(panes(first), [null])
+  // Nothing started yet, or only a New session page (a draft): it stays one pane.
+  const room = () => true
+  assert.equal(spreadFirstWorkbench(first, room), first)
+  const drafted = addSession(first, { vendor: 'claude', cwd: '/work/api' })
+  const draft = { ...drafted.state, sessions: drafted.state.sessions.map((s) => ({ ...s, draft: true as const })) }
+  assert.equal(spreadFirstWorkbench(draft, room), draft)
+  // Started: an empty pane on the right, once.
+  const spread = spreadFirstWorkbench(drafted.state, room)
+  assert.deepEqual(panes(spread), [drafted.session.id, null])
+  assert.equal(spread.workbenches[0]!.spreadsOnFirstSession, undefined)
+  assert.equal(spreadFirstWorkbench(spread, room), spread)
+  // With no room in the window, it stays one pane, and is not split later either.
+  const narrow = spreadFirstWorkbench(drafted.state, () => false)
+  assert.deepEqual(panes(narrow), [drafted.session.id])
+  assert.equal(narrow.workbenches[0]!.spreadsOnFirstSession, undefined)
+  // Kept through a save until then; any other workbench is left as it is.
+  assert.equal(parseState(savedState(first))!.workbenches[0]!.spreadsOnFirstSession, true)
+  assert.equal(panes(createInitialState()).length, 2)
 })
 
 test('when every pane is full, a new pane opens beside the largest one', () => {

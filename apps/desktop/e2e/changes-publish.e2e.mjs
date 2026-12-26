@@ -118,8 +118,6 @@ try {
   await page.locator('.sidebar').waitFor()
   await page.keyboard.press(command('Control+Shift+D'))
   const sidebar = page.getByRole('complementary', { name: 'Files, changes and history' })
-  const scope = sidebar.getByRole('combobox', { name: 'Show uncommitted changes' })
-  await scope.selectOption('unstaged')
   const stage = (file) => sidebar.getByRole('button', { name: 'Stage ' + file, exact: true })
   await stage('picked.txt').click()
   await stage('picked.txt').waitFor({ state: 'detached' })
@@ -130,7 +128,7 @@ try {
   check('uncommitted changes make Commit the one main button, and Push stays', await next.count() === 1 &&
     await sidebar.getByRole('button', { name: 'Push…', exact: true }).isVisible())
   check('no pull request is offered where origin is not on GitHub', await sidebar.getByRole('button', { name: 'Create pull request…', exact: true }).count() === 0)
-  const commit = sidebar.getByRole('button', { name: 'Commit…', exact: true })
+  const commit = sidebar.locator('[data-publish-next="commit"], [data-publish-action="commit"]')
   const publish = sidebar.getByRole('button', { name: 'Publish to GitHub…', exact: true })
   check('an origin keeps Push in its usual place', await publish.count() === 0)
   const commitDialog = page.getByRole('dialog', { name: 'Commit staged changes' })
@@ -804,7 +802,6 @@ try {
     !git(single, ['branch', '-r', '--contains', 'HEAD']) && narrow?.branch === 'new-topic' && !narrow.history)
 
   await page.locator('.pane .tab-title', { hasText: /^First checkout$/ }).click()
-  await scope.selectOption('unstaged')
   await stage('initial.txt').click()
   await stage('initial.txt').waitFor({ state: 'detached' })
   await commit.click()

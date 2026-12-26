@@ -111,41 +111,25 @@ const NOTIFICATION_EVENTS = [
 
 const GROUPS = [
   { id: 'general', label: 'General' },
+  { id: 'appearance', label: 'Appearance' },
   { id: 'new-sessions', label: 'New sessions' },
   { id: 'agents', label: 'Agents' },
   { id: 'phone', label: 'Phone' },
   { id: 'terminal', label: 'Terminal' },
+  { id: 'browser', label: 'Browser' },
 ] as const
 type GroupId = (typeof GROUPS)[number]['id']
 
-const INSTALL_ON_QUIT = { name: 'When you quit', option: 'Install a downloaded update' }
+/** The checkbox's words first, then what it was called before, which search still finds. */
+const INSTALL_ON_QUIT = ['Install a downloaded update when you quit', 'When you quit', 'Install a downloaded update'] as const
 type SettingNames = string | readonly [name: string, ...aliases: string[]]
 
 const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   general: {
-    theme: 'Theme',
-    'accent-color': 'Accent color',
-    'diff-colors': ['Diff colors', 'Red & green', 'Blue & orange'],
-    'interface-density': ['Interface density', 'Compact spacing'],
-    language: 'Language',
-    'app-font': 'Interface font',
-    'editor-font': 'Editor font',
-    'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
     'editor-format-on-save': ['Format on save', 'JSON', 'CSS', 'HTML', 'JavaScript', 'TypeScript'],
     'spell-check': ['Spell check', 'spelling', 'spellcheck'],
-    'chat-text-size': 'Chat text size',
-    'chat-width': 'Chat width',
     'send-key': 'Send messages with',
-    'browser-links': ['Open web links in', 'Built-in browser'],
-    'terminal-url-click': 'Terminal URL clicks',
-    'browser-user-agent': ['Browser user agent', 'Built-in browser'],
-    'browser-zoom': ['Default zoom', 'Built-in browser'],
-    'browser-memory': ['Memory Saver', 'Built-in browser'],
-    'browser-profiles': ['Browser profiles', 'Built-in browser'],
-    'browser-data': ['Clear browsing data', 'Built-in browser', 'Cookies', 'Cache', 'Site data', 'Browsing history'],
-    'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
-    'show-bots': ['Show Bots in the sidebar', 'Bots'],
     notifications: 'Notifications',
     ...(window.oyakata.platform === 'win32' || window.oyakata.platform === 'darwin' ? { 'open-at-login': ['Open at login', 'Startup'] } : {}),
     'keep-awake': 'Keep computer awake',
@@ -160,7 +144,21 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'update-source': 'Update from',
     'update-mode': ['Automatic updates', 'Download automatically', 'Notify only', 'Off'],
     'update-channel': 'Update channel',
-    'install-update': [INSTALL_ON_QUIT.name, INSTALL_ON_QUIT.option],
+    'install-update': INSTALL_ON_QUIT,
+  },
+  appearance: {
+    theme: 'Theme',
+    'accent-color': 'Accent color',
+    'diff-colors': ['Diff colors', 'Red & green', 'Blue & orange'],
+    'interface-density': ['Interface density', 'Compact spacing'],
+    language: 'Language',
+    'app-font': 'Interface font',
+    'editor-font': 'Editor font',
+    'editor-minimap': 'Editor minimap',
+    'chat-text-size': 'Chat text size',
+    'chat-width': 'Chat width',
+    'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
+    'show-bots': ['Show Bots in the sidebar', 'Bots'],
   },
   'new-sessions': {
     'default-agent': 'Agent',
@@ -190,7 +188,16 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'project-tools': ['Project tools', 'MCP servers', 'Skills', 'Plugins'],
   },
   phone: { phone: 'Open Oyakata on the phone' },
+  browser: {
+    'browser-links': ['Open web links in', 'Built-in browser'],
+    'browser-user-agent': ['Browser user agent', 'Built-in browser'],
+    'browser-zoom': ['Default zoom', 'Built-in browser'],
+    'browser-memory': ['Memory Saver', 'Built-in browser'],
+    'browser-profiles': ['Browser profiles', 'Built-in browser'],
+    'browser-data': ['Clear browsing data', 'Built-in browser', 'Cookies', 'Cache', 'Site data', 'Browsing history'],
+  },
   terminal: {
+    'terminal-url-click': 'Terminal URL clicks',
     'terminal-text-size': 'Terminal text size',
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
@@ -333,10 +340,12 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
             ) : <p className="hint" role="status">{t('No settings found')}</p>)}
             <div hidden={searching}>
               {group === 'general' && <GeneralGroup state={props.state} settings={settings} shareUsageCounts={props.state.shareUsageCounts} update={props.update} />}
+              {group === 'appearance' && <AppearanceGroup settings={settings} update={props.update} />}
               {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} folder={props.folder} />}
               {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} />}
               {group === 'terminal' && <TerminalGroup settings={settings} update={props.update} />}
               {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
+              {group === 'browser' && <BrowserSettings settings={settings} update={props.update} />}
             </div>
           </div>
         </div>
@@ -346,84 +355,11 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
 }
 
 function GeneralGroup(props: { state: AppState; settings: AppSettings | undefined; shareUsageCounts?: boolean; update: Update }) {
-  const hiddenUsage = useHiddenUsageVendors()
-  const theme = themeSetting(props.settings)
-  const language = languageSetting(props.settings)
-  const chatText = chatTextSize(props.settings)
-  const chatColumn = chatWidth(props.settings)
   const soundVolume = props.settings?.notificationVolume ?? 100
   const trySound = (volume: number) => window.oyakata.playNotificationSound(props.settings?.notificationSound ?? '', volume)
   return (
     <>
       <h2>{t('General')}</h2>
-      <SettingRow {...settingTarget('theme')} name={t('Theme')} nameId="theme-label">
-        <div className="segmented" role="radiogroup" aria-labelledby="theme-label">
-          {THEME_CHOICES.map((choice) => (
-            <button
-              key={choice.id}
-              role="radio"
-              aria-checked={choice.id === theme}
-              className={choice.id === theme ? 'on' : ''}
-              onClick={() => props.update((s) => updateSettings(s, { theme: choice.id }))}
-            >
-              {t(choice.label)}
-            </button>
-          ))}
-        </div>
-      </SettingRow>
-      <SettingRow {...settingTarget('accent-color')} name={t('Accent color')} htmlFor="accent-color">
-        <select id="accent-color" value={props.settings?.accentColor ?? ''}
-          onChange={(e) => {
-            const accentColor = cleanAccentColor(e.currentTarget.value)
-            props.update((s) => updateSettings(s, { accentColor }))
-          }}>
-          <option value="">{t('Default')}</option>
-          <option value="blue">{t('Blue')}</option>
-          <option value="purple">{t('Purple')}</option>
-        </select>
-      </SettingRow>
-      <SettingRow {...settingTarget('diff-colors')} name={t('Diff colors')} htmlFor="diff-colors">
-        <select id="diff-colors" value={props.settings?.diffColors ?? ''}
-          onChange={(e) => {
-            const diffColors = e.currentTarget.value === 'blue-orange' ? 'blue-orange' : undefined
-            props.update((s) => updateSettings(s, { diffColors }))
-          }}>
-          <option value="">{t('Red & green')}</option>
-          <option value="blue-orange">{t('Blue & orange')}</option>
-        </select>
-      </SettingRow>
-      <SettingRow {...settingTarget('interface-density')} name={t('Interface density')} htmlFor="interface-density">
-        <select id="interface-density" value={props.settings?.interfaceDensity ?? ''}
-          onChange={(e) => {
-            const interfaceDensity = e.currentTarget.value === 'compact' ? 'compact' : undefined
-            props.update((s) => updateSettings(s, { interfaceDensity }))
-          }}>
-          <option value="">{t('Standard')}</option>
-          <option value="compact">{t('Compact spacing')}</option>
-        </select>
-      </SettingRow>
-      <SettingRow {...settingTarget('language')} name={t('Language')} nameId="language-label">
-        <div className="segmented" role="radiogroup" aria-labelledby="language-label">
-          {LANGUAGE_CHOICES.map((choice) => (
-            <button
-              key={choice.id}
-              role="radio"
-              aria-checked={choice.id === language}
-              className={choice.id === language ? 'on' : ''}
-              onClick={() => props.update((s) => updateSettings(s, { language: choice.id }))}
-            >
-              {t(choice.label)}
-            </button>
-          ))}
-        </div>
-      </SettingRow>
-      <FontFamilySetting id="app-font" label="Interface font" value={props.settings?.appFontFamily}
-        placeholder={t('System font')} save={(appFontFamily) => props.update((s) => updateSettings(s, { appFontFamily }))} />
-      <FontFamilySetting id="editor-font" label="Editor font" value={props.settings?.editorFontFamily}
-        placeholder={t('Follow terminal font')} save={(editorFontFamily) => props.update((s) => updateSettings(s, { editorFontFamily }))} />
-      <SwitchRow {...settingTarget('editor-minimap')} name={t('Editor minimap')}
-        checked={props.settings?.editorMinimap === true}
-        onChange={(on) => props.update((s) => updateSettings(s, { editorMinimap: on }))} />
       <SwitchRow {...settingTarget('editor-final-newline')} name={t('Insert final newline on save')}
         checked={props.settings?.editorFinalNewline === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFinalNewline: on }))} />
@@ -438,51 +374,6 @@ function GeneralGroup(props: { state: AppState; settings: AppSettings | undefine
           props.update((s) => updateSettings(s, { spellCheck: on }))
           window.oyakata.setSpellCheck(on)
         }} />
-      <SwitchRow {...settingTarget('show-bots')} name={t('Show Bots in the sidebar')}
-        note={t('Turn off to hide the group until you make one.')}
-        checked={!hidesBotsSection(props.settings)}
-        onChange={(on) => props.update((s) => updateSettings(s, { hideBotsSection: !on }))} />
-      <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
-        note={t('The agents shown in the bar.')}>
-        <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
-          {USAGE_VENDORS.map((vendor) => (
-            <label className="check" key={vendor}>
-              <input type="checkbox" checked={!hiddenUsage.includes(vendor)} onChange={(e) => setUsageVisible(vendor, e.target.checked)} />
-              {vendorById(vendor).label}
-            </label>
-          ))}
-        </div>
-      </SettingRow>
-      <SettingRow {...settingTarget('chat-text-size')} name={t('Chat text size')} nameId="chat-text-label">
-        <div className="segmented" role="radiogroup" aria-labelledby="chat-text-label">
-          {CHAT_TEXT_CHOICES.map((choice) => (
-            <button
-              key={choice.id}
-              role="radio"
-              aria-checked={choice.id === chatText}
-              className={choice.id === chatText ? 'on' : ''}
-              onClick={() => props.update((s) => updateSettings(s, { chatTextSize: choice.id }))}
-            >
-              {t(choice.label)}
-            </button>
-          ))}
-        </div>
-      </SettingRow>
-      <SettingRow {...settingTarget('chat-width')} name={t('Chat width')} nameId="chat-width-label">
-        <div className="segmented" role="radiogroup" aria-labelledby="chat-width-label">
-          {CHAT_WIDTH_CHOICES.map((choice) => (
-            <button
-              key={choice.id}
-              role="radio"
-              aria-checked={choice.id === chatColumn}
-              className={choice.id === chatColumn ? 'on' : ''}
-              onClick={() => props.update((s) => updateSettings(s, { chatWidth: choice.id }))}
-            >
-              {t(choice.label)}
-            </button>
-          ))}
-        </div>
-      </SettingRow>
       <SwitchRow {...settingTarget('send-key')} name={t('Send messages with')} says={keysForPlatform(t('Ctrl+Enter (Enter adds a new line)'))}
         checked={sendsWithModifierEnter(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { sendWithModifierEnter: on }))} />
@@ -564,10 +455,135 @@ function GeneralGroup(props: { state: AppState; settings: AppSettings | undefine
           onChange={(on) => props.update((s) => updateSettings(s, { keepProcessorsFree: on }))} />
       )}
       <MemorySettings />
-      <BrowserSettings settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
       <UsageDataSetting enabled={props.shareUsageCounts !== false} update={props.update} />
       <SettingsFileSettings state={props.state} update={props.update} />
+    </>
+  )
+}
+
+function AppearanceGroup(props: { settings: AppSettings | undefined; update: Update }) {
+  const hiddenUsage = useHiddenUsageVendors()
+  const theme = themeSetting(props.settings)
+  const language = languageSetting(props.settings)
+  const chatText = chatTextSize(props.settings)
+  const chatColumn = chatWidth(props.settings)
+  return (
+    <>
+      <h2>{t('Appearance')}</h2>
+      <SettingRow {...settingTarget('theme')} name={t('Theme')} nameId="theme-label">
+        <div className="segmented" role="radiogroup" aria-labelledby="theme-label">
+          {THEME_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === theme}
+              className={choice.id === theme ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { theme: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </SettingRow>
+      <SettingRow {...settingTarget('accent-color')} name={t('Accent color')} htmlFor="accent-color">
+        <select id="accent-color" value={props.settings?.accentColor ?? ''}
+          onChange={(e) => {
+            const accentColor = cleanAccentColor(e.currentTarget.value)
+            props.update((s) => updateSettings(s, { accentColor }))
+          }}>
+          <option value="">{t('Default')}</option>
+          <option value="blue">{t('Blue')}</option>
+          <option value="purple">{t('Purple')}</option>
+        </select>
+      </SettingRow>
+      <SettingRow {...settingTarget('diff-colors')} name={t('Diff colors')} htmlFor="diff-colors">
+        <select id="diff-colors" value={props.settings?.diffColors ?? ''}
+          onChange={(e) => {
+            const diffColors = e.currentTarget.value === 'blue-orange' ? 'blue-orange' : undefined
+            props.update((s) => updateSettings(s, { diffColors }))
+          }}>
+          <option value="">{t('Red & green')}</option>
+          <option value="blue-orange">{t('Blue & orange')}</option>
+        </select>
+      </SettingRow>
+      <SettingRow {...settingTarget('interface-density')} name={t('Interface density')} htmlFor="interface-density">
+        <select id="interface-density" value={props.settings?.interfaceDensity ?? ''}
+          onChange={(e) => {
+            const interfaceDensity = e.currentTarget.value === 'compact' ? 'compact' : undefined
+            props.update((s) => updateSettings(s, { interfaceDensity }))
+          }}>
+          <option value="">{t('Standard')}</option>
+          <option value="compact">{t('Compact spacing')}</option>
+        </select>
+      </SettingRow>
+      <SettingRow {...settingTarget('language')} name={t('Language')} nameId="language-label">
+        <div className="segmented" role="radiogroup" aria-labelledby="language-label">
+          {LANGUAGE_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === language}
+              className={choice.id === language ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { language: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </SettingRow>
+      <FontFamilySetting id="app-font" label="Interface font" value={props.settings?.appFontFamily}
+        placeholder={t('System font')} save={(appFontFamily) => props.update((s) => updateSettings(s, { appFontFamily }))} />
+      <FontFamilySetting id="editor-font" label="Editor font" value={props.settings?.editorFontFamily}
+        placeholder={t('Follow terminal font')} save={(editorFontFamily) => props.update((s) => updateSettings(s, { editorFontFamily }))} />
+      <SwitchRow {...settingTarget('editor-minimap')} name={t('Editor minimap')}
+        checked={props.settings?.editorMinimap === true}
+        onChange={(on) => props.update((s) => updateSettings(s, { editorMinimap: on }))} />
+      <SettingRow {...settingTarget('chat-text-size')} name={t('Chat text size')} nameId="chat-text-label">
+        <div className="segmented" role="radiogroup" aria-labelledby="chat-text-label">
+          {CHAT_TEXT_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === chatText}
+              className={choice.id === chatText ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { chatTextSize: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </SettingRow>
+      <SettingRow {...settingTarget('chat-width')} name={t('Chat width')} nameId="chat-width-label">
+        <div className="segmented" role="radiogroup" aria-labelledby="chat-width-label">
+          {CHAT_WIDTH_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === chatColumn}
+              className={choice.id === chatColumn ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { chatWidth: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </SettingRow>
+      <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
+        note={t('The agents shown in the bar.')}>
+        <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
+          {USAGE_VENDORS.map((vendor) => (
+            <label className="check" key={vendor}>
+              <input type="checkbox" checked={!hiddenUsage.includes(vendor)} onChange={(e) => setUsageVisible(vendor, e.target.checked)} />
+              {vendorById(vendor).label}
+            </label>
+          ))}
+        </div>
+      </SettingRow>
+      <SwitchRow {...settingTarget('show-bots')} name={t('Show Bots in the sidebar')}
+        note={t('Turn off to hide the group until you make one.')}
+        checked={!hidesBotsSection(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { hideBotsSection: !on }))} />
     </>
   )
 }
@@ -651,23 +667,13 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
   const [confirmData, setConfirmData] = useState(false)
   return (
     <section aria-label={t('Built-in browser')}>
-      <h3 className="setting-group">{t('Built-in browser')}</h3>
+      <h2>{t('Browser')}</h2>
       <SettingRow {...settingTarget('browser-links')} name={t('Open web links in')} htmlFor="browser-links"
         note={keysForPlatform(t('To open a link in the other browser, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal.'))}>
         <select id="browser-links" value={settings?.browserLinksInApp ? 'built-in' : 'system'}
           onChange={(e) => { const { value } = e.target; update((s) => updateSettings(s, { browserLinksInApp: value === 'built-in' })) }}>
           <option value="system">{t('System browser')}</option>
           <option value="built-in">{t('Built-in browser')}</option>
-        </select>
-      </SettingRow>
-      <SettingRow {...settingTarget('terminal-url-click')} name={t('Terminal URL clicks')} htmlFor="terminal-url-click">
-        <select id="terminal-url-click" value={settings?.terminalUrlClick ?? 'menu'} onChange={(e) => {
-          const value = e.target.value
-          update((s) => updateSettings(s, { terminalUrlClick: value === 'open' || value === 'modifier' ? value : 'menu' }))
-        }}>
-          <option value="menu">{t('Show link actions')}</option>
-          <option value="open">{t('Open directly')}</option>
-          <option value="modifier">{t('Require Ctrl or Command')}</option>
         </select>
       </SettingRow>
       <SettingRow {...settingTarget('browser-user-agent')} name={t('Browser user agent')} htmlFor="browser-user-agent">
@@ -826,24 +832,16 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
         </div>
       </SettingRow>
       <SettingRow {...settingTarget('update-mode')} name={t('Automatic updates')} htmlFor="update-mode"
-        note={t('Notify only lets you choose when to download. Off stops automatic checks. You can still check manually.')}>
+        note={t('Notify only lets you choose when to download. Off stops automatic checks. You can still check manually.')}
+        below={<label className="check" {...settingTarget('install-update')}>
+          <input type="checkbox" checked={onQuit} onChange={(e) => setOnQuit(e.target.checked)} />
+          {t(INSTALL_ON_QUIT[0])}
+        </label>}>
         <select id="update-mode" value={mode} onChange={(e) => setMode(e.target.value as UpdateMode)}>
           <option value="download">{t('Download automatically')}</option>
           <option value="notify">{t('Notify only')}</option>
           <option value="off">{t('Off')}</option>
         </select>
-      </SettingRow>
-      {/* A build may come with its own folder (see updater.ts); it applies while none is chosen here. */}
-      <SettingRow {...settingTarget('update-source')} name={t('Update from')}
-        state={<p className="update-source" title={folder ?? info?.defaultUpdateFolder}>{folder ?? info?.defaultUpdateFolder ?? t('GitHub Releases')}</p>}>
-        <div className="update-row">
-          <button onClick={() => void choose()}>{folder ?? info?.defaultUpdateFolder ? t('Change folder…') : t('Use a folder…')}</button>
-          {folder && (
-            <button className="link" onClick={() => setFolder(null)}>
-              {info?.defaultUpdateFolder ? t('Use this build’s folder') : t('Use GitHub Releases')}
-            </button>
-          )}
-        </div>
       </SettingRow>
       {/* Only for GitHub Releases: a folder holds one build, with no channels. */}
       {!(folder ?? info?.defaultUpdateFolder) && <SettingRow {...settingTarget('update-channel')} name={t('Update channel')} htmlFor="update-channel"
@@ -855,9 +853,20 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
           <option value="latest">{tAt('Update channel', 'Latest')}</option>
         </select>
       </SettingRow>}
-      <SwitchRow {...settingTarget('install-update')} name={t(INSTALL_ON_QUIT.name)} says={t(INSTALL_ON_QUIT.option)}
-        note={t('Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.')}
-        checked={onQuit} onChange={setOnQuit} />
+      {/* Folded: only someone trying builds of their own changes it. A build may come with its own
+          folder (see updater.ts); it applies while none is chosen here. */}
+      <details className="update-from">
+        <summary>{t('Update from ({source})', { source: folder ?? info?.defaultUpdateFolder ?? t('GitHub Releases') })}</summary>
+        <div className="update-row" {...settingTarget('update-source')}>
+          <button onClick={() => void choose()}>{folder ?? info?.defaultUpdateFolder ? t('Change folder…') : t('Use a folder…')}</button>
+          {folder && (
+            <button className="link" onClick={() => setFolder(null)}>
+              {info?.defaultUpdateFolder ? t('Use this build’s folder') : t('Use GitHub Releases')}
+            </button>
+          )}
+        </div>
+        <p className="hint setting-note">{t('A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.')}</p>
+      </details>
     </>
   )
 }
@@ -1243,6 +1252,16 @@ function TerminalGroup(props: { settings: AppSettings | undefined; update: Updat
   return (
     <>
       <h2>{t('Terminal')}</h2>
+      <SettingRow {...settingTarget('terminal-url-click')} name={t('Terminal URL clicks')} htmlFor="terminal-url-click">
+        <select id="terminal-url-click" value={props.settings?.terminalUrlClick ?? 'menu'} onChange={(e) => {
+          const value = e.target.value
+          props.update((s) => updateSettings(s, { terminalUrlClick: value === 'open' || value === 'modifier' ? value : 'menu' }))
+        }}>
+          <option value="menu">{t('Show link actions')}</option>
+          <option value="open">{t('Open directly')}</option>
+          <option value="modifier">{t('Require Ctrl or Command')}</option>
+        </select>
+      </SettingRow>
       <SettingRow {...settingTarget('terminal-text-size')} name={t('Terminal text size')} nameId="font-label">
         <div className="stepper" role="group" aria-labelledby="font-label">
           <button aria-label={t('Smaller')} title={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>

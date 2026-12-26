@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { activeWorkbench, createInitialState, findPane, parseState as parseStateOnly, savedState, setCustomAgents, StateFollower, validCustomAgents, withoutDrafts, type AppState } from '@oyakata/core'
+import { activeWorkbench, createFirstRunState, createInitialState, findPane, parseState as parseStateOnly, savedState, setCustomAgents, StateFollower, validCustomAgents, withoutDrafts, type AppState } from '@oyakata/core'
 import type { ConversationVisits } from '../conversationVisits'
 import { refreshAllChanges, refreshChangesElsewhere } from '../changes'
 import { restoreChatViews } from '../chatViewState'
@@ -34,7 +34,9 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
   useEffect(() => {
     const kept = window.oyakata.foldedView().catch(() => null)
     const before = window.oyakata.newPagesFromBefore().catch((): string[] => [])
-    void Promise.all([window.oyakata.loadState(), kept, before]).then(([raw, value, pages]) => {
+    // Whether nothing was ever saved (a state that could not be read is someone's who has used the app).
+    const firstRun = window.oyakata.firstRun().then((first) => !!first, () => false)
+    void Promise.all([window.oyakata.loadState(), kept, before, firstRun]).then(([raw, value, pages, first]) => {
       // A New session page left when the app was quit is shown again only with a task typed on it.
       // The follower has the state as it is, so the others are let go everywhere.
       const read = parseState(withoutDrafts(raw, (id) => pages.includes(id) && !newSessionText(id)?.trim()), { drafts: true })
@@ -50,7 +52,8 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
       // state that could not be read says nothing about them.
       if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
       follower.current = new StateFollower<unknown>(read ? raw : null)
-      setState(read ?? createInitialState())
+      // A first run starts with one pane (see spreadFirstWorkbench); anyone else, with the workbench they are used to.
+      setState(read ?? (raw == null && first ? createFirstRunState() : createInitialState()))
     })
   }, [visits])
   useEffect(() => {

@@ -110,6 +110,18 @@ try {
   const opened = await page.locator('.new-page').waitFor({ timeout: 15000 }).then(() => true, () => false)
   check('a data folder never used opens the New session page by itself', opened)
   check('one page, not one per pane', (await page.locator('.new-page').count()) === 1, String(await page.locator('.new-page').count()))
+  // One pane until a session has started: two entrances side by side would only make one wonder which to press.
+  check('the first run has one pane', (await page.locator('.pane').count()) === 1, String(await page.locator('.pane').count()))
+  const capture = async (name) => {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shots, name), Buffer.from(png, 'base64'))
+  }
+  await capture('first-run-one-pane.png')
   const marked = await waitInPage(page, async () => !(await window.oyakata.firstRun()), null, 5000).then(() => true, () => false)
   check('opened, it is not the first run any more', marked)
   check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
@@ -120,6 +132,15 @@ try {
   const [noteBox, choiceBox] = [await folderNote.boundingBox(), await lastChoice.boundingBox()]
   check('with no folder, the prompt sits right under the folder choices', (await folderNote.innerText()) === 'Choose a folder to start in.' && !!noteBox && !!choiceBox && noteBox.y >= choiceBox.y + choiceBox.height && noteBox.y - (choiceBox.y + choiceBox.height) < 30, JSON.stringify({ noteBox, choiceBox }))
   check('and no longer among the buttons at the foot', (await page.locator('.new-page .new-foot .new-note').count()) === 0)
+  // Nothing has gone wrong yet: the prompt is in the colour of other guidance, not of an error.
+  const noteColour = await folderNote.evaluate((el) => getComputedStyle(el).color)
+  const errorColour = await page.evaluate(() => { const p = document.createElement('p'); p.style.color = 'var(--ask)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c })
+  check('and it is not in the colour of an error', noteColour !== errorColour, noteColour)
+  // No folder listed yet: the first choice has no line above it, as there is nothing to set it apart from.
+  const firstChoice = page.locator('.new-page .new-card[aria-label="Folder"] .pick-list > .pick-item').first()
+  check('with no folder listed, no empty line tops the folder choices', (await firstChoice.evaluate((el) => getComputedStyle(el).borderTopWidth)) === '0px')
+  // Before a first session, the sidebar holds the way to one: no bots and no items yet.
+  check('before a first session the sidebar shows neither bots nor items', (await page.locator('.sidebar .side-section.bots').count()) === 0 && (await page.locator('.sidebar .side-nav', { hasText: 'Items' }).count()) === 0)
   const [width, height] = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(640, 760))
   await page.waitForTimeout(500)
@@ -140,6 +161,24 @@ try {
   check('so does a Codex whose CLI says it is not logged in', (await readiness('codex', codexSignedOut)) === 'needs-sign-in')
   check('one whose sign-in check answers in a form not known cannot be told, and is not taken as ready', (await readiness('claude', unreadable)) === 'unknown')
   check('one whose CLI is not here is not installed', (await readiness('codex', missing)) === 'not-installed')
+
+  // The first session started (a Shell, in a folder of its own): an empty pane comes beside it, once.
+  const newPage = page.locator('.new-page')
+  await newPage.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /^Shell/ }).click()
+  await newPage.getByRole('radio', { name: /No project/ }).click()
+  await newPage.getByRole('button', { name: /^Start/ }).click()
+  const spread = await waitInPage(page, () => document.querySelectorAll('.pane').length === 2 && !!document.querySelector('.pane .xterm') && document.querySelectorAll('.pane')[1].querySelectorAll('.tab').length === 0, null, 20000).then(() => true, () => false)
+  check('once the first session has started, an empty pane comes beside it', spread, String(await page.locator('.pane').count()))
+  await capture('first-run-spread.png')
+  const botsGroup = page.locator('.sidebar .side-section.bots')
+  check('and the sidebar shows bots and items', await botsGroup.waitFor({ timeout: 5000 }).then(() => true, () => false) && (await page.locator('.sidebar .side-nav', { hasText: 'Items' }).count()) === 1)
+  check('with no bot yet, New bot once, not again in the heading', (await botsGroup.locator('.bots-new').count()) === 1 && (await botsGroup.locator('.section-head .head-action').count()) === 0)
+  await app.close()
+  app = await launch(fresh)
+  page = await app.firstWindow()
+  await page.waitForSelector('.pane .xterm')
+  await page.waitForTimeout(500)
+  check('and stays as it is after a restart', (await page.locator('.pane').count()) === 2)
 
   // Not again after a restart, even with the state gone: the mark stands.
   await app.close()
@@ -171,6 +210,8 @@ try {
   await page.waitForTimeout(500)
   check('nor is the New session page opened for them', (await page.locator('.new-page').count()) === 0)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
+  check('their sidebar is as before, with no session too: bots and items', (await page.locator('.sidebar .side-section.bots').count()) === 1 && (await page.locator('.sidebar .side-nav', { hasText: 'Items' }).count()) === 1)
+  await capture('first-run-used-before.png')
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   await page.locator('.new-page .agent.missing[data-vendor="codex"]').waitFor()
   check('an existing default is kept even if only another agent is installed',

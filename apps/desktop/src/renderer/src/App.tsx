@@ -26,6 +26,7 @@ import {
   quickCommandsFor,
   setQuickCommand,
   removeTaskShell,
+  closeLonePanes,
   continueInChat,
   continueInTerminal,
   forkCodexChat,
@@ -159,6 +160,7 @@ import {
   setLaunchParent,
   splitPane,
   canSplit,
+  spreadFirstWorkbench,
   updateLayout,
   projectAccount,
   openDraft,
@@ -876,6 +878,16 @@ export function App() {
       void window.oyakata.firstRunSeen()
     })
   }, [shown, update])
+  // On a first run, the one pane is given an empty one beside it once the first session has started,
+  // where a next one can go side by side; with no room in the window, it stays one.
+  useEffect(() => {
+    if (!state?.workbenches.some((w) => w.spreadsOnFirstSession)) return
+    const room = (paneId: string) => {
+      const box = document.querySelector(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
+      return !!box && box.width > 0 && canSplit(box.width, box.height, 'right')
+    }
+    if (spreadFirstWorkbench(state, room) !== state) update((s) => spreadFirstWorkbench(s, room))
+  }, [state, update])
 
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, linkedPullRequestsAreOver, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (the app keeps them: see autoFix.ts).
@@ -1449,6 +1461,15 @@ export function App() {
       const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
       update((s) => shellBeside(s, session.id, { title, id, windowsShell })?.state ?? s)
       terminals.signInBeside(session, id, line)
+    },
+    // The sign-in's own shell beside the chat goes with it, as one from a New session page does: archived, with Undo.
+    onSignInContinue: (session: Session) => {
+      const done = terminals.takeDoneSignInShells(session.id)
+      terminals.continueAfterSignIn(session)
+      const shells = stateRef.current?.sessions.filter((s) => done.includes(s.id) && !s.archived) ?? []
+      if (!shells.length) return
+      update((s) => closeLonePanes(s, done))
+      archiveSessions(shells)
     },
     // Back to before one of its messages. Its files first, where asked (by Claude Code itself, the
     // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with

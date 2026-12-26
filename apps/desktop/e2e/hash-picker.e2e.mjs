@@ -186,7 +186,8 @@ try {
   const oldTab = await page.locator('.new-page').getAttribute('data-session-id')
 
   await page.locator('.sidebar .session', { hasText: 'Plain chat' }).click({ button: 'right' })
-  await page.getByText('GitHub issues…', { exact: true }).click()
+  await page.getByRole('menuitem', { name: 'GitHub', exact: true }).hover()
+  await page.getByText('List of issues…', { exact: true }).click()
   const dialog = page.locator('dialog.pr-activity')
   const choose = (number) => dialog.locator('[data-issue="' + number + '"]').click()
   await choose(13)

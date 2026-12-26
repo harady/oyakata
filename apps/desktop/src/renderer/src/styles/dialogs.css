@@ -129,6 +129,8 @@ section.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 
 .pr-reviewer-typed { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 .pr-reviewer-typed input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); }
 .pr-land-actions { display: flex; gap: 6px; margin-top: 12px; }
+.link-pr-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.link-pr-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .link-pr > input { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
 .pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
 .pr-description-edit { display: grid; gap: 10px; margin-top: 12px; }

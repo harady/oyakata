@@ -190,7 +190,7 @@ try {
   await settings.getByRole('button', { name: 'Terminal', exact: true }).click()
   await changeFont('Terminal font', 'Consolas')
   check('an unset editor font follows the terminal font', await editorUses('Consolas'))
-  await settings.getByRole('button', { name: 'General', exact: true }).click()
+  await settings.getByRole('button', { name: 'Appearance', exact: true }).click()
   await changeFont('Editor font', 'Courier New')
   check('an open editor applies its own font immediately', await editorUses('Courier New'))
   await settings.locator('[data-setting="editor-font"]').getByRole('button', { name: 'Reset' }).click()

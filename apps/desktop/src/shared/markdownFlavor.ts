@@ -1,4 +1,5 @@
 import remarkGfm from 'remark-gfm'
+import { drawTags } from './drawnTags.ts'
 
 /**
  * GitHub's Markdown, as every place that draws or searches it reads it: tables, task lists, bare
@@ -19,7 +20,8 @@ interface MdNode {
 
 /**
  * `<br>` is a line break. Raw HTML is otherwise shown as text, but a cell of a table has no other
- * way to hold two lines, and agents write it so.
+ * way to hold two lines, and agents write it so. The few other tags that are drawn are made here
+ * too (see drawnTags.ts), so that every place that draws or searches Markdown reads them alike.
  */
 export function breakTags() {
   const visit = (node: MdNode): void => {
@@ -29,5 +31,8 @@ export function breakTags() {
     }
     node.children?.forEach(visit)
   }
-  return (tree: MdNode) => visit(tree)
+  return (tree: MdNode) => {
+    drawTags(tree)
+    visit(tree)
+  }
 }
