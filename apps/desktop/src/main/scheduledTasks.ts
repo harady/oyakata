@@ -708,6 +708,8 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
     return record
   }
   saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
+  // Its machine is there again: gone once more, that is news.
+  if (started.ok) expiredTold.delete(task.id)
   // Started after all as the app quits: it does not come due again.
   if (started.ok && check) saved.checkedAt[task.id] = Math.max(saved.checkedAt[task.id] ?? 0, dueAt)
   return record

@@ -228,7 +228,7 @@ test('the times that passed while a machine was away are not made up one by one:
 })
 
 test('a run that waited too long for its machine is said not to have run, once through the night', async () => {
-  const { told, expired, answers, started } = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 30 } })
+  const { told, expired, answers, started, lost } = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 30 } })
   for (const hours of [0, 1, 2]) {
     if (hours) {
       await lookNow(due + hours * HOUR + 1000)
@@ -246,6 +246,14 @@ test('a run that waited too long for its machine is said not to have run, once t
   await settled()
   await settled()
   assert.deepEqual([started, expired.length], [['box-1'], 1])
+  // Gone once more after a run, it is said again.
+  answers['box-1'] = APART
+  lost.add('box-1')
+  await lookNow(due + 4 * HOUR + 1000)
+  await settled()
+  await lookNow(due + 4 * HOUR + 31 * 60_000)
+  await settled()
+  assert.deepEqual([told.length, expired.length], [2, 2])
   stopScheduledTasks()
 })
 

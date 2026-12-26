@@ -156,7 +156,10 @@ export function noteState(state: unknown): void {
       // Older builds inferred ownership from missing information, even for timestamped answers.
       if (x.personReply === true) {
         replies.add(id)
-        if (x.endedMidway === true) endedMidway.add(id)
+        if (x.endedMidway === true) {
+          endedMidway.add(id)
+          if (x.endedRun === true) endedRuns.add(id)
+        }
         if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt) && x.yourTurnAt > 0) yourTurnAt.set(id, x.yourTurnAt)
       } else if (x.unreadForAgent !== true) unknownRecipient.add(id)
       if (known) changed = true
@@ -192,7 +195,7 @@ export function withAttention<T>(state: T): T {
 export function attentionMarks(): AttentionMarks {
   return {
     unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id) && !unknownRecipient.has(id)),
-    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), limitEnded: [...limitEnded], askedByAgent: delegated.kept(),
+    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], askedByAgent: delegated.kept(),
     lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
   }
 }
@@ -268,8 +271,8 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
   const persons = delegated.pendingIds().includes(sessionId)
   if (after !== 'exited') {
     endedNow.delete(sessionId)
-    // Only its machine had been lost, or it was started again.
-    if (endedRuns.delete(sessionId) && letGoEnded(sessionId)) changed = true
+    // At work after all: only its machine had been lost, or it was started again. Opened again and idle, it is still to be read.
+    if (UNDER_WAY.includes(after) && endedRuns.delete(sessionId) && letGoEnded(sessionId)) changed = true
     if (after === 'working') endedMidway.delete(sessionId)
   } else if (!stopped && UNDER_WAY.includes(before) && (persons || sessions.get(sessionId)?.task) && !hooks.looking(sessionId)) {
     endedNow.add(sessionId)
