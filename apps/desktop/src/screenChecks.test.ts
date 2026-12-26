@@ -77,6 +77,6 @@ test('a run on a pull request takes the label, and has no secret and nothing it 
   for (const job of Object.values(jobs)) assert.equal(job.environment, undefined)
   // What calls it: main, each night or by hand, handing over no secret either.
   const nightly = readFileSync(new URL('../../../.github/workflows/nightly.yml', import.meta.url), 'utf8')
-  assert.deepEqual(Object.keys((load(nightly) as { on: object }).on).sort(), ['schedule', 'workflow_dispatch'])
+  assert.deepEqual(Object.keys((load(nightly) as { on: object }).on).sort(), ['push', 'schedule', 'workflow_dispatch'])
   assert.doesNotMatch(nightly, /secrets|write/)
 })
