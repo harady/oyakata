@@ -193,6 +193,7 @@ import {
   statusWithReply,
   yourTurnItems,
   botWorkShown,
+  accountOfFolder,
   vendorAccounts,
 } from '@oyakata/core'
 import { forgetFarConversation, formatChatQuote, formatFileQuote, isOverSsh, sessionRuns, setCustomAgents } from '@oyakata/core'
@@ -1726,6 +1727,7 @@ export function App() {
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
     names: sessionNames(state.sessions, botSessionTest(bots, window.oyakata.platform)),
     far: state.farConversations,
+    accountOf: (c: PastConversation) => accountOfFolder(state.settings, c.vendor, c.accountFolder)?.name,
     onForgetFar: (c: PastConversation) => update((s) => forgetFarConversation(s, c.file)),
     onResume: (c: PastConversation, view?: HistoryDestination) => void resumeConversation(c, view),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
