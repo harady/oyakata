@@ -1076,11 +1076,22 @@ try {
   await mode.selectOption('overlay')
   await icon.getByRole('slider', { name: 'After image opacity' }).press('End')
   check('overlay can reveal the after revision at full opacity', (await after.evaluate((img) => img.style.opacity)) === '1')
+  // Every After image shown from here on, however briefly: the other folder's must never be one of them.
+  await page.evaluate(() => {
+    const seen = (window.__afterImages = [])
+    const note = () => {
+      const folder = document.querySelector('.right-side .right-side-folder')?.textContent ?? ''
+      for (const img of document.querySelectorAll('.right-side img[alt="After"]')) if (seen.at(-1)?.src !== img.src || seen.at(-1)?.folder !== folder) seen.push({ folder, src: img.src })
+    }
+    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] })
+  })
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
   await frame.locator('.right-side-folder', { hasText: 'feature' }).waitFor()
-  check('the same image path in another folder opens without the previous image', (await after.count()) === 0 && (await icon.locator('.changes-file-row').getAttribute('aria-expanded')) === 'false')
-  await icon.locator('.changes-file-row').click()
-  check('opening it loads that folder’s own image', await until(page, async () => (await after.getAttribute('src', { timeout: 500 }).catch(() => ''))?.endsWith(worktreeImage)))
+  // Opened in the repository, the same path opens here too (another worktree of it), with this folder's own image.
+  check('the same image path in another worktree opens there too', await until(page, async () => (await icon.locator('.changes-file-row').getAttribute('aria-expanded')) === 'true'))
+  check('loading that folder’s own image', await until(page, async () => (await after.getAttribute('src', { timeout: 500 }).catch(() => ''))?.endsWith(worktreeImage)))
+  const shown = await page.evaluate(() => window.__afterImages)
+  check('and never the previous folder’s image there, not even for a moment', !shown.some((seen) => seen.folder.includes('feature') && seen.src.endsWith(afterImage)), JSON.stringify(shown.map((seen) => [seen.folder, seen.src.slice(-12)])))
   writeFileSync(join(tree, 'icon.png'), Buffer.from(beforeImage, 'base64'))
   writeFileSync(join(tree, 'new.png'), Buffer.from(afterImage, 'base64'))
   const pairFor = (group, name, scope = 'all') => page.evaluate(([f, g, p, s]) => window.oyakata.changeImages(f, g, p, undefined, s), [tree, group, name, scope])
