@@ -79,7 +79,10 @@
 .update-row > button:disabled, .setting-control > button:disabled { opacity: .5; cursor: default; }
 .update-version { font-weight: 700; font-variant-numeric: tabular-nums; }
 .update-row > button { white-space: nowrap; }
-.update-source, .worktree-location { margin: 2px 0 0; overflow-wrap: anywhere; color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.update-from { padding: 10px 0; }
+.update-from > summary { cursor: pointer; font-size: 13px; overflow-wrap: anywhere; }
+.update-from > .update-row { margin-top: 8px; }
+.worktree-location { margin: 2px 0 0; overflow-wrap: anywhere; color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .branch-prefix { width: 160px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--panel); color: inherit; }
 .branch-prefix.invalid { border-color: var(--danger, #c33); }
 .modal .setting-note { margin: 2px 0 0; font-size: 12px; line-height: 1.5; }

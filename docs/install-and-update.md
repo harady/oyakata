@@ -27,7 +27,7 @@ After quitting completely, they resume when Oyakata starts again.
 
 Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. To install updates only from the button in the top bar, turn off **When you quit: Install a downloaded update**.
 
-**Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting.
+**Update from**, folded at the end of **Updates**, can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting.
 
 ### What it changes on your computer
 

@@ -118,7 +118,8 @@ const GROUPS = [
 ] as const
 type GroupId = (typeof GROUPS)[number]['id']
 
-const INSTALL_ON_QUIT = { name: 'When you quit', option: 'Install a downloaded update' }
+/** The checkbox's words first, then what it was called before, which search still finds. */
+const INSTALL_ON_QUIT = ['Install a downloaded update when you quit', 'When you quit', 'Install a downloaded update'] as const
 type SettingNames = string | readonly [name: string, ...aliases: string[]]
 
 const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
@@ -160,7 +161,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'update-source': 'Update from',
     'update-mode': ['Automatic updates', 'Download automatically', 'Notify only', 'Off'],
     'update-channel': 'Update channel',
-    'install-update': [INSTALL_ON_QUIT.name, INSTALL_ON_QUIT.option],
+    'install-update': INSTALL_ON_QUIT,
   },
   'new-sessions': {
     'default-agent': 'Agent',
@@ -826,24 +827,16 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
         </div>
       </SettingRow>
       <SettingRow {...settingTarget('update-mode')} name={t('Automatic updates')} htmlFor="update-mode"
-        note={t('Notify only lets you choose when to download. Off stops automatic checks. You can still check manually.')}>
+        note={t('Notify only lets you choose when to download. Off stops automatic checks. You can still check manually.')}
+        below={<label className="check" {...settingTarget('install-update')}>
+          <input type="checkbox" checked={onQuit} onChange={(e) => setOnQuit(e.target.checked)} />
+          {t(INSTALL_ON_QUIT[0])}
+        </label>}>
         <select id="update-mode" value={mode} onChange={(e) => setMode(e.target.value as UpdateMode)}>
           <option value="download">{t('Download automatically')}</option>
           <option value="notify">{t('Notify only')}</option>
           <option value="off">{t('Off')}</option>
         </select>
-      </SettingRow>
-      {/* A build may come with its own folder (see updater.ts); it applies while none is chosen here. */}
-      <SettingRow {...settingTarget('update-source')} name={t('Update from')}
-        state={<p className="update-source" title={folder ?? info?.defaultUpdateFolder}>{folder ?? info?.defaultUpdateFolder ?? t('GitHub Releases')}</p>}>
-        <div className="update-row">
-          <button onClick={() => void choose()}>{folder ?? info?.defaultUpdateFolder ? t('Change folder…') : t('Use a folder…')}</button>
-          {folder && (
-            <button className="link" onClick={() => setFolder(null)}>
-              {info?.defaultUpdateFolder ? t('Use this build’s folder') : t('Use GitHub Releases')}
-            </button>
-          )}
-        </div>
       </SettingRow>
       {/* Only for GitHub Releases: a folder holds one build, with no channels. */}
       {!(folder ?? info?.defaultUpdateFolder) && <SettingRow {...settingTarget('update-channel')} name={t('Update channel')} htmlFor="update-channel"
@@ -855,9 +848,20 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
           <option value="latest">{tAt('Update channel', 'Latest')}</option>
         </select>
       </SettingRow>}
-      <SwitchRow {...settingTarget('install-update')} name={t(INSTALL_ON_QUIT.name)} says={t(INSTALL_ON_QUIT.option)}
-        note={t('Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.')}
-        checked={onQuit} onChange={setOnQuit} />
+      {/* Folded: only someone trying builds of their own changes it. A build may come with its own
+          folder (see updater.ts); it applies while none is chosen here. */}
+      <details className="update-from">
+        <summary>{t('Update from ({source})', { source: folder ?? info?.defaultUpdateFolder ?? t('GitHub Releases') })}</summary>
+        <div className="update-row" {...settingTarget('update-source')}>
+          <button onClick={() => void choose()}>{folder ?? info?.defaultUpdateFolder ? t('Change folder…') : t('Use a folder…')}</button>
+          {folder && (
+            <button className="link" onClick={() => setFolder(null)}>
+              {info?.defaultUpdateFolder ? t('Use this build’s folder') : t('Use GitHub Releases')}
+            </button>
+          )}
+        </div>
+        <p className="hint setting-note">{t('A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.')}</p>
+      </details>
     </>
   )
 }
