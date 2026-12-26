@@ -430,6 +430,12 @@ process.stdin.on('data', (d) => {
       say('Energy: $E = mc^2$ and a cost of $5 and $10.\\n\\n$$\\n\\\\frac{a}{b}\\n$$\\n\\nNot finished: $\\\\frac{a$ and code \`$x$\` stays.\\n\\nAs LaTeX marks it: \\\\(x_2\\\\)\\n\\n\\\\[\\\\frac{c}{d}\\\\]')
       continue
     }
+    // 'folds': the few HTML tags that are drawn, with one that is not.
+    if (text === 'folds') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('Folded notes:\\n\\n<details open onclick="x()">\\n<summary>Release notes</summary>\\n\\n- one **bold** change\\n- the zebra change\\n\\n</details>\\n\\nPress <kbd>Ctrl</kbd>+<kbd>K</kbd>. H<sub>2</sub>O, x<sup>2</sup>, <ins>added</ins>, <span>left as written</span>.')
+      continue
+    }
     if (text === ${JSON.stringify(rtlMessage)}) {
       const paste = ${JSON.stringify('<pasted_content id="cafe">\n' + rtlPaste + '\n</pasted_content id="cafe">')}
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text + '\\n' + paste } }) + '\\n')
@@ -2257,6 +2263,30 @@ try {
   check('a formula that cannot be typeset shows as written', (await formulaReply.locator('code.math-inline', { hasText: 'frac{a' }).count()) === 1)
   check('code that looks like a formula is not typeset', (await formulaReply.locator('code', { hasText: '$x$' }).count()) === 1 && (await formulaReply.locator('.katex').count()) === 4)
   check('formulas in LaTeX brackets are typeset, in a line and on their own', (await formulaReply.locator('.math-inline .katex').count()) === 2 && (await formulaReply.locator('.math-display .katex').count()) === 2)
+
+  // Folded sections, keys and raised text are drawn; their attributes and other HTML are not.
+  await box.fill('folds')
+  await box.press('Enter')
+  const foldReply = chat.locator('.md', { hasText: 'Folded notes:' }).last()
+  await foldReply.locator('details summary').waitFor({ timeout: 10_000 })
+  const fold = foldReply.locator('details')
+  check('a <details> starts folded, its open and onclick attributes dropped', await fold.evaluate((el) => !el.open && el.attributes.length === 0))
+  check('its Markdown is drawn inside', (await fold.locator('li').count()) === 2 && (await fold.locator('li strong').count()) === 1)
+  check('keys and raised and lowered text are drawn', (await foldReply.locator('kbd').count()) === 2 && (await foldReply.locator('sub').count()) === 1 && (await foldReply.locator('sup').count()) === 1 && (await foldReply.locator('ins').count()) === 1)
+  const foldText = await foldReply.innerText()
+  check('other HTML stays as written', foldText.includes('<span>left as written</span>'), foldText)
+  await foldReply.scrollIntoViewIfNeeded()
+  await shot('chat-29-folds-closed.png')
+  await fold.locator('summary').click()
+  check('pressing the summary opens it', await fold.evaluate((el) => el.open))
+  await shot('chat-30-folds-open.png')
+  await fold.locator('summary').click()
+  await box.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+f')
+  const finder = chat.getByRole('textbox', { name: 'Find in chat' })
+  await finder.fill('zebra change')
+  const unfolded = await page.waitForFunction(() => [...document.querySelectorAll('.md details')].some((el) => el.open), null, { timeout: 5_000 }).then(() => true, () => false)
+  check('a find match inside a folded section opens it', unfolded)
+  await finder.press('Escape')
 
   // The agent renames its session with the oyakata command: when its turn is over, the app
   // also types /rename into Claude Code, so the name messages are addressed to agrees.
