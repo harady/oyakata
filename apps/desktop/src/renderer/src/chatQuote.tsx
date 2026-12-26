@@ -1,6 +1,7 @@
 // "Add to chat" beside text selected in an agent's reply: which selection can be quoted, and where
 // the offer goes.
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { t } from './i18n'
 
 function QuoteIcon() {
@@ -11,9 +12,10 @@ function QuoteIcon() {
   )
 }
 
-/** Text selected in an agent's reply, and where its offer goes in the chat. */
+/** Text selected in an agent's reply, and where its offer goes in that reply. */
 interface QuotableSelection {
   text: string
+  reply: HTMLElement
   top: number
   left: number
 }
@@ -45,7 +47,7 @@ function readQuotableSelection(list: HTMLElement, chat: HTMLElement, mayNarrow: 
     const endsAfter = range.compareBoundaryPoints(Range.END_TO_END, inside) > 0
     if (!startsBefore) inside.setStart(range.startContainer, range.startOffset)
     if (!endsAfter) inside.setEnd(range.endContainer, range.endOffset)
-    if (!startsBefore && !endsAfter) return offerFor(selection, range, list, chat)
+    if (!startsBefore && !endsAfter) return offerFor(selection, range, reply as HTMLElement, list, chat)
     if (inside.collapsed || visible(range) !== visible(inside) || !visible(inside)) continue
     // Narrowed (never while the mouse is down or the list scrolls), the selection changes
     // again and is read once more.
@@ -59,7 +61,7 @@ function readQuotableSelection(list: HTMLElement, chat: HTMLElement, mayNarrow: 
 }
 
 /** Where the offer goes for a selection inside one reply, or null when it is out of view. */
-function offerFor(selection: Selection, range: Range, list: HTMLElement, chat: HTMLElement): QuotableSelection | null {
+function offerFor(selection: Selection, range: Range, reply: HTMLElement, list: HTMLElement, chat: HTMLElement): QuotableSelection | null {
   const text = selection.toString()
   if (!text.trim()) return null
   const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
@@ -67,13 +69,21 @@ function offerFor(selection: Selection, range: Range, list: HTMLElement, chat: H
   const last = rects[rects.length - 1] ?? first
   const box = chat.getBoundingClientRect()
   const view = list.getBoundingClientRect()
-  // Below the last line when it fits in the list's visible part, else above the first line.
+  // Below the last line when it fits in the list's visible part, else above the first line. The
+  // button to the latest is over the bottom of the list, and would cover it.
+  const floor = chat.querySelector('.chat-latest')?.getBoundingClientRect().top ?? view.bottom
   let top: number
-  if (last.bottom >= view.top && last.bottom + OFFER_GAP + OFFER_HEIGHT <= view.bottom) top = last.bottom + OFFER_GAP
+  if (last.bottom >= view.top && last.bottom + OFFER_GAP + OFFER_HEIGHT <= floor) top = last.bottom + OFFER_GAP
   else if (first.top <= view.bottom && first.top - OFFER_GAP - OFFER_HEIGHT >= view.top) top = first.top - OFFER_GAP - OFFER_HEIGHT
   else return null
   const right = top > last.bottom - 1 ? last.right : first.left
-  return { text, top: top - box.top, left: Math.max(8, Math.min(right - box.left, box.width - 130)) }
+  const at = reply.getBoundingClientRect()
+  return { text, reply, top: top - at.top, left: box.left + Math.max(8, Math.min(right - box.left, box.width - 130)) - at.left }
+}
+
+/** Whether the offer already stands where it should, as it does while its reply scrolls. */
+function samePlace(a: QuotableSelection, b: QuotableSelection): boolean {
+  return a.reply === b.reply && a.text === b.text && Math.abs(a.top - b.top) < 1 && Math.abs(a.left - b.left) < 1
 }
 
 /**
@@ -93,7 +103,8 @@ function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef
     const read = (mayNarrow: boolean) => {
       const list = listRef.current
       const chat = chatRef.current
-      setFound(list && chat ? readQuotableSelection(list, chat, mayNarrow) : null)
+      const next = list && chat ? readQuotableSelection(list, chat, mayNarrow) : null
+      setFound((now) => (now && next && samePlace(now, next) ? now : next))
     }
     const down = () => {
       pressed = true
@@ -108,7 +119,8 @@ function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef
       if (pressed) setFound(null)
       else read(true)
     }
-    // While scrolling the offer follows its selection; a drag that scrolls the list shows none.
+    // The offer scrolls with its reply; read again for when it no longer fits where it is. A drag
+    // that scrolls the list shows none.
     const scrolled = () => {
       if (pressed) setFound(null)
       else read(false)
@@ -130,8 +142,9 @@ function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef
 }
 
 /**
- * "Add to chat" beside text selected in a reply. Its own component, so following the
- * selection while the list scrolls redraws only the offer, not the conversation.
+ * "Add to chat" beside text selected in a reply. It is put in the reply itself, so that it
+ * scrolls with the text in the same frame. Its own component, so reading the selection again
+ * redraws only the offer, not the conversation.
  */
 export function QuoteOffer(props: {
   listRef: RefObject<HTMLDivElement | null>
@@ -142,11 +155,21 @@ export function QuoteOffer(props: {
   onAside?: (text: string) => void
 }) {
   const selected = useQuotableSelection(props.listRef, props.chatRef, props.enabled)
+  const offer = useRef<HTMLSpanElement>(null)
+  // Kept inside the list, which would otherwise scroll sideways to it.
+  useLayoutEffect(() => {
+    const el = offer.current
+    const list = props.listRef.current
+    if (!selected || !el || !list) return
+    el.style.left = `${selected.left}px`
+    const over = el.getBoundingClientRect().right - (list.getBoundingClientRect().left + list.clientWidth - 8)
+    if (over > 0) el.style.left = `${selected.left - over}px`
+  }, [selected, props.listRef])
   if (!selected) return null
   // Pressing must not clear the selection before the click reads it.
   const keepSelection = (e: { preventDefault: () => void }) => e.preventDefault()
-  return (
-    <span className="quote-offer" style={{ top: selected.top, left: selected.left }}>
+  return createPortal(
+    <span ref={offer} className="quote-offer" style={{ top: selected.top }}>
       <button type="button" className="quote-selection" onMouseDown={keepSelection} onClick={() => props.onQuote(selected.text)}>
         <QuoteIcon />
         {t('Add to chat')}
@@ -156,6 +179,7 @@ export function QuoteOffer(props: {
           {t('Ask in side chat')}
         </button>
       )}
-    </span>
+    </span>,
+    selected.reply,
   )
 }

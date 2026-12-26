@@ -1230,6 +1230,27 @@ try {
   await lastReply.scrollIntoViewIfNeeded()
   await lastReply.click({ clickCount: 3 })
   await addToChat.waitFor({ timeout: 3_000 })
+  // Measured in the same task as the scroll, before any event of it is heard: the offer is part of
+  // what scrolls, not moved after it.
+  const moved = await chat.locator('.chat-list').evaluate((el) => {
+    const offer = () => el.closest('.chat').querySelector('.quote-offer').getBoundingClientRect().top
+    const text = () => window.getSelection().getRangeAt(0).getBoundingClientRect().top
+    const from = { gap: offer() - text(), text: text() }
+    el.scrollTop -= 10
+    const to = { gap: offer() - text(), text: text() }
+    el.scrollTop += 10
+    return { scrolled: to.text - from.text, drift: to.gap - from.gap }
+  })
+  check('the offer moves with its selection as the conversation scrolls', Math.abs(moved.scrolled) > 5 && Math.abs(moved.drift) < 1, JSON.stringify(moved))
+  const heights = await chat.locator('.chat-list').evaluate((el) => {
+    const offered = el.scrollHeight
+    const offer = el.closest('.chat').querySelector('.quote-offer')
+    offer.style.display = 'none'
+    const without = el.scrollHeight
+    offer.style.display = ''
+    return { offered, without }
+  })
+  check('and adds nothing to the height of the conversation', heights.offered === heights.without, JSON.stringify(heights))
   await chat.locator('.chat-list').evaluate((el) => {
     el.scrollTop = 0
   })
