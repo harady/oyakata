@@ -1518,9 +1518,10 @@ await page.evaluate(() => {
   check('Continue asks it to go on', await until(async () => (await page.locator('.chat-user', { hasText: 'Please continue from where you left off.' }).count()) === 1))
   check('and the bar goes', await until(async () => (await signInBar.count()) === 0))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
-  // The shell closed again, its pane with it.
-  await page.locator('.pane:not(:has(.chat)) .tab.on .tab-x').click()
-  await until(async () => (await page.locator('.pane').count()) === 1)
+  check('and puts away the shell it signed in at, its pane with it', await until(async () => (await page.locator('.pane').count()) === 1),
+    String(await page.locator('.pane').count()))
+  check('a notice says so, with a way back', (await page.locator('.archive-undo').innerText().catch(() => '')).includes('Archived'))
+  await page.screenshot({ path: join(shotsDir, 'chat-only-signed-in.png') })
 
   // A side question: answered in a panel from a copy that has no tools and is saved nowhere. The
   // conversation itself and its messages stay as they were.

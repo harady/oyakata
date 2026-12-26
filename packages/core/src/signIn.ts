@@ -93,3 +93,16 @@ export function setupLine(vendor: VendorId, step: SetupStep, platform: string, c
 export function signedInShown(lines: readonly string[]): number {
   return lines.filter((l) => /\b(?:login successful|successfully logged in)\b/i.test(l)).length
 }
+
+/**
+ * Whether a shell's screen shows `command` run at its prompt and nothing since: the same prompt,
+ * bare, at the end. False where that cannot be told (something still runs, something else was typed
+ * or run, the screen was cleared, or the prompt changes).
+ */
+export function onlyRan(lines: readonly string[], command: string): boolean {
+  const shown = lines.map((l) => l.trim()).filter(Boolean)
+  const typed = shown.find((l) => l.endsWith(command) && l.length > command.length)
+  const prompt = typed?.slice(0, -command.length).trim()
+  if (!prompt) return false
+  return shown.at(-1) === prompt && shown.filter((l) => l.startsWith(prompt)).length === 2
+}
