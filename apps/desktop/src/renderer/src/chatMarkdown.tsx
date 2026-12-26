@@ -4,6 +4,7 @@ import { createContext, Fragment, isValidElement, memo, useContext, useEffect, u
 import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import { breakTags, githubMarkdown } from '../../shared/markdownFlavor'
+import { texMarks } from '../../shared/texMarks'
 import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
 import { remarkWebAddresses } from './remarkWebAddresses'
@@ -497,7 +498,7 @@ export function readMarkdown(text: string, keep: boolean): ReactNode {
     readMessages.set(text, kept)
     return kept
   }
-  const read = Markdown({ remarkPlugins: mayNameWindowsPath(text) ? REMARK_PLUGINS_WITH_PATHS : REMARK_PLUGINS, components: MARKDOWN, urlTransform: chatUrl, children: text })
+  const read = Markdown({ remarkPlugins: mayNameWindowsPath(text) ? REMARK_PLUGINS_WITH_PATHS : REMARK_PLUGINS, components: MARKDOWN, urlTransform: chatUrl, children: texMarks(text) })
   if (keep) {
     readMessages.set(text, read)
     if (readMessages.size > MARKDOWN_KEPT) readMessages.delete(readMessages.keys().next().value!)
