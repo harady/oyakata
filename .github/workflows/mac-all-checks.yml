@@ -1,5 +1,5 @@
 # Runs every screen check (`pnpm e2e`) on GitHub's own Macs (Apple silicon), in groups that run at the same
-# time, to see which fail on macOS. It runs only when asked for, and not before every release:
+# time, to see which fail on macOS. It runs every night (nightly.yml) and when asked for:
 #
 #   gh workflow run mac-all-checks.yml --ref <branch>                          every check
 #   gh workflow run mac-all-checks.yml --ref <branch> -f checks="chat files"   only these
@@ -10,6 +10,8 @@
 name: Mac all checks
 
 on:
+  # Every night, by nightly.yml.
+  workflow_call:
   workflow_dispatch:
     inputs:
       checks:
@@ -57,9 +59,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A download that is cut off is asked for once more.
       - name: Fetch Electron
         working-directory: apps/desktop
-        run: node -e "require('electron')"
+        run: node -e "require('electron')" || node -e "require('electron')"
       - run: pnpm build
         env:
           OYAKATA_E2E_TURN: '0'

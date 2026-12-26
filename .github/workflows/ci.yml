@@ -11,6 +11,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Every night, by nightly.yml.
+  workflow_call:
   workflow_dispatch:
     inputs:
       pr:

@@ -68,11 +68,15 @@ test('a run on a pull request takes the label, and has no secret and nothing it 
   const text = readFileSync(new URL('../../../.github/workflows/screen-checks.yml', import.meta.url), 'utf8')
   const { on, permissions, jobs } = load(text) as { on: Record<string, { types?: string[] }>; permissions: Record<string, string>; jobs: Record<string, Job> }
   // pull_request_target would run with the repository's own rights.
-  assert.deepEqual(Object.keys(on).sort(), ['pull_request', 'workflow_dispatch'])
+  assert.deepEqual(Object.keys(on).sort(), ['pull_request', 'workflow_call', 'workflow_dispatch'])
   assert.deepEqual(on.pull_request?.types, ['labeled'])
   assert.match(jobs.groups?.if ?? '', /github\.event\.label\.name == 'screen-checks'/)
   assert.doesNotMatch(text, /secrets\./)
   for (const given of [permissions, ...Object.values(jobs).map((job) => job.permissions ?? {})])
     for (const [what, level] of Object.entries(given)) assert.equal(level, 'read', what)
   for (const job of Object.values(jobs)) assert.equal(job.environment, undefined)
+  // What calls it: main, each night or by hand, handing over no secret either.
+  const nightly = readFileSync(new URL('../../../.github/workflows/nightly.yml', import.meta.url), 'utf8')
+  assert.deepEqual(Object.keys((load(nightly) as { on: object }).on).sort(), ['schedule', 'workflow_dispatch'])
+  assert.doesNotMatch(nightly, /secrets|write/)
 })

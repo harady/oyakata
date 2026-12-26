@@ -1,0 +1,64 @@
+# Every night, runs every check of main on GitHub's own machines: types and unit tests, and every screen
+# check on Windows, Linux and a Mac. A pull request runs only the screen checks near what it changes, so this
+# is where a check broken from afar, or one that fails now and then, is seen by the morning.
+#
+# It can also be run by hand, on a branch:
+#
+#   gh workflow run nightly.yml --ref <branch>
+#
+# A screen check that fails is run once more: passed then, it is named as unsteady in its group's summary.
+name: Nightly
+
+on:
+  schedule:
+    # 21:37 in Japan. Scheduled runs here have started five to seven hours late, so it is done by six in the morning.
+    - cron: '37 12 * * *'
+  workflow_dispatch:
+
+# A night that is still going is not stopped by the next.
+concurrency:
+  group: nightly-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions: &permissions
+      contents: read
+      pull-requests: read
+
+  # CI runs the unit tests on Windows and Linux only.
+  mac-units:
+    name: unit tests on a Mac
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      OYAKATA_E2E_TURN: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+        timeout-minutes: 15
+
+  windows:
+    uses: ./.github/workflows/screen-checks.yml
+    permissions: *permissions
+
+  mac:
+    uses: ./.github/workflows/mac-all-checks.yml
+
+  # After Windows, whatever came of it: all of them at once are more machines than GitHub gives at a time,
+  # and pull requests wait for the same ones.
+  linux:
+    needs: windows
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/linux-all-checks.yml

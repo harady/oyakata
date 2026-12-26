@@ -1,5 +1,5 @@
 # Runs every screen check (`pnpm e2e`) on GitHub's own Linux machines (Ubuntu), under a virtual screen, in
-# groups that run at the same time, to see which fail on Linux. It runs only when asked for:
+# groups that run at the same time, to see which fail on Linux. It runs every night (nightly.yml) and when asked for:
 #
 #   gh workflow run linux-all-checks.yml --ref <branch>                          every check
 #   gh workflow run linux-all-checks.yml --ref <branch> -f checks="chat files"   only these
@@ -12,6 +12,8 @@
 name: Linux all checks
 
 on:
+  # Every night, by nightly.yml.
+  workflow_call:
   workflow_dispatch:
     inputs:
       checks:
@@ -63,9 +65,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A download that is cut off is asked for once more.
       - name: Fetch Electron
         working-directory: apps/desktop
-        run: node -e "require('electron')"
+        run: node -e "require('electron')" || node -e "require('electron')"
       # Electron's sandbox needs user namespaces, which Ubuntu's AppArmor allows only to programs it knows.
       - name: Install the virtual screen
         run: |
