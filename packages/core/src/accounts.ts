@@ -123,6 +123,15 @@ export function projectAccount(state: AppState, vendor: VendorId, cwd: string): 
   return folder === '' ? null : vendorAccounts(state.settings, vendor).find((a) => sameAccountFolder(a.folder, folder))
 }
 
+/**
+ * The account of an agent started for a session (`by`), as with `oyakata session new`: its own for the same
+ * agent, so work kept on one is not moved to another; else the one last chosen in the folder's project.
+ */
+export function accountStartedBy(state: AppState, by: Pick<Session, 'vendor' | 'account'>, vendor: VendorId, folder: string): VendorAccount | undefined {
+  if (!isHere(folder) || !hasAccounts(vendor)) return undefined
+  return by.vendor === vendor ? by.account : (projectAccount(state, vendor, folder) ?? undefined)
+}
+
 /** The account the New session page offers in a folder: its project's, else the last one chosen anywhere. */
 export function offeredAccount(state: AppState, vendor: VendorId, cwd: string): VendorAccount | undefined {
   const own = projectAccount(state, vendor, cwd)
