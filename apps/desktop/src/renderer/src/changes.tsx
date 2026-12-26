@@ -12,6 +12,7 @@ import { newNoteKey, NoteCard, NoteEditor, NotesBar, unfinishedNoteLines, type C
 import { useMissingGitHint } from './gitHead'
 import { dateLocale, sentences, t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
+import { FollowContext, followed, forgetOpened, noteClosed, noteOpened } from './changesFollow'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { someNames } from './someNames'
 import { shortPath } from './chatFormat'
@@ -240,6 +241,19 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   // On another machine, files are not opened, and drafts by an agent and what is done on GitHub are left out.
   const here = isHere(folder)
   const requestedChange = useContext(RequestedChangeContext)?.request
+  // The repository the folder is a worktree of: the file last opened in another of its worktrees opens here too.
+  const [repository, setRepository] = useState<{ folder: string; root?: string }>()
+  useEffect(() => {
+    let live = true
+    window.oyakata.listWorktrees(folder).then((list) => { if (live) setRepository({ folder, root: list?.root }) }, () => { if (live) setRepository({ folder }) })
+    return () => { live = false }
+  }, [folder])
+  const root = repository?.folder === folder ? repository.root : undefined
+  const follow = useMemo(() => {
+    const path = root ? followed(root, folder) : undefined
+    let taken = false
+    return { root, folder, take: (file: string) => !taken && file === path && (taken = true) }
+  }, [root, folder])
   const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
   const comparison = choice?.folder === folder ? choice.comparison : undefined
   const commit = typeof comparison === 'object' ? comparison.commit : undefined
@@ -502,6 +516,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     </label>
   )
   return (
+    <FollowContext.Provider value={follow}>
     <ChangesFindScope
       onKeyDown={(e) => {
         // Ctrl+Enter sends the notes still to send, to the one agent working in the folder (with
@@ -596,6 +611,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {!reading && !gitHint && !comparison && !changes.base && !changes.unread && !changes.outside && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
+    </FollowContext.Provider>
   )
 }
 
@@ -1008,6 +1024,17 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const requested = 'cliPreviewOnly' in file
   const action = file.insideOnly || (requested && file.cliPreviewOnly === true) ? undefined : indexAction
   const [shown, setShown] = useState(requested)
+  const follow = useContext(FollowContext)
+  useEffect(() => {
+    if (!follow?.take(file.path)) return
+    setShown(true)
+    if (follow.root) noteOpened({ root: follow.root, folder: follow.folder, path: file.path })
+  }, [follow, file.path])
+  const toggle = () => {
+    setShown(!shown)
+    if (shown) noteClosed(file.path)
+    else if (follow?.root) noteOpened({ root: follow.root, folder: follow.folder, path: file.path })
+  }
   const pending = useContext(RequestedChangeContext)
   const showRequested = props.group === 'uncommitted' && pending?.request.folder === props.folder &&
     pending.request.scope === props.scope && pending.request.file.path === file.path ? pending.shown : undefined
@@ -1176,7 +1203,14 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     setShown(true)
   }, [step])
   useEffect(() => { if (shown) return registerOpen?.() }, [shown, registerOpen])
-  useLayoutEffect(() => { setShown(false) }, [collapseVersion])
+  // Only when Collapse all diffs is pressed, not as the row first shows (it may have been opened as it did).
+  const collapsedAt = useRef(collapseVersion)
+  useLayoutEffect(() => {
+    if (collapsedAt.current === collapseVersion) return
+    collapsedAt.current = collapseVersion
+    setShown(false)
+    forgetOpened()
+  }, [collapseVersion])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   const canDiscard = action?.discard && !file.oldPath && !props.conflicted
@@ -1213,7 +1247,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
         <input type="checkbox" className="changes-viewed" checked={viewed} onChange={toggleViewed}
           title={t(viewed ? 'Remove the viewed mark' : 'Mark as viewed')}
           aria-label={t(viewed ? 'Remove the viewed mark from {file}' : 'Mark {file} as viewed', { file: file.path })} />
-        <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={() => setShown((s) => !s)}>
+        <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={toggle}>
           <span className="changes-name">{name}</span>
           {dir && <span className="changes-dir">{dir}</span>}
           {(file.untracked || file.created) && <span className="changes-tag">{t('New')}</span>}
