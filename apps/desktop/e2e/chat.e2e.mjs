@@ -427,7 +427,7 @@ process.stdin.on('data', (d) => {
     // 'formula': an answer with maths: inline, on lines of its own, a price that is not maths, and one that cannot be typeset.
     if (text === 'formula') {
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
-      say('Energy: $E = mc^2$ and a cost of $5 and $10.\\n\\n$$\\n\\\\frac{a}{b}\\n$$\\n\\nNot finished: $\\\\frac{a$ and code \`$x$\` stays.')
+      say('Energy: $E = mc^2$ and a cost of $5 and $10.\\n\\n$$\\n\\\\frac{a}{b}\\n$$\\n\\nNot finished: $\\\\frac{a$ and code \`$x$\` stays.\\n\\nAs LaTeX marks it: \\\\(x_2\\\\)\\n\\n\\\\[\\\\frac{c}{d}\\\\]')
       continue
     }
     if (text === ${JSON.stringify(rtlMessage)}) {
@@ -2232,7 +2232,8 @@ try {
   const proseText = await formulaReply.innerText()
   check('a cost written with two dollar signs stays as written', proseText.includes('$5 and $10'))
   check('a formula that cannot be typeset shows as written', (await formulaReply.locator('code.math-inline', { hasText: 'frac{a' }).count()) === 1)
-  check('code that looks like a formula is not typeset', (await formulaReply.locator('code', { hasText: '$x$' }).count()) === 1 && (await formulaReply.locator('.katex').count()) === 2)
+  check('code that looks like a formula is not typeset', (await formulaReply.locator('code', { hasText: '$x$' }).count()) === 1 && (await formulaReply.locator('.katex').count()) === 4)
+  check('formulas in LaTeX brackets are typeset, in a line and on their own', (await formulaReply.locator('.math-inline .katex').count()) === 2 && (await formulaReply.locator('.math-display .katex').count()) === 2)
 
   // The agent renames its session with the oyakata command: when its turn is over, the app
   // also types /rename into Claude Code, so the name messages are addressed to agrees.

@@ -5,6 +5,7 @@
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import { breakTags, githubMarkdown } from './markdownFlavor.ts'
+import { texMarks } from './texMarks.ts'
 import remarkRehype from 'remark-rehype'
 import type { ChatText, ChatUser } from '@oyakata/core'
 
@@ -36,7 +37,8 @@ function appendMarkdownText(node: MarkdownNode, parts: string[]): void {
 /** The text of a reply as it reads on the page (its Markdown drawn). */
 export function replyText(text: string): string {
   const parts: string[] = []
-  appendMarkdownText(markdown.runSync(markdown.parse(text)) as MarkdownNode, parts)
+  const source = texMarks(text)
+  appendMarkdownText(markdown.runSync(markdown.parse(source)) as MarkdownNode, parts)
   return parts.join('')
 }
 
