@@ -384,8 +384,9 @@ export const settings: Readonly<Record<string, string>> = {
   '{title}: {mode} · {state}. {note}': '{title}：{mode}・{state}。{note}',
   'Agent keeps the computer from sleeping while an agent is working, but not while it waits for your answer.':
     '「エージェント」は、エージェントが作業している間だけコンピューターをスリープさせません。承認や質問への返事を待っている間は止めません。',
-  'Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.':
-    'オフにすると、アップデートは「再起動してアップデート」を押すまで待ちます。フォルダーには自分で作ったインストーラーと latest.yml を置き、公開前のバージョンを試せます。',
+  'A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.': 'フォルダーには自分で作ったインストーラーと latest.yml を置き、公開前のバージョンを試せます。',
+  'Install a downloaded update when you quit': '終了するときに、ダウンロード済みのアップデートをインストール',
+  'Update from ({source})': 'アップデートの取得元（{source}）',
   'Choose how new sessions start. Agents that only support a terminal always use it.': '新しいセッションの開始形式を選びます。チャットに対応していないエージェントはターミナルで始まります。',
   'Start sessions in': 'セッションの開始形式',
   'Use global setting': 'グローバル設定を使用',
