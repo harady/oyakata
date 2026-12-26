@@ -84,6 +84,12 @@ export interface CommitEverything {
   submodules?: string[]
 }
 
+/** The email a commit made now would have, and the one of the person's latest commit in the repository. */
+export interface CommitEmail {
+  email: string
+  usual: string
+}
+
 export interface ChangesPublishState {
   branch: string
   revision: string
@@ -202,6 +208,8 @@ export interface GitApi {
   switchBranch(folder: string, name: string, create: boolean, working: readonly string[], confirmed: boolean, commit?: SwitchCommit): Promise<SwitchBranchResult>
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
+  /** Set when a commit in the checkout would have an email the person has not committed with there yet (see main/commitEmail.ts). */
+  commitEmail(folder: string): Promise<CommitEmail | null>
   /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
   changesPublishState(folder: string, dialog?: 'commit' | 'push'): Promise<ChangesPublishState | null>
   confirmHistoryChange(folder: string, change: HistoryChange, message: string): Promise<PublishResult>

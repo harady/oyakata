@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { commandKey, isHere, type BranchChanges, type PullRequest } from '@oyakata/core'
 import { PullRequestFields } from './pullRequestFields'
-import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
+import type { ChangesPublishState, CommitEmail, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
 import { trusting } from './folderTrustAsk'
 import { FollowedWrite, useFollowedWrite } from './followedWrite'
@@ -298,6 +298,14 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     void load()
     return () => { live = false }
   }, [folder, action, expectedBranch])
+  // Beside the state, so that the dialog waits for neither.
+  const [otherEmail, setOtherEmail] = useState<CommitEmail | null>(null)
+  useEffect(() => {
+    if (action !== 'commit') return
+    let live = true
+    window.oyakata.commitEmail(folder).then((found) => { if (live) setOtherEmail(found) }, () => {})
+    return () => { live = false }
+  }, [folder, action])
   /** Nothing is staged: all the changes are listed, to be staged and committed together. */
   const everything = action === 'commit' ? state?.everything : undefined
   const canSubmit = state && (action === 'commit' ? !!(state.commitRevision || everything) && !!message.trim()
@@ -472,6 +480,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
               }
             }} />
         </label>
+        {/* A commit amended keeps the author it has. */}
+        {otherEmail && !confirming && <p role="note">{t('The email of this commit is {email}. In this repository you have committed with {usual} so far.', { email: otherEmail.email, usual: otherEmail.usual })}</p>}
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
       {state?.submodulesToPush && action === 'push' && <p role="note">{t('No remote is known to have the current commit of {names}. Others cannot get {names} until you push it in the submodule\'s own folder.', { names: inOneLine(state.submodulesToPush) })}</p>}
