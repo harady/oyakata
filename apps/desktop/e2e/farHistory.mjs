@@ -4,7 +4,7 @@
 
 const BEGUN_THERE = 'b1e90000-0000-4000-8000-000000000001'
 
-/** `app`, for the folder of the one begun there to be one nobody trusted; `chat`: `folder`, by its path there, the session's title, its machine's name, a line of the conversation, and its record there (by the conversation's ID). */
+/** `app`, for the folder of the one begun there to be one nobody trusted; `chat`: `begunIn`, the folder of that one there, which nothing was trusted in before, and `ranThere`, whether the agent ran in it; the session's title, its machine's name, a line of the conversation, and its record there (by the conversation's ID). */
 export async function checkHistoryThere(app, page, check, until, chat) {
   const pane = () => page.locator('.pane').first().innerText()
   const sessions = async () => (await page.evaluate(() => window.oyakata.loadState())).sessions
@@ -41,7 +41,7 @@ export async function checkHistoryThere(app, page, check, until, chat) {
   }
 
   // One begun there in a terminal, say: no session of the app ever had it.
-  const line = (o) => JSON.stringify({ sessionId: BEGUN_THERE, cwd: chat.folder, timestamp: '2026-12-01T09:00:00.000Z', ...o })
+  const line = (o) => JSON.stringify({ sessionId: BEGUN_THERE, cwd: chat.begunIn, timestamp: '2026-12-01T09:00:00.000Z', ...o })
   chat.writeRecord(BEGUN_THERE, [
     line({ type: 'user', uuid: 'b1e90000-0000-4000-8000-0000000000a1', parentUuid: null, message: { role: 'user', content: 'Paint the shed' } }),
     line({ type: 'assistant', uuid: 'b1e90000-0000-4000-8000-0000000000a2', parentUuid: 'b1e90000-0000-4000-8000-0000000000a1', message: { id: 'msg_shed', role: 'assistant', content: [{ type: 'text', text: 'The shed is green.' }] } }),
@@ -58,9 +58,11 @@ export async function checkHistoryThere(app, page, check, until, chat) {
   await begun.locator('.history-head').dblclick()
   const trust = page.locator('.pane .folder-trust').getByRole('button', { name: 'Trust this folder' })
   check('resumed, it is first asked whether its folder is trusted', await until(() => trust.isVisible(), 60_000), (await pane().catch(() => '')).slice(-600))
+  check('and nothing runs there before the answer', !chat.ranThere())
   await trust.click()
   await trustAll('1')
   check('then what was said in it shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes('The shed is green.'), 120_000), (await pane().catch(() => '')).slice(-600))
+  check('and its agent runs there', await until(() => chat.ranThere(), 60_000), (await pane().catch(() => '')).slice(-600))
   await page.locator('.sidebar .session').filter({ hasText: 'Paint the shed' }).first().click({ button: 'right' })
   await page.locator('.menu-item').filter({ hasText: 'Remove…' }).first().click()
   check('it is removed as well', await until(async () => !(await sessions()).some((s) => s.vendorSessionId === BEGUN_THERE), 60_000))
