@@ -4,6 +4,28 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
+### Added
+- A file or page opened from a session opens in a pane beside it. A pane that already holds one is used again, and with little room it opens as a tab in the same pane.
+- Folded sections, keys, and raised, lowered or inserted text (`<details>`, `<summary>`, `<kbd>`, `<sup>`, `<sub>`, `<ins>`) are drawn in Markdown.
+- With **Default**, a new Codex chat in a folder you trust starts in **Workspace** and asks you for anything beyond the folder. A permission chosen in Oyakata or named in your Codex settings goes first.
+
+### Changed
+- **Changes** lists **Staged changes** and **Unstaged changes** one after the other, each with its buttons.
+- A first start begins with one pane. The second one, **Bots** and **Items** come once the first session has started.
+- **Settings** has the groups **Appearance** and **Browser**, and **Terminal URL clicks** is under **Terminal**. The update settings take two rows, with **Update from** folded at the end.
+- The menu of a session opens its pull request in Oyakata, and has the rest under **GitHub**.
+- A message sent to a Codex chat while it works is read after its current step.
+- In the usage panel, a five hour window of Claude not used yet says that it starts with your first message.
+
+### Fixed
+- A chat can be scrolled away from a match while find is open.
+- **Add to chat** moves with the selected text.
+- The terminal opened to sign in again from a chat goes away on **Continue**.
+- **Commit…** says that there is nothing to commit when nothing is uncommitted.
+- The tab of another computer keeps counting what waits for you there as you move between its list and its sessions.
+
 ## [0.3.10] - 2026-12-26
 
 ### Added
