@@ -164,6 +164,9 @@ const openFromTerminal = async (needle) => {
 
 try {
   await win.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Docs at'), null, { timeout: 30_000 })
+  // Wide enough that a page opened beside the session, and split again below, still has the room the
+  // checks of its width and zoom measure.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(2000, 1000))
 
   // A web address in the output: its menu opens it in the app too.
   const menu = await openFromTerminal('127.0.0.1')

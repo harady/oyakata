@@ -472,15 +472,15 @@ try {
   const sizeBefore = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
   const showSession = () => sessionPane.locator('.xterm').click({ position: { x: 20, y: 20 } })
   // Wide enough to split (with no room, it stays where the session is, as before: see layout.test.ts).
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1800, 900))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(2000, 900))
   await page.waitForTimeout(500)
   // And the pane of the session made wide enough for two: its divider with the other pane dragged along.
   const divider = await page.locator('.divider').first().boundingBox()
   await page.mouse.move(divider.x + divider.width / 2, divider.y + divider.height / 2)
   await page.mouse.down()
-  await page.mouse.move(divider.x + 450, divider.y + divider.height / 2, { steps: 6 })
+  await page.mouse.move(divider.x + 650, divider.y + divider.height / 2, { steps: 6 })
   await page.mouse.up()
-  check('the pane of the session has room for a file beside it', await until(page, async () => (await sessionPane.boundingBox()).width >= 726), JSON.stringify(await layoutNow()))
+  check('the pane of the session has room for a file beside it', await until(page, async () => (await sessionPane.boundingBox()).width >= 966), JSON.stringify(await layoutNow()))
   // The side panel lists the files of the session in use.
   await showSession()
   await until(page, async () => await row('README.md').count() === 1)
