@@ -659,10 +659,6 @@ try {
   await sidebar.getByText('Commit created.', { exact: true }).waitFor()
   check('all of what was listed is committed together', git(repo, ['status', '--porcelain']) === '' &&
     git(repo, ['show', '-s', '--format=%s']) === 'Everything' && git(repo, ['show', 'HEAD:late.txt']) !== '')
-  await commit.click()
-  await commitDialog.getByText('There is nothing to commit.', { exact: true }).waitFor()
-  check('with nothing uncommitted, it says so instead of asking for files to be staged', !(await commitDialog.getByText(/Choose Unstaged changes/).count()))
-  await commitDialog.getByRole('button', { name: 'Cancel' }).click()
   // The commit just made is taken back, and made again from what that leaves.
   const undoCommit = commitDialog.getByRole('button', { name: 'Undo last commit' })
   const everythingMade = commits(repo)
@@ -696,6 +692,10 @@ try {
   const remoteTip = () => git(origin, ['rev-parse', headRef])
   const beforeRewrite = remoteTip()
   check('a matching branch offers neither rewrite', !await history('commit') && !await history('push'))
+  await commit.click()
+  await commitDialog.getByText('There is nothing to commit.', { exact: true }).waitFor()
+  check('with nothing uncommitted, it says so instead of asking for files to be staged', !(await commitDialog.getByText(/Choose Unstaged changes/).count()))
+  await commitDialog.getByRole('button', { name: 'Cancel' }).click()
   git(repo, ['commit', '--amend', '-qm', 'Rewritten outside the panel'])
   await settle()
   await next.getByText('Pull', { exact: true }).waitFor()
