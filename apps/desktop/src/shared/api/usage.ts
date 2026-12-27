@@ -5,9 +5,10 @@ import type { ResetCreditOutcome, UsageBreakdownAnswer, VendorId, VendorUsage } 
 /**
  * What came of using a reset of Codex's limits: Codex's answer; 'failed' when none came (tried again,
  * it is the same attempt and spends no more); 'otherAccount' when nothing was asked, the reading shown
- * not being of the account signed in now (it has been read again).
+ * not being of the account signed in now (it has been read again); 'notRead' when Codex's usage could
+ * not be read (offline, say), so nothing was asked, with no attempt asked before.
  */
-export type ResetCreditAnswer = ResetCreditOutcome | 'failed' | 'otherAccount'
+export type ResetCreditAnswer = ResetCreditOutcome | 'failed' | 'otherAccount' | 'notRead'
 
 /** What the window can ask for and is told of subscription limits and usage. */
 export interface UsageApi {

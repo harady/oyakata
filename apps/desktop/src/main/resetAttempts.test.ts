@@ -81,7 +81,8 @@ test('an attempt Codex was never asked to spend is not tried again as itself', a
   const codex = standIn()
   const first = codex.use(undefined, 'codex', 'A')
   codex.answer('notAsked')
-  assert.equal(await first, 'failed')
+  // It says so: the usage could not be read, and none was used.
+  assert.equal(await first, 'notRead')
   const second = codex.use(undefined, 'codex', 'A')
   codex.answer('otherAccount')
   await second
