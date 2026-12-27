@@ -116,6 +116,8 @@ export function closeSideChat(sessionId: string, id?: string): void {
 }
 
 export const sideChatsAsking = (): boolean => [...chats.values()].some((chat) => chat.asking !== null)
+/** Whether the side chat of this session is answering. */
+export const sideChatAsking = (sessionId: string): boolean => (chats.get(sessionId)?.asking ?? null) !== null
 
 export function closeSideChats(): void {
   for (const sessionId of [...chats.keys()]) closeSideChat(sessionId)

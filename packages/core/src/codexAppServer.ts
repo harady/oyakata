@@ -20,7 +20,7 @@ import { mcpAnswerResult, mcpAsk, type McpAsk } from './mcpAsk.ts'
 import type { AgentHookEvent } from './status.ts'
 import type { CommandItem } from './composerPicker.ts'
 import type { LaunchOptions } from './launch.ts'
-import type { CodexTurnOptions } from './agentInfo.ts'
+import type { AgentInfo, CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
 import { codexOwnConfig, type CodexChosenPermission } from './codexFolderSettings.ts'
 import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
@@ -858,7 +858,11 @@ export interface CodexOwnSandbox {
 
 /** The user's own sandbox settings, of Codex's answer to `config/read` with its layers: a folder's are not theirs. */
 export function codexOwnSandbox(answer: unknown): CodexOwnSandbox {
-  const table = codexOwnConfig(answer)?.sandbox_workspace_write
+  return codexWorkspaceSandbox(codexOwnConfig(answer)?.sandbox_workspace_write)
+}
+
+/** The same of one table: Codex's settings and its conversation's record name these alike. */
+export function codexWorkspaceSandbox(table: unknown): CodexOwnSandbox {
   const own = isRecord(table) ? table : undefined
   const roots = own?.writable_roots
   return {
@@ -869,6 +873,25 @@ export function codexOwnSandbox(answer: unknown): CodexOwnSandbox {
       ...(own?.exclude_slash_tmp === true ? { excludeSlashTmp: true } : {}),
     },
   }
+}
+
+/**
+ * The permission a chat that runs can be started again in and stay as it is, or null when that is not
+ * known. `runs`: what its record says of its latest turn; `asks`: the permission it
+ * would be started with, undefined when none was chosen; `settings`: Codex's settings as they are now
+ * (its answer to `config/read`), which say the rest of a workspace.
+ */
+export function codexStartsAsItRuns(runs: AgentInfo | null, asks: string | undefined, settings: unknown): string | null {
+  const permission = runs?.permission
+  if (!permission || !Object.hasOwn(PRESETS, permission) || (asks !== undefined && asks !== permission)) return null
+  if (PRESETS[permission]!.sandbox !== 'workspace-write') return permission
+  if (!isRecord(settings) || !isRecord(settings.config)) return null
+  const then = codexWorkspaceSandbox(settings.config.sandbox_workspace_write)
+  const now = runs.codexSandbox ?? codexWorkspaceSandbox(undefined)
+  if (runs.codexNetwork !== (then.on.networkAccess === true)) return null
+  if (!then.writableRoots.every((root) => now.writableRoots.includes(root))) return null
+  if ((now.on.excludeTmpdirEnvVar && !then.on.excludeTmpdirEnvVar) || (now.on.excludeSlashTmp && !then.on.excludeSlashTmp)) return null
+  return permission
 }
 
 /**

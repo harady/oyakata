@@ -109,6 +109,13 @@ export function codexSettingsFolders(answer: unknown): string[] | null {
   return names.every((name): name is string => typeof name === 'string' && !!name) ? names : null
 }
 
+/** Whether Codex was started with these settings on its command line (`-c`), each by its dotted name, of its answer to `config/read`; null when it does not say what it was started with. */
+export function codexStartedWith(answer: unknown, settings: Readonly<Table>): boolean | null {
+  if (!layersOf(answer)) return null
+  const said = (answer as { layers: { name: Table; config?: unknown }[] }).layers.filter((layer) => layer.name.type === 'sessionFlags')
+  return Object.entries(settings).every(([name, value]) => said.some((layer) => isRecord(layer.config) && same(at(layer.config, name.split('.')), value)))
+}
+
 /** Whether such a folder has rules for commands (`rules` in it), of Codex's answer to `fs/readDirectory`; true too when it did not say. */
 export function codexHasRules(answer: unknown): boolean {
   const entries = isRecord(answer) ? answer.entries : undefined

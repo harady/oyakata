@@ -3,6 +3,7 @@ import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
 import type { WhileOpening } from '../../shared/api'
+import { sendToCodex } from './codexStartAgain'
 import { forgetRefused, refusedFiles, sendThere } from './filesThere'
 import { inputFreeAt, entered, lastInputAt, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, startedShellOf, entries, sessionsSource } from './terminalState'
 import type { Drawing, MailHold } from './terminalTypes'
@@ -65,10 +66,10 @@ function sendHere(sessionId: string, text: string, vendor: string, attachments: 
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
-    if (e.vendor === 'codex' && streamingReplyOf(sessionId).compactingSince !== undefined) {
-      return isCodexCompactCommand(text, attachments.length)
-    }
-    return window.oyakata.streamSend(sessionId, text, attachments, source, undefined, whileOpening).catch(() => false)
+    const compact = e.vendor === 'codex' && isCodexCompactCommand(text, attachments.length)
+    if (e.vendor === 'codex' && streamingReplyOf(sessionId).compactingSince !== undefined) return compact
+    const send = (opening?: WhileOpening) => window.oyakata.streamSend(sessionId, text, attachments, source, undefined, opening).catch(() => false)
+    return e.vendor === 'codex' && !compact ? sendToCodex(sessionId, whileOpening, send) : send(whileOpening)
   }
   const pastes = chatPastes(vendor, text, attachments)
   const d = e?.drawing

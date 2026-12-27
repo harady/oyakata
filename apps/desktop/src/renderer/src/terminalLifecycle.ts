@@ -58,6 +58,7 @@ import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { noteConnecting } from './heldUntilConnected'
 import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
+import { setStartAgain } from './codexStartAgain'
 import { beganAnew, restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
 import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktreeSetupBar'
@@ -240,6 +241,12 @@ function wireIpc(): void {
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   setQueueKeeper({ keep: (id, messages, pause) => window.oyakata.keepQueued(id, messages, pause), take: (ids, anew) => window.oyakata.takeQueued(ids, anew) })
   setFirstTaker(takeFirstMessage)
+  setStartAgain(async (id, permission) => {
+    const session = sessionsSource().find((s) => s.id === id)
+    if (!session || session.archived) return
+    // With none chosen for it, the one it runs in.
+    await startedAgain(startLaunchOptions(session)?.permission ? session : { ...session, chosenPermission: permission, launch: { ...session.launch, permission } })
+  })
   // Said at once that this page is new: loaded again, it has nothing of what it kept before.
   void takeLeftQueues([])
   window.oyakata.onOwnedTerminals((ids) => {
@@ -1343,6 +1350,11 @@ export function showSession(sessionId: string): void {
  * forgets the stored vendor ID).
  */
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
+  void startedAgain(session, options)
+}
+
+/** The same, resolving once its new process runs or did not start. */
+async function startedAgain(session: Session, options: { fresh?: boolean } = {}): Promise<void> {
   // Started by hand: it waits for nothing.
   if (held.has(session.id)) waitNoMore(session.id)
   held.delete(session.id)
@@ -1350,13 +1362,13 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   restartsAfterTurn.delete(session.id)
   forgetResumeAgain(session.id)
   const e = ensure(session)
-  if (!options.fresh && reconnectingTo(session.id)) return void reconnectFirst(session, e)
+  if (!options.fresh && reconnectingTo(session.id)) return reconnectFirst(session, e)
   const d = openHiddenDrawing(session, e)
   window.oyakata.kill(session.id, !options.fresh)
   d.term.reset()
   screenChanged(session.id)
   const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
-  void start(options.fresh ? withoutId : session, e, d)
+  await start(options.fresh ? withoutId : session, e, d)
 }
 
 /** A turn under way, or a question it asked: started again now, it would be cut off. */

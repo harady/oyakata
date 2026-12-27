@@ -4,6 +4,7 @@ import { FOR_THE_LOG } from '../../shared/pageLog'
 import { entries, currentPool, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, inputFreeAt, lastInputAt, outputAt, looksAfter, inputWithin } from './terminalState'
 import type { MailHold } from './terminalTypes'
 import { replaying, screenLines, claudeCursorAtPromptStart } from './terminalScreen'
+import { codexStartedAgain } from './codexStartAgain'
 import { sendMessage, SUBMIT_AFTER_MS, MULTILINE_EXTRA_MS, SUBMIT_CHECK_MS, BACKSPACE_KEY, isGoOnWords } from './terminalSend'
 import { READY_AFTER_QUIET_MS, PROMPT_SETTLE_MS } from './terminalFirstMessage'
 
@@ -27,7 +28,14 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
   mailNotTyped.delete(sessionId)
   const e = entries.get(sessionId)
   if (e) e.noInputBoxSince = e.noInputBoxTold = e.draftSince = e.draftTold = undefined
-  if (checkOnly) return true
+  if (checkOnly) {
+    if (!e?.stream || vendor !== 'codex') return true
+    // Started again first, it takes the message a while later, once it has opened its conversation.
+    return codexStartedAgain(sessionId).then((again) => {
+      if (again) mailNotTyped.set(sessionId, { why: 'opening', at: Date.now() })
+      return !again
+    })
+  }
   if (midTurn) return typeIntoTurn(sessionId, text, vendor)
   const source = scheduled ? 'schedule' : 'mail'
   if (entries.get(sessionId)?.stream) {

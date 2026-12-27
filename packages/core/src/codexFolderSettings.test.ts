@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { codexFolderSettings, codexHasRules, codexNamesPermission, codexOwnConfig, codexSettingsFolders } from './codexFolderSettings.ts'
+import { codexFolderSettings, codexHasRules, codexNamesPermission, codexOwnConfig, codexSettingsFolders, codexStartedWith } from './codexFolderSettings.ts'
 
 const CWD = '/work/app'
 const WORKSPACE = { approvalPolicy: 'on-request', sandbox: 'workspace-write' }
@@ -221,6 +221,18 @@ test('whether there are rules is asked of each folder with settings, and taken s
   const list = (...names: string[]) => ({ entries: names.map((fileName) => ({ fileName, isDirectory: false, isFile: true })) })
   assert.equal(codexHasRules(list('config.toml', 'agents')), false)
   for (const answered of [list('config.toml', 'rules'), list('Rules'), undefined, {}, { entries: [{}] }]) assert.equal(codexHasRules(answered), true)
+})
+
+test('what Codex was started with is read of its command line only, and not known when it does not say', () => {
+  const answered = (...layers: [type: string, config: object][]) => ({ config: {}, layers: layers.map(([type, config]) => ({ name: { type }, config })) })
+  const asked = { 'features.instant_interrupt': false }
+  const off = { features: { instant_interrupt: false } }
+  assert.equal(codexStartedWith(answered(['sessionFlags', { ...off, model: 'mine' }], ['user', {}]), asked), true)
+  // The person's own settings say so too, which is not how it was started.
+  assert.equal(codexStartedWith(answered(['user', off], ['system', {}]), asked), false)
+  assert.equal(codexStartedWith(answered(['sessionFlags', { features: { instant_interrupt: true } }]), asked), false)
+  assert.equal(codexStartedWith(answered(['sessionFlags', off]), { ...asked, model: 'mine' }), false)
+  for (const none of [undefined, {}, { layers: null }, { layers: [{ config: {} }] }]) assert.equal(codexStartedWith(none, asked), null)
 })
 
 test('full access is left as it is, with the sandbox ready for a permission chosen later', () => {
