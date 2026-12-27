@@ -10,6 +10,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** How many chats are shown: four side by side, and one with the whole width. Each is judged on its own. */
+export const LAYOUTS = [4, 1]
 export const ROUNDS = 4
 export const SECONDS = 75
 /** The order in each round: over the four, each stands once in each place and follows each other once. */
@@ -112,12 +114,12 @@ export function partLines(readings, computers, versions) {
 const short = (ref) => ref.replace(/^([0-9a-f]{7})[0-9a-f]{33}$/, '$1')
 const signed = (value) => `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
 
-export function reportLines(rounds, versions) {
+export function reportLines(rounds, versions, chats = 4) {
   const { same, sincePrevious, sinceFixed, verdict } = judge(rounds)
   const [previous, candidate, fixed] = [versions.previous, versions.candidate, versions.fixed].map(short)
   const row = (label, { change, low, high }) => `| ${label} | ${signed(change)} | ${signed(low)} to ${signed(high)} |`
   return [
-    '## CPU while conversations grow',
+    chats === 1 ? '## CPU while one conversation grows, with the whole width' : '## CPU while four conversations grow side by side',
     '',
     WORDS[verdict],
     '',
@@ -131,11 +133,19 @@ export function reportLines(rounds, versions) {
   ]
 }
 
+/** The whole report: each layout on its own, and none of them missing. */
+export function report(readings, computers, versions) {
+  return LAYOUTS.map((chats) => {
+    const own = readings.filter((reading) => reading.chats === chats)
+    return [...reportLines(completeRounds(own, computers), versions, chats), ...partLines(own, computers, versions)].join('\n')
+  }).join('\n\n')
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [folder, computers] = process.argv.slice(2)
   const files = readdirSync(folder, { recursive: true }).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(folder, name), 'utf8')))
   if (!files.length) throw new Error(`No readings in ${folder}.`)
   if (new Set(files.map(({ versions }) => JSON.stringify(versions))).size > 1) throw new Error('The computers measured different versions.')
   const readings = files.flatMap((file) => file.readings)
-  console.log([...reportLines(completeRounds(readings, Number(computers)), files[0].versions), ...partLines(readings, Number(computers), files[0].versions)].join('\n'))
+  console.log(report(readings, Number(computers), files[0].versions))
 }

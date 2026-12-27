@@ -6,7 +6,10 @@
 // The page must not redo all of a conversation for each line added to it: with thousands of
 // items, that is a pass over all of them several times a second, for each chat shown.
 //
-//   pnpm build && node e2e/perf-load.mjs [--save] [--seconds <number>]
+// With `--one-chat`, a single conversation has the whole width: what a chat shows only where there is
+// room for it is in the work of that one (for a comparison: see perf-growing.mjs).
+//
+//   pnpm build && node e2e/perf-load.mjs [--save] [--seconds <number>] [--sample --one-chat]
 
 import { _electron as electron } from 'playwright-core'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -25,7 +28,8 @@ const SECONDS = process.argv.includes('--seconds') ? Number(process.argv[process
 if (!(SECONDS > 0)) throw new Error('--seconds must be a number above zero.')
 if (save && SECONDS !== 15) throw new Error('A baseline is measured over 15 seconds.')
 const MB = 40
-const CHATS = 4
+const CHATS = process.argv.includes('--one-chat') ? 1 : 4
+if (CHATS === 1 && !sample) throw new Error('One chat is measured for a comparison only: the baseline is of four.')
 
 /**
  * What is measured: the limit fails; `compared` fails at more than 20% over the baseline, else
@@ -69,7 +73,8 @@ for (let i = 0; i < CHATS; i++) {
   writeFileSync(file, chunks.join(''))
 }
 const sessions = Array.from({ length: CHATS }, (_, i) => ({ id: `s${i}`, vendor: 'claude', cwd: work, title: `Chat ${i}`, createdAt: i + 1, vendorSessionId: id(i), view: 'chat' }))
-const layout = { kind: 'split', id: 'n', direction: 'row', sizes: sessions.map(() => 1 / CHATS), children: sessions.map((s, i) => ({ kind: 'pane', id: `p${i}`, sessionId: s.id })) }
+const panes = sessions.map((s, i) => ({ kind: 'pane', id: `p${i}`, sessionId: s.id }))
+const layout = CHATS === 1 ? panes[0] : { kind: 'split', id: 'n', direction: 'row', sizes: panes.map(() => 1 / CHATS), children: panes }
 writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, sessions, workbenches: [{ id: 'wb', name: 'Main', layout }], activeWorkbenchId: 'wb', settings: { commands: { claude: `node '${fake}'` } } }))
 
 const target = perfTarget(appDir, userData)
