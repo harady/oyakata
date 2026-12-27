@@ -33,13 +33,36 @@ export interface RailItem {
 }
 
 /**
- * Makes the list of the person's messages of a chat, again and again as its conversation grows.
- * The parts not read can hold thousands of messages, so their list is made again only when the
- * outline or the bounds of what is read change, and each loaded message is looked at once.
+ * The person's messages of a chat in three runs: of the part not read before the loaded one, of the
+ * loaded one and of the part not read after it. Kept apart, so that nothing joins thousands of
+ * them again with each line of a reply.
  */
-export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutline | undefined, before: number, after: number | null) => RailItem[] {
+export interface RailList {
+  earlier: readonly RailItem[]
+  loaded: readonly RailItem[]
+  later: readonly RailItem[]
+}
+
+export const railLength = (list: RailList): number => list.earlier.length + list.loaded.length + list.later.length
+
+/** The message at `i` of them all, `i` within railLength. */
+export function railItem({ earlier, loaded, later }: RailList, i: number): RailItem {
+  if (i < earlier.length) return earlier[i]!
+  if (i - earlier.length < loaded.length) return loaded[i - earlier.length]!
+  return later[i - earlier.length - loaded.length]!
+}
+
+/**
+ * Makes the list of the person's messages of a chat, again and again as its conversation grows.
+ * The parts not read can hold thousands of messages, so their runs are made again only when the
+ * outline or the bounds of what is read change. Of the loaded part, only what follows the first
+ * block that is not the one it was is looked at.
+ */
+export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutline | undefined, before: number, after: number | null) => RailList {
   const heads = new WeakMap<ChatShown, string | null>()
   let unread: { outline: ChatOutline | undefined; before: number; after: number | null; earlier: RailItem[]; later: RailItem[] } | undefined
+  let seen: readonly ChatShown[] = []
+  const loaded: RailItem[] = []
 
   const between = (outline: ChatOutline | undefined, from: number, to: number) => {
     const items: RailItem[] = []
@@ -49,26 +72,34 @@ export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutlin
     })
     return items
   }
-  const loaded = (blocks: readonly ChatShown[]) => {
-    const items: RailItem[] = []
+  const read = (blocks: readonly ChatShown[]) => {
+    let same = 0
+    while (same < seen.length && same < blocks.length && seen[same] === blocks[same]) same++
+    seen = blocks
+    let keep = loaded.length
+    while (keep > 0 && loaded[keep - 1]!.index >= same) keep--
+    // The one before them is made again too: its answer may be among what changed.
+    const from = keep > 0 ? loaded[--keep]!.index : same
+    loaded.length = keep
     let last: RailItem | null = null
-    blocks.forEach((block, index) => {
+    for (let index = from; index < blocks.length; index++) {
+      const block = blocks[index]!
       if (block.kind === 'user') {
         let text = heads.get(block)
         if (text === undefined) heads.set(block, (text = ownMessage(block.text)))
         last = null
-        if (text === null) return
+        if (text === null) continue
         last = { key: `user:${block.id}`, text, index }
-        items.push(last)
+        loaded.push(last)
       } else if (block.kind === 'text' && last) last.reply = block.text.slice(0, HEAD)
-    })
-    return items
+    }
   }
   return (blocks, outline, before, after) => {
     if (!unread || unread.outline !== outline || unread.before !== before || unread.after !== after) {
       unread = { outline, before, after, earlier: between(outline, 0, before), later: after === null ? [] : between(outline, after, Infinity) }
     }
-    return unread.earlier.concat(loaded(blocks), unread.later)
+    read(blocks)
+    return { earlier: unread.earlier, loaded, later: unread.later }
   }
 }
 

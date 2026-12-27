@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ownMessage, railMarks, railReader } from './shared/messageRail.ts'
+import { ownMessage, railItem, railLength, railMarks, railReader } from './shared/messageRail.ts'
 
 test('a message the person wrote is kept in one line', () => {
   assert.equal(ownMessage('Fix the\n\nsettings page'), 'Fix the settings page')
@@ -31,11 +31,22 @@ test('a growing conversation does not make the unread list again, nor look at a 
   const read = railReader()
   const before = read([asked], outline, 20, null)
   const after = read([asked, { kind: 'text', id: 'a', text: 'Done.' }], outline, 20, null)
-  assert.deepEqual(after.map((i) => [i.text, i.reply]), [['one', undefined], ['two', undefined], ['four', 'Done.']])
+  assert.deepEqual(Array.from({ length: railLength(after) }, (_, i) => [railItem(after, i).text, railItem(after, i).reply]), [['one', undefined], ['two', undefined], ['four', 'Done.']])
   // The same ones, not made again.
-  assert.equal(after[0], before[0])
-  assert.equal(after[1], before[1])
+  assert.equal(after.earlier, before.earlier)
   assert.equal(looked, 1)
   // More of the file read: made again.
-  assert.equal(read([asked], outline, 10, null).length, 2)
+  assert.equal(railLength(read([asked], outline, 10, null)), 2)
+})
+
+test('a block that changes is read again, with the message it answers', () => {
+  const said = (id: string, text: string) => ({ kind: 'user' as const, id, text, images: [] })
+  const reply = (text: string) => ({ kind: 'text' as const, id: text, text })
+  const read = railReader()
+  const first = said('1', 'one')
+  const second = said('2', 'two')
+  assert.equal(read([first, reply('a')], undefined, 0, null).loaded[0]!.reply, 'a')
+  assert.deepEqual(read([first, reply('b'), second], undefined, 0, null).loaded.map((i) => [i.text, i.reply, i.index]), [['one', 'b', 0], ['two', undefined, 2]])
+  assert.deepEqual(read([second, reply('c')], undefined, 0, null).loaded.map((i) => [i.text, i.reply, i.index]), [['two', 'c', 0]])
+  assert.deepEqual(read([], undefined, 0, null).loaded, [])
 })
