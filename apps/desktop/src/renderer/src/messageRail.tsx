@@ -3,13 +3,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatShown } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
-import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, railMarks, railReader, type RailItem } from '../../shared/messageRail'
+import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, railMarks, railItem, railLength, railReader, type RailItem, type RailList } from '../../shared/messageRail'
 import { t } from './i18n'
 
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
 const OPEN_DELAY_MS = 350
 
-const NONE: readonly RailItem[] = []
+const NONE: RailList = { earlier: [], loaded: [], later: [] }
 
 export function MessageRail(props: {
   blocks: readonly ChatShown[]
@@ -47,7 +47,8 @@ export function MessageRail(props: {
   const [read] = useState(railReader)
   const { blocks, outline, before, after } = props
   const items = useMemo(() => (wide ? read(blocks, outline, before, after) : NONE), [read, wide, blocks, outline, before, after])
-  const shown = wide && items.length >= RAIL_MIN_MESSAGES
+  const count = railLength(items)
+  const shown = wide && count >= RAIL_MIN_MESSAGES
   useEffect(() => {
     const list = listRef.current
     // At the end, the last message is the one being read: the rows are not measured as a reply comes in.
@@ -66,12 +67,12 @@ export function MessageRail(props: {
       cancelAnimationFrame(frame)
       list.removeEventListener('scroll', heard)
     }
-  }, [listRef, shown, props.atEnd, items.length])
+  }, [listRef, shown, props.atEnd, count])
 
-  let active = items.length - 1
+  let active = count - 1
   if (!props.atEnd) {
-    const found = items.findLastIndex((item) => item.index >= 0 && item.index <= top)
-    active = found >= 0 ? found : Math.max(0, items.findIndex((item) => item.index >= 0) - 1)
+    const found = items.loaded.findLastIndex((item) => item.index <= top)
+    active = found >= 0 ? items.earlier.length + found : Math.max(0, items.earlier.length - 1)
   }
   // Opened, the list shows the message being read.
   useLayoutEffect(() => {
@@ -92,7 +93,7 @@ export function MessageRail(props: {
     setOpen(false)
     props.onPick(item)
   }
-  const marks = railMarks(items.length, Math.floor((size.height * 0.7) / RAIL_MARK_PX), active)
+  const marks = railMarks(count, Math.floor((size.height * 0.7) / RAIL_MARK_PX), active)
   return (
     <div className="chat-rail-anchor">
       <div
@@ -133,14 +134,14 @@ export function MessageRail(props: {
               className={i === active ? 'on' : undefined}
               onClick={(e) => {
                 e.stopPropagation()
-                pick(items[i]!)
+                pick(railItem(items, i))
               }}
             />
           ))}
         </button>
         {open && (
           <div className="chat-rail-list" ref={listBox} style={{ maxHeight: size.height * 0.8 }}>
-            {items.map((item, i) => (
+            {items.earlier.concat(items.loaded, items.later).map((item, i) => (
               <button key={item.key} aria-current={i === active ? 'true' : undefined} onClick={() => pick(item)}>
                 <span>{item.text || t('Pasted image {n}', { n: 1 })}</span>
                 {item.reply && <small>{item.reply}</small>}
