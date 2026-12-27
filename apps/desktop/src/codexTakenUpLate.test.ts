@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, beforeEach, mock, test } from 'node:test'
+import { mergeAgentInfo, type AgentInfo, type CodexNextTurn, type LaunchOptions } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt({
@@ -41,10 +42,11 @@ const wait = async (ms: number) => {
 }
 
 /** The app takes up a chat whose Codex answers `thread/read` only as told. */
-async function takenUp(id: string | null = THREAD) {
+async function takenUp(id: string | null = THREAD, recorded?: () => Promise<AgentInfo | null>, waits?: { nextTurn: CodexNextTurn; launch: LaunchOptions }) {
   const reads: number[] = []
   const turns: string[] = []
   const told: { pending: boolean; stuck?: boolean }[] = []
+  let info: AgentInfo = {}
   let data: (line: string, again?: boolean) => void = () => {}
   const say = (o: unknown) => data(JSON.stringify(o) + '\n')
   const terminal = {
@@ -63,13 +65,15 @@ async function takenUp(id: string | null = THREAD) {
     approvalAnswered() {},
   }
   const page = (channel: string, _id: unknown, event: { kind: string; pending: boolean; stuck?: boolean }) => {
+    if (channel === 'agent:info') info = mergeAgentInfo(info, event as AgentInfo)
     if (channel === 'stream:event' && event.kind === 'send-queued') told.push({ pending: event.pending, ...(event.stuck ? { stuck: true } : {}) })
   }
-  data = codex.codexServerStarted('s', terminal as never, page as never, null, () => {}, () => {}, (m) => assert.fail(m), () => undefined, () => {}, id ? { id, cwd: '/work' } : undefined)
+  data = codex.codexServerStarted('s', terminal as never, page as never, null, () => {}, () => {}, (m) => assert.fail(m), () => undefined, () => {}, id ? { id, cwd: '/work', ...(recorded ? { recorded } : {}), ...waits } : undefined)
   data('', true)
   await settled()
   return {
     reads, turns, told,
+    info: () => info,
     async answer(at: number, status = 'idle') {
       say({ id: reads[at], result: { thread: { id: THREAD, cwd: '/work', status: { type: status } } } })
       await settled()
@@ -199,5 +203,44 @@ test('a turn that ends while Codex is asked, and is answered for as if it went o
 test('with no conversation kept to ask for, a message is refused and stays in the box', async () => {
   const p = await takenUp(null)
   assert.equal(send('go on'), false)
+  p.end()
+})
+
+test('what the record says of the latest turn is told, though it can be read only a while later', async () => {
+  let reached = false
+  let asked = 0
+  const p = await takenUp(THREAD, async () => (asked++, reached ? { model: 'recorded-model', effort: 'high', permission: 'read-only', codexNetwork: false } : null))
+  await p.answer(0)
+  assert.deepEqual(p.info(), {})
+  reached = true
+  await wait(1500)
+  const { codexTurnOptions, ...said } = p.info()
+  assert.deepEqual(said, { model: 'recorded-model', effort: 'high', permission: 'read-only', codexNetwork: false })
+  assert.equal(codexTurnOptions?.now.model, 'recorded-model')
+  // The mode is set with the model, which is known now.
+  assert.deepEqual(codex.codexPlanMode('s', 'plan'), { enabled: true })
+  await wait(120_000)
+  assert.equal(asked, 2)
+  p.end()
+})
+
+test('a record that cannot be read is asked for a few times, and not once the chat ended', async () => {
+  let asked = 0
+  const never = async () => (asked++, null)
+  const p = await takenUp(THREAD, never)
+  await wait(300_000)
+  assert.equal(asked, 6)
+  p.end()
+  asked = 0
+  const q = await takenUp(THREAD, never)
+  q.end()
+  await wait(300_000)
+  assert.equal(asked, 1)
+})
+
+test('what waits for the next turn stays, whatever the record says', async () => {
+  const p = await takenUp(THREAD, async () => ({ model: 'recorded-model', effort: 'low' }), { nextTurn: { now: { model: 'kept-model' }, turn: { model: 'chosen-model' } }, launch: { model: 'chosen-model' } })
+  assert.equal(p.info().model, 'kept-model')
+  assert.deepEqual(p.info().codexTurnOptions, { now: { model: 'kept-model', effort: undefined, speed: undefined }, next: { model: 'chosen-model', effort: undefined, speed: undefined } })
   p.end()
 })
