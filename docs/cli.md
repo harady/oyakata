@@ -228,6 +228,8 @@ An item is a piece of work you care about that outlives one turn. You see them u
 | `oyakata item done <n> [--result "<text>"] [--force --reason "<why>"]` | Closes it as done. While a session linked to it is still at work, it is closed only with `--force` and a reason. |
 | `oyakata item cancel <n> --reason "<why>"` | Closes it as not done. |
 
+A question settled in the agent's conversation instead is taken down with `item set <n> --active` or `item done <n>`.
+
 ## Asking another agent
 
 ### `oyakata ask --agent <codex|grok|antigravity> [options] <question>`

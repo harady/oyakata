@@ -62,8 +62,10 @@ test('the Codex pointer goes through a TOML literal string and a shell as it is'
   assert.match(CODEX_GUIDE_POINTER, /Run oyakata guide before you use it\./)
   assert.match(CODEX_GUIDE_POINTER, /rename this session or another/)
   assert.equal(codexGuideConfig(), `developer_instructions='${CODEX_GUIDE_POINTER}'`)
+  // Both pointers that are always in the conversation say where a decision for the person goes.
+  for (const pointer of [GUIDE_SKILL_DESCRIPTION, CODEX_GUIDE_POINTER]) assert.match(pointer, /ask it with oyakata item ask/)
   // Kept short: it is in every turn of the conversation.
-  assert.ok(CODEX_GUIDE_POINTER.length < 600, String(CODEX_GUIDE_POINTER.length))
+  assert.ok(CODEX_GUIDE_POINTER.length < 800, String(CODEX_GUIDE_POINTER.length))
 })
 
 test('Codex settings with developer instructions of their own are left to them', () => {
