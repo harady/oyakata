@@ -118,8 +118,8 @@ try {
   assert.equal(await page.locator('.chat-rail-list').count(), 0, 'Esc closes the list')
   assert.ok(await page.evaluate(() => document.activeElement.classList.contains('chat-rail-marks')), 'and the keyboard is back on the marks')
 
-  // A narrow window: no marks.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(640, 700))
+  // A narrow chat: no marks.
+  await chat.evaluate((el) => { el.style.width = '480px' })
   await page.waitForFunction(() => !document.querySelector('.chat-rail'), null, { timeout: 5_000 })
   console.log('message-rail: ok')
 } finally {
