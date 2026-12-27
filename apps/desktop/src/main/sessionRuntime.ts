@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { CLAUDE_FOLDERS_MEMORY_ENV, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeTellsUpdates, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, worktreeLabel, type ClaudeStreamEvent, applyStatePatch, type CodexNextTurn, type LaunchOptions, type StatePatch } from '@oyakata/core'
+import { CLAUDE_FOLDERS_MEMORY_ENV, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeTellsUpdates, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, worktreeLabel, type ClaudeStreamEvent, applyStatePatch, type AgentInfo, type CodexNextTurn, type LaunchOptions, type StatePatch } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -14,7 +14,7 @@ import { agentsWorkingChanged, appState, forgetStoppedWork, isWorkingStatus, kee
 import { endAsKept, notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
-import { refreshChatFolders } from './chatWatch'
+import { codexInfoOf, refreshChatFolders } from './chatWatch'
 import { streamEnded, streamGiveAgain, streamShowsThoughts, streamStarted, streamStarting } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
 import { CODEX_CHAT_ARGS } from './codexChatArgs'
@@ -384,13 +384,14 @@ export function createSessionRuntime() {
     sendStatePatch(patch)
   }
 
-  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions } | undefined {
+  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions; recorded: () => Promise<AgentInfo | null> } | undefined {
     if (!req.adopt) return undefined
     const saved = sessionById(req.sessionId)
     if (!saved || !sameFolder(saved.cwd, req.cwd) || !isValidVendorSessionId(saved.vendorSessionId)) return undefined
     // On another machine, Codex knows the folder by its path there.
     const far = machinePlace(req.cwd)
-    const waits = { ...(saved.codexNextTurn ? { nextTurn: saved.codexNextTurn } : {}), ...(saved.launch ? { launch: saved.launch } : {}) }
+    const threadId = saved.vendorSessionId
+    const waits = { recorded: () => codexInfoOf(threadId), ...(saved.codexNextTurn ? { nextTurn: saved.codexNextTurn } : {}), ...(saved.launch ? { launch: saved.launch } : {}) }
     return far ? { id: saved.vendorSessionId, cwd: far.path, far: true, ...waits } : { id: saved.vendorSessionId, cwd: req.cwd, ...waits }
   }
 

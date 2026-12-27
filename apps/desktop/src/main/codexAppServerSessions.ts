@@ -224,6 +224,9 @@ const WORKSPACE = { permission: 'workspace-write' } as const
  */
 const RECOVER_WAITS_MS = [3_000, 5_000, 10_000, 12_000]
 
+/** When the record of a chat taken up is read again while it cannot be: its machine may not be reached yet. */
+const RECORD_AGAIN_MS = [1_000, 3_000, 8_000, 20_000, 60_000]
+
 /** The folders a session was given to write in besides its own: its bot's, and its project's others. */
 function foldersGiven(sessionId: string): string[] {
   if (sessions.get(sessionId)?.far) return []
@@ -287,7 +290,8 @@ export function codexServerStarted(
   onFailed: (message: string) => void,
   submitted: CodexSession['submitted'],
   keepNextTurn: CodexSession['keepNextTurn'],
-  retained?: { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions },
+  /** `recorded`: what the conversation's record says of its latest turn, or null while it cannot be read. */
+  retained?: { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions; recorded?: () => Promise<AgentInfo | null> },
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending, ...(pending && s.stuck ? { stuck: true as const } : {}) } satisfies ClaudeStreamEvent)
   const updates = codexToolProgress((event) => page('stream:event', sessionId, event))
@@ -577,6 +581,8 @@ export function codexServerStarted(
         if (onlyReads) lookAtSandbox((lacks) => { if (beganAsOne) s.reportPermissions({ codexBeganWith: lacks ? WORKSPACE.permission : null }) }, true)
         if (active || start.workspaceIfTrusted !== undefined) s.reportPermissions({ ...began, ...(active ? { codexActivePermission: active, codexNetwork: codexNetwork(openedThread!.sandbox) } : {}) })
         reportTurnOptions(s)
+        // Said before its first turn: one gone on with runs its own model, not the default.
+        if (typeof openedThread?.model === 'string') page('agent:info', sessionId, { model: s.model, ...(s.effort ? { effort: s.effort } : {}) } satisfies AgentInfo)
         // For a later change of permission.
         if (!settingsFirst) readSettings(start.cwd, () => {})
         opened(id)
@@ -653,6 +659,29 @@ export function codexServerStarted(
       const permission = overridePermission(turn)
       if (permission) s.reportPermissions({ codexNextPermission: permission })
     }
+    // Codex does not say again what a conversation it has open runs with: its record does.
+    const ended = () => sessions.get(sessionId) !== s
+    const readRecord = async (at: number): Promise<void> => {
+      const info = ended() ? null : await retained.recorded?.().catch(() => null)
+      if (ended()) return
+      if (!info?.model) {
+        const wait = RECORD_AGAIN_MS[at]
+        if (wait !== undefined) setTimeout(() => void readRecord(at + 1), wait).unref()
+        return
+      }
+      const { codexNetwork: network, ...rest } = info
+      // What was said meanwhile is newer.
+      const known = s.model !== undefined
+      if (!known) Object.assign(s, { model: info.model, effort: info.effort ?? null })
+      page('agent:info', sessionId, {
+        ...rest,
+        model: s.model,
+        effort: s.effort ?? undefined,
+        ...(s.permissions.codexNetwork === undefined ? { codexNetwork: network } : {}),
+      } satisfies AgentInfo)
+      if (!known) reportTurnOptions(s)
+    }
+    if (retained.recorded) void readRecord(0)
     readSettings(retained.cwd, () => {})
     if ((overridePermission(s.nextTurn) ?? retained.launch?.permission) === WORKSPACE.permission) lookAtSandbox()
     let recovering: Recovering | undefined

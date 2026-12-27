@@ -20,10 +20,10 @@ const system = Object.getOwnPropertyDescriptor(process, 'platform')!
 afterEach(() => void Object.defineProperty(process, 'platform', system))
 const on = (platform: NodeJS.Platform) => void Object.defineProperty(process, 'platform', { ...system, value: platform })
 const TYPES: Record<string, string> = { 'read-only': 'readOnly', 'workspace-write': 'workspaceWrite', 'danger-full-access': 'dangerFullAccess' }
-interface Setup { own?: object; folder?: object; requirements?: object; start?: object; opensAs?: string; readiness?: string; runsOn?: string }
+interface Setup { own?: object; folder?: object; requirements?: object; start?: object; opensAs?: string; readiness?: string; runsOn?: string; runs?: { model: string; reasoningEffort: string | null } }
 
 /** What the conversation is asked for with, and what the app is told it began with. */
-async function begins({ own = {}, folder, requirements, start = {}, opensAs, readiness, runsOn }: Setup) {
+async function begins({ own = {}, folder, requirements, start = {}, opensAs, readiness, runsOn, runs }: Setup) {
   const asked: { method: string; params: Record<string, unknown> }[] = []
   let info: Record<string, unknown> = {}
   let data: (line: string) => void = () => {}
@@ -35,7 +35,7 @@ async function begins({ own = {}, folder, requirements, start = {}, opensAs, rea
     initialize: () => ({ platformFamily: runsOn }),
     'windowsSandbox/readiness': () => ({ status: readiness }),
   }
-  const opens = (params: Record<string, unknown>) => ({ thread: { id: 'thread-1', cwd: CWD }, approvalPolicy: params.approvalPolicy ?? 'on-request', approvalsReviewer: 'user', sandbox: { type: TYPES[opensAs ?? String(params.sandbox ?? 'read-only')] } })
+  const opens = (params: Record<string, unknown>) => ({ thread: { id: 'thread-1', cwd: CWD }, ...runs, approvalPolicy: params.approvalPolicy ?? 'on-request', approvalsReviewer: 'user', sandbox: { type: TYPES[opensAs ?? String(params.sandbox ?? 'read-only')] } })
   await new Promise<void>((opened, failed) => {
     const terminal = {
       write(line: string) {
@@ -47,13 +47,13 @@ async function begins({ own = {}, folder, requirements, start = {}, opensAs, rea
       },
       approvalAnswered() {},
     }
-    const page = (channel: string, _id: unknown, said: Record<string, unknown>) => { if (channel === 'agent:info') info = { ...said } }
+    const page = (channel: string, _id: unknown, said: Record<string, unknown>) => { if (channel === 'agent:info') info = { ...info, ...said } }
     data = codex.codexServerStarted('s', terminal as never, page as never, { cwd: CWD, version: '1', ...start } as never, () => opened(), () => {}, (m) => failed(new Error(m)), () => undefined, () => {}, undefined)
   })
   // What is asked once the conversation is open is answered by then too.
   for (let i = 0; i < 20; i++) await null
   const { params } = asked.find((m) => /^thread\/(?:start|resume|fork)$/.test(m.method))!
-  return { sandbox: params.sandbox, approvals: params.approvalPolicy, reviewer: params.approvalsReviewer, config: params.config as Record<string, unknown> | undefined, began: info.codexBeganWith, active: info.codexActivePermission, methods: asked.map((m) => m.method) }
+  return { sandbox: params.sandbox, approvals: params.approvalPolicy, reviewer: params.approvalsReviewer, config: params.config as Record<string, unknown> | undefined, began: info.codexBeganWith, active: info.codexActivePermission, model: info.model, effort: info.effort, methods: asked.map((m) => m.method) }
 }
 const TRUSTED = { workspaceIfTrusted: [CWD] }
 const ASKS = { sandbox: 'workspace-write', approvals: 'on-request', reviewer: 'user' }
@@ -85,6 +85,13 @@ test('the model and effort chosen go with it', async () => {
   const chat = await begins({ start: { ...TRUSTED, options: { model: 'some-model', effort: 'low' } } })
   assert.deepEqual(asks(chat), ASKS)
   assert.equal(chat.config?.model_reasoning_effort, 'low')
+})
+
+test('gone on with, it says the model it runs before its first turn', async () => {
+  const chat = await begins({ start: { resume: 'thread-1' }, runs: { model: 'recorded-model', reasoningEffort: 'high' } })
+  assert.deepEqual([chat.model, chat.effort], ['recorded-model', 'high'])
+  const own = await begins({ start: { resume: 'thread-1' }, runs: { model: 'recorded-model', reasoningEffort: null } })
+  assert.deepEqual([own.model, own.effort], ['recorded-model', undefined])
 })
 
 test('settings of the person’s or the folder’s that say what it may do are left to say it', async () => {
