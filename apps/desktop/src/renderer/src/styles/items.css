@@ -85,6 +85,13 @@
 .side-nav-count { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .items-page { flex: 1; min-height: 0; overflow: auto; background: var(--panel); padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
 .items-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.items-narrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.items-narrow :is(input, select) { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); }
+.items-narrow select { max-width: 100%; }
+.items-narrow input { flex: 1; min-width: 160px; }
+.items-narrow button { white-space: nowrap; padding: 5px 9px; }
+.items-narrow button[aria-pressed="true"] { background: var(--off-soft); font-weight: 600; }
+.items-narrow .items-count { color: var(--muted); font-weight: 400; }
 .items-head h1, .items-head .segmented button { white-space: nowrap; }
 .items-head h1 { margin: 0; font-size: 15px; }
 .items-head .items-count { color: inherit; opacity: 0.75; }

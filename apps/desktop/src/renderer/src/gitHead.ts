@@ -26,6 +26,11 @@ export const PULL_REQUEST_MADE_EVENT = 'oyakata:pull-request-made'
 /** Asked from Changes once a push is done: the sidebar opens its merge dialog for this pull request. */
 export const MERGE_PULL_REQUEST_EVENT = 'oyakata:merge-pull-request'
 export type MergePullRequestAsk = { folder: string; branch: string; pr: PullRequest }
+/** The items' page asks for one's screen (the sidebar holds it, with what can be done there). `branch`: empty where it is not known, and it cannot be merged from the screen. */
+export const SHOW_PULL_REQUEST_EVENT = 'oyakata:show-pull-request'
+export type ShowPullRequestAsk = { root: string; branch: string; pr: PullRequest }
+/** One was changed from that screen: the items' page reads again. */
+export const PULL_REQUEST_CHANGED_EVENT = 'oyakata:pull-request-changed'
 
 export function useGitHead(folder: string | undefined, busy: boolean) {
   const [current, setCurrent] = useState<{ folder: string; head: GitHead | null }>()

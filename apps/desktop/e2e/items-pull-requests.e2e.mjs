@@ -62,6 +62,10 @@ const answer = (reviewed = {}) => ({ data: {
   asked: { nodes: [node('api', 80, 'Limit the answers', { author: { login: 'bea' }, reviewDecision: 'REVIEW_REQUIRED' })] },
 } })
 const personal = file('personal.json', answer())
+// All that is open in the one repository, for when the list is narrowed to it: one of them another's.
+const inWeb = (number, title, author, headRefName) => ({ number, title, url: url('web', number), isDraft: false, author: { login: author }, headRefName, baseRefName: 'main', isCrossRepository: false,
+  updatedAt: '2026-11-30T00:00:00Z', reviewDecision: '', reviewRequests: [], statusCheckRollup: [] })
+const repository = file('repository.json', { login: 'me', pulls: [inWeb(128, 'Suggest searches sooner', 'me', 'search'), inWeb(151, 'Tidy the settings page', 'carl', 'tidy')] })
 const HEAD = 'c'.repeat(40)
 const land = file('land.json', { login: 'me', repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false },
   pull: { number: 131, state: 'open', merged: false, draft: false, title: 'Keep the order of the list', mergeable_state: 'clean', head: { sha: HEAD }, user: { login: 'me' } } })
@@ -93,7 +97,7 @@ const launch = (language) => electron.launch({
   args: [appDir],
   env: {
     ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, CLAUDE_CONFIG_DIR: join(data, 'claude-home'),
-    OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_CHECKS: file('checks.json', {}), OYAKATA_E2E_PERSONAL_PULL_REQUESTS: personal, OYAKATA_E2E_PULL_REQUEST_LAND: land,
+    OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_CHECKS: file('checks.json', {}), OYAKATA_E2E_PERSONAL_PULL_REQUESTS: personal, OYAKATA_E2E_PULL_REQUEST_LAND: land, OYAKATA_E2E_PROJECT_PULL_REQUESTS: repository,
     OYAKATA_E2E_CHECK_LOGS: file('logs.json', {}),
   },
 })
@@ -132,6 +136,15 @@ try {
   check('one opens to its failing check and what can be done', (await detail.innerText()).includes('test') && (await detail.getByRole('button', { name: 'Open on GitHub' }).count()) === 1 &&
     (await detail.getByRole('button', { name: 'Fix failing checks' }).count()) === 1 && (await detail.getByRole('button', { name: 'Merge…' }).count()) === 0, await detail.innerText())
   await shoot(app, 'items-pull-requests-open.png')
+
+  const narrowing = list.locator('.items-narrow')
+  const chooser = narrowing.getByRole('combobox', { name: 'Repository' })
+  check('it can be narrowed to any of the repositories', (await chooser.locator('option').allTextContents()).join() === 'All repositories,example/api,example/web')
+  await chooser.selectOption({ label: 'example/web' })
+  check('one repository shows its own, and those of others after them', await until(async () => (await rows('others')).some((r) => r.startsWith('web #151 Tidy the settings page'))) && !(await list.innerText()).includes('api #'), await list.innerText())
+  await shoot(app, 'items-pull-requests-repository.png')
+  await chooser.selectOption({ label: 'All repositories' })
+  check('all of them again, without those of others', await until(async () => (await group('others').count()) === 0 && (await list.innerText()).includes('api #77')))
 
   check('nothing is said of more while all are listed', !(await list.innerText()).includes('There are more on GitHub'))
   const many = answer({ reviewDecision: 'APPROVED' })

@@ -59,6 +59,9 @@ writeFileSync(projectPulls, JSON.stringify({ login: 'me', pulls: [
   listed(21, { title: 'New icons', reviewRequests: [{ login: 'me' }], updatedAt: '2026-11-30T01:00:00Z', statusCheckRollup: [{ name: 'build', status: 'IN_PROGRESS' }] }),
   listed(22, { title: 'Someone else', updatedAt: '2026-11-30T00:30:00Z' }),
 ] }))
+// What GitHub's search for one's own, and those asking for one's review, gives the items' page: nothing here.
+const personal = join(userData, 'personal.json')
+writeFileSync(personal, JSON.stringify({ data: { mine: { nodes: [] }, asked: { nodes: [] } } }))
 const job = (n) => `https://github.com/example/app/actions/runs/11/job/${n}`
 const buildJob = 'https://github.com/other-org/build-checks/actions/runs/11/job/2?pr=7'
 const checksFile = join(userData, 'checks.json')
@@ -189,6 +192,7 @@ const app = await electron.launch({
     OYAKATA_E2E_LINKED_PULL_REQUESTS: linkedFile,
     OYAKATA_E2E_GITHUB_ISSUES: issues,
     OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls,
+    OYAKATA_E2E_PERSONAL_PULL_REQUESTS: personal,
     OYAKATA_E2E_PULL_REQUEST_CHECKS: checksFile,
     OYAKATA_E2E_CHECK_LOGS: logsFile,
     OYAKATA_E2E_PULL_REQUEST_VIEW: reviewView,
@@ -643,47 +647,49 @@ try {
   await page.keyboard.press('Escape')
   check('Escape closes the issue dialog', !await issueList.isVisible())
 
-  // The project's open pull requests in one list, from the session's menu.
+  // The repository's open pull requests, from the session's menu: the items' page, narrowed to it.
   await openRowMenu()
   await sessionMenu.getByText('List of pull requests…', { exact: true }).click()
-  const pullList = page.getByRole('dialog', { name: 'Pull requests' })
-  const scope = (name) => pullList.locator('.project-prs-scopes').getByRole('button', { name: new RegExp(`^${name} \\d+$`) })
-  const listedTitles = () => pullList.locator('li header button').allInnerTexts()
-  await pullList.getByRole('button', { name: '#20 Faster start' }).waitFor()
-  check('the list opens on those asking for one’s review, with how many each way holds',
-    await scope('Review requested').getAttribute('aria-pressed') === 'true' &&
-    (await listedTitles()).join('|') === '#20 Faster start|#21 New icons' &&
-    await scope('Review requested').innerText() === 'Review requested 2' && await scope('Mine').innerText() === 'Mine 2' && await scope('All open').innerText() === 'All open 5',
-    (await listedTitles()).join('|'))
-  check('each shows its checks and review',
-    await pullList.getByRole('img', { name: 'Checks passed' }).count() === 1 && await pullList.getByRole('img', { name: 'Checks running' }).count() === 1 &&
-    await pullList.getByText(/^Approved · Review requested · bea · feature\/20/).isVisible())
+  const pullPage = page.locator('.items-page')
+  const narrowing = pullPage.locator('.items-narrow')
+  const scope = (name) => narrowing.getByRole('button', { name: new RegExp(`^${name} \\d+$`) })
+  // Read from the text of the page, so those in a folded group count too.
+  const listedNumbers = async () => (await pullPage.locator('.items-row .item-mark').allTextContents()).map((text) => Number(text.split('#')[1])).sort((a, b) => a - b).join()
+  const rowOf = (n) => pullPage.locator('.items-row').filter({ has: page.locator('.item-mark', { hasText: new RegExp(`#${n}$`) }) })
+  check('the items’ page opens on the pull requests of the session’s repository, all of them', await until(page, async () => await listedNumbers() === '7,9,20,21,22') &&
+    await narrowing.getByRole('combobox', { name: 'Repository' }).locator('option:checked').textContent() === 'example/app', await pullPage.innerText())
+  check('with how many wait for one’s review and how many are one’s own',
+    await scope('Review requested').innerText() === 'Review requested 2' && await scope('Mine').innerText() === 'Mine 2', await narrowing.innerText())
+  check('another’s is listed apart, and a stacked one says what it is on',
+    await pullPage.locator('.items-group[data-group="others"] .item-mark').allTextContents().then((all) => all.join() === 'app #22') &&
+    (await rowOf(9).textContent()).includes('On #7'), await pullPage.innerText())
+  await scope('Review requested').click()
+  check('narrowed to those asking for one’s review', await listedNumbers() === '20,21', await listedNumbers())
+  await scope('Review requested').click()
   await scope('Mine').click()
-  const stacked = pullList.locator('li').filter({ hasText: '#9 Loader cache' })
-  check('one’s own, a stacked one right under the one it goes into',
-    (await listedTitles()).join('|') === '#7 Fix the loader|#9 Loader cache' &&
-    await stacked.getByText(/^Draft · On #7 · me/).isVisible() &&
-    await stacked.evaluate((li) => parseFloat(getComputedStyle(li).paddingInlineStart)) > 0 &&
-    await pullList.getByRole('img', { name: 'Checks failed' }).count() === 1,
-    (await listedTitles()).join('|'))
-  await scope('All open').click()
-  await pullList.getByRole('textbox', { name: 'Find pull requests' }).fill('icons')
-  check('search finds one among all', (await listedTitles()).join('|') === '#21 New icons')
-  await pullList.getByRole('textbox', { name: 'Find pull requests' }).fill('nothing like it')
-  check('a search that finds none says so', await pullList.getByText('No matching pull requests.').isVisible())
-  await pullList.getByRole('textbox', { name: 'Find pull requests' }).fill('')
+  check('pressed again it lets go, and one’s own can be chosen', await listedNumbers() === '7,9', await listedNumbers())
+  await scope('Mine').click()
+  const find = narrowing.getByRole('textbox', { name: 'Find pull requests' })
+  await find.fill('icons')
+  check('search finds one by its title', await listedNumbers() === '21', await listedNumbers())
+  await find.fill('feature/loader-cache')
+  check('and by its branch', await listedNumbers() === '9', await listedNumbers())
+  await find.fill('nothing like it')
+  check('a search that finds none says so', await pullPage.getByText('No matching pull requests.').isVisible())
+  await find.fill('')
   await shot('project-pull-requests.png')
-  await pullList.getByRole('button', { name: '#7 Fix the loader' }).click()
+  await rowOf(7).locator('.items-pick').click()
+  const show = rowOf(7).getByRole('button', { name: 'Show pull request' })
+  await show.click()
   const fromList = page.getByRole('dialog', { name: 'Pull request #7' })
   // Its conversation is read from GitHub for it, as for a session's own pull request.
   const openedOver = await until(page, () => fromList.getByText('No reviews yet.').isVisible().catch(() => false), 10000)
-  check('picking one opens it inside the app, over the list', openedOver && await fromList.getByText('Fix the loader', { exact: true }).isVisible() && await pullList.isVisible(),
+  check('one opens inside the app, over the page', openedOver && await fromList.getByText('Fix the loader', { exact: true }).isVisible(),
     openedOver ? '' : (await page.evaluate(() => [...document.querySelectorAll('dialog[open]')].map((d) => (d.textContent ?? '').slice(0, 300)).join(' || '))))
   await page.keyboard.press('Escape')
-  check('closing it goes back to the list', !await fromList.isVisible() && await pullList.isVisible() &&
-    await page.evaluate(() => document.activeElement?.textContent ?? '') === '#7 Fix the loader')
-  await page.keyboard.press('Escape')
-  check('Escape closes the list', !await pullList.isVisible())
+  check('closing it goes back to the page, on its button', !await fromList.isVisible() &&
+    await page.evaluate(() => document.activeElement?.textContent ?? '') === 'Show pull request')
+  await page.locator('.pane .tab.items-tab').click({ button: 'middle' })
 
   // Asking for a review, from the session's menu.
   await openRowMenu()
