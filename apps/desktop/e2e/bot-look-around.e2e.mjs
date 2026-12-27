@@ -191,6 +191,16 @@ try {
   check('suggestions wait in a group of their own, first', await until(async () => (await groups()) === 'Suggested 2'), await groups())
   const notes = itemsPage.locator('.items-row', { hasText: 'Tidy the release notes' })
   check('a row says why, and whose it is', (await notes.locator('.items-said').innerText()) === 'Two releases have none.' && (await notes.locator('.items-owner').innerText()) === 'Scout')
+  // Passing on all at once asks first, and saying no leaves them.
+  const dismissAll = itemsPage.getByRole('button', { name: 'Dismiss all' })
+  await page.evaluate(() => {
+    window.confirm = (message) => { window.dismissAsked = message; return false }
+  })
+  await dismissAll.click()
+  const asked = await page.evaluate(() => window.dismissAsked)
+  check('all at once asks how many first', asked === 'Dismiss all 2 suggestions?', asked)
+  await sleep(1_000)
+  check('and saying no leaves them', (await items()).filter((i) => i.suggested && i.state === 'planned').length === 2)
   await notes.locator('.items-pick').click()
   check('opened, it says what it would do', await until(async () => (await notes.locator('.items-ask').innerText().catch(() => '')).includes('Write release notes for the last two releases.')))
   check('and its log says where it came from', (await notes.locator('.items-log li').allInnerTexts()).some((x) => x.endsWith('Looking around: Suggested')), (await notes.locator('.items-log li').allInnerTexts()).join(' | '))
@@ -211,6 +221,20 @@ try {
   if ((await closedGroup.getAttribute('open')) === null) await closedGroup.locator('summary').click()
   check('shown as passed on', await until(async () => (await link.locator('.items-said').innerText().catch(() => '')) === 'Passed on' && (await link.locator('.items-log li').allInnerTexts()).some((x) => x.endsWith('You: Passed on'))), (await link.innerText().catch(() => '')).replace(/\s+/g, ' '))
   check('and nothing is left suggested', await until(async () => !(await groups()).includes('Suggested')), await groups())
+  check('(one suggestion or none has no way to pass on all)', (await itemsPage.getByRole('button', { name: 'Dismiss all' }).count()) === 0)
+
+  // Said yes to, every suggestion shown is passed on.
+  const again = (await page.evaluate(() => window.oyakata.createBot({ name: 'Again', role: 'Look.', projects: [], vendor: 'claude' }))).bot
+  await page.evaluate(([id, hours]) => window.oyakata.updateBot(id, { lookAround: { hours, weekdaysOnly: false, focus: 'Again.' } }), [again.id, everyHour])
+  check('(two more suggestions wait)', await until(async () => (await groups()).startsWith('Suggested 2')), await groups())
+  await page.evaluate(() => {
+    window.confirm = () => true
+  })
+  await itemsPage.getByRole('button', { name: 'Dismiss all' }).click()
+  const theirs = async () => (await items()).filter((i) => i.owner?.bot === again.id)
+  check('said yes to, all of them are closed', await until(async () => (await theirs()).length === 2 && (await theirs()).every((i) => i.state === 'canceled')), JSON.stringify((await theirs()).map((i) => [i.title, i.state])))
+  check('and the group is gone', await until(async () => !(await groups()).includes('Suggested')), await groups())
+  await page.evaluate((id) => window.oyakata.removeBot(id), again.id)
 
   // A bot removed while it looks: its look is stopped, and what it would say dropped.
   const gone = (await page.evaluate(() => window.oyakata.createBot({ name: 'Gone', role: 'Go.', projects: [], vendor: 'claude' }))).bot

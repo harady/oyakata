@@ -93,6 +93,8 @@ export const bots: Readonly<Record<string, string>> = {
   'What it would do': 'やること',
   'Suggested by {bot} while looking around. It does nothing until you take it up.': '{bot} が見回りで提案しました。「やる」を押すまで何もしません。',
   'Not this one': '見送る',
+  'Dismiss all': 'すべて見送る',
+  'Dismiss all {n} suggestions?': '提案 {n} 件をすべて見送りますか？',
   'Passed on': '見送りました',
   'Taken up': '引き受けました',
   'Do it': 'やる',

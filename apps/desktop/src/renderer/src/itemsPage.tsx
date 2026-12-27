@@ -153,6 +153,7 @@ export function ItemsPage(props: {
               <summary>
                 {t(group.label)} <span className="items-count">{inGroup.length}</span>
               </summary>
+              {group.key === 'suggested' && inGroup.length > 1 && <DismissAll items={inGroup} />}
               <ul>
                 {inGroup.map((item) => (
                   <ItemRow key={item.n} item={item} items={items} open={opened === item.n} onToggle={() => setOpened(opened === item.n ? null : item.n)}
@@ -167,6 +168,33 @@ export function ItemsPage(props: {
           )
         })
       )}
+    </div>
+  )
+}
+
+/** Passes on every suggestion shown, after asking. One that arrives meanwhile is left. */
+function DismissAll(props: { items: readonly Item[] }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const dismiss = async () => {
+    const numbers = props.items.map((i) => i.n)
+    if (busy || !confirm(t('Dismiss all {n} suggestions?', { n: numbers.length }))) return
+    setBusy(true)
+    setError('')
+    for (const n of numbers) {
+      const done = await window.oyakata.dismissItem(n).catch(() => ({ ok: false as const, error: 'It could not be saved.' }))
+      // One taken up meanwhile is no longer a suggestion, and stays.
+      if (!done.ok && done.error !== 'It is no longer a suggestion.') {
+        setError(t(done.error))
+        break
+      }
+    }
+    setBusy(false)
+  }
+  return (
+    <div className="items-actions">
+      {error && <p role="alert" className="create-bot-error">{error}</p>}
+      <button type="button" className="mini" aria-disabled={busy} onClick={() => void dismiss()}>{t('Dismiss all')}</button>
     </div>
   )
 }
