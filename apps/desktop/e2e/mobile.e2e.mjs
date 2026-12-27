@@ -75,8 +75,15 @@ if (process.env.OYAKATA_CLI_URL) writeFileSync(join(process.env.CLAUDE_CONFIG_DI
 process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
 void post('SessionStart')
 process.stdin.setRawMode?.(true)
+// An image pasted as its path shows in the input box, as Claude Code draws it; the app waits for that.
+let boxed = 0
+const showImage = () => {
+  const rule = '─'.repeat(process.stdout.columns || 80)
+  process.stdout.write(rule + '\\r\\n❯ [Image #' + ++boxed + ']\\r\\n' + rule + '\\r\\n')
+}
 let buf = ''
 process.stdin.on('data', (d) => {
+  if (/^\\x1b\\[200~[^\\r]*\\.png\\x1b\\[201~$/i.test(d.toString())) showImage()
   buf += d.toString()
   let at
   while ((at = buf.search(/\\r/)) >= 0) {
