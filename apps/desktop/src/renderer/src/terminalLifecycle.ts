@@ -182,6 +182,8 @@ function wireIpc(): void {
     if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
     if (event.kind === 'option-refused') noteRefused(id, event)
+    if (event.kind === 'model-switched') for (const l of modelFlaggedListeners) l(id, event.from, event.to)
+    if (event.kind === 'model-unanswered') for (const l of modelFlaggedListeners) l(id, event.from)
     if (event.kind === 'ask-unanswered') noteUnanswered(id, vendorById(sessionsSource().find((s) => s.id === id)?.vendor ?? 'claude').label, event)
     if (event.kind === 'codex-warning') noteCodexWarning(id, event)
     if (event.kind === 'codex-folder-settings') noteFolderSettings(id, event)
@@ -1417,6 +1419,15 @@ export async function continueInChat(session: Session): Promise<void> {
     return
   }
   await start(session, e, d)
+}
+
+type ModelFlaggedListener = (sessionId: string, from: string, to?: string) => void
+const modelFlaggedListeners = new Set<ModelFlaggedListener>()
+
+/** Fires when a model's safety measures flag a session's request. */
+export function onModelFlagged(listener: ModelFlaggedListener): () => void {
+  modelFlaggedListeners.add(listener)
+  return () => void modelFlaggedListeners.delete(listener)
 }
 
 type StartOptionsListener = (sessionId: string, options: LaunchOptions | undefined) => void

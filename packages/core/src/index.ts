@@ -6,6 +6,7 @@
 // stops a session, and one session may appear in several workbenches.
 
 export { AGENT_REMOVED, VENDORS, allVendors, isCustomAgentId, isRemovedAgent, newCustomAgentId, setCustomAgents, setupUrlIn, validCustomAgents, vendorById, vendorProgram, type CustomAgent, type CustomAgentId, type Vendor, type VendorId } from './vendors.ts'
+import { cleanModelNotes, type ModelNote } from './modelNotes.ts'
 import { unknownKeys } from './unknownKeys.ts'
 import { vendorById, type VendorId } from './vendors.ts'
 import { vendorSupports } from './vendorAbilities.ts'
@@ -69,6 +70,8 @@ export interface Session {
    * next message gives the session its new one. Started again meanwhile, it does not resume it.
    */
   clearedAt?: number
+  /** Where a conversation's requests were flagged by its model's safety measures, kept to show again. */
+  modelNotes?: ModelNote[]
   /** Folders added to the session after it started; its agent works in them too (see projectFolders.ts). */
   addedFolders?: string[]
   /** The account of the agent it runs with (see accounts.ts); its conversation is kept in that account's folder. Unset: the usual one. */
@@ -212,6 +215,7 @@ export * from './secretRequest.ts'
 export * from './browserCommand.ts'
 export * from './browserSite.ts'
 export * from './blame.ts'
+export * from './modelNotes.ts'
 export * from './logLine.ts'
 export * from './pullRequestReview.ts'
 export * from './pullRequestComments.ts'
@@ -1373,7 +1377,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, modelNotes, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1435,6 +1439,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (isSessionConversationId(out.vendor, vendorSessionId)) out.vendorSessionId = vendorSessionId
     const folders = Array.isArray(addedFolders) ? cleanProjectFolders(addedFolders, out.cwd) : undefined
     if (folders) out.addedFolders = folders
+    const notes = out.vendor === 'claude' ? cleanModelNotes(modelNotes) : undefined
+    if (notes) out.modelNotes = notes
     if (out.vendor === 'claude' && out.vendorSessionId && typeof clearedAt === 'number' && Number.isFinite(clearedAt) && clearedAt > 0) out.clearedAt = clearedAt
     const cleanedAccount = hasAccounts(out.vendor) && isHere(out.cwd) ? cleanAccount(account) : undefined
     if (cleanedAccount) out.account = cleanedAccount

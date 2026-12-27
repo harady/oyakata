@@ -105,6 +105,9 @@ interface StreamSession {
   /** Tells the windows the model it was set to here, as it names it (see AgentInfo.modelSet). */
   tellModelSet: (model: string) => void
   tellRefused: (refused: OptionRefused) => void
+  /** A flagged request this turn had no model to go on with, and whether the turn said why itself. */
+  unanswered?: string
+  saidItself?: boolean
   /** The model its settings last refused, said once. */
   refusedModel?: string
   /** The skills and commands on disk it was last asked to look for (see streamCommandsNow). */
@@ -197,7 +200,7 @@ function fileStamp(file: string): string {
 }
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
-const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands', 'settings-problems'])
+const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands', 'settings-problems', 'model-switched'])
 
 /** The permission mode a running stream-mode session is in now; undefined until it says. */
 export function streamPermission(sessionId: string): string | undefined {
@@ -306,6 +309,13 @@ export function streamStarted(
         }
         if (tasksOnly) continue
         s.input.saw(event)
+        // Said only when the turn gave no reason of its own.
+        if (event.kind === 'model-unanswered') s.unanswered = event.from
+        if (event.kind === 'own-words') s.saidItself = true
+        if (event.kind === 'turn-end') {
+          if (s.unanswered && !s.saidItself) page('stream:event', sessionId, { kind: 'model-unanswered', from: s.unanswered } satisfies ClaudeStreamEvent)
+          s.unanswered = s.saidItself = undefined
+        }
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event.kind !== 'settings-problems' ? event
           : { ...event, problems: event.problems.map((problem) => ({ ...problem, file: fromHome(problem.file, homedir(), '.claude') })) })
         if (event.kind === 'init' || event.kind === 'mode') {
