@@ -115,7 +115,7 @@ export class UpdateAlone {
     if (!going) return false
     const failed = this.version === going.from
     if (failed) console.warn(`The update to ${going.version} was not installed: it is not tried by itself again`)
-    else console.log(`Updated by itself from ${going.from} to ${this.version}`)
+    else console.info(`Updated by itself from ${going.from} to ${this.version}`)
     this.keep(failed ? { ...rest, failed: [...(rest.failed ?? []).filter((v) => v !== going.version), going.version].slice(-10) } : { wentAt: going.at })
     return byInstaller && now >= going.at && now - going.at < BACK_WITHIN_MS
   }
@@ -143,7 +143,10 @@ export class UpdateAlone {
     }
     const waits = this.kept.waits?.from === this.version ? this.kept.waits : undefined
     if (!waits || waits.since > now) this.keep({ ...this.kept, waits: { since: now, from: this.version } })
-    else if (!waits.told && now - waits.since >= TELL_AFTER_MS && this.keep({ ...this.kept, waits: { ...waits, told: true } })) p.tell(version)
+    else if (!waits.told && now - waits.since >= TELL_AFTER_MS && this.keep({ ...this.kept, waits: { ...waits, told: true } })) {
+      console.info(`The update to ${version} has waited for days with no window open${p.wanted() ? `: ${p.busy() ?? 'nothing goes on now'}` : ', and is not to be taken by itself'}`)
+      p.tell(version)
+    }
 
     const { wentAt, failed } = this.kept
     const mayNot = !p.wanted() || failed?.includes(version) || (wentAt !== undefined && wentAt <= now && now - wentAt < APART_MS) || now < this.notBefore
@@ -160,7 +163,7 @@ export class UpdateAlone {
     if (p.windowOpen() || p.busy() || p.ready() !== version) return void (this.quietSince = null)
     if (p.notNow()) return
     if (!this.keep({ ...this.kept, wentAt: now, going: { version, from: this.version, at: now } })) return void (this.notBefore = now + LATER_MS)
-    console.log(`Nothing goes on and no window is open: updating to ${version}`)
+    console.info(`Nothing goes on and no window is open: updating to ${version}`)
     p.go()
   }
 }
