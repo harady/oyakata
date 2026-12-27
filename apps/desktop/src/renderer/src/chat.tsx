@@ -412,6 +412,8 @@ export function ChatView(props: {
     searchMatch,
     matchShown,
   })
+  // Worked out as the conversation changes, not on every drawing of a reply coming in.
+  const rail = useMemo(() => railItems(blocks, outline, before, after), [blocks, outline, before, after])
   // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
   useEffect(() => {
@@ -554,7 +556,7 @@ export function ChatView(props: {
           </p>
         </div>
       )}
-      <MessageRail items={railItems(blocks, outline, before, after)} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />
+      <MessageRail items={rail} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />
       <div
         className={`chat-list${loaded ? '' : ' opening'}`}
         ref={listRef}
