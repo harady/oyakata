@@ -25,6 +25,9 @@ import {
   codexRequestLine,
   codexReviewTarget,
   codexRequirementsRefuse,
+  codexLacksSandbox,
+  codexSandboxInSettings,
+  codexSandboxOnlyByAdmin,
   codexServerAnswerLine,
   codexSkillItems,
   codexServerApproval,
@@ -45,6 +48,7 @@ import {
   codexHasRules,
   type CodexFolderSettings,
   withCodexSandbox,
+  wslFolderOf,
   codexUserInput,
   codexGoal,
   codexLimitReset,
@@ -72,12 +76,14 @@ import { botOfSession } from './bots'
 import { codexToolProgress } from './codexToolProgress'
 import { CodexTasks } from './codexTasks'
 import { codexChatWarnings } from './codexChatWarnings'
+import { sessionAccountFolder } from './appState'
+import { codexSandboxBegins, codexSandboxDone, codexSandboxEnded, codexSandboxGone, codexSandboxNeeded, codexSandboxNotNeeded, codexSandboxSetUp } from './codexSandbox'
 import { givenFoldersOf } from './givenFolders'
 import { keepCodexQueue, leftCodexQueue } from './queuedMessages'
 import type { OnceOpen } from './sentOnceOpen'
 import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
-import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult, CodexTurnDiff } from '../shared/api'
+import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult, CodexSandboxMode, CodexTurnDiff } from '../shared/api'
 
 /** A message as it was sent, to go back into the message box. */
 interface SentAs { text: string; attachments: ChatAttachment[] }
@@ -193,6 +199,16 @@ interface CodexSession {
   rateLimits?: unknown
   /** It runs on another machine: no folder of this computer is given to it. */
   far: boolean
+  /**
+   * Windows: whether a workspace of its Codex only reads, as Codex's sandbox is not set up; the line
+   * that offers the set-up shows then (see codexSandbox.ts).
+   */
+  lookAtSandbox: () => void
+  /** Another permission was chosen: a look under way offers nothing any more. */
+  leaveSandbox: () => void
+  setUpSandbox: (mode: CodexSandboxMode) => void
+  /** It is started again now, for the sandbox set up since: until then, what is sent to it is not taken. */
+  reopening?: number
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -279,6 +295,11 @@ export function codexServerStarted(
   const edits = new CodexEditPreviews()
   let refusedSaid = false
   const source = start ?? retained
+  /** One taken up was started before, by an earlier run of the app. */
+  const startedAt = start ? Date.now() : 0
+  let sandboxLooks = 0
+  /** The system its Codex runs on, as it says; unknown of one taken up. */
+  let codexOn: 'windows' | 'other' | undefined
   const warnings = codexChatWarnings(source?.far ? undefined : source?.cwd, (event) => page('stream:event', sessionId, event))
   const left = leftCodexQueue(sessionId)
   const s: CodexSession = {
@@ -327,6 +348,12 @@ export function codexServerStarted(
     quietAsks: new Set(),
     goal: null,
     far: !!(start?.far ?? retained?.far),
+    lookAtSandbox: () => lookAtSandbox(),
+    leaveSandbox: () => {
+      sandboxLooks++
+      codexSandboxNotNeeded(sessionId)
+    },
+    setUpSandbox,
     setGoal: (goal) => {
       if (JSON.stringify(goal) === JSON.stringify(s.goal)) return
       s.goal = goal
@@ -335,20 +362,21 @@ export function codexServerStarted(
   }
   const overtaken = sessions.get(sessionId)
   overtaken?.tasks.end()
+  codexSandboxGone(sessionId)
   // Started again before the end of the one before was heard: what waited for that one to open did not go.
   for (const kept of overtaken?.queued.splice(0) ?? []) kept.onceOpen?.lost()
   sessions.set(sessionId, s)
   if (s.threadId) s.tasks.setThread(s.threadId)
   if (s.followUps.length) reportFollowUps()
   const write = (line: string) => p.write(line + '\n')
-  const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
+  const request = (method: string, params: Record<string, unknown> | undefined, then: (result: unknown, error?: string) => void) => {
     const id = s.nextId++
     s.answers.set(id, then)
     write(codexRequestLine(id, method, params))
   }
   // A request that only reads, left out of whether it is busy: one a Codex never answers (one too
   // old to know it) must not keep a handoff from moving it.
-  const quietRequest = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
+  const quietRequest = (method: string, params: Record<string, unknown> | undefined, then: (result: unknown, error?: string) => void) => {
     const id = s.nextId
     s.quietAsks.add(id)
     request(method, params, (result, error) => {
@@ -363,6 +391,44 @@ export function codexServerStarted(
     // Its process ended: what it waited with is kept for the next one.
     if (sessions.get(sessionId) === s) keepFollowUps(sessionId, s)
     page('codex:follow-ups-changed', sessionId, shownFollowUps(s))
+  }
+  /** `opening`: as the conversation opens, so Codex found it missing now; one that has run may not know of a set-up since. */
+  function lookAtSandbox(then: (lacks: boolean) => void = () => {}, opening = false): void {
+    // Said by Codex as it starts; one that runs in WSL is not on Windows, taken up or not.
+    if (process.platform !== 'win32' || s.far || codexOn === 'other' || wslFolderOf(source?.cwd ?? '')) return then(false)
+    const look = ++sandboxLooks
+    const home = sessionAccountFolder(sessionId) ?? ''
+    let told = false
+    const tell = (lacks: boolean, onlyAdmin = false) => {
+      if (told || sessions.get(sessionId) !== s) return
+      told = true
+      clearTimeout(timer)
+      if (lacks && look === sandboxLooks) codexSandboxNeeded(sessionId, home, startedAt, onlyAdmin)
+      then(lacks)
+    }
+    const timer = setTimeout(() => tell(false), OWN_SANDBOX_WAIT_MS)
+    // An older Codex does not know the request, and says so.
+    quietRequest('windowsSandbox/readiness', undefined, (result) => {
+      if (!codexLacksSandbox(result)) return tell(false)
+      quietRequest('configRequirements/read', {}, (required) => {
+        const lacks = !codexRequirementsRefuse(required, codexTurnOverrides(undefined, WORKSPACE)!)
+        if (!lacks || opening) return tell(lacks, codexSandboxOnlyByAdmin(required))
+        quietRequest('config/read', { cwd: source?.cwd }, (settings) => {
+          if (codexSandboxInSettings(settings) && sessions.get(sessionId) === s) codexSandboxSetUp(home)
+          tell(true, codexSandboxOnlyByAdmin(required))
+        })
+      })
+    })
+  }
+  function setUpSandbox(mode: CodexSandboxMode): void {
+    if (!codexSandboxBegins(sessionId, mode)) return
+    try {
+      quietRequest('windowsSandbox/setupStart', { mode, cwd: source?.cwd }, (result, error) => {
+        if ((result as { started?: unknown } | undefined)?.started !== true) codexSandboxEnded(sessionId, false, error ?? 'not started')
+      })
+    } catch {
+      codexSandboxEnded(sessionId, false, 'its Codex is ending')
+    }
   }
   /** Reads Codex's settings for a folder, and the user's own sandbox among them; a Codex that does not answer in time is taken to have none. */
   function readSettings(cwd: string, then: (settings: unknown) => void): void {
@@ -503,8 +569,12 @@ export function codexServerStarted(
       if (typeof openedThread?.serviceTier === 'string') s.speed = openedThread.serviceTier
       if (typeof id === 'string' && id !== start.fork && verified) {
         const active = openedThread?.sandbox && openedThread.approvalPolicy ? codexThreadPreset(openedThread.approvalPolicy, openedThread.sandbox.type, openedThread.approvalsReviewer) ?? 'custom' : undefined
-        // Kept only as Codex opened it: on Windows with no sandbox set up, it only reads all the same.
-        const began = start.workspaceIfTrusted !== undefined ? { codexBeganWith: options !== start.options && active === WORKSPACE.permission ? active : null } : {}
+        // Asked for a workspace, on Windows with no sandbox set up, it only reads. It is a workspace once
+        // that is set up, so it is kept as one; opened as something else otherwise, it is not.
+        const onlyReads = options?.permission === WORKSPACE.permission && active === 'read-only'
+        const beganAsOne = options !== start.options
+        const began = start.workspaceIfTrusted !== undefined && !(onlyReads && beganAsOne) ? { codexBeganWith: beganAsOne && active === WORKSPACE.permission ? active : null } : {}
+        if (onlyReads) lookAtSandbox((lacks) => { if (beganAsOne) s.reportPermissions({ codexBeganWith: lacks ? WORKSPACE.permission : null }) }, true)
         if (active || start.workspaceIfTrusted !== undefined) s.reportPermissions({ ...began, ...(active ? { codexActivePermission: active, codexNetwork: codexNetwork(openedThread!.sandbox) } : {}) })
         reportTurnOptions(s)
         // For a later change of permission.
@@ -551,9 +621,18 @@ export function codexServerStarted(
         }, then)
       } else request('thread/start', thread, then)
     }
+    if (process.platform === 'win32') {
+      s.quietAsks.add(initializeId)
+      s.answers.set(initializeId, (result) => {
+        s.quietAsks.delete(initializeId)
+        codexOn = codexSystem(result)
+      })
+    }
     if (start.beforeTurn) {
       // Old servers can silently ignore beforeTurnId and copy the entire conversation.
       s.answers.set(initializeId, (result, error) => {
+        s.quietAsks.delete(initializeId)
+        codexOn = codexSystem(result)
         const userAgent = (result as { userAgent?: unknown } | undefined)?.userAgent
         const version = typeof userAgent === 'string' && /^[^/\s]+\/(\d+)\.(\d+)\./.exec(userAgent)
         if (!version || (Number(version[1]) === 0 && Number(version[2]) < 150)) {
@@ -575,6 +654,7 @@ export function codexServerStarted(
       if (permission) s.reportPermissions({ codexNextPermission: permission })
     }
     readSettings(retained.cwd, () => {})
+    if ((overridePermission(s.nextTurn) ?? retained.launch?.permission) === WORKSPACE.permission) lookAtSandbox()
     let recovering: Recovering | undefined
     const recovered = (now: 'idle' | 'active' | null) => {
       const turnEnded = recovering?.turnEnded
@@ -853,6 +933,10 @@ export function codexServerStarted(
             s.rateLimits = event.rateLimits
             onRateLimits(event.rateLimits)
             break
+          case 'sandbox-setup':
+            // Asked for before the app started again, there is no record of it.
+            if (!codexSandboxEnded(sessionId, event.ok, event.error) && event.ok) codexSandboxSetUp(sessionAccountFolder(sessionId) ?? '')
+            break
           case 'skills-changed':
             readSkills()
             break
@@ -885,8 +969,39 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   // What it never said it took did not go in, as far as is known.
   for (const stopped of [...s.steering]) stopped()
   s.steering.clear()
+  codexSandboxGone(sessionId)
   releaseSession(sessionId)
 }
+
+function codexSystem(hello: unknown): 'windows' | 'other' | undefined {
+  const family = (hello as { platformFamily?: unknown } | undefined)?.platformFamily
+  return typeof family === 'string' ? (family === 'windows' ? 'windows' : 'other') : undefined
+}
+
+/** Has Codex set up its sandbox on this computer (Windows), as the person pressed for it in this chat. */
+export function codexSetUpSandbox(sessionId: string, mode: CodexSandboxMode): void {
+  sessions.get(sessionId)?.setUpSandbox(mode)
+}
+
+/**
+ * Whether the chat may be started again now, for a sandbox set up since its Codex started. Only with
+ * nothing under way or waiting in it, so that nothing is cut off or lost: a turn, a question, a message,
+ * a command left running, a goal it works toward. The page starts it right after; what is sent in
+ * between is not taken, and stays in the box.
+ */
+export function codexReopenForSandbox(sessionId: string, now = Date.now()): boolean {
+  const s = sessions.get(sessionId)
+  if (!s || !s.threadOpened || !codexSandboxDone(sessionId) || !codexServerAtRest(sessionId)) return false
+  if (s.pendingChatSteers || s.steering.size || s.mode === 'plan' || s.goal?.status === 'active') return false
+  if (s.followUpsHeld || (s.followUps.length && !s.followUpsClosed)) return false
+  if (s.tasks.list().some((task) => task.status === 'running')) return false
+  if (![...s.answers.keys()].every((id) => typeof id === 'number' && s.quietAsks.has(id))) return false
+  s.reopening = now + REOPEN_WAIT_MS
+  return true
+}
+/** How long a chat that is to be started again takes nothing: the page starts it at once. */
+const REOPEN_WAIT_MS = 5_000
+const reopening = (s: CodexSession): boolean => !!s.reopening && s.reopening > Date.now()
 
 /** A handoff may stop this process only while it holds the requested thread idle. */
 export async function codexServerIdle(sessionId: string, threadId: string, cwd: string): Promise<boolean> {
@@ -1151,7 +1266,7 @@ export function codexPlanMode(sessionId: string, toggle: boolean | 'plan'): { en
  */
 export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: unknown, onRejected?: () => void, onceOpen?: OnceOpen): boolean {
   const s = sessions.get(sessionId)
-  if (!s) return false
+  if (!s || reopening(s)) return false
   if (!onRejected && isCodexCompactCommand(text, attachments.length)) {
     s.compact()
     onceOpen?.goes()
@@ -1326,7 +1441,7 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
  * started it, and may be in a turn that a message joins.)
  */
 function stillOpening(s: CodexSession): boolean {
-  return !s.threadId || (!s.adopted && !s.threadOpened)
+  return !s.threadId || (!s.adopted && !s.threadOpened) || reopening(s)
 }
 
 /** Whether the session's server runs and has not opened the conversation yet: a message waits until then, and goes with it if that fails. */
@@ -1423,7 +1538,10 @@ export async function codexServerSetTurnOptions(sessionId: string, overrides: Re
   if (next) {
     s.reportPermissions({ codexNextPermission: next })
     s.allowTurn = undefined
-    return (await checkRequirements(s, overrides, before, next === 'full-access' ? { turnId: s.turnId ?? undefined } : null)) ? 'refused' : true
+    if (await checkRequirements(s, overrides, before, next === 'full-access' ? { turnId: s.turnId ?? undefined } : null)) return 'refused'
+    if (next === WORKSPACE.permission) s.lookAtSandbox()
+    else s.leaveSandbox()
+    return true
   }
   return true
 }

@@ -443,6 +443,17 @@ export type CodexSideReply =
   /** `apart`: its session is on another machine, which is not connected. */
   | { ok: false; error: 'not-ready' | 'untrusted' | 'apart' | 'busy' | 'stopped' | 'failed' }
 
+/** How Codex sets up its sandbox on Windows: with an administrator's approval, or without (weaker). */
+export type CodexSandboxMode = 'elevated' | 'unelevated'
+/** Why a chat reads only: Codex's sandbox. `asks`: not set up. `done`: set up since; the chat is started again once it is free. */
+export interface CodexSandboxNeed {
+  phase: 'asks' | 'working' | 'failed' | 'done'
+  mode?: CodexSandboxMode
+  /** Counts the set-ups asked for: another one has another number. */
+  serial: number
+  /** An administrator's requirements leave out the one without an administrator. */
+  onlyAdmin?: true
+}
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 
 export type CodexTurnDiff =
@@ -934,6 +945,13 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   codexGoal(sessionId: string): Promise<AgentGoal | null>
   /** Has Codex trust hooks that wait for a review (by their IDs): resolves to why it could not, or undefined. */
   trustCodexHooks(sessionId: string, ids: string[]): Promise<string | undefined>
+  /** The Codex chats on this computer that read only until Codex's sandbox is set up (Windows), by session. */
+  codexSandbox(): Promise<Record<string, CodexSandboxNeed>>
+  onCodexSandbox(listener: (needs: Record<string, CodexSandboxNeed>) => void): () => void
+  /** Has Codex set it up, as the person pressed for it in this chat. */
+  setUpCodexSandbox(sessionId: string, mode: CodexSandboxMode): void
+  /** Whether the chat may be started again now, to use a sandbox set up since: nothing is under way or waits in it. */
+  reopenForCodexSandbox(sessionId: string): Promise<boolean>
   /** Asks Codex again for a conversation it did not answer for (`stuck` in `send-queued`). */
   codexOpenAgain(sessionId: string): void
   /** Takes back the messages waiting for such a conversation, as they were sent: they do not go any more. */

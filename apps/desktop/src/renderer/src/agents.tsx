@@ -52,6 +52,7 @@ import {
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
 import { OPEN_CHIP_EVENT } from './chatTerminal'
+import { offerCodexSandbox } from './codexSandboxNote'
 import { firstScreen } from './firstScreen'
 import { sentences, t } from './i18n'
 import * as terminals from './terminalPool'
@@ -470,7 +471,11 @@ export function SessionOptionsChips(props: {
                   checked={permission?.id === p.id}
                   label={t(p.label)}
                   detail={t(p.detail)}
-                  onPick={() => apply({ ...launch, permission: p.id }, true) && close()}
+                  onPick={() => {
+                    // Chosen by hand, a workspace that only reads offers the set-up it waits for again.
+                    if (session.vendor === 'codex' && p.id === 'workspace-write') offerCodexSandbox()
+                    if (apply({ ...launch, permission: p.id }, true)) close()
+                  }}
                 />
               ))}
               <RestartNote session={session} running={running} />
