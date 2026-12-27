@@ -5,7 +5,8 @@
 //
 // No real agent is started. The stand-in draws an input box as Claude Code does, and, as Claude Code
 // 2.1.346 does with a large image, shows a pasted image path as "[Image #N]" only some time after the
-// paste; a path of a file it cannot read as an image goes in as words at once.
+// paste; a path of a file it cannot read as an image goes in as words at once. A busy one reads
+// nothing for a while, then takes what waited in turn: the image's path, then the words and Enter.
 //
 //   pnpm build && node e2e/chat-image-paste.e2e.mjs
 
@@ -52,7 +53,7 @@ writeFileSync(
 )
 const script = join(userData, 'stand-in.mjs')
 writeFileSync(script, String.raw`
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 
 const args = process.argv.slice(2)
 if (args.includes('--version')) {
@@ -64,7 +65,10 @@ const rule = '─'.repeat(process.stdout.columns || 80)
 let box = ''
 let reading = 0
 let images = 0
-const draw = () => process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hStand-in ready\r\n' + rule + '\r\n❯ ' +
+// A flag the test leaves: true once, for the paste it is found at.
+const once = (name) => existsSync(name) && (unlinkSync(name), true)
+let busy = false
+const draw = () => writeFileSync('box', box) || process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hStand-in ready\r\n' + rule + '\r\n❯ ' +
   (box || '\x1b[2mTry "fix lint errors"\x1b[22m') + '\r\n' + rule + '\r\n  ' + (reading ? 'Pasting…' : '[model]') + '\r\n')
 process.stdin.setRawMode?.(true)
 draw()
@@ -81,6 +85,22 @@ appendFileSync('ready', 'ready')
 let input = ''
 process.stdin.on('data', async (chunk) => {
   input += chunk.toString()
+  if (busy) return
+  // Long in coming to the paste: nothing is drawn, and what follows waits with it.
+  if (input.includes('\x1b[200~') && once('busy')) {
+    busy = true
+    await new Promise((done) => setTimeout(done, 1500))
+    busy = false
+  }
+  await take()
+})
+async function take() {
+  // Backspace takes out an image whole, as in Claude Code.
+  while (input.startsWith('\x7f')) {
+    input = input.slice(1)
+    box = box.replace(/(\[Image #\d+\] ?|[\s\S])$/, '')
+    draw()
+  }
   for (;;) {
     const start = input.indexOf('\x1b[200~')
     const end = input.indexOf('\x1b[201~')
@@ -90,12 +110,15 @@ process.stdin.on('data', async (chunk) => {
     const file = paste.trim().replace(/^"|"$/g, '')
     const png = /\.png$/i.test(file) && existsSync(file) && readFileSync(file).subarray(0, 4).toString('hex') === '89504e47'
     if (png) {
-      reading++
+      // One so late that it is given up on, and shows after that.
+      const late = once('very-late')
+      if (!late) reading++
       setTimeout(() => {
-        reading--
+        if (!late) reading--
         box += '[Image #' + ++images + '] '
         draw()
-      }, ${READ_IMAGE_MS})
+        if (late) appendFileSync('shown-late', 'shown')
+      }, late ? 33000 : ${READ_IMAGE_MS})
     } else box += paste
     draw()
   }
@@ -117,7 +140,7 @@ process.stdin.on('data', async (chunk) => {
     await hook('UserPromptSubmit')
     await hook('Stop')
   }
-})
+}
 `)
 writeFileSync(
   join(userData, 'state.json'),
@@ -204,6 +227,35 @@ try {
   await box.press('Enter')
   check('a path kept as words goes with its message', await until(() => submitted().length === 3, 10_000) && /\.png/.test(submitted()[2]) && !submitted()[2].includes('[Image #') && submitted()[2].endsWith('Can you open this file?'), JSON.stringify(submitted()))
   check('without waiting long for it', Date.now() - sentAt < 5_000, `${Date.now() - sentAt}ms`)
+
+  // A busy Claude Code shows nothing of the pastes for longer than a moment: the words still wait for
+  // the images to show, or they would go without them, and the images with the next message.
+  await attach('one.png', png)
+  await attach('two.png', png)
+  check('two images are in the message box', await until(async () => (await attached()) === 2), String(await attached()))
+  writeFileSync(join(work, 'busy'), '')
+  await box.fill('What do these two show?')
+  await box.press('Enter')
+  check('the message reaches a busy Claude Code', await until(() => submitted().length === 4, 20_000), JSON.stringify(submitted()))
+  check('with both its images', (submitted()[3]?.match(/\[Image #\d+\]/g) ?? []).length === 2 && submitted()[3].endsWith('What do these two show?'), JSON.stringify(submitted().slice(3)))
+  await pause(READ_IMAGE_MS + 1000)
+  check('and nothing after it', submitted().length === 4, JSON.stringify(submitted().slice(3)))
+
+  // An image that does not show in time: the words are not sent without it, both are back in the
+  // message box, and the image that shows afterwards is taken out, not left for the next message.
+  await attach('late.png', png)
+  check('an image to be late is in the message box', await until(async () => (await attached()) === 1))
+  writeFileSync(join(work, 'very-late'), '')
+  await box.fill('Is this one late?')
+  await box.press('Enter')
+  check('the words come back to the box', await until(async () => (await box.inputValue()) === 'Is this one late?', 45_000), JSON.stringify(await box.inputValue()))
+  check('with the image still attached', (await attached()) === 1, String(await attached()))
+  check('and it is said that it was not sent', (await page.getByText('The message could not be sent. Try again in a moment.').count()) === 1)
+  check('nothing went without the image', submitted().length === 4, JSON.stringify(submitted().slice(4)))
+  check('the image shows late in Claude Code', await until(() => existsSync(join(work, 'shown-late')), 15_000))
+  check('and is taken out of its box', await until(() => readFileSync(join(work, 'box'), 'utf8') === '', 5_000), JSON.stringify(readFileSync(join(work, 'box'), 'utf8')))
+  await box.press('Enter')
+  check('sent again, it goes once, with one image', await until(() => submitted().length === 5) && (submitted()[4].match(/\[Image #\d+\]/g) ?? []).length === 1 && submitted()[4].endsWith('Is this one late?'), JSON.stringify(submitted().slice(4)))
 
   // A message that could not go comes back into the box, also when its chat was left and shown again meanwhile.
   await attach('slow.png', png)
