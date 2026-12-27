@@ -7,7 +7,7 @@ import { parseCodexModelsCache } from '@oyakata/core'
 import { runToEnd } from './codexMcp'
 import { machineName } from './farConversations'
 import { keptAnswers } from './keptAnswers'
-import { machineSide } from './machineReady'
+import { machineEnv, machineSide, machineSystem } from './machineReady'
 import type { Machine } from './machineStart'
 
 const ASK_MS = 30_000
@@ -19,9 +19,11 @@ const WAIT_MS = 300
 
 const lists = keptAnswers<ModelChoice[]>()
 
-/** `renewing`: the list is on its way. */
-export async function codexModelsThere(machine: Machine, folder: string, command: string, force = false): Promise<{ models: ModelChoice[]; renewing?: true }> {
-  const start = await machineSide(machine, command, folder)
+/** `renewing`: the list is on its way. Run in the home folder there: a session's own may not be trusted yet. */
+export async function codexModelsThere(machine: Machine, command: string, force = false): Promise<{ models: ModelChoice[]; renewing?: true }> {
+  const env = await machineEnv(machine).catch(() => null)
+  const home = machineSystem(machine) === 'win32' ? env?.USERPROFILE : env?.HOME
+  const start = home ? await machineSide(machine, command, home) : null
   if (!start) return { models: [] }
   const key = `${machineName(machine)}\n${command}`
   const ask = async (): Promise<ModelChoice[]> => parseCodexModelsCache((await runToEnd(start, ['debug', 'models'], ASK_MS)) ?? '')

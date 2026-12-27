@@ -5,7 +5,7 @@ import { mock, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 import type { StartPiped } from './shared/pipedProgram.ts'
 
-const there = { connected: true, asked: [] as string[], answer: null as string | null, ms: 0 }
+const there = { connected: true, asked: [] as string[], folders: [] as string[], answer: null as string | null, ms: 0 }
 const start: StartPiped = (args, on) => {
   there.asked.push(args.join(' '))
   setTimeout(() => {
@@ -17,7 +17,9 @@ const start: StartPiped = (args, on) => {
 Object.assign(globalThis, { there, start })
 loadAsBuilt({
   electron: 'export const app = {}',
-  './machineReady': 'export const machineSide = async () => (there.connected ? start : null)',
+  './machineReady': `export const machineEnv = async () => (there.connected ? { HOME: '/home/me' } : Promise.reject(new Error('not reached')))
+export const machineSystem = () => 'linux'
+export const machineSide = async (machine, command, cwd) => (there.folders.push(cwd), start)`,
   './farConversations': 'export const machineName = (m) => `${m.kind}:${m.name}`',
   './changes': 'export const folderOk = () => true',
   './folderTrust': "export const folderTrusted = () => true, TRUST_FIRST = ''",
@@ -25,7 +27,7 @@ loadAsBuilt({
 })
 const { codexModelsThere } = await import('./main/farCodexModels.ts')
 const listOf = (...slugs: string[]) => JSON.stringify({ models: slugs.map((slug) => ({ slug, display_name: slug.toUpperCase(), visibility: 'list' })) })
-const ask = (name: string, force = false) => codexModelsThere({ kind: 'ssh', name }, '/work', 'codex', force)
+const ask = (name: string, force = false) => codexModelsThere({ kind: 'ssh', name }, 'codex', force)
 const ids = (said: Awaited<ReturnType<typeof ask>>) => said.models.map((m) => m.id).join()
 mock.timers.enable({ apis: ['Date'] })
 
@@ -34,6 +36,7 @@ test('Codex there is asked once for its models, and again only when the list is 
   assert.equal(ids(await ask('a')), 'one,two')
   assert.equal(ids(await ask('a')), 'one,two')
   assert.deepEqual(there.asked, ['debug models'])
+  assert.deepEqual([...new Set(there.folders)], ['/home/me'])
   there.answer = listOf('three')
   mock.timers.tick(16 * 60_000)
   assert.deepEqual([ids(await ask('a')), (await ask('a')).renewing], ['one,two', true])

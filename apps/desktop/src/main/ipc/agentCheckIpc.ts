@@ -53,7 +53,7 @@ export function registerAgentCheckIpc(ipcMain: IpcMain): void {
     // there lists its models when it is asked.
     if (typeof cwd === 'string' && !isHere(cwd)) {
       const there = vendor === 'codex' && light !== true ? machinePlace(cwd) : null
-      return { ...unknown, ...(there ? await codexModelsThere(there.machine, there.path, cleanCommand(command) || vendorCommand(savedSettings(), vendor), force === true) : { models: builtInModels(vendor) }) }
+      return { ...unknown, ...(there ? await codexModelsThere(there.machine, cleanCommand(command) || vendorCommand(savedSettings(), vendor), force === true) : { models: builtInModels(vendor) }) }
     }
     const folder = isFullPath(cwd) ? cwd : undefined
     const checked = await checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true, accountFolder(vendor, account))
