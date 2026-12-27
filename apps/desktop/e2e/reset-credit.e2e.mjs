@@ -67,7 +67,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.177.3' } })
   else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt', email: held().email ?? null, planType: 'pro', workspaceName: null }, userId: held().userId ?? null, requiresOpenaiAuth: true } })
   // Offline: the usage cannot be read.
-  else if (m.method === 'account/rateLimits/read') appendFileSync(join(home, 'reads.log'), 'read\n'), out(existsSync(join(home, 'no-read')) ? { id: m.id, error: { code: -32000, message: 'offline' } } : { id: m.id, result: reading() })
+  else if (m.method === 'account/rateLimits/read') appendFileSync(join(home, 'reads.log'), 'read\\n'), out(existsSync(join(home, 'no-read')) ? { id: m.id, error: { code: -32000, message: 'offline' } } : { id: m.id, result: reading() })
   else if (m.method === 'account/rateLimitResetCredit/consume') {
     const key = m.params.idempotencyKey
     appendFileSync(join(home, 'asked.log'), key + '\\n')
