@@ -2,6 +2,7 @@ import type { IpcMain } from 'electron'
 import { cleanFolder } from '@oyakata/core'
 import { leaveSessionHost, sessionHostOutlivesUpdate, stopSessionHostAndWait } from '../sessionHost'
 import { keepMailForNextStart } from '../sessionMail'
+import { startUpdateAlone } from '../updateAloneHere'
 import { checkForUpdates, downloadUpdate, readyToInstall, restartToUpdate, setInstallOnQuit, setUpdateChannel, setUpdateFolder, setUpdateMode, updateReady, updateStatus } from '../updater'
 
 /**
@@ -51,6 +52,7 @@ export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restar
       restartOnceEnded(stopSessionHostAndWait(HOST_END_WAIT_MS), restartToUpdate)
     })
   }
+  startUpdateAlone(restart)
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:download', () => void downloadUpdate())
   ipcMain.on('update:mode', (_e, mode: unknown) => {

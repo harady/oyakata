@@ -441,6 +441,18 @@ export function notifyMissedTasks(tasks: readonly { name: string; cwd: string }[
   })
 }
 
+/** The id the notification about an update that waits carries: clicked, the window opens, its top bar offering the update. */
+export const UPDATE_NOTE = 'update:ready'
+
+/** An update has waited for days with no window open to say so: the computer says it, once (see updateAlone.ts). */
+export function notifyUpdateWaits(version: string): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  if (!hooks || delivery === 'unread') return
+  if (delivery === 'sound') return hooks.sound()
+  const ja = hooks.language() === 'ja'
+  hooks.notify({ sessionId: UPDATE_NOTE, title: ja ? '更新の準備ができました' : 'An update is ready', body: `Oyakata ${version}` })
+}
+
 /** The id the notification about one scheduled task carries: clicked, it opens that task. */
 export const taskNoteId = (taskId: string): string => `scheduled:task:${taskId}`
 

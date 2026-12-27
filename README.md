@@ -73,7 +73,7 @@ The agent CLIs are not bundled. Install and sign in to the ones you want: for Cl
 2. Install and sign in to at least one agent CLI: for example [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://learn.chatgpt.com/docs/codex/cli).
 3. Open Oyakata and select your agent. If it says **Not installed** or **Not signed in**, follow the instructions below the agent list before starting a session.
 
-Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar, and nothing restarts until you choose. See [Install and update](docs/install-and-update.md).
+Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar, and with a window open nothing restarts until you choose. On Windows and macOS, with every window closed, it updates by itself once nothing is going on. See [Install and update](docs/install-and-update.md).
 
 ### macOS
 

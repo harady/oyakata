@@ -35,6 +35,7 @@ import { stopLookArounds } from './lookAround'
 import { stopMemoryTidies } from './memoryTidy'
 import { saveTerminalHistoryNow } from './terminalHistory'
 import { stopTray } from './tray'
+import { stopUpdateAlone } from './updateAloneHere'
 import { lookBeforeInstallOnQuit, stopUpdater } from './updater'
 import { showWindow } from './windowManager'
 import { closeSideChats } from './sideChats'
@@ -395,6 +396,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       stopWatchingCodexNames()
       unwatchAllChats()
       stopUpdater()
+      stopUpdateAlone()
       stopKeepAwake()
       stopAsks()
       stopHiddenRuns()
@@ -428,6 +430,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     stopWatchingCodexNames()
     unwatchAllChats()
     stopUpdater()
+    stopUpdateAlone()
     stopKeepAwake()
     stopAsks()
     stopHiddenRuns()

@@ -832,7 +832,9 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
         </div>
       </SettingRow>
       <SettingRow {...settingTarget('update-mode')} name={t('Automatic updates')} htmlFor="update-mode"
-        note={t('Notify only lets you choose when to download. Off stops automatic checks. You can still check manually.')}
+        note={window.oyakata.platform === 'linux'
+          ? t('Notify only lets you choose when to download. Off stops automatic checks. You can still check manually.')
+          : t('Notify only lets you choose when to download. Off stops automatic checks. You can still check manually. With every window closed, Oyakata installs a downloaded update by itself once nothing is going on.')}
         below={<label className="check" {...settingTarget('install-update')}>
           <input type="checkbox" checked={onQuit} onChange={(e) => setOnQuit(e.target.checked)} />
           {t(INSTALL_ON_QUIT[0])}

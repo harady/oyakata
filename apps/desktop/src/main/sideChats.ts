@@ -115,6 +115,8 @@ export function closeSideChat(sessionId: string, id?: string): void {
   chat.copy.close()
 }
 
+export const sideChatsAsking = (): boolean => [...chats.values()].some((chat) => chat.asking !== null)
+
 export function closeSideChats(): void {
   for (const sessionId of [...chats.keys()]) closeSideChat(sessionId)
 }

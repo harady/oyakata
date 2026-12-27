@@ -10,7 +10,16 @@ To remove it, uninstall **Oyakata** in Windows's list of installed apps. That en
 
 In **Settings → General → Updates → Automatic updates**, choose **Download automatically** (the default), **Notify only** to see a **Download** button in the top bar, or **Off** to stop automatic checks, including checks of a local update folder. **Check for updates** works in all three modes. In **Notify only** and **Off**, select **Download update** to start the download. Changing this setting leaves downloads already in progress and the **Install a downloaded update when you quit** setting alone.
 
-By default the installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button. On Windows and Linux, Oyakata first looks at the downloaded file, and on Windows at the free disk space: when the update cannot be installed, it does not restart, and the top bar says why.
+By default the installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. With a window open, nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button. On Windows and Linux, Oyakata first looks at the downloaded file, and on Windows at the free disk space: when the update cannot be installed, it does not restart, and the top bar says why.
+
+On Windows and macOS, with every window closed, Oyakata also takes the update by itself and comes back by its icon, with no window. It does so once all of this has held for ten minutes:
+
+- no session is working, waiting for your answer or holding a message to send, and no terminal is running a program;
+- no phone is connected, and no scheduled task is about to start;
+- your sessions run on through that version;
+- **Automatic updates** is on **Download automatically**, and **Install a downloaded update when you quit** is on.
+
+It does this at most once a day, and does not try a version again by itself when it could not be installed. When an update has waited three days with every window closed, the computer tells you once, as it does when a session needs you; click it to open the window.
 
 What becomes of your sessions when you press the button:
 

@@ -126,6 +126,26 @@
   FunctionEnd
 !endif
 
+# The version before could not be removed (one of its files is in use): it is left as it was. The
+# builder's own words for it, except when Oyakata took the update by itself with no window open
+# (src/main/updateAlone.ts): nobody is there to answer, so the version before is started again.
+!macro customUnInstallCheck
+  ${If} ${Errors}
+    DetailPrint `Uninstall was not successful. Not able to launch uninstaller!`
+  ${ElseIf} $R0 != 0
+    DetailPrint `Uninstall was not successful. Uninstaller error code: $R0.`
+    ReadEnvStr $R1 OYAKATA_UPDATE_ALONE
+    ${If} $R1 != ""
+    ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --updated'
+    ${Else}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0"
+    ${EndIf}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+!macroend
+
 !macro customInstall
   # Links that open the New session page with a message (oyakata://new?...), for this user only. The
   # link is the only argument, with no "--" before it: the program then refuses to start when something
