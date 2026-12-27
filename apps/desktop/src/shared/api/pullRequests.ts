@@ -3,8 +3,8 @@
 import type { BranchFile, SuggestionRange, GitHubBudgetRow, GithubReference, LinkedPullRequest, ListedPullRequest, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge, ReviewToSubmit } from '@oyakata/core'
 import type { GITHUB_REACTIONS } from '../api'
 
-/** The open pull requests of every repository sessions work in. `unread`: what could not be read; `error`: why the person's own, and those they are asked to review, could not; `cut`: there are more than these, only the last changed of each were read. */
-export interface PullRequestsOverview { list: ListedPullRequest[]; unread: string[]; cut?: number; error?: string }
+/** The open pull requests of every repository sessions work in. `unread`: what could not be read; `error`: why the person's own, and those they are asked to review, could not; `cut`: there are more than these, only the last changed of each were read. `repositories`: those sessions work in that have a folder here or on a machine, to narrow the list to one. */
+export interface PullRequestsOverview { list: ListedPullRequest[]; unread: string[]; repositories?: { name: string; root: string }[]; cut?: number; error?: string }
 
 /** `detail`: Git's own words, when it could not merge for a reason other than conflicts. */
 export type UpdateBranchResult = { ok: true; conflicts: number } | { ok: false; error: string; detail?: string; trust?: string }

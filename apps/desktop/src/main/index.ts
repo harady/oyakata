@@ -84,6 +84,7 @@ import { mobileApproval, mobileChanged, mobilePush, unserveMobile } from './mobi
 import { bringWindowsIntoReach, keepWindowsAway, keepWindowsReachable, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
+import { backFromUpdateAlone } from './updateAloneHere'
 import { pruneUpdateCache, updateCacheFolder } from './updateCache'
 import { startUpdater } from './updater'
 import { reconnecting, takenUpSoon } from './machineBack'
@@ -847,9 +848,11 @@ app.whenReady().then(async () => {
   onMachineKnown((machine) => scheduledMachineReached(machineKey(placeText(machine, '/'))!))
   setSpellCheck(checksSpelling(savedSettings()))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
-  // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
-  if (closesToTray && openedAtLogin(launchArgs)) {
-    console.log('Opened at login: by the icon, with no window until asked')
+  // login, or back from an update it took with no window open, it starts by its icon instead, its
+  // windows as if folded: they open when it is clicked.
+  const back = backFromUpdateAlone(launchArgs)
+  if (closesToTray && (back || openedAtLogin(launchArgs))) {
+    console.log(`${back ? 'Back from an update' : 'Opened at login'}: by the icon, with no window until asked`)
     keepWindowsAway(windowsToOpen())
   } else for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
   // A test run's windows sit far off screen on purpose: it only offers a way to try this.

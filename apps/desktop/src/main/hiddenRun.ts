@@ -185,6 +185,10 @@ export function stopHiddenRuns(): void {
 
 /** The pseudoconsoles the app was not told the end of yet (Windows). */
 const pseudoconsoles = new Set<{ kill(): void; told(): boolean }>()
+/** Whether an agent's own command runs now (a question asked of an agent, a usage reading, a task's check). */
+export function hiddenRunsGoing(): boolean {
+  return children.size > 0 || [...pseudoconsoles].some((p) => !p.told())
+}
 /** The app is quitting: no more are started. */
 let closing = false
 

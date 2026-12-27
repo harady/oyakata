@@ -75,11 +75,19 @@ These sit at the bottom right of the pane, under the box. Select one to open its
 
 For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To use your own Codex settings, open the permissions menu and choose **Default**. If a mode appears in parentheses after **Default**, that mode is set in Oyakata.
 
-With **Default**, a new Codex chat in a folder you trust starts in **Workspace**: Codex edits and runs commands in the folder, and asks you for anything beyond it. Where your own Codex settings or the folder's name a permission (`sandbox_mode`, `approval_policy`, `approvals_reviewer`, `default_permissions` or `profile`), or say that the folder or the repository it is a worktree of is not trusted, that counts instead. Chats you began earlier and scheduled tasks keep what they had. On Windows, Codex writes in the folder once its own sandbox is set up; until then the chip says **Read only**.
+With **Default**, a new Codex chat in a folder you trust starts in **Workspace**: Codex edits and runs commands in the folder, and asks you for anything beyond it. Where your own Codex settings or the folder's name a permission (`sandbox_mode`, `approval_policy`, `approvals_reviewer`, `default_permissions` or `profile`), or say that the folder or the repository it is a worktree of is not trusted, that counts instead. Chats you began earlier and scheduled tasks keep what they had. On Windows, Codex writes in the folder once [its own sandbox is set up](#set-up-codexs-sandbox-on-windows); until then the chip says **Read only**.
 
 In a project that Claude Code itself trusts, a command on the project's list of allowed ones (`permissions.allow` in `.claude/settings.json`) runs without asking in every permission mode, as it does in Claude Code's terminal.
 
 A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
+
+### Set up Codex's sandbox on Windows
+
+On Windows, Codex needs its sandbox set up once before it writes in a folder without asking each time. While it is not, a line above the message box of a **Workspace** chat says so. **Set up** has Codex do it: it adds Windows users, a group and firewall rules of its own to the computer, and Windows asks for an administrator's approval. It applies to Codex in every folder, also outside Oyakata.
+
+Once it is set up, the open chats that waited for it go on as a workspace, each when its turn, its questions and its queued messages are done. If it could not be set up, **Try again**, or choose **Use without administrator**: that needs no approval and adds none of these, but carries greater risk if Codex meets a prompt injection. Codex's own [guide to its Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox) compares the two.
+
+To leave it as it is, close the line. It comes back when you choose **Workspace** in the permissions menu. For a chat on another machine or in WSL, and on a phone, the line does not show.
 
 ## A folder's settings in a Codex chat
 

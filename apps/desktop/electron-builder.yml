@@ -188,6 +188,12 @@ rpm:
 # only once the draft is published by hand, after every system's files are in (the macOS ones
 # come from a Mac, signed there: see release.yml). It is published as a pre-release, which only
 # the Latest update channel takes, and marked the latest release a day later.
+# Written into the update files (latest.yml and its kin), for the versions that find the update: the
+# number its version replaces the session hosts below, HOST_RENEWAL (src/shared/hostRenewal.ts), so an
+# app with no window open takes by itself only what its sessions run on through (src/main/updateAlone.ts).
+releaseInfo:
+  vendor:
+    hostRenewal: 2
 publish:
   provider: github
   owner: harady

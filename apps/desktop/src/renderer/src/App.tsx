@@ -256,6 +256,7 @@ import { EditorJumpContext, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
+import { showPullRequests } from './itemsPage'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { openSessionLink } from './appHooks/openSessionLink'
 import { keepOnlyCutReplies } from './cutReplies'
@@ -278,6 +279,7 @@ import { Sidebar } from './sidebar'
 import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
 import { noteEmptySubmodules } from './worktreeSetupBar'
+import { useCodexSandbox } from './appHooks/useCodexSandbox'
 import { useGoneFolders } from './appHooks/useGoneFolders'
 import { usePullRequests, type RepositoryPullRequest } from './appHooks/usePullRequests'
 import { useLinkedPullRequests } from './appHooks/useLinkedPullRequests'
@@ -752,6 +754,7 @@ export function App() {
     [update],
   )
   useScheduledStarts(stateRef, update)
+  useCodexSandbox(stateRef)
   useHeldRelease()
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean, paneId?: string, beside?: boolean) => string | undefined>(() => undefined)
@@ -2142,6 +2145,7 @@ export function App() {
             onNew={(cwd, issue) => openNew({ cwd, issue })}
             onScheduled={openScheduled}
             onItems={openItems}
+            onPullRequests={(folder) => { showPullRequests(folder); openItems() }}
             turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}

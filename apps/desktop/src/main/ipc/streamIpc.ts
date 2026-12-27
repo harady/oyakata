@@ -8,15 +8,17 @@ import { agentHere } from '../agentHere'
 import { appState, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexOpenAgain, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexOpenAgain, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
 import { askInSideChat, closeSideChat, type SideCopy } from '../sideChats'
 import { machineSide } from '../machineReady'
+import { pendingApprovals } from '../approvals'
 import { sideProgramHere } from '../sideProgram'
 import type { StartPiped } from '../../shared/pipedProgram'
-import { movingSessions, ptys, send, unconfirmedCodex } from '../mainContext'
+import { movingSessions, ptys, send, starting, statuses, unconfirmedCodex } from '../mainContext'
+import { codexSandboxNeeds, onCodexSandboxChange } from '../codexSandbox'
 import { undoTurn } from '../undoTurn'
 import type { UndoTurnResult } from '../../shared/filesBefore'
 import { isFullPath } from '../pathChecks'
@@ -234,6 +236,17 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('codex:turn-diff', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null)
   ipcMain.handle('codex:goal', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexGoalOf(sessionId) : null)
+  onCodexSandboxChange(() => send('codex:sandbox-changed', codexSandboxNeeds()))
+  ipcMain.handle('codex:sandbox', () => codexSandboxNeeds())
+  ipcMain.on('codex:set-up-sandbox', (_e, sessionId: unknown, mode: unknown) => {
+    if (typeof sessionId === 'string' && (mode === 'elevated' || mode === 'unelevated')) codexSetUpSandbox(sessionId, mode)
+  })
+  ipcMain.handle('codex:reopen-for-sandbox', (_e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string' || starting.has(sessionId) || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    const status = statuses.get(sessionId)?.status
+    if (status === 'working' || status === 'needs-approval' || pendingApprovals().some((p) => p.sessionId === sessionId)) return false
+    return codexReopenForSandbox(sessionId)
+  })
   ipcMain.on('codex:open-again', (_e, sessionId: unknown) => codexOpenAgain(String(sessionId)))
   ipcMain.handle('codex:take-back-waiting', (_e, sessionId: unknown) => codexTakeBackWaiting(String(sessionId)))
   ipcMain.handle('codex:trust-hooks', (_e, sessionId: unknown, ids: unknown) =>

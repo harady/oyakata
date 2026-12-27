@@ -68,6 +68,8 @@ export function stopArchiveCommand(sessionId: string): void {
   runs.stop(sessionId)
 }
 
+export const archiveCommandsRunning = (): boolean => runs.size > 0
+
 /** As the app quits: none is left running after it. */
 export function stopArchiveCommands(): void {
   runs.stopAll()

@@ -389,6 +389,14 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
   },
   codexGoal: (sessionId) => ipcRenderer.invoke('codex:goal', sessionId),
+  codexSandbox: () => ipcRenderer.invoke('codex:sandbox'),
+  onCodexSandbox: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, needs: Parameters<typeof listener>[0]) => listener(needs)
+    ipcRenderer.on('codex:sandbox-changed', receive)
+    return () => ipcRenderer.removeListener('codex:sandbox-changed', receive)
+  },
+  setUpCodexSandbox: (sessionId, mode) => ipcRenderer.send('codex:set-up-sandbox', sessionId, mode),
+  reopenForCodexSandbox: (sessionId) => ipcRenderer.invoke('codex:reopen-for-sandbox', sessionId),
   codexOpenAgain: (sessionId) => ipcRenderer.send('codex:open-again', sessionId),
   codexTakeBackWaiting: (sessionId) => ipcRenderer.invoke('codex:take-back-waiting', sessionId),
   trustCodexHooks: (sessionId, ids) => ipcRenderer.invoke('codex:trust-hooks', sessionId, ids),

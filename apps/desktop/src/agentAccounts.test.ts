@@ -36,7 +36,7 @@ const AGENTS: Record<string, { starts: number; account: string }> = {
 const OTHERS = [
   'agentPace.ts', 'archiveRun.ts', 'claudeOpenElsewhere.ts', 'consoleEnd.ts', 'fileClipboard.ts', 'gitCloneStart.ts', 'gitRun.ts', 'hiddenRun.ts',
   'hostFiles.ts', 'loginShellEnv.ts', 'machineBack.ts', 'machineStart.ts', 'mobile.ts', 'probeProgram.ts', 'processUsage.ts', 'pullRequests.ts',
-  'scheduledTasks.ts', 'sessionHost.ts', 'shellLaunch.ts', 'sideProgram.ts', 'updateSignature.ts', 'windowsPath.ts', 'wslDistributions.ts', 'wslHold.ts',
+  'scheduledTasks.ts', 'sessionHost.ts', 'shellLaunch.ts', 'shellWork.ts', 'sideProgram.ts', 'updateSignature.ts', 'windowsPath.ts', 'wslDistributions.ts', 'wslHold.ts',
 ]
 
 /** Where an agent has its usual account whatever session is there: how often in each file, and why. */
