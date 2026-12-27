@@ -13,6 +13,7 @@ import { guardWebviews } from './browser'
 import { acpUnwatchPage } from './acpSessions'
 import { unwatchChatsOf } from './chatWatch'
 import { agentVersionLines, saveDiagnosticBundle } from './diagnostics'
+import { farDownloadsGoing } from './farDownload'
 import { appPage } from './ipcGuard'
 import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, say, send, statuses, terminalWindows, ui, viewers } from './mainContext'
 import { playChosenSound } from './notificationSound'
@@ -581,8 +582,8 @@ async function fold(): Promise<void> {
   // Opened again meanwhile (or another window), or quitting: not folded.
   if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitState.asked || terminalWindows.size) return
   if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
-  // A message it keeps for an agent would go with it: asked again later.
-  if (stay) return foldLater()
+  // A message it keeps for an agent would go with it, as would a file it has come from another machine: asked again later.
+  if (stay || farDownloadsGoing()) return foldLater()
   try {
     foldState.view = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
   } catch {

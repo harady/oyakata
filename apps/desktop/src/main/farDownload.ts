@@ -288,9 +288,12 @@ export function actOnFarDownload(page: DownloadPage, id: unknown, action: unknow
   return true
 }
 
+const underWay = (): Entry[] => [...shelves.values()].flat().filter((e) => e.stop)
+export const farDownloadsGoing = (): boolean => underWay().length > 0
+
 /** As the app quits: stops those under way, and waits until nothing of them is left; null when there are none. */
 export function stopFarDownloads(): Promise<unknown> | null {
-  const going = [...shelves.values()].flat().filter((e) => e.stop)
+  const going = underWay()
   for (const { stop } of going) stop!.abort()
   return going.length ? Promise.all(going.map(({ done }) => done)) : null
 }

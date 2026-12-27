@@ -1,17 +1,23 @@
 // What the app gives updateAlone.ts to decide by: what goes on in this app, and how it restarts.
 
 import { app } from 'electron'
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { installsUpdatesOnQuit, updateModeOf, type SessionStatus } from '@oyakata/core'
+import { installsUpdatesOnQuit, parseState, updateModeOf, type SessionStatus } from '@oyakata/core'
 import { pendingBrowserAccess } from './agentBrowser'
 import { pendingApprovals } from './approvals'
 import { archiveCommandsRunning } from './archiveCommand'
-import { sessionById, savedSettings } from './appState'
+import { appState, sessionById, savedSettings } from './appState'
 import { notifyUpdateWaits } from './attention'
 import { listBots } from './bots'
 import { botWakeInfo } from './botWakes'
-import { hiddenRunsGoing } from './hiddenRun'
+import { browserDownloadsGoing } from './browserDownloads'
+import { machinesOf } from './farConversations'
+import { farDownloadsGoing } from './farDownload'
+import { hiddenRunsGoing, isTestRun } from './hiddenRun'
 import { hostRestarting } from './hostRestart'
+import { cloning } from './ipc/cloneIpc'
+import { reconnectingNow } from './machineBack'
 import { closesToTray, endedAgents, movingSessions, openWindows, phoneActs, ptys, starting, statuses, terminalWindows, waitingForTrust } from './mainContext'
 import { mobileDevices } from './mobile'
 import { hasQueuedMessages } from './queuedMessages'
@@ -28,6 +34,15 @@ import { readyToInstall, readyUpdate, updateReady } from './updater'
 const SOON_MS = 3 * 60_000
 const AT_WORK: ReadonlySet<SessionStatus> = new Set(['working', 'needs-approval', 'background'])
 
+/**
+ * In a hidden run only: this version counts as ready to install (OYAKATA_TEST_UPDATE_READY). Nothing is
+ * installed: each time it would be is counted in globalThis.oyakataTestUpdateAlone, and it is then as if
+ * it had not been; `holds` says what is in the way now.
+ */
+const testReady = isTestRun() ? process.env.OYAKATA_TEST_UPDATE_READY : undefined
+const takesUpdates = closesToTray && (app.isPackaged || !!testReady)
+const keptIn = () => join(app.getPath('userData'), 'update-alone.json')
+
 let alone: UpdateAlone | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 
@@ -35,16 +50,16 @@ let timer: ReturnType<typeof setInterval> | null = null
 export function backFromUpdateAlone(argv: readonly string[]): boolean {
   // Told to the installer only (see `go`): not to what this app starts.
   delete process.env[ALONE_VAR]
-  if (!closesToTray || !app.isPackaged) return false
-  alone = new UpdateAlone(join(app.getPath('userData'), 'update-alone.json'), app.getVersion())
+  if (!takesUpdates) return false
+  alone = new UpdateAlone(keptIn(), app.getVersion())
   // The installer for Windows starts the new version with it (see restartToUpdate). On a Mac nothing is given.
   return alone.back(process.platform !== 'win32' || argv.includes('--updated'))
 }
 
 /** Looks now and then whether the update that is ready can be taken by itself. `restart`: as the person's Restart does. */
 export function startUpdateAlone(restart: () => void): void {
-  if (timer || !closesToTray || !app.isPackaged) return
-  const parts = partsWith(restart)
+  if (timer || !takesUpdates) return
+  const parts = testReady ? testParts(partsWith(restart), testReady) : partsWith(restart)
   timer = setInterval(() => void alone?.look(parts).catch((err: unknown) => console.warn('Oyakata could not look whether to update by itself:', err)), LOOK_EVERY_MS)
   timer.unref()
 }
@@ -59,7 +74,8 @@ function partsWith(restart: () => void): AloneParts {
     ready: () => (updateReady() ? (readyUpdate()?.version ?? null) : null),
     wanted: () => {
       const settings = savedSettings()
-      return updateModeOf(settings) === 'download' && installsUpdatesOnQuit(settings) && sessionsGoOnWith(readyUpdate()?.hostRenewal ?? null)
+      const sessions = parseState(appState())?.sessions.filter((s) => !s.archived && !s.draft)
+      return updateModeOf(settings) === 'download' && installsUpdatesOnQuit(settings) && !!sessions && sessionsGoOnWith(readyUpdate()?.hostRenewal ?? null, machinesOf(sessions))
     },
     windowOpen: () => terminalWindows.size > 0 || openWindows().some(({ win }) => win.isVisible() || win.isMinimized()),
     busy,
@@ -77,6 +93,22 @@ function partsWith(restart: () => void): AloneParts {
   }
 }
 
+function testParts(parts: AloneParts, version: string): AloneParts {
+  const seen = { taken: 0, holds: async () => (parts.windowOpen() ? 'a window is open' : parts.busy() ?? (parts.notNow() ? 'not now' : await parts.busyBesides())) }
+  ;(globalThis as { oyakataTestUpdateAlone?: typeof seen }).oyakataTestUpdateAlone = seen
+  return {
+    ...parts,
+    ready: () => version,
+    wanted: () => updateModeOf(savedSettings()) === 'download' && installsUpdatesOnQuit(savedSettings()),
+    installable: async () => true,
+    go: () => {
+      seen.taken++
+      rmSync(keptIn(), { force: true })
+      alone = new UpdateAlone(keptIn(), app.getVersion())
+    },
+  }
+}
+
 /** What goes on, waits for the person or waits its turn. */
 function busy(): string | null {
   for (const [id, { status }] of statuses) if (AT_WORK.has(status)) return `session ${id} is ${status}`
@@ -84,6 +116,9 @@ function busy(): string | null {
   if (starting.size || movingSessions.size || hostRestarting()) return 'a session starts'
   if (phoneActs.size || mobileDevices().some((d) => d.connected)) return 'a phone is connected'
   if (sideChatsAsking() || archiveCommandsRunning()) return 'an answer is awaited'
+  // Cut off from its machine, perhaps with its agent at work: after a restart nothing makes that connection again.
+  if (Object.values(reconnectingNow()).some((cut) => !cut.left)) return 'a session is being reconnected'
+  if (cloning() || farDownloadsGoing() || browserDownloadsGoing()) return 'a copy is being made'
   for (const id of new Set([...ptys.keys(), ...statuses.keys(), ...foundTerminalPids().map((t) => t.id)])) if (hasQueuedMessages(id) || mailOnItsWay(id)) return `a message waits for session ${id}`
   return null
 }

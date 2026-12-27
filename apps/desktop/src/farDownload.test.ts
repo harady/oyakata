@@ -11,7 +11,7 @@ import type { FarDownload } from './shared/api.ts'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { actOnFarDownload, downloadFar, farDownloads, nameHere, startFarDownloads, stopFarDownloads } = await import('./main/farDownload.ts')
+const { actOnFarDownload, downloadFar, farDownloads, farDownloadsGoing, nameHere, startFarDownloads, stopFarDownloads } = await import('./main/farDownload.ts')
 const { filePiece } = await import('./main/readFiles.ts')
 const { setSessionFolders } = await import('./main/changes.ts')
 const { FILE_PIECE_BYTES } = await import('./shared/farFolderJobs.ts')
@@ -70,6 +70,22 @@ test('a file comes whole, whatever its size, and nothing else is left beside it'
   }
   assert.ok(readdirSync(here).every((name) => name.endsWith('.bin')))
   assert.ok(page.sent.length)
+})
+
+test('one is said to go on until it is whole, cancelled or cut off', async () => {
+  for (const [how, status] of [['whole', 'completed'], ['cancelled', 'cancelled'], ['cut off', 'interrupted']] as const) {
+    let go = () => {}
+    before = (at) => at === 0 ? undefined : new Promise((done) => { go = done })
+    assert.equal(farDownloadsGoing(), false)
+    assert.equal(await start('big.bin', join(here, how)), null)
+    assert.equal(farDownloadsGoing(), true, how)
+    if (how === 'cancelled') actOnFarDownload(page, farDownloads(page)[0]!.id, 'cancel', () => {})
+    if (how === 'cut off') bent = () => ({ error: 'apart' })
+    before = () => {}
+    go()
+    assert.equal((await ended()).status, status, how)
+    assert.equal(farDownloadsGoing(), false, how)
+  }
 })
 
 test('what is replaced stays until the file is there whole', async () => {

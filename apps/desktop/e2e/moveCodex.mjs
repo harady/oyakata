@@ -42,7 +42,9 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     else if (method === 'thread/start') {
       thread = randomUUID()
       line(thread, 'session_meta', { id: thread, cwd: params.cwd, timestamp: new Date().toISOString() })
-      answer({ thread: { id: thread, cwd: params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' })
+      // What a conversation is given counts as said with the model it began with.
+      line(thread, 'turn_context', { cwd: params.cwd, model: params.model ?? 'stand-in' })
+      answer({ thread: { id: thread, cwd: params.cwd }, model: params.model ?? 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' })
     } else if (method === 'thread/inject_items') {
       if (existsSync(join(home, 'old'))) refuse('Invalid request: unknown variant thread/inject_items, expected one of initialize')
       else if (!existsSync(recordOf(params.threadId))) refuse('thread not found: ' + params.threadId)
@@ -60,7 +62,10 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       if (!existsSync(recordOf(params.threadId))) refuse('no rollout found for thread id ' + params.threadId)
       else {
         thread = params.threadId
-        answer({ thread: { id: thread, cwd: params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: params.approvalPolicy ?? 'on-request' })
+        const recorded = /"turn_context".*"model":"([^"]+)"/.exec(readFileSync(recordOf(thread), 'utf8'))?.[1]
+        const model = params.model ?? recorded ?? 'stand-in'
+        if (recorded && recorded !== model) setTimeout(() => out({ method: 'warning', params: { threadId: thread, message: 'This session was recorded with model \`' + recorded + '\` but is resuming with \`' + model + '\`.' } }), 0)
+        answer({ thread: { id: thread, cwd: params.cwd }, model, sandbox: { type: 'workspaceWrite' }, approvalPolicy: params.approvalPolicy ?? 'on-request' })
       }
     } else if (method === 'thread/read') answer({ thread: { id: params.threadId, cwd: process.cwd(), status: { type: 'idle' } } })
     else if (method === 'config/read') answer({ config: {}, layers: [] })
@@ -176,6 +181,9 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   check('it holds what was said and run, with nothing of this account or folder', held.includes('asked of Codex before') && held.includes('printed before') && !held.includes('only this account reads it') && !held.includes(JSON.stringify(cwd).slice(1, -1)), held)
   check('what was said before shows there', await until(async () => (await chat()).includes('asked of Codex before') && (await chat()).includes('Codex answered before'), 60_000), await pane())
   await atRest()
+  const startedWith = (record) => /"turn_context".*"model":"([^"]+)"/.exec(record)?.[1]
+  check('it began there with the model chosen for the chat', startedWith(held) === 'chosen-model', startedWith(held))
+  check('and no other model is named', !(await pane()).includes('was recorded with model'), await pane())
 
   // A model there may answer nothing: why is in the chat, and the way back above the message box.
   const wayBack = page.locator('.composer-note', { hasText: 'there has not answered yet' })
@@ -243,6 +251,7 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   check('all that was said shows', await until(async () => (await chat()).includes('asked of Codex before') && (await chat()).includes(`Codex got: hello there on ${systemThere}`), 60_000), await pane())
   await atRest()
   await say('home again')
+  check('with the model chosen for it, and no other named', startedWith(readFileSync(join(codexHere, 'sessions', '2026', '01', '01', recordsHere().find((name) => name.includes(back.vendorSessionId))), 'utf8')) === 'chosen-model' && !(await pane()).includes('was recorded with model'), await pane())
   check('and Codex here goes on from it', await until(async () => (await chat()).includes(`Codex got: home again on ${process.platform}, knowing what was said before and run`), 60_000), await pane())
   check('the conversation there is as it was', thereNow() === leftThere)
 }
