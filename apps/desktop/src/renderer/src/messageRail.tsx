@@ -137,7 +137,7 @@ export function MessageRail(props: {
           }
         }}
       >
-        <button ref={button} className="chat-rail-marks" aria-label={t('Your messages')} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button ref={button} className="chat-rail-marks" aria-label={t('Your messages')} aria-expanded={open} onClick={() => setOpen(true)}>
           {marks.map((i) => (
             <span
               key={items[i]!.key}
