@@ -1,6 +1,6 @@
 // The marks at the right of a chat, one for each message the person sent, and the list of them that
 // opens from there: pressing one goes to it (see shared/messageRail.ts).
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatShown } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
 import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, ownMessage, railMarks } from '../../shared/messageRail'
@@ -20,39 +20,62 @@ export interface RailItem {
   at?: number
 }
 
-export function railItems(blocks: readonly ChatShown[], outline: ChatOutline | undefined, before: number, after: number | null): RailItem[] {
+// Worked out once for each message: the chat's blocks come anew with every line a reply adds.
+const heads = new WeakMap<ChatShown, string | null>()
+
+function unreadItems(outline: ChatOutline | undefined, from: number, to: number): RailItem[] {
   const items: RailItem[] = []
-  const unread = (from: number, to: number) => {
-    if (!outline) return
-    outline.at.forEach((at, i) => {
-      const text = outline.askHead[i]
-      if (at >= from && at < to && text !== null && text !== undefined) items.push({ key: `at:${at}`, text, index: -1, at })
-    })
-  }
-  unread(0, before)
+  outline?.at.forEach((at, i) => {
+    const text = outline.askHead[i]
+    if (at >= from && at < to && text !== null && text !== undefined) items.push({ key: `at:${at}`, text, index: -1, at })
+  })
+  return items
+}
+
+function loadedItems(blocks: readonly ChatShown[]): RailItem[] {
+  const items: RailItem[] = []
   let last: RailItem | null = null
   blocks.forEach((block, index) => {
     if (block.kind === 'user') {
-      const text = ownMessage(block.text)
+      let text = heads.get(block)
+      if (text === undefined) heads.set(block, (text = ownMessage(block.text)))
       last = null
       if (text === null) return
       last = { key: `user:${block.id}`, text, index }
       items.push(last)
     } else if (block.kind === 'text' && last) last.reply = block.text.slice(0, 160)
   })
-  if (after !== null) unread(after, Infinity)
   return items
 }
 
-export function MessageRail(props: {
-  items: readonly RailItem[]
+const NONE: readonly RailItem[] = []
+
+/**
+ * The person's messages of the whole conversation, only while the chat is wide enough for marks.
+ * The parts not read are kept apart from the loaded one: there can be thousands of messages in
+ * them, and they stay the same while a reply is written.
+ */
+function useRailItems({ blocks, outline, before, after }: Conversation, wide: boolean): readonly RailItem[] {
+  const earlier = useMemo(() => (wide ? unreadItems(outline, 0, before) : NONE), [wide, outline, before])
+  const later = useMemo(() => (wide && after !== null ? unreadItems(outline, after, Infinity) : NONE), [wide, outline, after])
+  return useMemo(() => (wide ? earlier.concat(loadedItems(blocks), later) : NONE), [wide, earlier, blocks, later])
+}
+
+interface Conversation {
+  blocks: readonly ChatShown[]
+  outline: ChatOutline | undefined
+  before: number
+  after: number | null
+}
+
+export function MessageRail(props: Conversation & {
   listRef: RefObject<HTMLDivElement | null>
   /** The chat's row at the top of the view. */
   topRow: () => number
   atEnd: boolean
   onPick: (item: RailItem) => void
 }) {
-  const { items, listRef } = props
+  const { listRef } = props
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [top, setTop] = useState(-1)
   const [open, setOpen] = useState(false)
@@ -72,7 +95,9 @@ export function MessageRail(props: {
     observer.observe(list)
     return () => observer.disconnect()
   }, [listRef])
-  const shown = size.width >= RAIL_MIN_WIDTH && items.length >= RAIL_MIN_MESSAGES
+  const wide = size.width >= RAIL_MIN_WIDTH
+  const items = useRailItems(props, wide)
+  const shown = wide && items.length >= RAIL_MIN_MESSAGES
   useEffect(() => {
     const list = listRef.current
     if (!list || !shown) return
