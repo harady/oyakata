@@ -21,7 +21,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Fixed
 - The words of a message with a picture go to Claude Code once it shows the picture. If it does not show, nothing is sent, and the words and files stay in the box.
 - **Changes** shows its files once all of them are read.
-- A Codex chat shows the model, effort and context it runs with as it opens.
+- A Codex chat shows the model, effort, permission and context it runs with as it opens.
 - A Codex chat moved to another machine begins there with the model chosen for it.
 
 ## [0.4.0] - 2026-12-27
