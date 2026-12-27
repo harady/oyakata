@@ -1046,11 +1046,12 @@ function nothingUnderWay(sessionId: string, s: CodexSession): boolean {
  * update of the app, started as the version before starts Codex. Its conversation goes on as it is, and
  * the message goes to it as this version has it. Only with nothing under way or waiting, as for the
  * sandbox; what the app did not see begin, Codex is asked for first. One that does not answer is left
- * as it runs. Once is enough: the one started then is not one taken up.
+ * as it runs. Once is enough: the one started then is not one taken up. `may`: whether nothing else the
+ * app knows of keeps it, asked again once Codex has answered.
  */
-export async function codexStartAgainFirst(sessionId: string): Promise<boolean> {
+export async function codexStartAgainFirst(sessionId: string, may: () => boolean): Promise<boolean> {
   const s = sessions.get(sessionId)
-  const free = () => sessions.get(sessionId) === s && !!s?.startedBefore && !s.followUps.length && nothingUnderWay(sessionId, s)
+  const free = () => sessions.get(sessionId) === s && !!s?.startedBefore && !s.followUps.length && may() && nothingUnderWay(sessionId, s)
   if (!s || !free()) return false
   const runs = await somethingRuns(s)
   if (runs === null) s.startedBefore = false

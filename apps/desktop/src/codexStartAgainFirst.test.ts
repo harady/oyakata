@@ -68,7 +68,7 @@ async function chat(answers: Answers = {}, own = false) {
   asked.length = 0
   return { asked, say, end: () => codex.codexServerEnded('s', terminal as never) }
 }
-const again = () => codex.codexStartAgainFirst('s')
+const again = (may = () => true) => codex.codexStartAgainFirst('s', may)
 const send = (text: string) => codex.codexServerSend('s', text, [], 'composer')
 
 test('a chat at rest that an earlier version started is started again, and takes nothing until then', async () => {
@@ -157,6 +157,15 @@ test('a turn that begins while Codex is asked is not cut off', async () => {
   assert.equal(send('from the phone'), true)
   mock.timers.tick(3000)
   assert.equal(await asked, false)
+  p.end()
+})
+
+test('kept by the app once Codex has answered, it goes on taking messages', async () => {
+  const p = await chat()
+  let looks = 0
+  assert.equal(await again(() => ++looks === 1), false)
+  assert.equal(looks, 2)
+  assert.equal(send('go on'), true)
   p.end()
 })
 

@@ -248,7 +248,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     return status !== 'working' && status !== 'needs-approval' && !pendingApprovals().some((p) => p.sessionId === sessionId)
   }
   ipcMain.handle('codex:reopen-for-sandbox', (_e, sessionId: unknown) => mayStartAgain(sessionId) && codexReopenForSandbox(sessionId))
-  ipcMain.handle('codex:start-again-first', (_e, sessionId: unknown) => mayStartAgain(sessionId) && codexStartAgainFirst(sessionId).then((again) => again && mayStartAgain(sessionId)))
+  ipcMain.handle('codex:start-again-first', (_e, sessionId: unknown) => typeof sessionId === 'string' && codexStartAgainFirst(sessionId, () => mayStartAgain(sessionId)))
   ipcMain.on('codex:open-again', (_e, sessionId: unknown) => codexOpenAgain(String(sessionId)))
   ipcMain.handle('codex:take-back-waiting', (_e, sessionId: unknown) => codexTakeBackWaiting(String(sessionId)))
   ipcMain.handle('codex:trust-hooks', (_e, sessionId: unknown, ids: unknown) =>
