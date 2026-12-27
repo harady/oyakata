@@ -9,7 +9,7 @@ import { Glimpses, isFaint, KEPT_MAX, type ReadTurns } from './renderer/src/chat
 /** An outline of `count` turns with a question, steps and a reply each, 1000 bytes apart. */
 const outlineOf = (count: number): ChatOutline => {
   const each = <T,>(value: (i: number) => T) => Array.from({ length: count }, (_, i) => value(i))
-  return { size: count * 1000, at: each((i) => i * 1000), ask: each(() => 10), askBreaks: each(() => 0), pictures: each(() => 0), askHead: each(() => 0).map(() => null), steps: each((i) => i % 2), reply: each(() => 20), replyBreaks: each(() => 0), replyAt: each((i) => i * 1000 + 500) }
+  return { size: count * 1000, at: each((i) => i * 1000), ask: each(() => 10), askBreaks: each(() => 0), pictures: each(() => 0), steps: each((i) => i % 2), reply: each(() => 20), replyBreaks: each(() => 0), replyAt: each((i) => i * 1000 + 500) }
 }
 const answer = (turns: [number, number][]): ChatEntry[][] => turns.map(([question, reply]) => [
   { kind: 'user', id: `u${question}`, text: `Question at ${question}`, images: [] },
@@ -119,7 +119,7 @@ function conversation(turns: number, length: number, told = length) {
   } })
   const each = (of: (i: number) => number) => Array.from({ length: turns }, (_, i) => of(i))
   const outline: ChatOutline = {
-    size: turns * 100, at: each((i) => i * 100), ask: each(() => 10), askBreaks: each(() => 0), pictures: each(() => 0), askHead: each(() => 0).map(() => null),
+    size: turns * 100, at: each((i) => i * 100), ask: each(() => 10), askBreaks: each(() => 0), pictures: each(() => 0),
     steps: each(() => 1), reply: each(() => told), replyBreaks: each(() => 0), replyAt: counted(each((i) => i * 100 + 50)),
   }
   const asked: number[][] = []
