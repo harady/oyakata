@@ -826,10 +826,20 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
   return out
 }
 
-/** Whether Codex's answer to `windowsSandbox/readiness` says its sandbox is still to be set up on this computer. */
+/**
+ * Whether Codex's answer to `windowsSandbox/readiness` says that it runs with no sandbox, as none was
+ * set up on this computer when it started: its workspaces only read. One whose sandbox is to be renewed
+ * (`updateRequired`) keeps its workspaces writing.
+ */
 export function codexLacksSandbox(answer: unknown): boolean {
-  const status = isRecord(answer) ? answer.status : undefined
-  return status === 'notConfigured' || status === 'updateRequired'
+  return isRecord(answer) && answer.status === 'notConfigured'
+}
+
+/** Whether Codex's settings name a sandbox for Windows now (its answer to `config/read`, read anew also by a Codex started before they did). */
+export function codexSandboxInSettings(answer: unknown): boolean {
+  const windows = isRecord(answer) && isRecord(answer.config) ? answer.config.windows : undefined
+  const sandbox = isRecord(windows) ? windows.sandbox : undefined
+  return sandbox === 'elevated' || sandbox === 'unelevated'
 }
 
 /** Whether an administrator's requirements (the answer to `configRequirements/read`) leave out the sandbox set up without an administrator. */

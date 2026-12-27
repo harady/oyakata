@@ -26,6 +26,7 @@ import {
   codexReviewTarget,
   codexRequirementsRefuse,
   codexLacksSandbox,
+  codexSandboxInSettings,
   codexSandboxOnlyByAdmin,
   codexServerAnswerLine,
   codexSkillItems,
@@ -76,7 +77,7 @@ import { codexToolProgress } from './codexToolProgress'
 import { CodexTasks } from './codexTasks'
 import { codexChatWarnings } from './codexChatWarnings'
 import { sessionAccountFolder } from './appState'
-import { codexSandboxBegins, codexSandboxDone, codexSandboxEnded, codexSandboxGone, codexSandboxNeeded, codexSandboxNotNeeded } from './codexSandbox'
+import { codexSandboxBegins, codexSandboxDone, codexSandboxEnded, codexSandboxGone, codexSandboxNeeded, codexSandboxNotNeeded, codexSandboxSetUp } from './codexSandbox'
 import { givenFoldersOf } from './givenFolders'
 import { keepCodexQueue, leftCodexQueue } from './queuedMessages'
 import type { OnceOpen } from './sentOnceOpen'
@@ -202,7 +203,9 @@ interface CodexSession {
    * Windows: whether a workspace of its Codex only reads, as Codex's sandbox is not set up; the line
    * that offers the set-up shows then (see codexSandbox.ts).
    */
-  lookAtSandbox: (then?: (lacks: boolean) => void) => void
+  lookAtSandbox: () => void
+  /** Another permission was chosen: a look under way offers nothing any more. */
+  leaveSandbox: () => void
   setUpSandbox: (mode: CodexSandboxMode) => void
   /** It is started again now, for the sandbox set up since: until then, what is sent to it is not taken. */
   reopening?: number
@@ -292,7 +295,9 @@ export function codexServerStarted(
   const edits = new CodexEditPreviews()
   let refusedSaid = false
   const source = start ?? retained
-  const startedAt = Date.now()
+  /** One taken up was started before, by an earlier run of the app. */
+  const startedAt = start ? Date.now() : 0
+  let sandboxLooks = 0
   /** The system its Codex runs on, as it says; unknown of one taken up. */
   let codexOn: 'windows' | 'other' | undefined
   const warnings = codexChatWarnings(source?.far ? undefined : source?.cwd, (event) => page('stream:event', sessionId, event))
@@ -343,7 +348,11 @@ export function codexServerStarted(
     quietAsks: new Set(),
     goal: null,
     far: !!(start?.far ?? retained?.far),
-    lookAtSandbox,
+    lookAtSandbox: () => lookAtSandbox(),
+    leaveSandbox: () => {
+      sandboxLooks++
+      codexSandboxNotNeeded(sessionId)
+    },
     setUpSandbox,
     setGoal: (goal) => {
       if (JSON.stringify(goal) === JSON.stringify(s.goal)) return
@@ -383,22 +392,32 @@ export function codexServerStarted(
     if (sessions.get(sessionId) === s) keepFollowUps(sessionId, s)
     page('codex:follow-ups-changed', sessionId, shownFollowUps(s))
   }
-  function lookAtSandbox(then: (lacks: boolean) => void = () => {}): void {
+  /** `opening`: as the conversation opens, so Codex found it missing now; one that has run may not know of a set-up since. */
+  function lookAtSandbox(then: (lacks: boolean) => void = () => {}, opening = false): void {
     // Said by Codex as it starts; one that runs in WSL is not on Windows, taken up or not.
     if (process.platform !== 'win32' || s.far || codexOn === 'other' || wslFolderOf(source?.cwd ?? '')) return then(false)
+    const look = ++sandboxLooks
+    const home = sessionAccountFolder(sessionId) ?? ''
     let told = false
     const tell = (lacks: boolean, onlyAdmin = false) => {
       if (told || sessions.get(sessionId) !== s) return
       told = true
       clearTimeout(timer)
-      if (lacks) codexSandboxNeeded(sessionId, sessionAccountFolder(sessionId) ?? '', startedAt, onlyAdmin)
+      if (lacks && look === sandboxLooks) codexSandboxNeeded(sessionId, home, startedAt, onlyAdmin)
       then(lacks)
     }
     const timer = setTimeout(() => tell(false), OWN_SANDBOX_WAIT_MS)
     // An older Codex does not know the request, and says so.
     quietRequest('windowsSandbox/readiness', undefined, (result) => {
       if (!codexLacksSandbox(result)) return tell(false)
-      quietRequest('configRequirements/read', {}, (required) => tell(!codexRequirementsRefuse(required, codexTurnOverrides(undefined, WORKSPACE)!), codexSandboxOnlyByAdmin(required)))
+      quietRequest('configRequirements/read', {}, (required) => {
+        const lacks = !codexRequirementsRefuse(required, codexTurnOverrides(undefined, WORKSPACE)!)
+        if (!lacks || opening) return tell(lacks, codexSandboxOnlyByAdmin(required))
+        quietRequest('config/read', { cwd: source?.cwd }, (settings) => {
+          if (codexSandboxInSettings(settings) && sessions.get(sessionId) === s) codexSandboxSetUp(home)
+          tell(true, codexSandboxOnlyByAdmin(required))
+        })
+      })
     })
   }
   function setUpSandbox(mode: CodexSandboxMode): void {
@@ -555,7 +574,7 @@ export function codexServerStarted(
         const onlyReads = options?.permission === WORKSPACE.permission && active === 'read-only'
         const beganAsOne = options !== start.options
         const began = start.workspaceIfTrusted !== undefined && !(onlyReads && beganAsOne) ? { codexBeganWith: beganAsOne && active === WORKSPACE.permission ? active : null } : {}
-        if (onlyReads) lookAtSandbox((lacks) => { if (beganAsOne) s.reportPermissions({ codexBeganWith: lacks ? WORKSPACE.permission : null }) })
+        if (onlyReads) lookAtSandbox((lacks) => { if (beganAsOne) s.reportPermissions({ codexBeganWith: lacks ? WORKSPACE.permission : null }) }, true)
         if (active || start.workspaceIfTrusted !== undefined) s.reportPermissions({ ...began, ...(active ? { codexActivePermission: active, codexNetwork: codexNetwork(openedThread!.sandbox) } : {}) })
         reportTurnOptions(s)
         // For a later change of permission.
@@ -915,7 +934,8 @@ export function codexServerStarted(
             onRateLimits(event.rateLimits)
             break
           case 'sandbox-setup':
-            codexSandboxEnded(sessionId, event.ok, event.error)
+            // Asked for before the app started again, there is no record of it.
+            if (!codexSandboxEnded(sessionId, event.ok, event.error) && event.ok) codexSandboxSetUp(sessionAccountFolder(sessionId) ?? '')
             break
           case 'skills-changed':
             readSkills()
@@ -1520,7 +1540,7 @@ export async function codexServerSetTurnOptions(sessionId: string, overrides: Re
     s.allowTurn = undefined
     if (await checkRequirements(s, overrides, before, next === 'full-access' ? { turnId: s.turnId ?? undefined } : null)) return 'refused'
     if (next === WORKSPACE.permission) s.lookAtSandbox()
-    else codexSandboxNotNeeded(sessionId)
+    else s.leaveSandbox()
     return true
   }
   return true

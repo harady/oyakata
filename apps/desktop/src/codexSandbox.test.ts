@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
-import { codexSandboxBegins, codexSandboxDone, codexSandboxEnded, codexSandboxGone, codexSandboxNeeded, codexSandboxNeeds, codexSandboxNotNeeded, onCodexSandboxChange, SETUP_WAIT_MS } from './main/codexSandbox.ts'
+import { codexSandboxBegins, codexSandboxDone, codexSandboxEnded, codexSandboxGone, codexSandboxNeeded, codexSandboxNeeds, codexSandboxNotNeeded, codexSandboxSetUp, onCodexSandboxChange, SETUP_WAIT_MS } from './main/codexSandbox.ts'
 
 console.warn = () => {}
 let home = 0
@@ -75,6 +75,20 @@ test('a Codex started after the set-up that lacks it still is offered it anew', 
   assert.ok(codexSandboxDone('b'), 'started before it was done: only to be started again')
   codexSandboxNeeded('b', at(), 21, false)
   assert.equal(codexSandboxNeeds().b?.phase, 'asks')
+})
+
+test('a set-up seen by nobody here counts for the chats taken up, until a Codex started since lacks it', () => {
+  codexSandboxNeeded('kept', at(), 0, false)
+  codexSandboxNeeded('other', `${at()}-other`, 0, false)
+  assert.equal(codexSandboxEnded('kept', true), false, 'asked for before the app started again')
+  assert.deepEqual(phases(), { kept: 'asks', other: 'asks' })
+  codexSandboxSetUp(at(), 50)
+  assert.deepEqual(phases(), { kept: 'done', other: 'asks' })
+  codexSandboxNeeded('b', at(), 0, false)
+  assert.ok(codexSandboxDone('b'), 'taken up after that')
+  assert.equal(codexSandboxBegins('b', 'elevated'), false, 'not to be approved again')
+  codexSandboxNeeded('b', at(), 60, false)
+  assert.deepEqual(phases(), { kept: 'asks', b: 'asks', other: 'asks' })
 })
 
 test('the page is told of each change', () => {

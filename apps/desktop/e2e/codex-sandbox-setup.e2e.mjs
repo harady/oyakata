@@ -1,17 +1,19 @@
 // The set-up of Codex's sandbox on Windows, offered above the message box: what it says before it is
 // pressed, how it goes on when it fails, and that the chats which waited for it go on as workspaces once
-// they are free, with nothing written or waiting in them lost. Not on the phone page. Hidden like
+// they are free, with nothing written or waiting in them lost; also when it was set up while the app was
+// started again and the chats ran on. Not on the phone page. Hidden like
 // layout.e2e.mjs; no real agent is started and nothing is set up: the Codex command is a stand-in.
 //
 //   pnpm build && node e2e/codex-sandbox-setup.e2e.mjs
 
-import { _electron as electron } from 'playwright-core'
+import { _electron as electron, chromium } from 'playwright-core'
+import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
-import { tempFolder } from './testData.mjs'
+import { rootArgs, tempFolder } from './testData.mjs'
 
 if (process.platform !== 'win32') {
   console.log('codex-sandbox-setup: passed (skipped: it is about Windows)')
@@ -47,8 +49,8 @@ const until = async (test, ms = 20_000) => {
   return false
 }
 
-// As Codex does: one that runs keeps what it found as it started, and only one started after the set-up
-// has a workspace that writes. A set-up ends as the file `answer` says; a turn "slow" when `finish` is there.
+// As Codex does: one that runs keeps what it found as it started, though it reads its settings anew, and
+// only one started after the set-up has a workspace that writes. A set-up ends as the file `answer` says; a turn "slow" when `finish` is there.
 const stand = join(data, 'codex-stand-in.mjs')
 writeFileSync(stand, `import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -84,7 +86,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const m = JSON.parse(rest.slice(0, i))
     if (process.env.OYAKATA_SESSION_ID) appendFileSync(join(data, 'sent.log'), JSON.stringify({ folder, pid: process.pid, ...m }) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.180.0 (fixtures)', codexHome: process.env.CODEX_HOME, platformFamily: 'windows', platformOs: 'windows' } })
-    else if (m.method === 'config/read') out({ id: m.id, result: { config: {}, ...(m.params.includeLayers ? { layers: [] } : {}) } })
+    else if (m.method === 'config/read') out({ id: m.id, result: { config: existsSync(configured) ? { windows: { sandbox: readFileSync(configured, 'utf8') } } : {}, ...(m.params.includeLayers ? { layers: [] } : {}) } })
     else if (m.method === 'configRequirements/read') out({ id: m.id, result: { requirements: null } })
     else if (m.method === 'windowsSandbox/readiness') out({ id: m.id, result: { status: ready ? 'ready' : 'notConfigured' } })
     else if (m.method === 'windowsSandbox/setupStart') {
@@ -99,7 +101,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       threadId = m.params.threadId ?? '0a0b0c0d-1111-7222-8333-944455566799'
       const asked = m.params.sandbox ?? 'read-only'
       out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'plain-model', reasoningEffort: 'medium', sandbox: { type: types[asked === 'workspace-write' && !ready ? 'read-only' : asked] }, approvalPolicy: m.params.approvalPolicy ?? 'on-request', approvalsReviewer: 'user' } })
-    } else if (m.method === 'turn/start') {
+    } else if (m.method === 'thread/read') out({ id: m.id, result: { thread: { id: threadId, cwd: process.cwd(), status: { type: turn ? 'active' : 'idle' } } } })
+    else if (m.method === 'turn/start') {
       turn = 'turn-' + process.pid + '-' + ++turns
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
@@ -135,11 +138,27 @@ const resumed = (name) => sent(name, 'thread/resume').length
 const turnsOf = (name) => sent(name, 'turn/start').map((m) => m.params.input.map((x) => x.text).join('')).join()
 const answer = (result) => writeFileSync(join(data, 'answer'), JSON.stringify(result))
 
-const launch = () => electron.launch({
-  executablePath: createRequire(join(appDir, 'package.json'))('electron'),
-  args: [appDir],
-  env: { ...process.env, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), CODEX_HOME: codexHome, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: process.env.OYAKATA_LANGUAGE ?? 'en', OYAKATA_KEEP_SESSIONS: '0', OYAKATA_MOBILE_PORT: String(port) },
-})
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const env = { ...process.env, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), CODEX_HOME: codexHome, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: process.env.OYAKATA_LANGUAGE ?? 'en', OYAKATA_KEEP_SESSIONS: '0', OYAKATA_MOBILE_PORT: String(port) }
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env })
+/** One whose chats run on as it closes, as they do through an update. Driven over its debugging port: the driver that starts an app ends the session host with it. */
+const launchKeeping = async () => {
+  const debugPort = port + 1 + Math.floor(Math.random() * 20000)
+  const proc = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${debugPort}`], { env: { ...env, OYAKATA_KEEP_SESSIONS: '1' }, stdio: 'ignore' })
+  let browser = null
+  await until(async () => !!(browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`).catch(() => null)), 30_000)
+  let page = null
+  await until(async () => (page = browser?.contexts()[0]?.pages().find((p) => !p.url().endsWith('previous.html')) ?? null))
+  return {
+    firstWindow: async () => page,
+    close: async () => {
+      void page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+      const gone = await until(async () => proc.exitCode !== null || proc.signalCode !== null)
+      void browser.close().catch(() => {})
+      if (!gone) throw new Error('The app did not quit')
+    },
+  }
+}
 const OFFER = 'Codex asks before every file it writes until its sandbox is set up.'
 const WAITS = 'Setting up the sandbox…'
 const FAILED = 'Could not set up the sandbox.'
@@ -261,6 +280,38 @@ try {
   check('none starts a second time', resumed('one') === before.one + 1 && resumed('two') === before.two + 1 && resumed('three') === before.three + 1, NAMES.map(resumed).join())
   check('and nothing more was set up', setUps() === 'elevated,elevated,unelevated', setUps())
   await captureWindow(app, join(shotsDir, 'codex-sandbox-done.png'))
+
+  // ---- Set up while the app starts again, the chats running on ----
+  const asked = setUps()
+  const startAgain = async (start, between = () => {}) => {
+    await app.close()
+    between()
+    app = await start()
+    page = await app.firstWindow()
+  }
+  const configured = join(codexHome, 'configured')
+  const both = (test) => until(async () => (await Promise.all(['one', 'two'].map(test))).every(Boolean))
+  const goOn = async (was) => await both(async (n) => resumed(n) === was[n] + 1 && await chip(n) === 'Workspace') && await both(async (n) => !(await note(n).count()))
+  const counts = () => Object.fromEntries(NAMES.map((n) => [n, resumed(n)]))
+  await startAgain(launchKeeping, () => rmSync(configured))
+  check('with the sandbox gone, chats started anew offer it', await both(async (n) => (await says(n)).startsWith(OFFER)), await says('one'))
+  await note('one').getByRole('button', { name: 'Set up' }).click()
+  await until(() => setUps() === `${asked},elevated`)
+  const pressed = counts()
+  await startAgain(launchKeeping)
+  check('the app starts again meanwhile, and takes the chats up', await both(async (n) => (await says(n)).startsWith(OFFER)) && counts().one === pressed.one, await says('one'))
+  answer({ success: true })
+  check('set up then, both go on as workspaces', await goOn(pressed), JSON.stringify([pressed, counts(), await says('one')]))
+  // Started with none, left running, and set up before the app is back.
+  await startAgain(launch)
+  await both(async (n) => await chip(n) === 'Workspace')
+  await startAgain(launchKeeping, () => rmSync(configured))
+  await both(async (n) => (await says(n)).startsWith(OFFER))
+  const away = counts()
+  await startAgain(launch, () => writeFileSync(configured, 'elevated'))
+  check('set up while the app was away, both go on as workspaces too', await goOn(away), JSON.stringify([away, counts(), await says('one')]))
+  await sleep(2500)
+  check('each started again once, and nothing was to be approved again', counts().one === away.one + 1 && counts().two === away.two + 1 && setUps() === `${asked},elevated`, `${JSON.stringify(counts())} ${setUps()}`)
 } catch (err) {
   check('the check ran to its end', false, String(err))
 } finally {
