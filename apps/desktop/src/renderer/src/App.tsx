@@ -119,6 +119,7 @@ import {
   worktreeOptions,
   resolvedLanguage,
   setLaunchOptions,
+  noteModelFlagged,
   takeBackPermission,
   rememberPickedPermission,
   setSessionView,
@@ -715,6 +716,7 @@ export function App() {
   // looked after start again, their conversations continued.
   useEffect(() => window.oyakata.onHostRestarted((ids, working, background) => terminals.startAgainAfterHostRestart(ids, working, background)), [])
   // Started no looser than chosen: its options say what it started with.
+  useEffect(() => terminals.onModelFlagged((id, from, to) => update((s) => noteModelFlagged(s, id, from, to, Date.now()))), [update])
   useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
   useEffect(() => startAgentRenames(() => stateRef.current, () => claudeNamesRef.current.current), [])

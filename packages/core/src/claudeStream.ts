@@ -89,6 +89,12 @@ export type ClaudeStreamEvent =
   | { kind: 'option-refused'; vendor: 'claude' | 'codex'; option: 'model' | 'permission'; asked: string; used?: string; own?: true }
   /** The next message Claude Code predicts the person will send, offered after a turn. */
   | { kind: 'prompt-suggestion'; text: string }
+  /** The model's safety measures flagged a request, and the conversation goes on with another from here. */
+  | { kind: 'model-switched'; from: string; to: string }
+  /** The same with no model to go on with. */
+  | { kind: 'model-unanswered'; from: string }
+  /** Claude Code's own message saying why a request failed. It shows in the chat. */
+  | { kind: 'own-words' }
   /** It sent a request to the model: a turn goes on. A short reply comes whole, long after this. */
   | { kind: 'requesting' }
   /** The permission mode it runs in changed as it runs, as when a plan is approved. */
@@ -188,6 +194,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       if (o.subtype === 'commands_changed' && Array.isArray(o.commands)) return [{ kind: 'commands', commands: claudeSessionCommands(o.commands) }]
       if (o.subtype === 'api_retry') return retryingEvent(o)
       if (o.subtype === 'informational') return modelRefused(o.model_restriction)
+      if (o.subtype === 'model_refusal_fallback' || o.subtype === 'model_refusal_no_fallback') return modelFlagged(o)
       if (o.subtype === 'status') return o.parent_tool_use_id ? [] : statusEvent(o)
       return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
@@ -211,10 +218,24 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'assistant':
       // Claude Code's own message saying a request failed names why.
       if (o.error === 'authentication_failed' && !o.parent_tool_use_id) return [{ kind: 'sign-in-failed' }]
+      // Its message saying why a request failed, which the chat shows.
+      if (!o.parent_tool_use_id && typeof o.error === 'string') return [{ kind: 'own-words' }]
       return o.parent_tool_use_id ? claudeTaskAgentText(o) : contextEvent(o)
     default:
       return []
   }
+}
+
+/**
+ * A flagged request, as the Agent SDK types it (SDKModelRefusalFallbackMessage and ...NoFallbackMessage).
+ * With the scope `local` only a subagent or a side question moved: the conversation keeps its model.
+ */
+function modelFlagged(o: Record<string, unknown>): ClaudeStreamEvent[] {
+  const from = str(o.original_model)
+  if (!from) return []
+  if (o.subtype === 'model_refusal_no_fallback') return [{ kind: 'model-unanswered', from }]
+  const to = str(o.fallback_model)
+  return to && o.scope !== 'local' && o.direction !== 'revert' ? [{ kind: 'model-switched', from, to }] : []
 }
 
 /** A model the organization's settings do not allow, as Claude Code says it (checked with 2.1.358). */

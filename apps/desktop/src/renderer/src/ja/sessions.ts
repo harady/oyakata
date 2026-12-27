@@ -100,6 +100,8 @@ export const sessions: Readonly<Record<string, string>> = {
   'Full access': 'フルアクセス',
   'No sandbox, never asks. Use only in a sandbox': 'サンドボックスなしで、一切確認しません。サンドボックスの中だけで使ってください',
   'Your organization’s settings do not allow {name}.': '組織の設定で「{name}」は使えません。',
+  '{name}’s safety measures flagged this request, so {used} is used from here on.': '{name} の安全対策がこの依頼を止めたため、ここからは {used} で続けます。',
+  '{name}’s safety measures stopped this request. There is no model to continue with.': '{name} の安全対策がこの依頼を止めました。代わりに続けるモデルはありません。',
   'Your organization’s settings do not allow {name}. {used} is used instead.': '組織の設定で「{name}」は使えません。代わりに {used} を使います。',
   '{name} is not allowed by the settings of Claude Code, your organization’s or your own.': '「{name}」は使えません。組織かご自分の Claude Code の設定で止められています。',
   'Not started': '未開始',

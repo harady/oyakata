@@ -8,7 +8,7 @@ Set `DO_NOT_TRACK=1` or `OYAKATA_TELEMETRY_DISABLED=1` before starting Oyakata t
 
 ## To send nothing at all
 
-The first start sends two records, that the app was installed and that it is in use, before you can reach the switch. To keep those back too, set `DO_NOT_TRACK` to `1` before the first start:
+A first start sends records before you can reach the switch: that the app was installed and is in use, and, when an agent program is found, that setup got that far. To keep those back too, set `DO_NOT_TRACK` to `1` before the first start:
 
 - **Windows:** before you open the installer, search the Start menu for **Edit environment variables for your account**, open it and add a new user variable named `DO_NOT_TRACK` with the value `1`.
 - **macOS:** run `launchctl setenv DO_NOT_TRACK 1` in a terminal, then open Oyakata. It holds until you log out or the Mac restarts.
@@ -18,10 +18,11 @@ Then clear **Share usage data** as well: nothing is sent from then on, with the 
 
 ## What goes to the receiver
 
-A request carries the project's public ingestion token (`api_key`) and a `batch` of records. There are three kinds of record (`event`), and nothing else:
+A request carries the project's public ingestion token (`api_key`) and a `batch` of records. There are four kinds of record (`event`), and nothing else:
 
 - `in_use`: Oyakata is in use. At most one in each clock hour, and only in an hour in which a person did something in it or an agent worked, with only `distinct_id`, `day`, `version`, `os` and `$process_person_profile`.
 - `first_start`: a new installation was started for the first time. The same fields as `in_use`.
+- `setup_progress`: a new installation got further in its setup: an agent program was found, an agent session was started, or a conversation was begun. The same fields as `in_use`, and `setup_step` with one of `agent_found`, `session_started` and `message_sent`. One for each step reached, so at most three for an installation.
 - `usage_day`: one for each day Oyakata was used, with these `properties`:
 
 | Property | Value |
@@ -71,11 +72,13 @@ The request sends no cookies. Its HTTP headers are the ones the app's runtime pu
 
 `in_use` is sent when Oyakata starts, and after that at the first activity of each clock hour (UTC): a click, a key press or scrolling in one of its windows, or an agent starting, continuing or finishing work. Moving the pointer over a window does not count, and nothing about what was done is sent. An hour with no activity, or one that passed unsent because the computer slept or was offline, is not sent.
 
-`first_start` is sent at once, the first time a new installation is started: once for an installation, so not after an update, a reinstall that kept the data folder, or turning usage data off and on again. If it cannot be sent, it is tried again like a day. It, and the first `in_use`, leave before you can reach the switch in Settings; to send nothing at all, [set the variable before the first start](#to-send-nothing-at-all).
+`first_start` is sent at once, the first time a new installation is started: once for an installation, so not after an update, a reinstall that kept the data folder, or turning usage data off and on again. If it cannot be sent, it is tried again like a day. It, the first `in_use` and a `setup_progress` for an agent program already there leave before you can reach the switch in Settings; to send nothing at all, [set the variable before the first start](#to-send-nothing-at-all).
 
-A day's counts (`usage_day`) are sent once it is over (UTC): when Oyakata is first started on a later day, or, if it was left running, shortly after midnight. Today's counts never leave the computer today. Days that could not be sent go together in one later request, tried at the next start and every 15 minutes while running; at most the latest 30 such days are kept.
+`setup_progress` is sent as it happens, so when each step was reached can be seen. Steps reached together, or while the computer is offline, go as one record with the furthest of them; one that cannot be sent is tried again like a day. Only installations first started on a version that has this record send it: not an updated one, and not one where usage data was turned off and on again.
 
-Until then the totals are in Oyakata's data folder (`telemetry-counts.json`). It does not store individual actions or their times; of `in_use` it keeps only the last hour sent. A day is removed from the file once the receiver has taken it. If the app stops while a request is under way, a day can arrive twice with the same totals: to aggregate, take one `usage_day` record for each installation and day, and one `first_start` for each installation. `in_use` can likewise arrive twice for an hour.
+A day's counts (`usage_day`) are sent once it is over (UTC): when Oyakata is first started on a later day, or, if it was left running, shortly after midnight. Today's counts never leave the computer today; how far a new installation has come is the one thing said sooner, as above. Days that could not be sent go together in one later request, tried at the next start and every 15 minutes while running; at most the latest 30 such days are kept.
+
+Until then the totals are in Oyakata's data folder (`telemetry-counts.json`). It does not store individual actions or their times; of `in_use` it keeps only the last hour sent. A day is removed from the file once the receiver has taken it. If the app stops while a request is under way, a day can arrive twice with the same totals: to aggregate, take one `usage_day` record for each installation and day, and one `first_start` for each installation. `in_use` can likewise arrive twice for an hour, and a `setup_progress` twice for a step.
 
 Requests go directly to PostHog Cloud in the US. The endpoint sees the source IP while handling the connection, and works out an approximate location from it (country, region, city and the like). The event body has no IP address or location, and Oyakata requests no person profile. Before distributing a connected build, configure the US project to discard client IPs, verify the stored fields with synthetic data, then supply only the public ingestion token as `OYAKATA_POSTHOG_PROJECT_TOKEN` at build time. [PostHog data storage settings](https://posthog.com/docs/privacy/data-storage)
 

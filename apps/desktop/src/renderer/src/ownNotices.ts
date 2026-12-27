@@ -1,4 +1,4 @@
-import { builtInModels, modelNameFromId, permissionChoices, seenText, type ChatNotice, type ClaudeStreamEvent } from '@oyakata/core'
+import { builtInModels, modelNameFromId, permissionChoices, seenText, type ChatNotice, type ClaudeStreamEvent, type ModelNote } from '@oyakata/core'
 import { useSyncExternalStore } from 'react'
 import { shownText } from '../../shared/shownText'
 import { t } from './i18n'
@@ -8,7 +8,7 @@ import { t } from './i18n'
  * added, a refused choice, or a warning from the agent. The agent records nothing of it, so the lines
  * are kept here, as long as the window is.
  */
-type Own = { id: string; at: number; text: () => string; warning?: { threadId: string; message: string } }
+type Own = { id: string; at: number; text: () => string; warning?: { threadId: string; message: string }; answers?: true; conversation?: string }
 type Refused = Extract<ClaudeStreamEvent, { kind: 'option-refused' }>
 
 const own = new Map<string, Own[]>()
@@ -112,16 +112,37 @@ function refusedText({ vendor, option, asked, used, own }: Refused): string {
     : t('Your organization’s settings do not allow {name}.', { name })
 }
 
+/** The lines for a session's flagged requests, kept with the session: they stay when it is opened again. */
+export function modelLines(notes: readonly ModelNote[] = []): Own[] {
+  return notes.map(({ at, conversation, from, to }) => ({
+    id: `model:${at}`,
+    at,
+    conversation,
+    answers: true,
+    text: () => to
+      ? t('{name}’s safety measures flagged this request, so {used} is used from here on.', { name: modelNameFromId(from), used: modelNameFromId(to) })
+      : t('{name}’s safety measures stopped this request. There is no model to continue with.', { name: modelNameFromId(from) }),
+  }))
+}
+
 export function useOwnNotices(sessionId: string): Own[] {
   return useSyncExternalStore(subscribe, () => own.get(sessionId) ?? NONE)
 }
 
-/** The conversation with each line before the first message sent after it. Those of before a /clear are gone. */
+/**
+ * The conversation with each line before the first message sent after it; one that `answers` a
+ * message goes right after the last one sent before it. Those of before a /clear are gone.
+ */
 export function withOwnNotices<T extends { kind: string; at?: unknown }>(shown: T[], notices: Own[], clearedAt = 0, threadId?: string): (T | ChatNotice)[] {
   const out: (T | ChatNotice)[] = [...shown]
-  for (const { id, at, text, warning } of notices) {
-    if (at < clearedAt || (warning && warning.threadId !== threadId)) continue
-    const next = out.findIndex((item) => item.kind === 'user' && typeof (item as { at?: unknown }).at === 'number' && (item as { at: number }).at > at)
+  const sentAt = (item: T | ChatNotice) => (item.kind === 'user' && typeof (item as { at?: unknown }).at === 'number' ? (item as { at: number }).at : undefined)
+  for (const { id, at, text, warning, answers, conversation } of notices) {
+    if (at < clearedAt || (warning && warning.threadId !== threadId) || (conversation && conversation !== threadId)) continue
+    let next = out.findIndex((item) => (sentAt(item) ?? -Infinity) > at)
+    if (answers) {
+      const asked = out.findLastIndex((item) => (sentAt(item) ?? Infinity) <= at)
+      if (asked >= 0) next = asked + 1
+    }
     const line: ChatNotice = { kind: 'notice', id, text: text(), ...(warning ? { warning: true as const } : {}) }
     out.splice(next < 0 ? out.length : next, 0, line)
   }

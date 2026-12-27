@@ -8,7 +8,7 @@ Oyakata runs on your computer. It has no account and no server of its own. This 
   - How many times the app started, a workbench was created, an agent started (counted by agent: Claude Code, Codex, Grok Build, Antigravity or other, and whether it ran as a chat only) and a message between sessions was delivered.
   - How many times a few features were used (such as hand off, the Changes panel or the browser), and how many times something failed (an agent's start, a message's delivery, a crash).
   - Each as one of a few fixed words: how a few settings are set, how far setup has come, and how fast the app started and how much memory it used, in broad bands.
-  - One record at the first start of a new installation, saying only that it was installed. In a clock hour in which you did something in the app or an agent worked, it also says once that it is in use.
+  - One record at the first start of a new installation, saying only that it was installed. A new installation also says, as it happens, when an agent program is found, an agent session is started and a conversation is begun: once each. In a clock hour in which you did something in the app or an agent worked, it also says once that it is in use.
   - With each record, the day, the app's version, the OS family and a random ID made for this installation.
 
   It never includes your prompts, replies, terminal output, files, paths, error messages, account or machine identifiers, or the names of your repositories, branches, sessions or workbenches.
