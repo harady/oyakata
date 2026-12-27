@@ -40,7 +40,7 @@ export const settings: Readonly<Record<string, string>> = {
   'Share usage data': '使用状況データを送信',
   'An environment variable has turned off collection.': '環境変数の指定により、使用状況データの収集は停止しています。',
   'This build or test run does not send usage data.': 'この開発版やテスト環境では、使用状況データは送信されません。',
-  'Sends which features and settings you use, how often something fails, and how fast the app runs. Never your conversations or files.': '使った機能や設定、失敗の回数、動作の速さなどを送ります。会話やファイルの中身は送りません。',
+  'Sends which features and settings you use, how far setup has come, how often something fails, and how fast the app runs. Never your conversations or files.': '使った機能や設定、初めの準備がどこまで進んだか、失敗の回数、動作の速さなどを送ります。会話やファイルの中身は送りません。',
   'Everything that is sent': '送るデータの一覧',
   'Messages sent while an agent works': 'エージェントが作業中に送った文',
   'Per agent': 'エージェントごと',

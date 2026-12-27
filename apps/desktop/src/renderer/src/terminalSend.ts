@@ -1,4 +1,4 @@
-import { isHere, parsePlace, placePlatform, chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, claudePasting, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
+import { isHere, parsePlace, placePlatform, chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
 import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
@@ -103,11 +103,21 @@ function sendHere(sessionId: string, text: string, vendor: string, attachments: 
   // noted as the next goes in.
   let pastedAt = now
   let typedBetween = false
+  // With images, whether it went is known only once Claude Code shows them: the answer waits for that.
+  let settle: (went: boolean) => void = () => {}
+  const answer = images ? new Promise<boolean>((resolve) => { settle = resolve }) : true
   const put = (async () => {
     if (before) {
       await before.catch(() => {})
       await pause(SUBMIT_AFTER_MS)
     } else await pause(startAt - now)
+    // An image given up on that only showed after it was stopped being looked for.
+    const late = lateImages.get(sessionId)
+    if (late && lateImages.delete(sessionId) && e.drawing === d && !typedSince(sessionId, late.since)) {
+      clearImages(sessionId, d, late.paths)
+      pastedAt = Date.now()
+    }
+    const boxImages = images ? imagesInBox(sessionId) : null
     for (const [i, paste] of pastes.entries()) {
       if (i > 0 && typedSince(sessionId, pastedAt)) typedBetween = true
       if (hold?.cancelled) continue
@@ -119,12 +129,16 @@ function sendHere(sessionId: string, text: string, vendor: string, attachments: 
       }
       pastedAt = Date.now()
       typedAfterMail.set(sessionId, '')
-      // Words or Enter that went in while Claude Code still reads an image would go without it, and
-      // the image with the next message. When it is still reading it after a long while, the words
-      // are not given: the message shows as not delivered.
+      // Words or Enter that go in before Claude Code has taken an image in go without it, and
+      // the image with the next message. When it does not show the image, the words are not given:
+      // they go back to who sent them, and the image is taken out of the box if it shows after all.
       if (i < images && !(await imageTaken(sessionId, paste, marks, () => e.drawing !== d))) {
         if (inputFreeAt.get(sessionId) === freeAt) inputFreeAt.set(sessionId, Date.now())
-        return after?.('held')
+        settle(false)
+        after?.('held')
+        // Only from a box that held no image before: one there already may be the person's own.
+        if (boxImages === 0) await takeOut(sessionId, d, () => e.drawing !== d, pastes.slice(0, i + 1), pastedAt)
+        return
       }
     }
     if (images || before) {
@@ -133,14 +147,21 @@ function sendHere(sessionId: string, text: string, vendor: string, attachments: 
       freeAt = pastedFreeAt
     }
     await pause(enterAfter)
-    if (e.drawing !== d) return after?.('gone')
+    if (e.drawing !== d) {
+      settle(false)
+      return after?.('gone')
+    }
     // Someone has typed there since the first paste, or is putting words together with an IME:
     // Enter would send their words with it. The message is left in the box, where they see it.
-    if (hold?.cancelled || unsent) return after?.('held')
-    if (typedBetween || typedSince(sessionId, pastedAt)) return after?.('held')
+    if (hold?.cancelled || unsent || typedBetween || typedSince(sessionId, pastedAt)) {
+      // It is in the box, not to be given back as well.
+      settle(true)
+      return after?.('held')
+    }
     if (hold) hold.entered = true
     window.oyakata.notePrompt(sessionId, source)
     d.term.input('\r', true)
+    settle(true)
     after?.('sent')
     entered.set(sessionId, { text: last, since: Date.now(), at: Date.now(), own: isGoOnWords(text) })
     // A command is never entered again: it may start no turn, and Enter would then answer the
@@ -149,10 +170,11 @@ function sendHere(sessionId: string, text: string, vendor: string, attachments: 
     if (isGoOnWords(text)) watchOwnWords(sessionId, entered.get(sessionId))
   })()
   going.set(sessionId, put)
-  void put.finally(() => {
+  void put.catch(() => {}).then(() => {
+    settle(false)
     if (going.get(sessionId) === put) going.delete(sessionId)
   })
-  return true
+  return answer
 }
 
 /** The message each session's box is taking in now, if any: the next one waits for it (see sendMessage). */
@@ -167,8 +189,12 @@ const IMAGE_TAKE_MAX_MS = 30_000
 
 /** What Claude Code's input box holds, or null when no box can be read on its screen. */
 const claudeBox = (sessionId: string) => claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
-/** How many images a box holds: Claude Code shows each as "[Image #2]". */
-const imageMarks = (box: string) => (box.match(/\[Image #\d+\]/g) ?? []).length
+/** An image in a box, as Claude Code shows it: "[Image #2]", which a narrow box may break over two lines. */
+const IMAGE_MARK = /\[Image\s*#\s*\d+\]/g
+/** How many images a box holds. */
+const imageMarks = (box: string) => (box.match(IMAGE_MARK) ?? []).length
+/** A path or a box's words, as compared: however they are quoted, wrapped or slashed. */
+const plain = (s: string) => s.replace(/["'\s]/g, '').replace(/\\/g, '/')
 
 /** How many images Claude Code's input box shows, or null when no box can be read. */
 function imagesInBox(sessionId: string): number | null {
@@ -179,23 +205,63 @@ function imagesInBox(sessionId: string): number | null {
 /**
  * Waits for Claude Code to take in an image whose path was just pasted alone. It reads the file, and
  * shrinks a large one, before it shows "[Image #N]" in its box: 1.5 to 3.5 seconds for a 6 MB PNG
- * (Claude Code 2.1.346), while "Pasting…" shows under the box. True once the box shows one more
- * image, or the path as words (a file it could not read as an image, kept as text, at once), or when
- * `gone`. After a moment, it is waited for only while Claude Code still says "Pasting…": with
- * nothing on the screen to tell (a box that cannot be read, a version that draws it otherwise), it
- * goes on then, as it always did. False when Claude Code still says so after IMAGE_TAKE_MAX_MS.
+ * (Claude Code 2.1.346). A busy one can be long in coming to the paste at all, and shows nothing until
+ * then, so only what the box shows counts: true once it shows one more image, or the path as words (a
+ * file it could not read as an image, kept as text), or when `gone`. False when it shows neither
+ * after IMAGE_TAKE_MAX_MS.
  */
 async function imageTaken(sessionId: string, path: string, marks: number | null, gone: () => boolean): Promise<boolean> {
-  const plain = (s: string) => s.replace(/["'\s]/g, '').replace(/\\/g, '/')
   const since = Date.now()
   for (;;) {
     await pause(IMAGE_LOOK_MS)
     if (gone()) return true
-    const box = marks === null ? null : claudeBox(sessionId)
-    if (marks !== null && box !== null && (imageMarks(box) > marks || plain(box).includes(plain(path)))) return true
-    const waited = Date.now() - since
-    if (waited >= IMAGE_PASTE_MS && !claudePasting(screenLines(sessionId, 40, { currentScreen: true }))) return true
-    if (waited >= IMAGE_TAKE_MAX_MS) return false
+    const box = claudeBox(sessionId)
+    if (box !== null && (imageMarks(box) > (marks ?? 0) || plain(box).includes(plain(path)))) return true
+    if (Date.now() - since >= IMAGE_TAKE_MAX_MS) return false
+  }
+}
+
+/** Images given up on that had not shown yet, and since when no one may have typed for them to be taken out. */
+const lateImages = new Map<string, { paths: readonly string[]; since: number }>()
+
+/**
+ * Takes what of a message given up on is in Claude Code's box out of it, when the box holds nothing
+ * else: its images, and paths kept as words. How many of them were there.
+ */
+function clearImages(sessionId: string, d: Drawing, paths: readonly string[]): number {
+  const box = claudeBox(sessionId)
+  if (!box) return 0
+  let rest = plain(box.replace(IMAGE_MARK, ''))
+  let found = imageMarks(box)
+  for (const path of paths) {
+    if (!rest.includes(plain(path))) continue
+    rest = rest.replace(plain(path), '')
+    found++
+  }
+  if (rest || !found) return 0
+  d.term.input(BACKSPACE_KEY.repeat([...box].length), true)
+  return found
+}
+
+/**
+ * Watches for the images of a message given up on to show after all, and takes them out, so the next
+ * message does not take them along. Left alone once someone has typed there.
+ */
+async function takeOut(sessionId: string, d: Drawing, gone: () => boolean, paths: readonly string[], pastedAt: number): Promise<void> {
+  const until = Date.now() + IMAGE_TAKE_MAX_MS
+  let since = pastedAt
+  let out = 0
+  while (out < paths.length) {
+    await pause(IMAGE_LOOK_MS)
+    if (gone() || typedSince(sessionId, since)) return
+    const found = clearImages(sessionId, d, paths)
+    if (found) {
+      out += found
+      since = Date.now()
+    } else if (Date.now() >= until) {
+      lateImages.set(sessionId, { paths, since })
+      return
+    }
   }
 }
 
@@ -293,7 +359,7 @@ export function typedSince(sessionId: string, at: number): boolean {
   return (lastInputAt.get(sessionId) ?? 0) > at || composing.has(sessionId)
 }
 
-/** Time for the agent to read an image pasted as its path before the next paste, where its box cannot be read. */
+/** Time for the agent to read an image pasted as its path before the next paste (see pasteFiles). */
 export const IMAGE_PASTE_MS = 500
 
 /** Types files' paths into a terminal: on another machine, those they have there once sent. */

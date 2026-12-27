@@ -628,7 +628,7 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
       <SwitchRow {...settingTarget('usage-data')} name={t('Share usage data')}
         note={block === 'environment' ? t('An environment variable has turned off collection.')
           : block === 'build' ? t('This build or test run does not send usage data.')
-          : <>{t('Sends which features and settings you use, how often something fails, and how fast the app runs. Never your conversations or files.')} <a href="https://github.com/harady/oyakata/blob/main/docs/telemetry.md" target="_blank" rel="noreferrer">{t('Everything that is sent')}</a></>}
+          : <>{t('Sends which features and settings you use, how far setup has come, how often something fails, and how fast the app runs. Never your conversations or files.')} <a href="https://github.com/harady/oyakata/blob/main/docs/telemetry.md" target="_blank" rel="noreferrer">{t('Everything that is sent')}</a></>}
         checked={enabled}
         onChange={(shareUsageCounts) => update((s) => ({ ...s, shareUsageCounts }))} />
     </section>

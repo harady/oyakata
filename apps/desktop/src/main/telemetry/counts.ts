@@ -77,7 +77,10 @@ function isSaid(value: unknown): value is Said {
     && typeof fact === 'string' && Object.hasOwn(facts, fact) && position(fact as Fact, said) >= 0
 }
 
-/** One writer (the primary app instance). Only a random ID, daily counter totals, the last hour said to be in use and a first start not yet told survive a restart. */
+/**
+ * One writer (the primary app instance). Only a random ID, daily counter totals, the furthest setup step, what has been
+ * told of it, the last hour said to be in use and a first start not yet told survive a restart.
+ */
 export class DailyCounts {
   private file: string
   private id: string
@@ -85,6 +88,8 @@ export class DailyCounts {
   private said = new Map<string, Said>()
   // The furthest setup step ever reached, so a day without its evidence still says it.
   private step = 0
+  // For a new installation only: the furthest setup step the receiver was told as it was reached.
+  private told?: number
   // The first start of a new installation, held until the receiver has taken it.
   private first?: [day: string, version: string]
   // The last UTC hour the receiver was told the app is in use, as in 2026-01-01T09.
@@ -114,7 +119,10 @@ export class DailyCounts {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       this.id = randomUUID()
-      if (firstStart) this.first = [this.day(), version]
+      if (firstStart) {
+        this.first = [this.day(), version]
+        this.told = 0
+      }
       writeFileSync(this.file, this.snapshot(), { flag: 'wx', mode: 0o600 })
       return
     }
@@ -128,6 +136,7 @@ export class DailyCounts {
       if (isSaid(entry)) this.said.set(`${entry[0]}/${entry[2]}`, entry)
     }
     if (position('setup_step', stored.step) > 0) this.step = position('setup_step', stored.step)
+    if (position('setup_step', stored.told) >= 0) this.told = position('setup_step', stored.told)
     const [firstDay, firstVersion] = Array.isArray(stored.first) ? stored.first : []
     if (typeof firstDay === 'string' && dayPattern.test(firstDay) && typeof firstVersion === 'string' && versionPattern.test(firstVersion)) {
       this.first = [firstDay, firstVersion]
@@ -165,17 +174,22 @@ export class DailyCounts {
     const key = `${day}/${fact}`
     const before = this.said.get(key)
     let at = position(fact, value)
+    const reached = this.step
     if (fact === 'setup_step') at = this.step = Math.max(this.step, at)
     if (before && furthest.includes(fact)) at = Math.max(at, position(fact, before[3]))
     const said = facts[fact][at]!
-    if (before?.[3] === said && before[1] === this.version) return
-    this.said.set(key, [day, this.version, fact, said])
-    this.saveSoon()
+    if (before?.[3] !== said || before[1] !== this.version) {
+      this.said.set(key, [day, this.version, fact, said])
+      this.saveSoon()
+    }
+    // A new installation says how far it has come as it gets there: the person may not open the app another day.
+    if (this.step > reached && this.told !== undefined) void this.flush()
   }
 
   /**
-   * Sends a first start at once, the days that are over, one event for each, and, in a clock hour with
-   * activity, that the app is in use. Days are forgotten once taken; an hour that passed unsent is not made up for.
+   * Sends at once a first start and how far a new installation has come, then the days that are over, one event
+   * for each, and, in a clock hour with activity, that the app is in use. Days are forgotten once taken; an hour
+   * that passed unsent is not made up for.
    */
   async flush(): Promise<void> {
     if (this.closed || this.request) return
@@ -186,7 +200,9 @@ export class DailyCounts {
     const over = [...this.rows].filter(([, row]) => row[0] < today)
     const saidThen = [...this.said].filter(([, entry]) => entry[0] < today)
     const first = this.first
-    if (!inUse && !first && !over.length && !saidThen.length) return
+    const step = this.step
+    const further = this.told !== undefined && step > this.told
+    if (!inUse && !first && !further && !over.length && !saidThen.length) return
     const days = new Map<string, { version: string; properties: Record<string, number | string> }>()
     // A day with an update in it goes out once, under the newer version.
     const dayOf = (day: string, version: string) => {
@@ -206,6 +222,7 @@ export class DailyCounts {
       properties: { distinct_id: this.id, day, version, os: this.os, ...properties, $process_person_profile: false },
     })
     const events = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, { version, properties }]) => record('usage_day', day, version, properties))
+    if (further) events.unshift(record('setup_progress', today, this.version, { setup_step: facts.setup_step[step]! }))
     if (first) events.unshift(record('first_start', ...first))
     if (inUse) events.push(record('in_use', today, this.version))
     const request = this.request = new AbortController()
@@ -215,7 +232,9 @@ export class DailyCounts {
         for (const [key] of over) this.rows.delete(key)
         for (const [key] of saidThen) this.said.delete(key)
         this.first = undefined
-        this.pinged = hour
+        if (further) this.told = step
+        // Only what was in this request: an hour that began to be active meanwhile is still to be said.
+        if (inUse) this.pinged = hour
         // Written at once: what is still on disk after a crash would be sent again.
         this.checkpoint()
       }
@@ -225,6 +244,8 @@ export class DailyCounts {
       clearTimeout(timeout)
       this.request = undefined
     }
+    // A step reached while that was under way goes now; one that was not taken waits for the next try.
+    if (this.step > step && this.told === step) void this.flush()
   }
 
   private prune(): void {
@@ -237,7 +258,7 @@ export class DailyCounts {
   }
 
   private snapshot(): string {
-    return JSON.stringify({ id: this.id, rows: [...this.rows.values()], said: [...this.said.values()], step: facts.setup_step[this.step], first: this.first, pinged: this.pinged })
+    return JSON.stringify({ id: this.id, rows: [...this.rows.values()], said: [...this.said.values()], step: facts.setup_step[this.step], told: this.told === undefined ? undefined : facts.setup_step[this.told], first: this.first, pinged: this.pinged })
   }
 
   private saveSoon(): void {

@@ -1,8 +1,9 @@
-import { claudeInputEmpty, codexInputEmpty, selectorOpen, type ChatAttachment, type TurnSource } from '@oyakata/core'
+import { chatPastes, claudeInputEmpty, codexInputEmpty, selectorOpen, type ChatAttachment, type TurnSource } from '@oyakata/core'
 import { t } from './i18n'
-import { firstMessageDone, firstMessageWaiting } from './firstMessages'
+import { firstMessageDone, firstMessageNotSent, firstMessageWaiting } from './firstMessages'
+import { addToChatDraft } from './chatDraft'
 import { keepFirstMessage, layFirstAside } from './heldMessages'
-import { entries, firstMessages, lastInputAt, mailHolds, hostRestarting, isHeld, inputWithin, outputAt, untrusted } from './terminalState'
+import { entries, firstMessages, lastInputAt, mailHolds, hostRestarting, isHeld, inputWithin, outputAt, sessionsSource, untrusted } from './terminalState'
 import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 import { hostSlow } from './hostSlow'
@@ -175,7 +176,14 @@ export function sendWhenReady(
         firstMessages.delete(sessionId)
         // The chat shows it as waiting until the conversation has it (see chat.tsx).
         firstMessageDone(sessionId)
-        void Promise.resolve(sent).then((went) => onDone?.(went))
+        void Promise.resolve(sent).then((went) => {
+          // Its images were not taken in, and no one waits to hear: it goes back to the chat's box.
+          if (send && !went && !onDone && m.attachments.length && sessionsSource().find((s) => s.id === sessionId)?.view === 'chat') {
+            addToChatDraft(sessionId, chatPastes(m.vendor, m.text, m.attachments).join('\n'))
+            firstMessageNotSent(sessionId, m.text)
+          }
+          onDone?.(went)
+        })
       }
       // Waiting for its worktree's setup, for the person to trust its folder, or for a session host
       // slow to start: the time to get ready has not begun.

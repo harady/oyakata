@@ -200,12 +200,14 @@ const setSwitch = async (page, on) => {
 
 const FIELDS = new Set(['distinct_id', 'day', 'version', 'os', '$process_person_profile'])
 function readable(events, r) {
-  const allowed = ['first_start', 'in_use', 'usage_day']
+  const allowed = ['first_start', 'setup_progress', 'in_use', 'usage_day']
   const strings = JSON.stringify(events)
   const secrets = [r.base, userInfo().username, hostname(), '@', 'C:\\\\', '/home/'].filter((s) => s && s.length > 1)
   const leaked = secrets.filter((s) => strings.toLowerCase().includes(s.toLowerCase().replaceAll('\\', '\\\\')) || strings.toLowerCase().includes(s.toLowerCase()))
   const unknown = events.filter((e) => !allowed.includes(e.event)).map((e) => e.event)
-  const plain = events.filter((e) => e.event !== 'usage_day').flatMap((e) => Object.keys(e.properties)).filter((k) => !FIELDS.has(k))
+  // How far setup has come is one of the listed words, on the one record that says it.
+  const word = (e, k) => e.event === 'setup_progress' && k === 'setup_step' && ['agent_found', 'session_started', 'message_sent'].includes(e.properties[k])
+  const plain = events.filter((e) => e.event !== 'usage_day').flatMap((e) => Object.keys(e.properties).filter((k) => !FIELDS.has(k) && !word(e, k)))
   return { leaked, unknown, plain }
 }
 

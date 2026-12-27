@@ -203,6 +203,13 @@ function closeSelector(words) {
   say(words)
   void post('PostToolUse', { tool_name: 'AskUserQuestion' }).then(() => post('Stop', {}))
 }
+// An image pasted as its path shows in the input box, as Claude Code draws it; the app waits for that.
+let boxed = 0
+const showImage = () => {
+  const rule = '─'.repeat(process.stdout.columns || 80)
+  process.stdout.write(rule + '\\r\\n❯ [Image #' + ++boxed + ']\\r\\n' + rule + '\\r\\n')
+}
+let boxShown = false
 process.stdin.on('data', (d) => {
   // The screen after signing in, with nothing to pick from: Enter passes it.
   if (selector === 'press') {
@@ -254,6 +261,10 @@ process.stdin.on('data', (d) => {
     const paste = d.slice(6, -6)
     process.stdout.write('pasted: ' + paste + '\\r\\n')
     appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'terminal-pastes'), paste + '\\n')
+    if (/\\.png$/i.test(paste)) {
+      showImage()
+      boxShown = true
+    }
   }
   buf += d
   let i
@@ -262,6 +273,9 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    // The box is gone once its message is sent.
+    if (boxShown) process.stdout.write('\\x1b[3A\\r\\x1b[J')
+    boxShown = false
     if (text.includes('.png')) appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'terminal-submits'), text + '\\n')
     // 'run[-how]: <command>' is a turn that runs a shell command, as an agent's tool does,
     // with the session's environment (so the oyakata command reaches the app). How it ends:
