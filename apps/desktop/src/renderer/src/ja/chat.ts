@@ -90,7 +90,6 @@ export const chat: Readonly<Record<string, string>> = {
   'Could not stop the task.': '作業を停止できませんでした。もう一度お試しください。',
   'Waiting for output…': '出力待ち…',
   'Jump to the latest': '最新にジャンプ',
-  'Your messages': '送ったメッセージ',
   'Hide changes to leading and trailing whitespace': '行頭と行末の空白だけの変更を隠す',
   'Only leading or trailing whitespace changed.': '変更は行頭か行末の空白だけです。',
   'This diff is truncated. Hiding whitespace-only changes is unavailable.': '差分の一部が省略されています。空白だけの変更を隠すことはできません。',
