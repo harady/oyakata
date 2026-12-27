@@ -142,7 +142,7 @@ export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep
       if (!codex) return keepAs()
       why = CODEX_REFUSED
       const items = await linesHandedOver(await readFile(got.record, 'utf8'))
-      const thread = await handOverToCodex(codexIn(made.cwd, account), { cwd: made.cwd, items, version: app.getVersion() }, async (thread) => {
+      const thread = await handOverToCodex(codexIn(made.cwd, account), { cwd: made.cwd, model: session.launch?.model, items, version: app.getVersion() }, async (thread) => {
         const here = (await codexOverOn(null, thread))?.count
         if (here !== items.length) throw new Error(`it holds ${here ?? 'none'} of ${items.length} entries`)
         why = NOT_SAVED

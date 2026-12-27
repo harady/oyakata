@@ -103,6 +103,12 @@ test('a conversation is begun, given all of it in order, and kept once it was se
   assert.ok(ended())
 })
 
+test('it is begun with the model chosen for the chat', async () => {
+  const { start, asked } = server(({ method }) => (method === 'thread/start' ? { thread: { id: THREAD } } : {}))
+  await handOverToCodex(start, { cwd: '/work', model: 'gpt-6-luna', items: [message('a')], version: '1' }, async () => true)
+  assert.deepEqual(asked.find((a) => a.method === 'thread/start')!.params, { cwd: '/work', model: 'gpt-6-luna' })
+})
+
 test('one that was not taken, not found there or not kept is deleted again', async () => {
   const deleted = (asked: Asked[]) => asked.filter((a) => a.method === 'thread/delete').map((a) => a.params.threadId)
   const refuses = server(({ method }) => {

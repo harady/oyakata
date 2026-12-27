@@ -162,12 +162,12 @@ export function takesHandOver(start: StartPiped, version: string): Promise<boole
 }
 
 /**
- * Begins a conversation in `cwd`, gives it `items`, and has `settle` see that they are there and keep
+ * Begins a conversation in `cwd` with the chat's own `model` (unset: that Codex's default), gives it `items`, and has `settle` see that they are there and keep
  * the session as being in it. Unless that says so, it is deleted again. Its ID, or null when it was not kept.
  */
-export function handOverToCodex(start: StartPiped, { cwd, items, version }: { cwd: string; items: readonly CodexItem[]; version: string }, settle: (thread: string) => Promise<boolean>): Promise<string | null> {
+export function handOverToCodex(start: StartPiped, { cwd, model, items, version }: { cwd: string; model?: string; items: readonly CodexItem[]; version: string }, settle: (thread: string) => Promise<boolean>): Promise<string | null> {
   return withAppServer(start, version, async (ask) => {
-    const begun = (await ask('thread/start', { cwd })).thread as { id?: unknown } | undefined
+    const begun = (await ask('thread/start', { cwd, ...(model ? { model } : {}) })).thread as { id?: unknown } | undefined
     const thread = begun?.id
     if (!isValidVendorSessionId(thread)) throw new Error('Codex did not begin a conversation.')
     let kept = false
