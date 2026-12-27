@@ -16,6 +16,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Changed
 - Pull requests have one list, **Items → Pull requests**. It can be narrowed to one repository, to your own or to those awaiting your review, and searched. **List of pull requests…** in a session's menu opens it for that repository.
+- The model menu of Codex on another machine lists the models it offers there, with their effort levels and speeds.
 - Only **Send** stands beside the box of a Codex chat while it works. Ctrl+Enter queues a message.
 
 ### Fixed
