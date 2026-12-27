@@ -3,72 +3,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatShown } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
-import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, ownMessage, railMarks } from '../../shared/messageRail'
+import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, railMarks, railReader, type RailItem } from '../../shared/messageRail'
 import { t } from './i18n'
 
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
 const OPEN_DELAY_MS = 350
 
-export interface RailItem {
-  key: string
-  text: string
-  /** The start of the answer, where the chat has it. */
-  reply?: string
-  /** Its row in the chat; -1 when that part of the conversation is not read. */
-  index: number
-  /** Where its line starts in the file, for one not read. */
-  at?: number
-}
-
-// Worked out once for each message: the chat's blocks come anew with every line a reply adds.
-const heads = new WeakMap<ChatShown, string | null>()
-
-function unreadItems(outline: ChatOutline | undefined, from: number, to: number): RailItem[] {
-  const items: RailItem[] = []
-  outline?.at.forEach((at, i) => {
-    const text = outline.askHead[i]
-    if (at >= from && at < to && text !== null && text !== undefined) items.push({ key: `at:${at}`, text, index: -1, at })
-  })
-  return items
-}
-
-function loadedItems(blocks: readonly ChatShown[]): RailItem[] {
-  const items: RailItem[] = []
-  let last: RailItem | null = null
-  blocks.forEach((block, index) => {
-    if (block.kind === 'user') {
-      let text = heads.get(block)
-      if (text === undefined) heads.set(block, (text = ownMessage(block.text)))
-      last = null
-      if (text === null) return
-      last = { key: `user:${block.id}`, text, index }
-      items.push(last)
-    } else if (block.kind === 'text' && last) last.reply = block.text.slice(0, 160)
-  })
-  return items
-}
-
 const NONE: readonly RailItem[] = []
 
-/**
- * The person's messages of the whole conversation, only while the chat is wide enough for marks.
- * The parts not read are kept apart from the loaded one: there can be thousands of messages in
- * them, and they stay the same while a reply is written.
- */
-function useRailItems({ blocks, outline, before, after }: Conversation, wide: boolean): readonly RailItem[] {
-  const earlier = useMemo(() => (wide ? unreadItems(outline, 0, before) : NONE), [wide, outline, before])
-  const later = useMemo(() => (wide && after !== null ? unreadItems(outline, after, Infinity) : NONE), [wide, outline, after])
-  return useMemo(() => (wide ? earlier.concat(loadedItems(blocks), later) : NONE), [wide, earlier, blocks, later])
-}
-
-interface Conversation {
+export function MessageRail(props: {
   blocks: readonly ChatShown[]
   outline: ChatOutline | undefined
   before: number
   after: number | null
-}
-
-export function MessageRail(props: Conversation & {
   listRef: RefObject<HTMLDivElement | null>
   /** The chat's row at the top of the view. */
   topRow: () => number
@@ -96,7 +43,10 @@ export function MessageRail(props: Conversation & {
     return () => observer.disconnect()
   }, [listRef])
   const wide = size.width >= RAIL_MIN_WIDTH
-  const items = useRailItems(props, wide)
+  // Only while the chat is wide enough for marks: a growing conversation changes its blocks with every line.
+  const [read] = useState(railReader)
+  const { blocks, outline, before, after } = props
+  const items = useMemo(() => (wide ? read(blocks, outline, before, after) : NONE), [read, wide, blocks, outline, before, after])
   const shown = wide && items.length >= RAIL_MIN_MESSAGES
   useEffect(() => {
     const list = listRef.current

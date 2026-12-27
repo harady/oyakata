@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ownMessage, railMarks } from './shared/messageRail.ts'
+import { ownMessage, railMarks, railReader } from './shared/messageRail.ts'
 
 test('a message the person wrote is kept in one line', () => {
   assert.equal(ownMessage('Fix the\n\nsettings page'), 'Fix the settings page')
@@ -22,4 +22,20 @@ test('all messages get a mark while they fit, else some from the first to the la
   assert.deepEqual(marks, [...marks].sort((a, b) => a - b))
   assert.equal(new Set(marks).size, marks.length)
   assert.equal(railMarks(500, 3, 0).length, 3)
+})
+
+test('a growing conversation does not make the unread list again, nor look at a message twice', () => {
+  const outline = { size: 30, at: [0, 10, 20], askHead: ['one', 'two', 'three'], ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [], replyAt: [] }
+  let looked = 0
+  const asked = { kind: 'user' as const, id: 'u', images: [], get text() { looked++; return 'four' } }
+  const read = railReader()
+  const before = read([asked], outline, 20, null)
+  const after = read([asked, { kind: 'text', id: 'a', text: 'Done.' }], outline, 20, null)
+  assert.deepEqual(after.map((i) => [i.text, i.reply]), [['one', undefined], ['two', undefined], ['four', 'Done.']])
+  // The same ones, not made again.
+  assert.equal(after[0], before[0])
+  assert.equal(after[1], before[1])
+  assert.equal(looked, 1)
+  // More of the file read: made again.
+  assert.equal(read([asked], outline, 10, null).length, 2)
 })
