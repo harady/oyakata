@@ -32,7 +32,7 @@ The file includes messages, the senders of messages from other sessions, command
 
 You do not have to wait for a turn to finish. What happens to a message sent in the middle of a turn depends on the agent (see the table below). For Claude Code:
 
-- By default, **Enter** sends your message into the running turn. Claude Code reads it after its current step. Until then it shows above the box as **Waiting to be read**; hover over that to see when it is read. Press **Ctrl+Enter** to queue a message for the next turn. Queued messages show as **Queued**, keep their attachments and reach the agent in the order you sent them. If a turn fails, the queue pauses. Select **Resume** to start sending again.
+- By default, **Enter** sends your message into the running turn. Claude Code or Codex reads it after its current step. Until then it shows above the box as **Waiting to be read**; hover over that to see when it is read. Press **Ctrl+Enter** to queue a message for the next turn. Queued messages show as **Queued**, keep their attachments and reach the agent in the order you sent them. If a turn fails, the queue pauses. Select **Resume** to start sending again.
 - Queued messages are kept when Oyakata restarts to update, quits or has its window closed. If the session ran on meanwhile, they go when its turn ends. If it was stopped, or you archived the session and brought it back, the queue is paused: select **Resume** to send them, or they go after the next turn. If a file attached to one is gone meanwhile, the queue is paused and names it: **Resume** sends the messages without it.
 - The first message of a new session, waiting for its agent to be ready (for you to trust the folder, say), is kept the same way. If its agent ran on, it goes once the agent is ready. If the agent was stopped, the message is back in the box for you to send.
 - Select **Edit** to change a queued message where it waits, and **↑** or **↓** to move it.
@@ -160,7 +160,7 @@ In a rebase, "current" is the branch your commits are put on, and "incoming" is 
 | | Claude Code | Codex | Grok Build, Antigravity, OpenCode, GitHub Copilot CLI |
 | --- | --- | --- | --- |
 | Chat and terminal | Starts as either; see above | Starts as either; see above | A session starts as one or the other (see [Supported agents](agents.md)) |
-| A message sent mid-turn (default settings) | Added to the running turn after the current step; **Ctrl+Enter** queues the message with its attachments | Added to the running turn; **Queue** holds it for the next turn | Queued until the turn ends; **Interrupt & send** stops the current step and sends it |
+| A message sent mid-turn (default settings) | Added to the running turn after the current step; **Ctrl+Enter** queues the message with its attachments | Added to the running turn after the current step; **Ctrl+Enter** queues it for the next turn | Queued until the turn ends; **Interrupt & send** stops the current step and sends it |
 | Stop | **Esc** | **Esc** | **Esc** |
 
 When something looks different from this page, check the level of the agent in [Supported agents](agents.md). Terminal-only agents have no chat.
