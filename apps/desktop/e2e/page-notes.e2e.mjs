@@ -35,10 +35,26 @@ const home = `http://127.0.0.1:${server.address().port}/`
 
 const folder = join(userData, 'site')
 mkdirSync(folder)
-// The session: shows a prompt, and writes down all it is sent.
+// The session: writes down all it is sent. A picture pasted as its path shows in its input box, as Claude
+// Code draws it: the app sends the words only then.
 const got = join(userData, 'got.txt')
 const stand = join(userData, 'stand-in.mjs')
-writeFileSync(stand, `import { appendFileSync } from 'node:fs'\nprocess.stdout.write('> ')\nprocess.stdin.on('data', (d) => appendFileSync(${JSON.stringify(got)}, d))\n`)
+writeFileSync(stand, String.raw`
+import { appendFileSync } from 'node:fs'
+const rule = '─'.repeat(process.stdout.columns || 80)
+const draw = (box) => process.stdout.write('\x1b[2J\x1b[H\x1b[?2004h' + rule + '\r\n❯ ' + box + '\r\n' + rule + '\r\n')
+let input = ''
+process.stdin.setRawMode?.(true)
+draw('')
+process.stdin.on('data', (d) => {
+  appendFileSync(${JSON.stringify(got)}, d)
+  input += d
+  const pictures = input.match(/\.png"?\s*\x1b\[201~/g) ?? []
+  // Enter on its own sends what the box holds.
+  if (/\x1b\[201~\r$/.test(input)) draw(input = '')
+  else draw(pictures.map((_, n) => '[Image #' + (n + 1) + ']').join(' '))
+})
+`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
