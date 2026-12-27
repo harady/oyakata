@@ -18,6 +18,8 @@ import {
   codexRequirementsRefuse,
   codexReviewTarget,
   codexSkillItems,
+  codexRolloutInfo,
+  codexStartsAsItRuns,
   codexThreadOptions,
   codexThreadPreset,
   codexThreadActive,
@@ -680,4 +682,35 @@ test('MCP progress names one call in one turn and carries only a bounded line', 
   for (const missing of ['threadId', 'turnId', 'itemId', 'message']) assert.deepEqual(update({ [missing]: '' }), [])
   const event = update({ message: 'a'.repeat(510) + '🐾🐾' })[0]
   assert.ok(event?.kind === 'mcp-progress' && event.message === 'a'.repeat(510) + '…')
+})
+
+test('a chat is started again only in a preset it runs in, with the workspace it has now', () => {
+  const turn = (approval_policy: string, sandbox_policy: object, more: object = {}) => codexRolloutInfo([JSON.stringify({ type: 'turn_context', payload: { model: 'm', approval_policy, sandbox_policy, ...more } })])
+  const workspace = (sandbox: object = {}) => turn('on-request', { type: 'workspace-write', network_access: false, exclude_tmpdir_env_var: false, exclude_slash_tmp: false, ...sandbox })
+  const settings = (sandbox_workspace_write?: object) => ({ config: { sandbox_workspace_write } })
+  const starts = codexStartsAsItRuns
+  assert.equal(starts(turn('on-request', { type: 'read-only' }), undefined, undefined), 'read-only')
+  assert.equal(starts(turn('never', { type: 'danger-full-access' }), 'full-access', undefined), 'full-access')
+  assert.equal(starts(workspace(), undefined, settings()), 'workspace-write')
+  // Another was chosen than it runs in.
+  assert.equal(starts(turn('on-request', { type: 'read-only' }), 'workspace-write', settings()), null)
+  // None of the presets, or not known.
+  for (const other of [turn('never', { type: 'workspace-write' }), turn('untrusted', { type: 'workspace-write' }), turn('on-request', { type: 'workspace-write' }, { approvals_reviewer: 'auto_review' }), { model: 'm' }, null]) {
+    assert.equal(starts(other, undefined, settings()), null)
+    assert.equal(starts(other, 'workspace-write', settings()), null)
+  }
+  // The network as now, either way.
+  assert.equal(starts(workspace(), undefined, settings({ network_access: true })), null)
+  assert.equal(starts(workspace({ network_access: true }), undefined, settings()), null)
+  assert.equal(starts(workspace({ network_access: true }), undefined, settings({ network_access: true })), 'workspace-write')
+  // Folders to write in, and the temporary ones left out.
+  assert.equal(starts(workspace({ writable_roots: ['/a', '/b'] }), undefined, settings({ writable_roots: ['/a'] })), 'workspace-write')
+  assert.equal(starts(workspace({ writable_roots: ['/a'] }), undefined, settings({ writable_roots: ['/a', '/b'] })), null)
+  assert.equal(starts(workspace(), undefined, settings({ writable_roots: ['/b'] })), null)
+  for (const left of ['exclude_tmpdir_env_var', 'exclude_slash_tmp']) {
+    assert.equal(starts(workspace({ [left]: true }), undefined, settings()), null)
+    assert.equal(starts(workspace({ [left]: true }), undefined, settings({ [left]: true })), 'workspace-write')
+  }
+  // Settings that were not told.
+  assert.equal(starts(workspace(), undefined, undefined), null)
 })

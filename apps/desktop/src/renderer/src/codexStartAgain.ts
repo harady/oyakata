@@ -4,8 +4,8 @@
 
 import type { WhileOpening } from '../../shared/api'
 
-/** Starts a session again, resolving once its new process runs or did not start. */
-let startAgain: (sessionId: string) => Promise<void> = async () => {}
+/** Starts a session again in the permission it runs in, resolving once its new process runs or did not start. */
+let startAgain: (sessionId: string, permission: string) => Promise<void> = async () => {}
 export function setStartAgain(to: typeof startAgain): void {
   startAgain = to
 }
@@ -18,8 +18,9 @@ export function codexStartedAgain(sessionId: string): Promise<boolean> {
   const now = under.get(sessionId)
   if (now) return now
   const again = (async () => {
-    if (!(await window.oyakata.codexStartAgainFirst(sessionId))) return false
-    await startAgain(sessionId)
+    const permission = await window.oyakata.codexStartAgainFirst(sessionId)
+    if (permission === null) return false
+    await startAgain(sessionId, permission)
     return true
   })().catch(() => false).finally(() => under.delete(sessionId))
   under.set(sessionId, again)

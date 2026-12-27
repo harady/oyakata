@@ -1,5 +1,5 @@
 import { app, shell, type IpcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, vendorCommand, vendorStart } from '@oyakata/core'
+import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, startLaunchOptions, vendorCommand, vendorStart } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideReply, SideExchange } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
@@ -12,7 +12,7 @@ import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexOpe
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
-import { askInSideChat, closeSideChat, type SideCopy } from '../sideChats'
+import { askInSideChat, closeSideChat, sideChatAsking, type SideCopy } from '../sideChats'
 import { machineSide } from '../machineReady'
 import { pendingApprovals } from '../approvals'
 import { sideProgramHere } from '../sideProgram'
@@ -244,11 +244,16 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   /** Whether nothing the app knows of keeps a Codex chat from being started again now. */
   const mayStartAgain = (sessionId: unknown): sessionId is string => {
     if (typeof sessionId !== 'string' || starting.has(sessionId) || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    // Its side chat ends with it.
+    if (sideChatAsking(sessionId)) return false
     const status = statuses.get(sessionId)?.status
     return status !== 'working' && status !== 'needs-approval' && !pendingApprovals().some((p) => p.sessionId === sessionId)
   }
   ipcMain.handle('codex:reopen-for-sandbox', (_e, sessionId: unknown) => mayStartAgain(sessionId) && codexReopenForSandbox(sessionId))
-  ipcMain.handle('codex:start-again-first', (_e, sessionId: unknown) => typeof sessionId === 'string' && codexStartAgainFirst(sessionId, () => mayStartAgain(sessionId)))
+  ipcMain.handle('codex:start-again-first', (_e, sessionId: unknown) => {
+    const session = typeof sessionId === 'string' && sessionById(sessionId)
+    return session ? codexStartAgainFirst(session.id, startLaunchOptions(session)?.permission, () => mayStartAgain(session.id)) : null
+  })
   ipcMain.on('codex:open-again', (_e, sessionId: unknown) => codexOpenAgain(String(sessionId)))
   ipcMain.handle('codex:take-back-waiting', (_e, sessionId: unknown) => codexTakeBackWaiting(String(sessionId)))
   ipcMain.handle('codex:trust-hooks', (_e, sessionId: unknown, ids: unknown) =>

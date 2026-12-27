@@ -241,13 +241,11 @@ function wireIpc(): void {
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   setQueueKeeper({ keep: (id, messages, pause) => window.oyakata.keepQueued(id, messages, pause), take: (ids, anew) => window.oyakata.takeQueued(ids, anew) })
   setFirstTaker(takeFirstMessage)
-  setStartAgain(async (id) => {
+  setStartAgain(async (id, permission) => {
     const session = sessionsSource().find((s) => s.id === id)
     if (!session || session.archived) return
-    // With none chosen for it, the permission it runs in: Codex's own settings may say another by now.
-    const runsIn = infoOf(id)?.codexActivePermission ?? infoOf(id)?.permission
-    const keeps = !session.launch?.permission && !session.chosenPermission && runsIn && runsIn !== 'custom'
-    await startedAgain(keeps ? { ...session, chosenPermission: runsIn, launch: { ...session.launch, permission: runsIn } } : session)
+    // With none chosen for it, the one it runs in.
+    await startedAgain(startLaunchOptions(session)?.permission ? session : { ...session, chosenPermission: permission, launch: { ...session.launch, permission } })
   })
   // Said at once that this page is new: loaded again, it has nothing of what it kept before.
   void takeLeftQueues([])

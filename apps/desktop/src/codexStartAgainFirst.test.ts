@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, beforeEach, mock, test } from 'node:test'
+import { codexRolloutInfo, type AgentInfo } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt({
@@ -44,6 +45,9 @@ const AT_REST: Answers = {
   'thread/goal/get': { goal: null },
 }
 
+/** What its record says of its latest turn. */
+let recorded: () => Promise<AgentInfo | null> = async () => ({ permission: 'read-only', codexNetwork: false })
+
 async function chat(answers: Answers = {}, own = false) {
   const asked: string[] = []
   let data: (line: string, again?: boolean) => void = () => {}
@@ -62,13 +66,13 @@ async function chat(answers: Answers = {}, own = false) {
     approvalAnswered() {},
   }
   const start = own ? { cwd: '/work', version: '1.0.0', resume: THREAD } : null
-  data = codex.codexServerStarted('s', terminal as never, (() => {}) as never, start as never, () => {}, () => {}, (m) => assert.fail(m), () => undefined, () => {}, own ? undefined : { id: THREAD, cwd: '/work' })
+  data = codex.codexServerStarted('s', terminal as never, (() => {}) as never, start as never, () => {}, () => {}, (m) => assert.fail(m), () => undefined, () => {}, own ? undefined : { id: THREAD, cwd: '/work', recorded: () => recorded() })
   data('', true)
   await settled()
   asked.length = 0
   return { asked, say, end: () => codex.codexServerEnded('s', terminal as never) }
 }
-const again = (may = () => true) => codex.codexStartAgainFirst('s', may)
+const again = async (may = () => true) => (await codex.codexStartAgainFirst('s', undefined, may)) !== null
 const send = (text: string) => codex.codexServerSend('s', text, [], 'composer')
 
 test('a chat at rest that an earlier version started is started again, and takes nothing until then', async () => {
@@ -160,6 +164,52 @@ test('a turn that begins while Codex is asked is not cut off', async () => {
   p.end()
 })
 
+test('it is started in the permission it runs in, and is left as it runs where that is not known to stay the same', async () => {
+  const runs: [AgentInfo | null, string | undefined, string | null][] = [
+    [{ permission: 'read-only', codexNetwork: false }, undefined, 'read-only'],
+    [{ permission: 'read-only', codexNetwork: false }, 'read-only', 'read-only'],
+    [{ permission: 'read-only', codexNetwork: false }, 'full-access', null],
+    // No preset, as its record says it (see codexRolloutInfo), and one that Codex reviews itself.
+    [codexRolloutInfo([JSON.stringify({ type: 'turn_context', payload: { model: 'm', approval_policy: 'never', sandbox_policy: { type: 'workspace-write', network_access: false } } })]), undefined, null],
+    [{ permission: 'custom', codexNetwork: false }, undefined, null],
+    // Not known yet.
+    [null, undefined, null],
+    [{ model: 'm' }, 'workspace-write', null],
+    // The network of a workspace is compared too: here the settings have it on.
+    [{ permission: 'workspace-write', codexNetwork: false }, undefined, null],
+    [{ permission: 'workspace-write', codexNetwork: false }, 'workspace-write', null],
+    [{ permission: 'workspace-write', codexNetwork: true }, 'workspace-write', 'workspace-write'],
+  ]
+  for (const [said, asks, starts] of runs) {
+    recorded = async () => said
+    const p = await chat({ 'config/read': (m: { includeLayers?: boolean }) => (m.includeLayers ? BEFORE : { config: { sandbox_workspace_write: { network_access: true } } }) })
+    assert.equal(await codex.codexStartAgainFirst('s', asks, () => true), starts, JSON.stringify([said, asks]))
+    assert.equal(send('go on'), starts === null)
+    p.end()
+  }
+  recorded = async () => ({ permission: 'read-only', codexNetwork: false })
+})
+
+test('a record that takes too long is not waited for, and is read again for the next message', async () => {
+  const known = recorded
+  recorded = () => new Promise(() => {})
+  const p = await chat()
+  const asked = again()
+  await settled()
+  mock.timers.tick(3000)
+  assert.equal(await asked, false)
+  recorded = known
+  assert.equal(await again(), true)
+  p.end()
+})
+
+test('a change of permission that waits for the next turn goes with it', async () => {
+  const p = await chat()
+  codex.codexServerSetTurnOptions('s', { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } })
+  assert.equal(await again(), false)
+  p.end()
+})
+
 test('kept by the app once Codex has answered, it goes on taking messages', async () => {
   const p = await chat()
   let looks = 0
@@ -175,18 +225,18 @@ test('the page starts the chat again once, and what is sent meanwhile goes after
   let first = true
   let started = () => {}
   const page = globalThis as { window?: unknown }
-  page.window = { oyakata: { codexStartAgainFirst: async () => { const answer = first; first = false; return answer } } }
+  page.window = { oyakata: { codexStartAgainFirst: async () => { const answer = first ? 'read-only' : null; first = false; return answer } } }
   try {
-    setStartAgain(async () => {
-      did.push('start')
+    setStartAgain(async (_id, permission) => {
+      did.push('start ' + permission)
       await new Promise<void>((done) => { started = done })
     })
     const sent = ['one', 'two'].map((text) => sendToCodex('s', 'refuse', async (opening) => (did.push(`${text} ${opening}`), true)))
     await settled()
-    assert.deepEqual(did, ['start'])
+    assert.deepEqual(did, ['start read-only'])
     started()
     assert.deepEqual(await Promise.all(sent), [true, true])
-    assert.deepEqual(did, ['start', 'one refuse', 'two refuse'])
+    assert.deepEqual(did, ['start read-only', 'one refuse', 'two refuse'])
     assert.equal(await codexStartedAgain('s'), false)
     // The time it may take counts from when it was sent, not from when the chat runs again.
     await sendToCodex('s', 5000, async (opening) => (did.push(String(opening)), true))
