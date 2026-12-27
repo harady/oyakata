@@ -126,6 +126,45 @@
   FunctionEnd
 !endif
 
+# Before anything is replaced, what runs from the app's folder has to end: the builder's own check sees to
+# it. When that cannot be stopped, it asks for it to be closed, or in a silent install ends without a word.
+# After an update Oyakata took by itself with no window open (src/main/updateAlone.ts) nobody is there, and
+# the app would stay closed: then the version before, which nothing has touched yet, is started again.
+!include "getProcessInfo.nsh"
+Var pid
+
+!macro customCheckAppRunning
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !ifndef BUILD_UNINSTALLER
+    ReadEnvStr $R1 OYAKATA_UPDATE_ALONE
+    ${If} $R1 != ""
+      ${GetProcessInfo} 0 $pid $1 $2 $3 $4
+      StrCpy $R1 0
+      ${Do}
+        !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+        ${If} $R0 != 0
+          ${ExitDo}
+        ${EndIf}
+        IntOp $R1 $R1 + 1
+        ${If} $R1 > 8
+          Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --updated'
+          SetErrorLevel 2
+          Quit
+        ${EndIf}
+        # It is given a moment to end by itself first.
+        Sleep 1000
+        ${If} $R1 > 1
+          !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 1
+        ${EndIf}
+      ${Loop}
+    ${Else}
+      !insertmacro _CHECK_APP_RUNNING
+    ${EndIf}
+  !else
+    !insertmacro _CHECK_APP_RUNNING
+  !endif
+!macroend
+
 # The version before could not be removed (one of its files is in use): it is left as it was. The
 # builder's own words for it, except when Oyakata took the update by itself with no window open
 # (src/main/updateAlone.ts): nobody is there to answer, so the version before is started again.
