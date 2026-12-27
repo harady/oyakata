@@ -111,7 +111,9 @@ section.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 
 .pr-commit-by { color: var(--muted); font-size: 12px; }
 .pr-files li { border-top: 1px solid var(--line); }
 .pr-file-row { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
-.pr-files-scopes { margin: 8px 0; }
+.pr-files-scopes { display: flex; gap: 4px; margin: 8px 0; }
+.pr-files-scopes button { white-space: nowrap; }
+.pr-files-scopes button[aria-pressed="true"] { background: var(--off-soft); font-weight: 600; }
 .pr-file-heading { display: flex; align-items: center; }
 .pr-files li.viewed .pr-file-row { opacity: 0.6; }
 .pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -184,14 +186,6 @@ textarea.pr-text-field { resize: vertical; }
 .github-issue-title strong { font-size: 17px; }
 .github-issue .md h2 { text-transform: none; letter-spacing: normal; color: inherit; }
 .github-issue > footer { display: flex; justify-content: flex-end; }
-.project-prs .github-issue-filters { flex-wrap: wrap; }
-.project-prs-scopes { display: flex; gap: 4px; }
-.project-prs-scopes button { white-space: nowrap; }
-.project-prs-scopes button[aria-pressed="true"] { background: var(--off-soft); font-weight: 600; }
-.project-prs-count { color: var(--muted); font-weight: 400; }
-.project-prs .s-checks { cursor: default; }
-.project-prs .s-checks:hover { background: none; }
-.pr-activity-section li p.project-prs-meta { white-space: normal; }
 .pr-activity-section li p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .github-budget-rows { margin-top: 6px; }
 .github-budget-rows small { display: block; }

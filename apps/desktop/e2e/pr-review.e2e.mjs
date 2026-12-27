@@ -37,6 +37,9 @@ const listedPulls = (asked, open = true) => writeFileSync(projectPulls, JSON.str
   url: `https://github.com/example/app/pull/${number}`, isDraft: false, author: { login: 'bea' }, headRefName: `feature/${number}`, baseRefName: 'main', isCrossRepository: false,
   updatedAt: '2026-12-01T00:00:00Z', reviewDecision: '', reviewRequests: mine ? [{ login: 'me' }] : [], statusCheckRollup: [] })) }))
 listedPulls(true)
+// What GitHub's search for one's own, and those asking for one's review, gives the items' page: nothing here.
+const personal = join(userData, 'personal.json')
+writeFileSync(personal, JSON.stringify({ data: { mine: { nodes: [] }, asked: { nodes: [] } } }))
 const view = join(userData, 'view.json')
 writeFileSync(view, JSON.stringify({ 7: { comments: [], reviews: [] }, 8: { comments: [], reviews: [] } }))
 const [FIRST, SECOND] = ['a'.repeat(40), 'b'.repeat(40)]
@@ -78,7 +81,7 @@ const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_VIEW: view,
-    OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_LAND: land, OYAKATA_E2E_REVIEW_COMMENTS: lineComments, OYAKATA_E2E_PULL_REQUEST_CHECKS: '', OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls },
+    OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_LAND: land, OYAKATA_E2E_REVIEW_COMMENTS: lineComments, OYAKATA_E2E_PULL_REQUEST_CHECKS: '', OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls, OYAKATA_E2E_PERSONAL_PULL_REQUESTS: personal },
 })
 let app = await launch()
 try {
@@ -427,15 +430,17 @@ try {
   check('the unfinished edit in the first window survives the submission', (await formOf(again).innerText()).includes('New words for the same line') &&
     (await formOf(again).innerText()).includes('Still being written') && sent().at(-1).comments[0].body === 'Original comment')
 
-  // From the project's list: one reviewed no longer waits there.
+  // From the repository's list: one reviewed no longer waits there.
   await other.getByRole('dialog', { name: 'Pull request #7' }).getByRole('button', { name: 'Close', exact: true }).first().click()
   await other.locator('.sidebar .session', { hasText: 'Loader work' }).click({ button: 'right' })
   await other.getByRole('menuitem', { name: 'GitHub', exact: true }).hover()
   await other.getByText('List of pull requests…', { exact: true }).click()
-  const list = other.getByRole('dialog', { name: 'Pull requests', exact: true })
-  const asked = list.locator('.project-prs-scopes').getByRole('button', { name: /^Review requested/ })
-  await list.getByRole('button', { name: '#8 Faster start' }).click()
-  check('the list counts those that wait for a review', (await asked.innerText()) === 'Review requested 2', await asked.innerText())
+  const list = other.locator('.items-page')
+  const asked = list.locator('.items-narrow').getByRole('button', { name: /^Review requested/ })
+  const rowOf = (n) => list.locator('.items-row').filter({ has: other.locator('.item-mark', { hasText: new RegExp(`#${n}$`) }) })
+  await rowOf(8).locator('.items-pick').click()
+  check('the list counts those that wait for a review', await until(async () => (await asked.innerText()) === 'Review requested 2'), await asked.innerText())
+  await rowOf(8).getByRole('button', { name: 'Show pull request' }).click()
   await other.getByRole('button', { name: 'Write a review', exact: true }).click()
   await formOf(other).getByRole('radio', { name: 'Approve' }).check()
   standing({ headRefOid: SECOND })
@@ -475,9 +480,8 @@ try {
   check('its × has the keyboard', await until(() => eight.getByRole('button', { name: 'Close', exact: true }).first().evaluate((b) => b === document.activeElement)))
   await captureWindow(app, join(shotsDir, 'pr-review-merged.png'))
   await eight.getByRole('button', { name: 'Close', exact: true }).first().click()
-  check('and it leaves the list', await until(async () => (await list.locator('.project-prs-scopes').innerText()).includes('All open 1')), await list.locator('.project-prs-scopes').innerText())
-  check('once one is reviewed, the list is read again by itself', await until(async () => (await asked.innerText()) === 'Review requested 1') &&
-    !(await list.getByRole('button', { name: '#8 Faster start' }).isVisible()), await list.innerText())
+  check('and it leaves the list', await until(async () => (await rowOf(8).count()) === 0), await list.innerText())
+  check('once one is reviewed, the list is read again by itself', await until(async () => (await asked.innerText()) === 'Review requested 1'), await list.innerText())
 } finally {
   await closeApp(app)
 }

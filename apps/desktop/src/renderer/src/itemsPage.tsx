@@ -4,14 +4,14 @@
 // The person adds items here, says which one an item comes after, and marks one done.
 // Beside them, the open pull requests of every repository (see itemsPullRequests.tsx).
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { isClosed, itemBefore, ITEM_LIMITS, itemsToFollow, itemTurnCame, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
 import { PlusIcon } from './badges'
 import { dateLocale, t } from './i18n'
 import { cancelItem, finishItem, useItems } from './items'
 import { itemLogLines } from './ownWords'
 import { ItemAnswer } from './itemAnswer'
-import { PullRequestGroups, useOverview, type PullRequestsPageProps } from './itemsPullRequests'
+import { narrowPullRequests, PullRequestGroups, useOverview, type PullRequestsPageProps } from './itemsPullRequests'
 import { answerOnComputer } from './yourTurn'
 
 type Group = { key: string; label: string; open: boolean; has: (item: Item) => boolean }
@@ -44,6 +44,21 @@ function timeText(at: number): string {
 
 /** Which of the two was last shown; kept for the page shown again. */
 let lastView: 'items' | 'pull-requests' | undefined
+const viewWatchers = new Set<() => void>()
+const watchView = (changed: () => void) => {
+  viewWatchers.add(changed)
+  return () => void viewWatchers.delete(changed)
+}
+function setView(next: 'items' | 'pull-requests') {
+  lastView = next
+  for (const changed of viewWatchers) changed()
+}
+
+/** The page is to show the pull requests of the repository this folder is in, all of them. */
+export function showPullRequests(folder: string): void {
+  narrowPullRequests({ folder, who: '', query: '' })
+  setView('pull-requests')
+}
 
 /** What is typed in an item being added; kept while another tab is shown. Undefined: none is being added. */
 let typedItem: { title: string; goal: string; after: string } | undefined
@@ -86,12 +101,8 @@ export function ItemsPage(props: {
     ;(folded ? folded.querySelector('summary') : row.querySelector<HTMLElement>('.items-pick'))?.focus()
   }
   useEffect(keepKeys)
-  const [chosenView, setChosenView] = useState(lastView)
+  const chosenView = useSyncExternalStore(watchView, () => lastView)
   const view = chosenView ?? (items.length === 0 && props.pullRequests.known ? 'pull-requests' : 'items')
-  const choose = (next: 'items' | 'pull-requests') => {
-    lastView = next
-    setChosenView(next)
-  }
   const overview = useOverview(view === 'pull-requests')
   const openItems = items.filter((i) => !isClosed(i)).length
   const sessionTitle = (id: string) => props.sessions.find((s) => s.id === id)?.title
@@ -109,10 +120,10 @@ export function ItemsPage(props: {
       <div className="items-head">
         <h1>{t('Items')}</h1>
         <div className="segmented" role="radiogroup" aria-label={t('What to show')}>
-          <button type="button" role="radio" aria-checked={view === 'items'} className={view === 'items' ? 'on' : ''} onClick={() => choose('items')}>
+          <button type="button" role="radio" aria-checked={view === 'items'} className={view === 'items' ? 'on' : ''} onClick={() => setView('items')}>
             {t('Items')}{openItems > 0 && <span className="items-count">{openItems}</span>}
           </button>
-          <button type="button" role="radio" aria-checked={view === 'pull-requests'} className={view === 'pull-requests' ? 'on' : ''} onClick={() => choose('pull-requests')}>
+          <button type="button" role="radio" aria-checked={view === 'pull-requests'} className={view === 'pull-requests' ? 'on' : ''} onClick={() => setView('pull-requests')}>
             {t('Pull requests')}{!!overview.overview?.list.length && <span className="items-count">{overview.overview.list.length}</span>}
           </button>
         </div>
@@ -125,7 +136,7 @@ export function ItemsPage(props: {
         )}
         {view === 'items' && <button ref={addButton} type="button" className="mini items-again" aria-expanded={adding} onClick={() => {
           // Stays on the items, also once a pull request is found while one is typed.
-          choose('items')
+          setView('items')
           setAdding(true)
         }}><PlusIcon /> {t('Add item')}</button>}
       </div>
