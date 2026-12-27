@@ -8,7 +8,7 @@
 //
 // One computer's readings differ by more than a release does, so a GitHub workflow runs this on
 // several (growing-cpu.yml). It runs only in a workflow: on a computer someone uses, their work
-// would be in the numbers, and it keeps the processors busy for half an hour.
+// would be in the numbers, and it keeps the processors busy for about an hour.
 //
 //   node e2e/perf-growing.mjs --previous v1.2.3 --candidate <tag or commit> --fixed v1.0.0
 //     --out <file> [--computer <number>] [--wait-for-quiet]
