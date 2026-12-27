@@ -458,7 +458,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Grok Build is not signed in. Run grok in a terminal and sign in, then try again.': 'Grok Build にサインインしていません。ターミナルで grok を実行してサインインしてから、もう一度お試しください。',
   'Add a note on line {n}': '{n} 行目にメモを追加',
   'Replying to your message': '自分のメッセージに返信中',
-  'Replying to a question': '問いに返信中',
+  'Replying to a question': '質問に返信中',
   'Cancel reply': '返信をキャンセル',
   'Attachments': '添付',
   '{agent} asks for a secret': '{agent} が秘密を求めています',

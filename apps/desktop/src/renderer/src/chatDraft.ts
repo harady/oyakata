@@ -92,10 +92,13 @@ export function isItemReply(sessionId: string, excerpt: string): boolean {
 
 /**
  * Quotes an item's question in a session's box, for the person to say what they will about it. A
- * reply already being written there is left as it is, and so are the words in the box.
+ * reply already being written there is left as it is, and so are the words in the box. A question
+ * quoted before with nothing written or attached under it (`attached`) gives way to this one.
  */
-export function quoteItemQuestion(sessionId: string, excerpt: string): void {
-  if (isReplyLocked(sessionId) || draftReply(sessionId)) return
+export function quoteItemQuestion(sessionId: string, excerpt: string, attached: boolean): void {
+  const reply = draftReply(sessionId)
+  const untouched = isItemReply(sessionId, reply) && !draftText(sessionId).trim() && !attached
+  if (isReplyLocked(sessionId) || (reply && !untouched)) return
   saveJson(ITEM_REPLIES_KEY, { ...readItemReplies(), [sessionId]: excerpt })
   saveDraftReply(sessionId, excerpt)
 }

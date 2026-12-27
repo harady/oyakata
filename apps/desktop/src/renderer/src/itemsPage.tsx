@@ -385,11 +385,6 @@ function ItemRow(props: {
           {item.ask && (
             <ItemAnswer key={item.ask.at} item={{ n: item.n, ask: item.ask }} askerGone={!asker} answer={(given) => answerOnComputer(item.n, item.ask!.at, asker, given)} onAnswering={() => {}} onSettled={() => {}} />
           )}
-          {item.ask && asker && (
-            <div className="items-actions">
-              <button type="button" className="mini" onClick={() => props.onOpenAsk(asker.id, { ...item, ask: item.ask! })}>{t('Open')}</button>
-            </div>
-          )}
           {item.answer && (
             <p><span className="items-label">{t('Your answer')}</span> {item.answer.text} <span className="items-at">{timeText(item.answer.at)}</span></p>
           )}
@@ -406,6 +401,7 @@ function ItemRow(props: {
           {/* A suggestion is taken up first, with its own buttons above. */}
           {!isClosed(item) && !item.suggested && (
             <div className="items-actions">
+              {item.ask && asker && <button type="button" className="mini" onClick={() => props.onOpenAsk(asker.id, { ...item, ask: item.ask! })}>{t('Open')}</button>}
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => cancelItem(item.n))}>{t('Cancel item')}</button>
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => finishItem(item.n))}>{t('Mark as done')}</button>
               <button type="button" className="mini" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStartSession(item)}>{t('Start session')}</button>

@@ -242,6 +242,7 @@ import { OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './f
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference, quoteItemQuestion } from './chatDraft'
+import { draftFiles } from './draftAttachments'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
@@ -1294,7 +1295,8 @@ export function App() {
     onOpenAsk: (id: string, item: Item & { ask: ItemAsk }): void => {
       const asked = state.sessions.find((s) => s.id === id)
       if (asked && hasChatView(asked.vendor)) {
-        quoteItemQuestion(id, itemQuestionExcerpt(item, item.ask.question))
+        const files = draftFiles(id)
+        quoteItemQuestion(id, itemQuestionExcerpt(item, item.ask.question), files.loading || files.files.length > 0)
         if (!showsChat(asked)) update((s) => setSessionView(s, id, 'chat'))
       }
       showSessionRef.current(id)

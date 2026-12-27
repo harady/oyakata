@@ -23,14 +23,23 @@ test('drafts let go leave nothing behind', () => {
 
 test('an item’s question is quoted beside what is written, and never over another reply', () => {
   saveDraftText('three', 'half a message')
-  quoteItemQuestion('three', '#1 A\nWhich?')
+  quoteItemQuestion('three', '#1 A\nWhich?', false)
   assert.deepEqual([draftText('three'), draftReply('three'), isItemReply('three', draftReply('three'))], ['half a message', '#1 A\nWhich?', true])
-  quoteItemQuestion('three', '#2 B\nNow?')
+  quoteItemQuestion('three', '#2 B\nNow?', false)
   assert.equal(draftReply('three'), '#1 A\nWhich?')
   saveDraftReply('three', 'words replied to')
   assert.equal(isItemReply('three', draftReply('three')), false)
-  quoteItemQuestion('three', '#2 B\nNow?')
+  quoteItemQuestion('three', '#2 B\nNow?', false)
   assert.equal(draftReply('three'), 'words replied to')
   forgetChatDrafts()
   assert.deepEqual([...kept], [])
+})
+
+test('a question quoted with nothing written under it gives way to another', () => {
+  quoteItemQuestion('four', '#1 A\nWhich?', false)
+  quoteItemQuestion('four', '#2 B\nNow?', false)
+  assert.deepEqual([draftReply('four'), isItemReply('four', draftReply('four'))], ['#2 B\nNow?', true])
+  quoteItemQuestion('four', '#1 A\nWhich?', true)
+  assert.equal(draftReply('four'), '#2 B\nNow?')
+  forgetChatDrafts()
 })

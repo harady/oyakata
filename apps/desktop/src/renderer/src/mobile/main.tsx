@@ -21,6 +21,7 @@ import { MissingAgentNote, useMissingAgent } from '../missingAgent'
 import { forgetCardDrafts } from '../cardDrafts'
 import { ChatView } from '../chat'
 import { forgetChatDrafts, quoteItemQuestion } from '../chatDraft'
+import { draftFiles } from '../draftAttachments'
 import { FolderTrustWait } from '../folderTrustWait'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
@@ -773,7 +774,8 @@ function PhoneTurns(props: {
               {/* While the session that asked is there: opened with the question quoted, as on the computer. */}
               {a.byTitle && (
                 <button type="button" className="mini" onClick={() => {
-                  quoteItemQuestion(a.by, itemQuestionExcerpt(a, a.question))
+                  const files = draftFiles(a.by)
+                  quoteItemQuestion(a.by, itemQuestionExcerpt(a, a.question), files.loading || files.files.length > 0)
                   props.onOpen(a.by)
                 }}>{t('Open')}</button>
               )}

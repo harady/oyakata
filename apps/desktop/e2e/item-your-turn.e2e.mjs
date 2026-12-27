@@ -145,6 +145,20 @@ try {
   await shot('item-open-narrow.png')
   await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), size)
   const composer = page.locator('.composer-box textarea')
+  const quoted = () => band.locator('.composer-reply-words').getAttribute('title').catch(() => '')
+  // Another question from the same session, opened with nothing written under the first one.
+  const askAgain = async (question) => {
+    await oyakata('item', 'set', '1', '--active')
+    check('(' + question + ' is asked)', (await oyakata('item', 'ask', '1', question, '--choice', 'Yes', '--choice', 'After the review', '--recommend', '2', '--detail', 'The checks passed; one review is open (https://example.com/pr/7).')).ok)
+  }
+  await askAgain('And the notes?')
+  await turn.click()
+  await row.getByRole('button', { name: 'Open' }).click()
+  check('with nothing written, another question takes the quote’s place', await until(async () => (await quoted()) === '#1 Release 1.2\nAnd the notes?'), await quoted())
+  await askAgain('Publish today?')
+  await turn.click()
+  await row.getByRole('button', { name: 'Open' }).click()
+  check('and so does the next', await until(async () => (await quoted()) === '#1 Release 1.2\nPublish today?'), await quoted())
   await composer.fill('Tell me more first')
   // Opened again: what is being written stays as it is.
   await turn.click()
