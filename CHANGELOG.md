@@ -4,6 +4,26 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-27
+
+### Added
+- A mark beside a chat for each message you sent, with a list of them, to go back to any of them.
+- On Windows, a chat in **Workspace** that needs Codex's sandbox offers to set it up. Open chats go on in the sandbox once it is ready.
+- On Windows and macOS, with every window closed, Oyakata installs a downloaded update by itself once nothing is going on, and comes back by its icon. With a window open, nothing restarts until you choose.
+- A line in a Claude Code chat when a model's safety measures flag a request: which model it was, and which one is used from here on.
+- **Dismiss all** for the suggestions of bots.
+- Usage data: a new installation says, once each, when it found an agent, started a session and began a conversation (`setup_progress`). Nothing is sent with usage data turned off.
+
+### Changed
+- Pull requests have one list, **Items → Pull requests**. It can be narrowed to one repository, to your own or to those awaiting your review, and searched. **List of pull requests…** in a session's menu opens it for that repository.
+- Only **Send** stands beside the box of a Codex chat while it works. Ctrl+Enter queues a message.
+
+### Fixed
+- The words of a message with a picture go to Claude Code once it shows the picture. If it does not show, nothing is sent, and the words and files stay in the box.
+- **Changes** shows its files once all of them are read.
+- A Codex chat shows the model, effort, permission and context it runs with as it opens.
+- A Codex chat moved to another machine begins there with the model chosen for it.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added
