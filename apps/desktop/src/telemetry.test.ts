@@ -338,3 +338,77 @@ test('speed and memory are said as bands from the lists', () => {
   assert.equal(memoryBand(499), 'under_500mb')
   assert.equal(startupBand(1.5), 'under_2s')
 })
+
+test('a new installation says how far it has come as it gets there, once for each step', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'usage-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const list = readFileSync(new URL('../../../docs/telemetry.md', import.meta.url), 'utf8')
+  let online = true
+  let take: (() => void) | undefined
+  const sent: { event: string; properties: Record<string, unknown> }[][] = []
+  const send = async (events: object[]) => {
+    sent.push(events as (typeof sent)[number])
+    if (take) await new Promise<void>((resolve) => { take = resolve })
+    return online
+  }
+  const settle = () => new Promise((resolve) => setImmediate(resolve))
+  const steps = () => sent.flat().filter((e) => e.event === 'setup_progress').map((e) => e.properties.setup_step)
+  const first = new DailyCounts(folder, '1.0.0', 'win32', send, () => '2026-01-01T09:00:00.000Z', true)
+  first.note('setup_step', 'installed')
+  await first.flush()
+  assert.deepEqual(steps(), [])
+
+  first.note('setup_step', 'agent_found')
+  await settle()
+  const { id } = JSON.parse(readFileSync(join(folder, 'telemetry-counts.json'), 'utf8'))
+  assert.deepEqual(sent[1], [{ event: 'setup_progress', properties: { distinct_id: id, day: '2026-01-01', version: '1.0.0',
+    os: 'win32', setup_step: 'agent_found', $process_person_profile: false } }])
+  assert.ok(list.includes('`setup_progress`'))
+  // Seeing the same step again, or an earlier one, says nothing.
+  first.note('setup_step', 'agent_found')
+  first.note('setup_step', 'installed')
+  await settle()
+  assert.equal(sent.length, 2)
+
+  // Not taken: it is held over a restart and goes with the next try.
+  online = false
+  first.note('setup_step', 'session_started')
+  await settle()
+  first.close(false)
+  online = true
+  const next = new DailyCounts(folder, '1.0.0', 'win32', send, () => '2026-01-01T10:00:00.000Z')
+  await next.flush()
+  assert.deepEqual(sent.at(-1)!.map((e) => e.event), ['setup_progress'])
+  assert.equal(sent.at(-1)![0]!.properties.setup_step, 'session_started')
+
+  // A step reached while a request is under way goes right after it.
+  take = () => {}
+  next.active()
+  next.note('setup_step', 'message_sent')
+  const release = take
+  take = undefined
+  release()
+  await settle()
+  assert.deepEqual(sent.at(-2)!.map((e) => e.event), ['in_use'])
+  assert.deepEqual(steps(), ['agent_found', 'session_started', 'session_started', 'message_sent'])
+  await next.flush()
+  assert.equal(steps().length, 4)
+  next.close(false)
+})
+
+test('an installation that was already in use never says how far it has come as it gets there', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'usage-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const sent: { event: string }[][] = []
+  const send = async (events: object[]) => { sent.push(events as (typeof sent)[number]); return true }
+  const counts = new DailyCounts(folder, '1.0.0', 'win32', send, () => '2026-01-01T09:00:00.000Z')
+  for (const step of ['installed', 'agent_found', 'session_started', 'message_sent']) counts.note('setup_step', step)
+  await counts.flush()
+  assert.equal(sent.length, 0)
+  counts.close(false)
+  // Nor after a later start, even one that says it is new: the file of counts was there.
+  const next = new DailyCounts(folder, '1.0.0', 'win32', send, () => '2026-01-01T10:00:00.000Z', true)
+  await next.flush()
+  assert.equal(sent.length, 0)
+  next.close(false)
+})

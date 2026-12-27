@@ -114,7 +114,7 @@ Oyakata starts each agent's official CLI in the session's folder, unmodified. Yo
 
 To know what an agent is doing, Oyakata gives each Claude Code and Codex session hooks of its own on the command line, so your settings files are not changed. For Grok Build, it reads the record Grok keeps of each conversation, and puts nothing in Grok's settings. [How agents are run](docs/how-agents-run.md) has the details, and how to resume conversations from your shell.
 
-Oyakata sends usage data (which features and settings you use, how often something fails and how fast the app runs), never your conversations or files: [everything that is sent, and how to turn it off](docs/telemetry.md).
+Oyakata sends usage data (which features and settings you use, how often something fails and how fast the app runs), never your conversations or files. A new installation also says, once each, when it found an agent, started a session and began a conversation: [everything that is sent, and how to turn it off](docs/telemetry.md).
 
 ## Documentation
 
