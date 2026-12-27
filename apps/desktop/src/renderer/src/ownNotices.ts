@@ -1,4 +1,4 @@
-import { builtInModels, modelNameFromId, permissionChoices, seenText, type ChatNotice, type ClaudeStreamEvent, type ModelNote } from '@oyakata/core'
+import { builtInModels, modelNameFromId, noticePlace, permissionChoices, seenText, type ChatNotice, type ClaudeStreamEvent, type ModelNote } from '@oyakata/core'
 import { useSyncExternalStore } from 'react'
 import { shownText } from '../../shared/shownText'
 import { t } from './i18n'
@@ -133,18 +133,14 @@ export function useOwnNotices(sessionId: string): Own[] {
  * The conversation with each line before the first message sent after it; one that `answers` a
  * message goes right after the last one sent before it. Those of before a /clear are gone.
  */
-export function withOwnNotices<T extends { kind: string; at?: unknown }>(shown: T[], notices: Own[], clearedAt = 0, threadId?: string): (T | ChatNotice)[] {
+export function withOwnNotices<T extends { kind: string; at?: unknown }>(shown: T[], notices: Own[], clearedAt = 0, threadId?: string, more = { before: false, after: false }): (T | ChatNotice)[] {
   const out: (T | ChatNotice)[] = [...shown]
-  const sentAt = (item: T | ChatNotice) => (item.kind === 'user' && typeof (item as { at?: unknown }).at === 'number' ? (item as { at: number }).at : undefined)
   for (const { id, at, text, warning, answers, conversation } of notices) {
     if (at < clearedAt || (warning && warning.threadId !== threadId) || (conversation && conversation !== threadId)) continue
-    let next = out.findIndex((item) => (sentAt(item) ?? -Infinity) > at)
-    if (answers) {
-      const asked = out.findLastIndex((item) => (sentAt(item) ?? Infinity) <= at)
-      if (asked >= 0) next = asked + 1
-    }
+    const place = noticePlace(out, at, !!answers, more)
+    if (place === null) continue
     const line: ChatNotice = { kind: 'notice', id, text: text(), ...(warning ? { warning: true as const } : {}) }
-    out.splice(next < 0 ? out.length : next, 0, line)
+    out.splice(place, 0, line)
   }
   return out
 }

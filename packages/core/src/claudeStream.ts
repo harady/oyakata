@@ -219,7 +219,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       // Claude Code's own message saying a request failed names why.
       if (o.error === 'authentication_failed' && !o.parent_tool_use_id) return [{ kind: 'sign-in-failed' }]
       // Its message saying why a request failed, which the chat shows.
-      if (!o.parent_tool_use_id && typeof o.error === 'string') return [{ kind: 'own-words' }]
+      if (!o.parent_tool_use_id && typeof o.error === 'string') return [{ kind: 'own-words' }, ...contextEvent(o)]
       return o.parent_tool_use_id ? claudeTaskAgentText(o) : contextEvent(o)
     default:
       return []
