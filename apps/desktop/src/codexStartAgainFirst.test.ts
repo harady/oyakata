@@ -115,7 +115,7 @@ test('what this app did not see begin keeps it: a command left running, an agent
   ]
   for (const answers of kept) {
     const p = await chat(answers)
-    assert.equal(await again(), false, Object.keys(answers)[0])
+    assert.equal(await again(), false, JSON.stringify(answers))
     assert.equal(send('go on'), true)
     p.end()
   }
@@ -128,7 +128,7 @@ test('an agent that is done, and a goal Codex does not know of, do not', async (
 })
 
 test('a message waiting to go next keeps it', async () => {
-  queues.keepCodexQueue('s', [{ text: 'later' }], false)
+  queues.keepCodexQueue('s', [{ text: 'later', vendor: 'codex' }], false)
   const p = await chat()
   assert.equal(await again(), false)
   p.end()

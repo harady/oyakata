@@ -243,7 +243,11 @@ function wireIpc(): void {
   setFirstTaker(takeFirstMessage)
   setStartAgain(async (id) => {
     const session = sessionsSource().find((s) => s.id === id)
-    if (session && !session.archived) await startedAgain(session)
+    if (!session || session.archived) return
+    // With none chosen for it, the permission it runs in: Codex's own settings may say another by now.
+    const runsIn = infoOf(id)?.codexActivePermission ?? infoOf(id)?.permission
+    const keeps = !session.launch?.permission && !session.chosenPermission && runsIn && runsIn !== 'custom'
+    await startedAgain(keeps ? { ...session, chosenPermission: runsIn, launch: { ...session.launch, permission: runsIn } } : session)
   })
   // Said at once that this page is new: loaded again, it has nothing of what it kept before.
   void takeLeftQueues([])

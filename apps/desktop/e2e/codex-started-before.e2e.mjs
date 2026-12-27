@@ -90,6 +90,7 @@ const file = join(dir, 'rollout-2026-12-24T09-00-00-' + threadId + '.jsonl')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 const record = (type, payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\\n')
 let n = 0
+let model = 'plain-model'
 process.stdin.on('end', () => process.exit(0))
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
@@ -101,7 +102,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.173.0 (fixtures)' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       if (m.method === 'thread/start') record('session_meta', { id: threadId, cwd: m.params.cwd })
-      out({ id: m.id, result: { thread: { ...thread, cwd: m.params.cwd }, model: m.params.model ?? 'plain-model', sandbox: { type: m.params.sandbox === 'read-only' ? 'readOnly' : 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
+      model = m.params.model ?? model
+      out({ id: m.id, result: { thread: { ...thread, cwd: m.params.cwd }, model, sandbox: { type: m.params.sandbox === 'read-only' ? 'readOnly' : 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
     } else if (m.method === 'config/read') out({ id: m.id, result: { config: {}, origins: {}, layers } })
     else if (m.method === 'thread/read') out({ id: m.id, result: { thread } })
     else if (m.method === 'thread/loaded/list') out({ id: m.id, result: { data: [threadId], nextCursor: null } })
@@ -113,6 +115,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ id: m.id, result: { turn: { id, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id, status: 'inProgress' } } })
       record('event_msg', { type: 'task_started', turn_id: id })
+      record('turn_context', { turn_id: id, cwd: process.cwd(), model, approval_policy: 'on-request', approvals_reviewer: 'user', sandbox_policy: { type: 'read-only' } })
       record('response_item', { type: 'message', role: 'user', id: 'u-' + id, content: [{ type: 'input_text', text }] })
       setTimeout(() => {
         record('response_item', { type: 'message', role: 'assistant', id: 'm-' + id, content: [{ type: 'output_text', text: 'Answer to ' + text }] })
@@ -206,6 +209,7 @@ try {
   await boxOf(page, 'mail').fill('half written')
   const reply = await fetch(read(data, 's_codex.url').trim(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_codex', cwd: join(data, 'work'), args: ['session', 'send', '--to', 's_mail', '--message', 'from the other chat'] }) }).then((r) => r.text())
   check('a message from another session goes in once the chat is started again', await until(() => turns('s_mail', 'from the other chat').length === 1, 60_000) && starts('s_mail').length === 2 && turns('s_mail', 'from the other chat')[0].pid === starts('s_mail')[1].pid, reply + JSON.stringify(starts('s_mail')))
+  check('in the permission it ran in, though none was chosen for it', sent('s_mail', 'thread/resume')[0]?.params.sandbox === 'read-only' && sent('s_mail', 'thread/start')[0]?.params.sandbox === undefined, JSON.stringify(sent('s_mail', 'thread/resume').map((m) => m.params)))
   await sleep(1500)
   check('once, and what is being written stays in the box', turns('s_mail', 'from the other chat').length === 1 && (await boxOf(page, 'mail').inputValue()) === 'half written')
   await picture(page, 'codex-started-before.png')
