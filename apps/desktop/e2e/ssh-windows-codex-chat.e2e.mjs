@@ -51,6 +51,12 @@ writeFileSync(join(bin, 'codex.js'), `const { appendFileSync, existsSync, mkdirS
 const { homedir } = require('node:os')
 const { join } = require('node:path')
 const args = process.argv.slice(2)
+if (args.join(' ') === 'debug models') {
+  // Listed only when asked from the home folder there.
+  const models = process.cwd().toLowerCase() === homedir().toLowerCase() ? [{ slug: 'model-there', display_name: 'Model there', visibility: 'list' }] : []
+  console.log(JSON.stringify({ models }))
+  process.exit(0)
+}
 appendFileSync('started.log', JSON.stringify(args) + '\\n')
 if (!args.includes('app-server')) process.exit(2)
 const threadId = '${THREAD}'
@@ -169,6 +175,10 @@ try {
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer('hello there')), 60_000), (await said().catch(() => '')).slice(-600))
   check('the model it says it runs with is shown', await until(async () => /^stand-in$/m.test(await page.locator('.pane').first().innerText()), 30_000), (await page.locator('.pane').first().innerText()).slice(-300))
+  await page.locator('.pane .model-chip').click()
+  const models = page.locator('.options-menu').first()
+  check('its model menu lists what Codex there offers', await until(async () => (await models.locator('.menu-item', { hasText: 'Model there' }).count()) === 1, 60_000), await models.innerText())
+  await page.keyboard.press('Escape')
   // Asked beside the conversation: a copy there answers, which is kept nowhere.
   await box.fill('/side which file was it?')
   await box.press('Enter')
