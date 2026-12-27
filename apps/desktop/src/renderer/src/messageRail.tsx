@@ -6,6 +6,9 @@ import type { ChatOutline } from '../../shared/chatOutline'
 import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, ownMessage, railMarks } from '../../shared/messageRail'
 import { t } from './i18n'
 
+/** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
+const OPEN_DELAY_MS = 350
+
 export interface RailItem {
   key: string
   text: string
@@ -55,6 +58,8 @@ export function MessageRail(props: {
   const [open, setOpen] = useState(false)
   const listBox = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const resting = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(resting.current), [])
   const topRow = useRef(props.topRow)
   topRow.current = props.topRow
   // Not a layout effect: the list comes after this in the chat, and is not there yet at that time.
@@ -107,6 +112,7 @@ export function MessageRail(props: {
     button.current?.focus({ preventScroll: true })
   }
   const pick = (item: RailItem) => {
+    window.clearTimeout(resting.current)
     setOpen(false)
     props.onPick(item)
   }
@@ -116,8 +122,14 @@ export function MessageRail(props: {
       <div
         className="chat-rail"
         style={{ top: size.height / 2 }}
-        onPointerEnter={() => setOpen(true)}
-        onPointerLeave={() => setOpen(false)}
+        onPointerEnter={() => {
+          window.clearTimeout(resting.current)
+          resting.current = window.setTimeout(() => setOpen(true), OPEN_DELAY_MS)
+        }}
+        onPointerLeave={() => {
+          window.clearTimeout(resting.current)
+          setOpen(false)
+        }}
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
         }}

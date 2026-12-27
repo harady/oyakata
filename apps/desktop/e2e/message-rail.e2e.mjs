@@ -69,7 +69,11 @@ try {
   await marks.waitFor({ timeout: 15_000 })
   const rows = chat.locator('.chat-rail-list > button')
   // The list has the messages of the part not read too, once the file is outlined.
+  // Passing over the marks, on the way to the scrollbar, opens nothing.
+  await marks.hover()
   await page.mouse.move(5, 5)
+  await page.waitForTimeout(700)
+  assert.equal(await page.locator('.chat-rail-list').count(), 0, 'passing over the marks opens nothing')
   await marks.hover()
   await page.waitForFunction((n) => document.querySelectorAll('.chat-rail-list > button').length === n, TURNS + 1, { timeout: 30_000 }).catch(async (error) => {
     const seen = await rows.locator('span').allInnerTexts()
@@ -80,6 +84,7 @@ try {
   assert.equal(await rows.filter({ hasText: 'Mail that gets no mark' }).count(), 0, 'a message another session sent is not listed')
   assert.ok(await chat.locator('.chat-rail-marks > span').count() <= 30, 'the marks fit the pane')
   assert.ok(await rows.last().evaluate((el) => el.getAttribute('aria-current') === 'true' && el.parentElement.scrollTop > 0), 'opened, the list shows the message being read')
+  assert.equal(await page.locator('.chat-rail-list small:visible').count(), 1, 'one row alone shows the start of its answer')
   await captureWindow(app, join(shots, 'rail-1-list.png'))
 
   const atTop = (text) => page.waitForFunction((expected) => {

@@ -347,4 +347,6 @@
 .chat-rail-list > button { flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 6px 10px; background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; }
 .chat-rail-list > button > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
 .chat-rail-list > button:hover, .chat-rail-list > button:focus-visible, .chat-rail-list > button[aria-current] { background: var(--accent-soft); color: var(--ink); }
-.chat-rail-list small { color: var(--muted); font-size: 11px; }
+/* The start of the answer under one row alone: the one pointed at, else the one being read. */
+.chat-rail-list small { display: none; color: var(--muted); font-size: 11px; }
+.chat-rail-list > button:hover > small, .chat-rail-list > button:focus-visible > small, .chat-rail-list:not(:hover, :focus-within) > button[aria-current] > small { display: block; }
