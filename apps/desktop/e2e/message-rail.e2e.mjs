@@ -119,7 +119,7 @@ try {
   assert.ok(await page.evaluate(() => document.activeElement.classList.contains('chat-rail-marks')), 'and the keyboard is back on the marks')
 
   // A narrow chat: no marks.
-  await chat.evaluate((el) => { el.style.width = '480px' })
+  await chat.evaluate((el) => { el.style.maxWidth = '480px' })
   await page.waitForFunction(() => !document.querySelector('.chat-rail'), null, { timeout: 5_000 })
   console.log('message-rail: ok')
 } finally {
