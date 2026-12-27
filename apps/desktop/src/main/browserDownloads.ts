@@ -32,6 +32,10 @@ export function registerBrowserDownloadPage(guest: WebContents, owner: WebConten
   shelves.set(guest, { owner, entries: new Map(), unlisted: 0 })
 }
 
+/** Those under way, of any page: one goes on with its window closed. */
+let going = 0
+export const browserDownloadsGoing = (): boolean => going > 0
+
 function rowsOf(shelf: DownloadShelf): BrowserDownload[] {
   return Array.from(shelf.entries.values(), (entry) => entry.row).reverse()
 }
@@ -54,6 +58,8 @@ export function observeBrowserDownloads(browser: Session): void {
   browser.on('will-download', (event, item, guest) => {
     const shelf = guest && shelves.get(guest)
     if (event.defaultPrevented || !shelf) return
+    going++
+    item.once('done', () => { going-- })
     if (!item.hasUserGesture()) {
       // A site-initiated transfer still needs its guest, even without a row in the shelf.
       shelf.unlisted++

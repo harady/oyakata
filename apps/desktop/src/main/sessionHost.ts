@@ -30,7 +30,7 @@ import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
 import { HOST_NOT_KNOWN, HOST_NOT_STARTED, MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
-import { whyReplaced } from '../shared/hostRenewal'
+import { HOST_RENEWAL, whyReplaced } from '../shared/hostRenewal'
 import { openMachineHost, type Replacing } from './machineHost'
 import type { Machine, startOn } from './machineStart'
 import { holdOpen } from './wslHold'
@@ -1018,7 +1018,7 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
     run.stop()
     console.warn(`The session host on ${key} went`)
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
-  }, key, endingOf(hello), hello.execPath)
+  }, key, endingOf(hello), hello.execPath, typeof hello.renewal === 'number' ? hello.renewal : null)
   machineHosts.set(key, c)
   // Before any session of this app starts there: until told, a host starts them below normal.
   c.send({ t: 'cpu', ...cpuShareOn(machine.kind) })
@@ -1576,13 +1576,18 @@ export function sessionHostOutlivesUpdate(): boolean {
 }
 
 /**
- * Whether the sessions running on this computer go on through an update to a version that goes on with
- * hosts from the number `renewal` on (see hostRenewal.ts); null: that version does not say.
+ * Whether the sessions go on through an update to a version that goes on with hosts from the number
+ * `renewal` on (see hostRenewal.ts); null: that version does not say. On other machines too: a host there
+ * with a lower one runs on, but its sessions cannot be opened until the person agrees to have it replaced.
+ * `machines`: those the sessions are on (as machineKey names them). What runs on one that is not
+ * connected is not known: then only a version that raises no number will do.
  */
-export function sessionsGoOnWith(renewal: number | null): boolean {
+export function sessionsGoOnWith(renewal: number | null, machines: Iterable<string>): boolean {
   if (!sessionHostOutlivesUpdate()) return false
-  if (!connection || connection.closed || !connection.runsAny()) return true
-  return renewal !== null && connection.renewal !== null && connection.renewal >= renewal
+  const goesOn = (c: HostConnection): boolean => !c.runsAny() || (renewal !== null && c.renewal !== null && c.renewal >= renewal)
+  const connected = (c: HostConnection | null | undefined): c is HostConnection => !!c && !c.closed
+  if (![connection, ...machineHosts.values()].filter(connected).every(goesOn)) return false
+  return (renewal !== null && renewal <= HOST_RENEWAL) || [...machines].every((key) => connected(machineHosts.get(key)))
 }
 
 /** Whether a program is apart from the app's files (the folder its own program is in, or on macOS its app bundle). */
