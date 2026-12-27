@@ -954,6 +954,8 @@ function ModelMenu(props: {
   const found = needle ? all.filter((m) => t(m.label).toLowerCase().includes(needle) || m.id.toLowerCase().includes(needle)) : []
   const models = all.filter((m) => !m.more)
   const others = all.filter((m) => m.more)
+  // What an ID looks like: Claude Code's own way to ask for a longer context, else one it lists.
+  const example = session.vendor === 'claude' ? 'opus[1m]' : all[0]?.id
   // Only a model the list above does not show: that list already holds the newest of each family.
   const recent = (props.recentModels ?? []).flatMap((id) => all.find((m) => m.id === id && m.more) ?? [])
   const defaults = check?.defaults
@@ -1150,7 +1152,7 @@ function ModelMenu(props: {
             >
               <label>
                 {t('Model ID')}
-                <input autoFocus value={custom} spellCheck={false} placeholder={t('for example opus[1m]')} onChange={(e) => setCustom(e.target.value)} />
+                <input autoFocus value={custom} spellCheck={false} placeholder={example && t('for example {model}', { model: example })} onChange={(e) => setCustom(e.target.value)} />
               </label>
               <button type="submit" className="primary" disabled={!isValidOptionValue(custom.trim())}>
                 {t('Use this model')}

@@ -1,5 +1,5 @@
 // End-to-end check that the chips under a Codex chat no model was chosen for name what its conversation
-// runs with, before any new reply: gone on with from its record, and taken up by the app that opens next
+// runs with, before any new reply, and that its model menu lists what the Codex there offers: gone on with from its record, and taken up by the app that opens next
 // while it runs on (an update). On this computer, and on another machine, which is reached only a while
 // after the chat shows. Hidden like layout.e2e.mjs; no real agent is started: Codex is a stand-in.
 //
@@ -109,6 +109,16 @@ async function goThrough(where, { data, cwd, command, extra, asked, clean }) {
     check(`${where}: the conversation is gone on with`, await until(() => count('thread/resume') === 1, 240_000), asked())
     check(`${where}: its model chip names the model it runs, not the default`, await until(async () => (await chip(page, 'model-chip')) === 'GPT-6-Luna · high'), await chip(page, 'model-chip'))
     check(`${where}: and its permission chip the one it runs in`, await until(async () => (await chip(page, 'permission-chip')) === 'Read only'), await chip(page, 'permission-chip'))
+
+    // Its models are the ones Codex there lists: asked on a machine, they may come in while the menu is open.
+    await page.locator('.pane .model-chip').click()
+    const menu = page.locator('.options-menu').first()
+    const listed = async () => (await menu.locator('.menu-item .mi-label').allInnerTexts()).filter((name) => /^GPT/.test(name)).join()
+    check(`${where}: its model menu lists what Codex there offers`, await until(async () => (await listed()) === 'GPT-6-Sol,GPT-6-Luna'), await menu.innerText())
+    await menu.locator('.menu-item', { hasText: 'Other model' }).first().click()
+    const example = await page.locator('.menu-form input').getAttribute('placeholder')
+    check(`${where}: and the example of an ID is one of them`, example === 'for example gpt-6-sol', String(example))
+    await page.keyboard.press('Escape')
     await quit()
 
     page = await open()

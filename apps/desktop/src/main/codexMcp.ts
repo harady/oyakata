@@ -21,7 +21,7 @@ export interface CodexAgent { command: string; env: NodeJS.ProcessEnv; settings?
 class Refused extends Error {}
 
 /** Runs `codex <args>` to its end: what it printed, or null when it failed. */
-function run(start: StartPiped, args: string[], ms: number): Promise<string | null> {
+export function runToEnd(start: StartPiped, args: string[], ms: number): Promise<string | null> {
   return new Promise((resolve) => {
     let output = ''
     const program = start(args, {
@@ -104,7 +104,7 @@ export async function codexMcpList(folder: unknown, agent: CodexAgent): Promise<
   if ('error' in at) return { ok: false, error: at.error }
   try {
     const [output, read] = await Promise.all([
-      run(at.start, ['mcp', 'list', '--json'], ASK_MS),
+      runToEnd(at.start, ['mcp', 'list', '--json'], ASK_MS),
       withServer(at.start, agent.version, (ask) => readConfig(ask, at.cwd)),
     ])
     const servers = output === null ? null : parseCodexMcpList(output, read)
@@ -128,7 +128,7 @@ export async function codexMcpChange(folder: unknown, change: CodexMcpChange, ag
   const at = await startIn(folder, agent)
   if ('error' in at) return { ok: false, error: at.error }
   try {
-    if (signing) return await run(at.start, ['mcp', change.kind, change.name], LOGIN_MS) === null ? failed() : { ok: true }
+    if (signing) return await runToEnd(at.start, ['mcp', change.kind, change.name], LOGIN_MS) === null ? failed() : { ok: true }
     await withServer(at.start, agent.version, async (ask) => {
       const { places, own, version } = codexMcpPlaces(await readConfig(ask, at.cwd))
       // Codex would write over one of the same name without asking.
