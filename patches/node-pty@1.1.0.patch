@@ -1,5 +1,5 @@
 diff --git a/lib/windowsConoutConnection.js b/lib/windowsConoutConnection.js
-index 1be15ca061370127d2e24e943067538ab395a566..60cc370a3b3c08ce369f8eb682b8960d398cf7ac 100644
+index 1be15ca061370127d2e24e943067538ab395a566..56cb88428417031070506b3ce6afb4e2e4c6f0f7 100644
 --- a/lib/windowsConoutConnection.js
 +++ b/lib/windowsConoutConnection.js
 @@ -41,7 +41,7 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
@@ -158,7 +158,7 @@ index 1be15ca061370127d2e24e943067538ab395a566..60cc370a3b3c08ce369f8eb682b8960d
                          _a.sent();
                          return [2 /*return*/];
 diff --git a/lib/windowsPtyAgent.js b/lib/windowsPtyAgent.js
-index a358ffb177357e177661033c1b092f9c9d0e5f5a..2468946aded15ec998ba3b4b1378f3803f6aafe0 100644
+index a358ffb177357e177661033c1b092f9c9d0e5f5a..0a01eff088406d376c42e3712c2dd2201bf12789 100644
 --- a/lib/windowsPtyAgent.js
 +++ b/lib/windowsPtyAgent.js
 @@ -55,7 +55,7 @@ var WindowsPtyAgent = /** @class */ (function () {
@@ -223,7 +223,20 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..2468946aded15ec998ba3b4b1378f380
      Object.defineProperty(WindowsPtyAgent.prototype, "inSocket", {
          get: function () { return this._inSocket; },
          enumerable: false,
-@@ -147,12 +166,14 @@ var WindowsPtyAgent = /** @class */ (function () {
+@@ -132,6 +151,12 @@ var WindowsPtyAgent = /** @class */ (function () {
+     };
+     WindowsPtyAgent.prototype.kill = function () {
+         var _this = this;
++        // Once: a pseudoconsole closed again before its program has ended (the native side forgets it
++        // only then) would be closed twice, which ends the whole process.
++        if (this._killed) {
++            return;
++        }
++        this._killed = true;
+         // Tell the agent to kill the pty, this releases handles to the process
+         if (this._useConpty) {
+             if (!this._useConptyDll) {
+@@ -147,12 +172,14 @@ var WindowsPtyAgent = /** @class */ (function () {
                          }
                      });
                  });
@@ -238,7 +251,7 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..2468946aded15ec998ba3b4b1378f380
                  this._ptyNative.kill(this._pty, this._useConptyDll);
                  this._outSocket.on('data', function () {
                      _this._conoutSocketWorker.dispose();
-@@ -181,15 +202,21 @@ var WindowsPtyAgent = /** @class */ (function () {
+@@ -181,15 +208,21 @@ var WindowsPtyAgent = /** @class */ (function () {
      WindowsPtyAgent.prototype._getConsoleProcessList = function () {
          var _this = this;
          return new Promise(function (resolve) {
@@ -263,7 +276,7 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..2468946aded15ec998ba3b4b1378f380
              }, 5000);
          });
      };
-@@ -243,6 +270,11 @@ var WindowsPtyAgent = /** @class */ (function () {
+@@ -243,6 +276,11 @@ var WindowsPtyAgent = /** @class */ (function () {
          this._inSocket.readable = false;
          this._outSocket.readable = false;
          this._outSocket.destroy();
@@ -276,7 +289,7 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..2468946aded15ec998ba3b4b1378f380
      return WindowsPtyAgent;
  }());
 diff --git a/lib/worker/conoutSocketWorker.js b/lib/worker/conoutSocketWorker.js
-index 0451e2c6b36df6c94a474efdce7d42c2ef2c9388..8ca4f10be7078946b640f6703346f6f83896da32 100644
+index 0451e2c6b36df6c94a474efdce7d42c2ef2c9388..f5f2242a3800cbdec2f460b33071876d5ca1ed90 100644
 --- a/lib/worker/conoutSocketWorker.js
 +++ b/lib/worker/conoutSocketWorker.js
 @@ -5,18 +5,75 @@

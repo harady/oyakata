@@ -629,7 +629,11 @@ function handle(socket: Socket, raw: unknown): void {
     }
     case 'end-again': {
       const late = ending.get(m.pid)
-      if (late?.id === m.id) endForgotten(late.id, late.r, late.title)
+      if (late?.id !== m.id) return
+      // On Windows a terminal's pseudoconsole is closed once, when it was first asked (closed again,
+      // it would end the host): what is left of it is ended as a tree, as when the host ends.
+      if (process.platform === 'win32' && late.r.kind === 'terminal') killTreesSync([late.r.p.pid])
+      else endForgotten(late.id, late.r, late.title)
       return
     }
     case 'attach':

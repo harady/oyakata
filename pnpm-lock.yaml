@@ -18,7 +18,7 @@ patchedDependencies:
     hash: 8b5e0a6136eb0ee677b60722b7831d1ca846be31cfbc2a06a12e470180cae9af
     path: patches/app-builder-lib@26.18.1.patch
   node-pty@1.1.0:
-    hash: 491bb2d15e76121a7cf72f246938fbcfa01c4960d08f1357f1fbc7a6d56e0caa
+    hash: 1ff2283527047958d9a921021249161e74fbc0ade7d2d0cb8b21747bf729f0ac
     path: patches/node-pty@1.1.0.patch
 
 importers:
@@ -41,7 +41,7 @@ importers:
         version: 0.18.10
       node-pty:
         specifier: 1.1.0
-        version: 1.1.0(patch_hash=491bb2d15e76121a7cf72f246938fbcfa01c4960d08f1357f1fbc7a6d56e0caa)
+        version: 1.1.0(patch_hash=1ff2283527047958d9a921021249161e74fbc0ade7d2d0cb8b21747bf729f0ac)
       remark-math:
         specifier: 6.0.0
         version: 6.0.0
@@ -4498,7 +4498,7 @@ snapshots:
 
   node-int64@0.4.0: {}
 
-  node-pty@1.1.0(patch_hash=491bb2d15e76121a7cf72f246938fbcfa01c4960d08f1357f1fbc7a6d56e0caa):
+  node-pty@1.1.0(patch_hash=1ff2283527047958d9a921021249161e74fbc0ade7d2d0cb8b21747bf729f0ac):
     dependencies:
       node-addon-api: 7.1.1
 
