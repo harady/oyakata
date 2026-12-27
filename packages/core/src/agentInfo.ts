@@ -9,6 +9,7 @@
 // - Codex's conversation file, whose turn_context and token_count lines carry
 //   the model, effort, approval and sandbox policies and token counts.
 
+import { codexWorkspaceSandbox } from './codexAppServer.ts'
 import type { LaunchOptions } from './launch.ts'
 
 export interface ContextUsage {
@@ -54,6 +55,8 @@ export interface AgentInfo {
   codexBeganWith?: string | null
   /** Codex: whether the commands of its workspace sandbox reach the network. */
   codexNetwork?: boolean
+  /** Codex: what else its record says of its workspace sandbox, where that is more than its own folder. */
+  codexSandbox?: import('./codexAppServer.ts').CodexOwnSandbox
   /**
    * A running Codex chat: the model, effort and speed tier its turns run with now, and what of them
    * the next turn takes, chosen while it ran (null: nothing waits for it).
@@ -269,6 +272,8 @@ export function codexRolloutInfo(lines: readonly string[]): AgentInfo | null {
       const preset = codexThreadPreset(str(payload.approval_policy), str(obj(payload.sandbox_policy)?.type), payload.approvals_reviewer)
       const network = codexNetwork(payload.sandbox_policy)
       if (network !== undefined) info.codexNetwork = network
+      const sandbox = codexWorkspaceSandbox(payload.sandbox_policy)
+      if (sandbox.writableRoots.length || sandbox.on.excludeTmpdirEnvVar || sandbox.on.excludeSlashTmp) info.codexSandbox = sandbox
       // One Codex reviews itself is none of them, and is said so: saying nothing would leave an
       // earlier preset standing, and a switch away from it unfollowed.
       if (preset) info.permission = preset

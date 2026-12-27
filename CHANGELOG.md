@@ -7,7 +7,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [0.4.1] - 2026-12-27
 
 ### Added
-- A mark beside a chat for each message you sent, with a list of them, to go back to any of them.
 - On Windows, a chat in **Workspace** that needs Codex's sandbox offers to set it up. Open chats go on in the sandbox once it is ready.
 - On Windows and macOS, with every window closed, Oyakata installs a downloaded update by itself once nothing is going on, and comes back by its icon. With a window open, nothing restarts until you choose.
 - A line in a Claude Code chat when a model's safety measures flag a request: which model it was, and which one is used from here on.

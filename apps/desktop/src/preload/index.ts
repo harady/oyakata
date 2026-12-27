@@ -397,6 +397,7 @@ const api: OyakataApi = {
   },
   setUpCodexSandbox: (sessionId, mode) => ipcRenderer.send('codex:set-up-sandbox', sessionId, mode),
   reopenForCodexSandbox: (sessionId) => ipcRenderer.invoke('codex:reopen-for-sandbox', sessionId),
+  codexStartAgainFirst: (sessionId) => ipcRenderer.invoke('codex:start-again-first', sessionId),
   codexOpenAgain: (sessionId) => ipcRenderer.send('codex:open-again', sessionId),
   codexTakeBackWaiting: (sessionId) => ipcRenderer.invoke('codex:take-back-waiting', sessionId),
   trustCodexHooks: (sessionId, ids) => ipcRenderer.invoke('codex:trust-hooks', sessionId, ids),
