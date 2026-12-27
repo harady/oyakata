@@ -78,7 +78,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Model ID': 'モデル ID',
   'Search models': 'モデルを検索',
   'No models match.': '一致するモデルがありません',
-  'for example opus[1m]': '例：opus[1m]',
+  'for example {model}': '例：{model}',
   'Use this model': 'このモデルを使う',
   'Fable (latest)': 'Fable（最新）',
   'Opus (latest)': 'Opus（最新）',

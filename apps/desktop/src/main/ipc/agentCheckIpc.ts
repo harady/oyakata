@@ -5,7 +5,9 @@ import { agentUpdate } from '../cliUpdate'
 import { savedSettings } from '../appState'
 import { checkAgent, defaultPermission, findCommands } from '../agentCheck'
 import { agentInstalled } from '../agentPresence'
+import { codexModelsThere } from '../farCodexModels'
 import { isTestRun } from '../hiddenRun'
+import { machinePlace } from '../machineSessions'
 import { isFullPath } from '../pathChecks'
 import { noteUsage } from '../telemetry'
 import { makeAccountFolder } from '../vendorHome'
@@ -47,8 +49,12 @@ export function registerAgentCheckIpc(ipcMain: IpcMain): void {
     const unknown = { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     if (!hasLaunchOptions(vendor)) return unknown
     // Nor for a folder of another machine: this computer's program says nothing of the one there. But
-    // the names every Claude Code takes for the newest of each family are its own there too.
-    if (typeof cwd === 'string' && !isHere(cwd)) return { ...unknown, models: builtInModels(vendor) }
+    // the names every Claude Code takes for the newest of each family are its own there too, and Codex
+    // there lists its models when it is asked.
+    if (typeof cwd === 'string' && !isHere(cwd)) {
+      const there = vendor === 'codex' && light !== true ? machinePlace(cwd) : null
+      return { ...unknown, ...(there ? await codexModelsThere(there.machine, cleanCommand(command) || vendorCommand(savedSettings(), vendor), force === true) : { models: builtInModels(vendor) }) }
+    }
     const folder = isFullPath(cwd) ? cwd : undefined
     const checked = await checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true, accountFolder(vendor, account))
     if (checked.installed) noteUsage('setup_step', 'agent_found')
