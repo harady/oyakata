@@ -648,6 +648,7 @@ try {
   check('Escape closes the issue dialog', !await issueList.isVisible())
 
   // The repository's open pull requests, from the session's menu: the items' page, narrowed to it.
+  // Another session's worktree is on #8: it is of this repository, so it is listed with the rest.
   await openRowMenu()
   await sessionMenu.getByText('List of pull requests…', { exact: true }).click()
   const pullPage = page.locator('.items-page')
@@ -656,7 +657,7 @@ try {
   // Read from the text of the page, so those in a folded group count too.
   const listedNumbers = async () => (await pullPage.locator('.items-row .item-mark').allTextContents()).map((text) => Number(text.split('#')[1])).sort((a, b) => a - b).join()
   const rowOf = (n) => pullPage.locator('.items-row').filter({ has: page.locator('.item-mark', { hasText: new RegExp(`#${n}$`) }) })
-  check('the items’ page opens on the pull requests of the session’s repository, all of them', await until(page, async () => await listedNumbers() === '7,9,20,21,22') &&
+  check('the items’ page opens on the pull requests of the session’s repository, all of them', await until(page, async () => await listedNumbers() === '7,8,9,20,21,22') &&
     await narrowing.getByRole('combobox', { name: 'Repository' }).locator('option:checked').textContent() === 'example/app', await pullPage.innerText())
   check('with how many wait for one’s review and how many are one’s own',
     await scope('Review requested').innerText() === 'Review requested 2' && await scope('Mine').innerText() === 'Mine 2', await narrowing.innerText())
