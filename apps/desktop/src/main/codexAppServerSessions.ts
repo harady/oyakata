@@ -45,6 +45,7 @@ import {
   codexNamesPermission,
   codexTurnOverrides,
   codexSettingsFolders,
+  codexStartedWith,
   codexHasRules,
   type CodexFolderSettings,
   withCodexSandbox,
@@ -74,7 +75,8 @@ import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } fr
 import { MCP_ASKS } from './claudeStreamSessions'
 import { botOfSession } from './bots'
 import { codexToolProgress } from './codexToolProgress'
-import { CodexTasks } from './codexTasks'
+import { CODEX_CHAT_SETTINGS } from './codexChatArgs'
+import { CodexTasks, type CodexAsk } from './codexTasks'
 import { codexChatWarnings } from './codexChatWarnings'
 import { sessionAccountFolder } from './appState'
 import { codexSandboxBegins, codexSandboxDone, codexSandboxEnded, codexSandboxGone, codexSandboxNeeded, codexSandboxNotNeeded, codexSandboxSetUp } from './codexSandbox'
@@ -207,8 +209,12 @@ interface CodexSession {
   /** Another permission was chosen: a look under way offers nothing any more. */
   leaveSandbox: () => void
   setUpSandbox: (mode: CodexSandboxMode) => void
-  /** It is started again now, for the sandbox set up since: until then, what is sent to it is not taken. */
+  /** It is started again now, for the sandbox set up since or as this version starts it: until then, what is sent to it is not taken. */
   reopening?: number
+  /** Taken up, and started by a version of the app that starts Codex another way (see codexStartAgainFirst). */
+  startedBefore?: boolean
+  /** Asks something that only reads. */
+  ask: CodexAsk
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -348,6 +354,7 @@ export function codexServerStarted(
     followUpsClosed: left.closed && !retained,
     reportFollowUps,
     submitted,
+    ask: (method, params, then) => quietRequest(method, params, then),
     tasks: new CodexTasks((method, params, then) => quietRequest(method, params, then), (list) => page('stream:tasks', sessionId, list)),
     quietAsks: new Set(),
     goal: null,
@@ -682,7 +689,7 @@ export function codexServerStarted(
       if (!known) reportTurnOptions(s)
     }
     if (retained.recorded) void readRecord(0)
-    readSettings(retained.cwd, () => {})
+    readSettings(retained.cwd, (settings) => { s.startedBefore = codexStartedWith(settings, CODEX_CHAT_SETTINGS) === false })
     if ((overridePermission(s.nextTurn) ?? retained.launch?.permission) === WORKSPACE.permission) lookAtSandbox()
     let recovering: Recovering | undefined
     const recovered = (now: 'idle' | 'active' | null) => {
@@ -1020,14 +1027,71 @@ export function codexSetUpSandbox(sessionId: string, mode: CodexSandboxMode): vo
  */
 export function codexReopenForSandbox(sessionId: string, now = Date.now()): boolean {
   const s = sessions.get(sessionId)
-  if (!s || !s.threadOpened || !codexSandboxDone(sessionId) || !codexServerAtRest(sessionId)) return false
-  if (s.pendingChatSteers || s.steering.size || s.mode === 'plan' || s.goal?.status === 'active') return false
+  if (!s || !codexSandboxDone(sessionId) || !nothingUnderWay(sessionId, s)) return false
   if (s.followUpsHeld || (s.followUps.length && !s.followUpsClosed)) return false
-  if (s.tasks.list().some((task) => task.status === 'running')) return false
-  if (![...s.answers.keys()].every((id) => typeof id === 'number' && s.quietAsks.has(id))) return false
   s.reopening = now + REOPEN_WAIT_MS
   return true
 }
+
+/** Whether nothing is under way in the chat, as far as this app has seen. */
+function nothingUnderWay(sessionId: string, s: CodexSession): boolean {
+  if (!s.threadOpened || !codexServerAtRest(sessionId)) return false
+  if (s.pendingChatSteers || s.steering.size || s.mode === 'plan' || s.goal?.status === 'active') return false
+  if (s.tasks.list().some((task) => task.status === 'running')) return false
+  return [...s.answers.keys()].every((id) => typeof id === 'number' && s.quietAsks.has(id))
+}
+
+/**
+ * Whether the chat is to be started again before the message it is about to be sent: it ran on over an
+ * update of the app, started as the version before starts Codex. Its conversation goes on as it is, and
+ * the message goes to it as this version has it. Only with nothing under way or waiting, as for the
+ * sandbox; what the app did not see begin, Codex is asked for first. One that does not answer is left
+ * as it runs. Once is enough: the one started then is not one taken up.
+ */
+export async function codexStartAgainFirst(sessionId: string): Promise<boolean> {
+  const s = sessions.get(sessionId)
+  const free = () => sessions.get(sessionId) === s && !!s?.startedBefore && !s.followUps.length && nothingUnderWay(sessionId, s)
+  if (!s || !free()) return false
+  const runs = await somethingRuns(s)
+  if (runs === null) s.startedBefore = false
+  if (runs !== false || !free()) return false
+  s.reopening = Date.now() + REOPEN_WAIT_MS
+  return true
+}
+
+/** Whether Codex has something running for the chat at rest: a command left running, an agent's turn, a goal it works toward. Null: it did not say. */
+async function somethingRuns(s: CodexSession): Promise<boolean | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), REST_ANSWER_MS) })
+  /** The answer, or null where Codex answers with an error. */
+  const ask = (method: string, params: Record<string, unknown>) => new Promise<Record<string, unknown> | null>((resolve) => {
+    try {
+      s.ask(method, params, (result, error) => resolve(!error && result && typeof result === 'object' ? (result as Record<string, unknown>) : null))
+    } catch {
+      // Its process is ending.
+      resolve(null)
+    }
+  })
+  const threadId = s.threadId!
+  const asked = async (): Promise<boolean | null> => {
+    const [commands, goal, loaded] = await Promise.all([
+      ask('thread/backgroundTerminals/list', { threadId }),
+      ask('thread/goal/get', { threadId }),
+      ask('thread/loaded/list', {}),
+    ])
+    if (!Array.isArray(commands?.data) || !Array.isArray(loaded?.data)) return null
+    if (commands.data.length || codexGoal(goal?.goal)?.status === 'active') return true
+    // The agents it started, each a conversation of its own, stay loaded once they are done.
+    const threads = await Promise.all(loaded.data.map((id) => ask('thread/read', { threadId: id, includeTurns: false })))
+    const states = threads.map((read) => (read?.thread as { status?: unknown } | undefined)?.status)
+    return states.some(codexThreadActive) || (states.every((state) => codexThreadAtRest(state) || (state as { type?: unknown } | undefined)?.type === 'notLoaded') ? false : null)
+  }
+  const runs = await Promise.race([asked(), late])
+  clearTimeout(timer)
+  return runs
+}
+/** How long Codex has to say what runs: the message waits for it. */
+const REST_ANSWER_MS = 3_000
 /** How long a chat that is to be started again takes nothing: the page starts it at once. */
 const REOPEN_WAIT_MS = 5_000
 const reopening = (s: CodexSession): boolean => !!s.reopening && s.reopening > Date.now()

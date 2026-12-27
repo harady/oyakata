@@ -952,6 +952,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   setUpCodexSandbox(sessionId: string, mode: CodexSandboxMode): void
   /** Whether the chat may be started again now, to use a sandbox set up since: nothing is under way or waits in it. */
   reopenForCodexSandbox(sessionId: string): Promise<boolean>
+  /** Whether the chat is to be started again before the message about to be sent: it was started by a version of the app that starts Codex another way. */
+  codexStartAgainFirst(sessionId: string): Promise<boolean>
   /** Asks Codex again for a conversation it did not answer for (`stuck` in `send-queued`). */
   codexOpenAgain(sessionId: string): void
   /** Takes back the messages waiting for such a conversation, as they were sent: they do not go any more. */

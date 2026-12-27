@@ -8,7 +8,7 @@ import { agentHere } from '../agentHere'
 import { appState, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexOpenAgain, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexOpenAgain, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStartAgainFirst, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
@@ -241,12 +241,14 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.on('codex:set-up-sandbox', (_e, sessionId: unknown, mode: unknown) => {
     if (typeof sessionId === 'string' && (mode === 'elevated' || mode === 'unelevated')) codexSetUpSandbox(sessionId, mode)
   })
-  ipcMain.handle('codex:reopen-for-sandbox', (_e, sessionId: unknown) => {
+  /** Whether nothing the app knows of keeps a Codex chat from being started again now. */
+  const mayStartAgain = (sessionId: unknown): sessionId is string => {
     if (typeof sessionId !== 'string' || starting.has(sessionId) || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const status = statuses.get(sessionId)?.status
-    if (status === 'working' || status === 'needs-approval' || pendingApprovals().some((p) => p.sessionId === sessionId)) return false
-    return codexReopenForSandbox(sessionId)
-  })
+    return status !== 'working' && status !== 'needs-approval' && !pendingApprovals().some((p) => p.sessionId === sessionId)
+  }
+  ipcMain.handle('codex:reopen-for-sandbox', (_e, sessionId: unknown) => mayStartAgain(sessionId) && codexReopenForSandbox(sessionId))
+  ipcMain.handle('codex:start-again-first', (_e, sessionId: unknown) => mayStartAgain(sessionId) && codexStartAgainFirst(sessionId).then((again) => again && mayStartAgain(sessionId)))
   ipcMain.on('codex:open-again', (_e, sessionId: unknown) => codexOpenAgain(String(sessionId)))
   ipcMain.handle('codex:take-back-waiting', (_e, sessionId: unknown) => codexTakeBackWaiting(String(sessionId)))
   ipcMain.handle('codex:trust-hooks', (_e, sessionId: unknown, ids: unknown) =>
