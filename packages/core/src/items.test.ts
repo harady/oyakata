@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { asksWhenMerged, changeItem, itemBefore, ITEM_LIMITS, itemListText, itemsDoneUnseen, itemsEnded, itemShowText, itemTurnCame, itemsToFollow, itemsToMoveAside, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
+import { asksWhenMerged, changeItem, itemAnswerMessage, itemQuestionExcerpt, parseItemAnswerMessage, itemBefore, ITEM_LIMITS, itemListText, itemsDoneUnseen, itemsEnded, itemShowText, itemTurnCame, itemsToFollow, itemsToMoveAside, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
 import { parseItemCommand, parseItemUntil } from './itemCommand.ts'
 import { parseCliArgs } from './cli.ts'
 
@@ -449,4 +449,11 @@ test('the person moves an item to a bot or to themselves: its state, links and q
   assert.deepEqual([items[0]!.owner, items[0]!.owed, items[0]!.moved], ['person', undefined, undefined])
   items = run(items, 1, { kind: 'cancel', reason: 'No need' }, 'person')
   assert.match(refusal(items, 1, { kind: 'assign', to: { bot: 'bot_b' }, name: 'Shop' }, 'person'), /canceled/)
+})
+
+test('an answer’s message is read back as a reply, and no other message is', () => {
+  const sent = itemAnswerMessage({ n: 3, title: 'Release (1.2)' }, 'Publish today?', 'No.\nAfter the review')
+  assert.deepEqual(parseItemAnswerMessage(sent), { excerpt: itemQuestionExcerpt({ n: 3, title: 'Release (1.2)' }, 'Publish today?'), answer: 'No.\nAfter the review' })
+  assert.equal(parseItemAnswerMessage(`> ${sent}`), null)
+  assert.equal(parseItemAnswerMessage('The person answered.'), null)
 })

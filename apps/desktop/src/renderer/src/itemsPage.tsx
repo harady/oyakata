@@ -5,7 +5,7 @@
 // Beside them, the open pull requests of every repository (see itemsPullRequests.tsx).
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { isClosed, itemBefore, ITEM_LIMITS, itemsToFollow, itemTurnCame, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
+import { isClosed, itemBefore, ITEM_LIMITS, itemsToFollow, itemTurnCame, sortItems, type Bot, type Item, type ItemAsk, type ItemOwner, type Session } from '@oyakata/core'
 import { PlusIcon } from './badges'
 import { dateLocale, t } from './i18n'
 import { cancelItem, finishItem, useItems } from './items'
@@ -69,6 +69,7 @@ export function ItemsPage(props: {
   sessions: readonly Session[]
   pullRequests: PullRequestsPageProps
   onOpenSession: (sessionId: string) => void
+  onOpenAsk: (sessionId: string, item: Item & { ask: ItemAsk }) => void
   /** Opens the New session page for an item: its title and goal as the first message, started by the person. */
   onStartSession: (item: Item) => void
 }) {
@@ -172,7 +173,7 @@ export function ItemsPage(props: {
                       changed.current = item.n
                       keepKeys()
                     }}
-                    ownerName={ownerName} byName={byName} bots={bots} sessions={props.sessions} onOpenSession={props.onOpenSession} onStartSession={props.onStartSession} />
+                    ownerName={ownerName} byName={byName} bots={bots} sessions={props.sessions} onOpenSession={props.onOpenSession} onOpenAsk={props.onOpenAsk} onStartSession={props.onStartSession} />
                 ))}
               </ul>
             </details>
@@ -281,6 +282,7 @@ function ItemRow(props: {
   bots: readonly Bot[]
   sessions: readonly Session[]
   onOpenSession: (sessionId: string) => void
+  onOpenAsk: (sessionId: string, item: Item & { ask: ItemAsk }) => void
   onStartSession: (item: Item) => void
 }) {
   const { item } = props
@@ -399,6 +401,7 @@ function ItemRow(props: {
           {/* A suggestion is taken up first, with its own buttons above. */}
           {!isClosed(item) && !item.suggested && (
             <div className="items-actions">
+              {item.ask && asker && <button type="button" className="mini" onClick={() => props.onOpenAsk(asker.id, { ...item, ask: item.ask! })}>{t('Open')}</button>}
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => cancelItem(item.n))}>{t('Cancel item')}</button>
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => finishItem(item.n))}>{t('Mark as done')}</button>
               <button type="button" className="mini" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStartSession(item)}>{t('Start session')}</button>

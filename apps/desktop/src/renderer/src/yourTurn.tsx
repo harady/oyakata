@@ -65,6 +65,8 @@ export function YourTurn(props: {
   onOpen: (item: TurnItem) => void
   /** Shows a session: the one an item's question came from. */
   onOpenSession: (sessionId: string) => void
+  /** Shows the session that asked an item's question, with the question quoted in its box. */
+  onOpenAsk: (sessionId: string, item: Item & { ask: ItemAsk }) => void
   onClose: () => void
 }) {
   const [picked, setPicked] = useState<string | null>(null)
@@ -177,7 +179,7 @@ export function YourTurn(props: {
                       <span className="turn-title">{item.title}</span>
                       <span className="turn-meta">{[t('Item'), asker?.title, agoText(item.ask.at, now)].filter(Boolean).join(' · ')}</span>
                     </button>
-                    {asker && <button type="button" className="mini" onClick={() => props.onOpenSession(asker.id)}>{t('Open')}</button>}
+                    {asker && <button type="button" className="mini" onClick={() => props.onOpenAsk(asker.id, item)}>{t('Open')}</button>}
                   </div>
                   {expanded && (
                     <ItemAnswer

@@ -56,7 +56,7 @@ import { openFile } from './files'
 import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
-import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
@@ -204,6 +204,8 @@ export function Composer(props: {
   /** The words quoted by the reply being written, or ''. */
   const reply = useSyncExternalStore(subscribeQueueing, () => draftReply(session.id))
   const setReply = (excerpt: string) => saveDraftReply(session.id, excerpt)
+  const itemReply = isItemReply(session.id, reply)
+  const replyHead = itemReply ? t('Replying to a question') : t('Replying to your message')
   const replyLocked = useSyncExternalStore(subscribeQueueing, () => isReplyLocked(session.id))
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -1283,9 +1285,9 @@ export function Composer(props: {
       <div className="composer-box">
         <PickerList picker={picker} />
         {reply && (
-          <div className="composer-note composer-reply" role="group" aria-label={t('Replying to your message')}>
+          <div className="composer-note composer-reply" role="group" aria-label={replyHead}>
             <span className="composer-reply-words" title={reply}>
-              <b>{t('Replying to your message')}</b> <span dir="auto">{firstLine(reply)}</span>
+              <b>{replyHead}</b> <span dir="auto">{itemReply ? reply.split('\n').join(' · ') : firstLine(reply)}</span>
             </span>
             <button type="button" disabled={replyLocked} aria-label={t('Cancel reply')} title={t('Cancel reply')} onClick={() => { setReply(''); ref.current?.focus() }}>×</button>
           </div>

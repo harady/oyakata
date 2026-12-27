@@ -3,7 +3,7 @@
 // person's own. The answer is kept on the item first, then given to the session that asked as the
 // person's words: `answer` does both, where the page is.
 
-import { useState, type KeyboardEvent } from 'react'
+import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { ItemAsk } from '@oyakata/core'
 import { t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
@@ -11,6 +11,16 @@ import { useSendWithModifierEnter } from './sendKeyChoice'
 export type ItemAnswerGiven = { choice: number } | { text: string }
 /** Kept on the item, and whether it reached the session that asked; or why it was not kept. */
 export type ItemAnswerDone = { ok: true; sent: boolean } | { ok: false; error: string }
+
+/** The words with the web addresses in them as links: what the question points to is read there. */
+function linked(text: string): ReactNode[] {
+  return text.split(/(https?:\/\/[\x21-\x7e]+)/).map((part, i) => {
+    if (i % 2 === 0) return part
+    // A full stop or a bracket that ends the sentence is not of the address.
+    const address = part.replace(/[.,;:!?'")\]>]+$/, '')
+    return <Fragment key={i}><a href={address} target="_blank" rel="noreferrer">{address}</a>{part.slice(address.length)}</Fragment>
+  })
+}
 
 export function ItemAnswer(props: {
   item: { n: number; ask: Pick<ItemAsk, 'question' | 'detail' | 'choices' | 'recommended'> }
@@ -63,7 +73,7 @@ export function ItemAnswer(props: {
   return (
     <div className="item-answer">
       <p className="item-question">{ask.question}</p>
-      {ask.detail && <p className="item-detail">{ask.detail}</p>}
+      {ask.detail && <p className="item-detail">{linked(ask.detail)}</p>}
       <div className="item-choices" role="group" aria-label={t('Choices')}>
         {ask.choices.map((choice, i) => (
           <button key={i} type="button" className={ask.recommended === i ? 'mini item-choice-recommended' : 'mini'} disabled={busy || kept} autoFocus={props.autoFocus && i === (ask.recommended ?? 0)} onClick={() => void answer({ choice: i })}>

@@ -1,7 +1,7 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { chatInput, contextReportStart, parseHandoff, parsePullRequestAsk, parseSessionMail, isHere, type ChatItem, type FileToRestore, type Session } from '@oyakata/core'
+import { chatInput, contextReportStart, parseHandoff, parseItemAnswerMessage, parsePullRequestAsk, parseSessionMail, isHere, withReply, type ChatItem, type FileToRestore, type Session } from '@oyakata/core'
 import { ChatFindTarget, ChatLocation, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { compactNumber, shortPath } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
@@ -339,8 +339,15 @@ function ReportRow(props: { text: string; start: string }) {
   )
 }
 
+/** An answer to an item's question is shown as the reply it is, not in the words that tell the agent of it. */
+function shownItem(item: ChatItem): ChatItem {
+  if (item.kind !== 'user' || item.parts) return item
+  const answered = parseItemAnswerMessage(item.text)
+  return answered ? { ...item, text: withReply(answered.excerpt, answered.answer) } : item
+}
+
 export function ChatMessage(props: { item: ChatItem }) {
-  const { item } = props
+  const item = shownItem(props.item)
   const sentNow = useContext(SentNow)
   const findCurrent = useContext(ChatFindTarget) === item.id
   const openerFor = useContext(SenderOpener)

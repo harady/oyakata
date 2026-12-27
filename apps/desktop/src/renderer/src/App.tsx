@@ -180,6 +180,8 @@ import {
   sessionsInLayout,
   isScratchFolder,
   type Item,
+  type ItemAsk,
+  itemQuestionExcerpt,
   focusedPaneOf,
   noteFocusedPane,
   type AppState,
@@ -239,7 +241,8 @@ import { notHereText } from './farFolder'
 import { OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
-import { addToChatDraft, insertChatReference } from './chatDraft'
+import { addToChatDraft, insertChatReference, quoteItemQuestion } from './chatDraft'
+import { draftFiles } from './draftAttachments'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
@@ -1289,6 +1292,15 @@ export function App() {
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
+    onOpenAsk: (id: string, item: Item & { ask: ItemAsk }): void => {
+      const asked = state.sessions.find((s) => s.id === id)
+      if (asked && hasChatView(asked.vendor)) {
+        const files = draftFiles(id)
+        quoteItemQuestion(id, itemQuestionExcerpt(item, item.ask.question), files.loading || files.files.length > 0)
+        if (!showsChat(asked)) update((s) => setSessionView(s, id, 'chat'))
+      }
+      showSessionRef.current(id)
+    },
     // In the repository or folder of the session last linked to it, else where any new session starts.
     onStartItemSession: (item: Item): void => {
       const last = item.links.sessions.flatMap((id) => sessionsById.get(id) ?? []).filter((s) => s.cwd && !isScratchFolder(s.cwd) && !paneProps.botNameOf(s)).at(-1)
@@ -2420,7 +2432,7 @@ export function App() {
           onClose={closePalette}
         />
       )}
-      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} ended={itemsEnded} merged={mergedItems} onStartSession={(item) => { setOverlay(null); paneProps.onStartItemSession(item) }} paused={pausedBots} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
+      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} ended={itemsEnded} merged={mergedItems} onStartSession={(item) => { setOverlay(null); paneProps.onStartItemSession(item) }} paused={pausedBots} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onOpenAsk={(id, item) => { setOverlay(null); paneProps.onOpenAsk(id, item) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} initialQuery={paletteQuery}
         onOpen={(path) => openFileTab(path, true)} onClose={closePalette} />}
       {overlay === 'contents' && sideFolder && <FileContentPalette key={sideFolder} folder={sideFolder} onClose={closePalette}
