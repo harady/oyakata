@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error The checks' scripts are plain JavaScript.
-import { completeRounds, difference, judge, ORDERS, partLines, perComputer, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
+import { completeRounds, difference, judge, LAYOUTS, ORDERS, partLines, perComputer, report, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
 
 type Round = Record<'previous' | 'again' | 'candidate' | 'fixed', number> & { computer: number }
 /** Rounds of computers, four each, that swing by a few percent around `level`, evenly to both sides. */
@@ -77,6 +77,16 @@ test('a part of the work that grew is told apart from those that did not', () =>
   // Readings of before the parts were read, or with one missing, have the total alone.
   assert.deepEqual(partLines(readings(8), 8, versions), [])
   assert.deepEqual(partLines(read.with(3, { ...read[3]!, parts: { ...read[3]!.parts, layout: 0 } }), 8, versions), [])
+})
+
+test('one chat with the whole width is judged apart from four side by side, and is not left out', () => {
+  const versions = { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }
+  // Heavier only where there is the whole width.
+  const both = LAYOUTS.flatMap((chats: number) => readings(8).map((r) => ({ ...r, chats, cpu: chats === 1 && r.name === 'candidate' ? 5 : 4 })))
+  const [four, one] = report(both, 8, versions).split('## CPU while one conversation grows')
+  assert.match(four!, /No growth found/)
+  assert.match(one!, /Stop and look/)
+  assert.throws(() => report(both.filter(({ chats }: { chats: number }) => chats === 4), 8, versions), /Expected 32/)
 })
 
 test('only the readings settled beforehand are judged: none missing, none added', () => {

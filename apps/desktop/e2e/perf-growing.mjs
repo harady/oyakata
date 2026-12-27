@@ -3,9 +3,12 @@
 // that growth too small to show in one release is noticed as it adds up. What the numbers say is
 // in perf-growing-report.mjs.
 //
+// Each is measured with four chats side by side, and with one that has the whole width: what a chat
+// shows only where there is room for it does no work in the narrow ones.
+//
 // One computer's readings differ by more than a release does, so a GitHub workflow runs this on
 // several (growing-cpu.yml). It runs only in a workflow: on a computer someone uses, their work
-// would be in the numbers, and it keeps the processors busy for half an hour.
+// would be in the numbers, and it keeps the processors busy for about an hour.
 //
 //   node e2e/perf-growing.mjs --previous v1.2.3 --candidate <tag or commit> --fixed v1.0.0
 //     --out <file> [--computer <number>] [--wait-for-quiet]
@@ -17,7 +20,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { watchOtherLoad } from './other-load.mjs'
-import { ORDERS, ROUNDS, SECONDS } from './perf-growing-report.mjs'
+import { LAYOUTS, ORDERS, ROUNDS, SECONDS } from './perf-growing-report.mjs'
 
 if (!process.env.GITHUB_ACTIONS) throw new Error('This runs in a GitHub workflow only (growing-cpu.yml), not on a computer someone uses.')
 const here = dirname(fileURLToPath(import.meta.url))
@@ -67,8 +70,8 @@ for (const ref of new Set(Object.values(versions))) {
   built.set(ref, app)
 }
 
-const measure = (app) => {
-  const r = spawnSync(process.execPath, [join(here, 'perf-load.mjs'), '--sample', '--seconds', String(SECONDS)], {
+const measure = (app, chats) => {
+  const r = spawnSync(process.execPath, [join(here, 'perf-load.mjs'), '--sample', '--seconds', String(SECONDS), ...(chats === 1 ? ['--one-chat'] : [])], {
     cwd: here, env: { ...process.env, OYAKATA_PERF_APP_DIR: app }, encoding: 'utf8', windowsHide: true, timeout: 300_000, maxBuffer: 1e8,
   })
   const sample = /^PERF-LOAD-SAMPLE\t(.*)$/m.exec(r.stdout ?? '')
@@ -80,11 +83,13 @@ const monitor = values['wait-for-quiet'] ? watchOtherLoad() : null
 const readings = []
 try {
   for (let round = 0; round < ROUNDS; round++) {
-    for (const name of ORDERS[round]) {
-      if (monitor && !(await monitor.quiet(180_000))) console.log('Measuring without a quiet moment from other programs')
-      const { growingCpu: cpu, parts } = measure(built.get(versions[name === 'again' ? 'previous' : name]))
-      readings.push({ computer: Number(values.computer), round, name, cpu, parts })
-      console.log(`Round ${round + 1}/${ROUNDS} ${name}: ${cpu.toFixed(2)}% of one core`)
+    for (const chats of LAYOUTS) {
+      for (const name of ORDERS[round]) {
+        if (monitor && !(await monitor.quiet(180_000))) console.log('Measuring without a quiet moment from other programs')
+        const { growingCpu: cpu, parts } = measure(built.get(versions[name === 'again' ? 'previous' : name]), chats)
+        readings.push({ computer: Number(values.computer), chats, round, name, cpu, parts })
+        console.log(`Round ${round + 1}/${ROUNDS}, chats: ${chats}, ${name}: ${cpu.toFixed(2)}% of one core`)
+      }
     }
   }
 } finally {
