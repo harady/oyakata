@@ -10,6 +10,7 @@ import { after, beforeEach, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt({
+  './appState': `export const sessionAccountFolder = () => undefined`,
   './bots': `export const botOfSession = () => undefined`,
   './givenFolders': `export const givenFoldersOf = () => []`,
   './worktrees': `export const sameFolder = (a, b) => a === b`,

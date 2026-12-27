@@ -128,6 +128,8 @@ export type CodexServerEvent =
   /** It began or finished resting for a while in its turn (its sleep tool, offered in persistent mode). */
   | { kind: 'resting'; threadId: string; on: boolean; durationMs?: number }
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
+  /** Windows: the set-up of its sandbox that was asked for ended. */
+  | { kind: 'sandbox-setup'; ok: boolean; error?: string }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
   | { kind: 'warning'; threadId?: string; message: string; configPath?: string }
@@ -292,6 +294,10 @@ export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): C
       return isRecord(p.rateLimits) ? [{ kind: 'rate-limits', rateLimits: p.rateLimits }] : []
     case 'skills/changed':
       return [{ kind: 'skills-changed' }]
+    case 'windowsSandbox/setupCompleted': {
+      const error = str(p.error)
+      return [{ kind: 'sandbox-setup', ok: p.success === true, ...(error ? { error } : {}) }]
+    }
     case 'thread/goal/updated':
     case 'thread/goal/cleared': {
       const threadId = str(p.threadId)
@@ -732,7 +738,7 @@ export function usesCodexAppServer(session: { vendor: string; chatOnly?: true })
 // --- What the app sends ---
 
 /** How the app asks: an ID for each request, to match its answer. */
-export function codexRequestLine(id: number, method: string, params: Record<string, unknown>): string {
+export function codexRequestLine(id: number, method: string, params?: Record<string, unknown>): string {
   return JSON.stringify({ id, method, params })
 }
 
@@ -818,6 +824,18 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
     out.sandboxPolicy = sandbox
   }
   return out
+}
+
+/** Whether Codex's answer to `windowsSandbox/readiness` says its sandbox is still to be set up on this computer. */
+export function codexLacksSandbox(answer: unknown): boolean {
+  const status = isRecord(answer) ? answer.status : undefined
+  return status === 'notConfigured' || status === 'updateRequired'
+}
+
+/** Whether an administrator's requirements (the answer to `configRequirements/read`) leave out the sandbox set up without an administrator. */
+export function codexSandboxOnlyByAdmin(answer: unknown): boolean {
+  const required = isRecord(answer) && isRecord(answer.requirements) ? answer.requirements.allowedWindowsSandboxImplementations : undefined
+  return Array.isArray(required) && !required.includes('unelevated')
 }
 
 /** What the user's own Codex settings say of a sandbox that writes in the session's folder. */

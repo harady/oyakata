@@ -277,6 +277,7 @@ import { Sidebar } from './sidebar'
 import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
 import { noteEmptySubmodules } from './worktreeSetupBar'
+import { useCodexSandbox } from './appHooks/useCodexSandbox'
 import { useGoneFolders } from './appHooks/useGoneFolders'
 import { usePullRequests, type RepositoryPullRequest } from './appHooks/usePullRequests'
 import { useLinkedPullRequests } from './appHooks/useLinkedPullRequests'
@@ -750,6 +751,7 @@ export function App() {
     [update],
   )
   useScheduledStarts(stateRef, update)
+  useCodexSandbox(stateRef)
   useHeldRelease()
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean, paneId?: string, beside?: boolean) => string | undefined>(() => undefined)
