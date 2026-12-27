@@ -314,8 +314,10 @@ try {
   await againSub.waitFor()
   await againSub.getByRole('menuitemradio', { name: 'Grok Build', exact: true }).click()
   const third = join(userData, 'grok.txt')
-  for (const until = Date.now() + 30_000; !existsSync(third) && Date.now() < until; ) await page.waitForTimeout(300)
-  const passed = existsSync(third) ? readFileSync(third, 'utf8').replaceAll('\r', '\n') : ''
+  const written = () => (existsSync(third) ? readFileSync(third, 'utf8').replaceAll('\r', '\n') : '')
+  // The file is there before all of the brief is: its last words are waited for.
+  for (const until = Date.now() + 30_000; !written().includes('User: Write the docs for it\n') && Date.now() < until; ) await page.waitForTimeout(300)
+  const passed = written()
   check('a third agent reads the words and work of both before it, in their order',
     /User: Add a dark mode[\s\S]*Claude: I added the switch[\s\S]*User: \[image 1 attached to this message\] Please fix that test next\nCodex: The test passes now\.\nUser: Write the docs for it\n/.test(passed) && passed.split('--- Conversation ---').length === 2, passed.slice(0, 1500))
   check('with the picture given to the first', /^[^\n]+\.png\n/.test(passed), passed.slice(0, 200))
