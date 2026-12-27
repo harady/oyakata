@@ -37,6 +37,8 @@ export function LimitBand(props: {
   onChoose?: (on: boolean) => void
   onOpenSession: (id: string) => void
   handOff?: ReactNode
+  /** A way to use a reset of the limit, where there is one (resetCredit.tsx). */
+  reset?: ReactNode
 }) {
   const { limit, goesOn, disabled } = props
   /** The last press of Continue sent nothing. */
@@ -72,6 +74,7 @@ export function LimitBand(props: {
           {goesOn ? t('Do not continue automatically') : t('Continue when it resets')}
         </button>
       )}
+      {props.reset}
       {handedTo ? <button className="mini" onClick={() => props.onOpenSession(handedTo.id)}>{t('Open the new session')}</button> : props.handOff}
     </div>
   )

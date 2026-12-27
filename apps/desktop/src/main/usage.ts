@@ -21,6 +21,7 @@
 // When Codex, Antigravity, GitHub Copilot and Grok Build are asked is in usageSources.ts.
 
 import { net } from 'electron'
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { accountSignInAnswer, claudePlanText, signInAnswer } from './agentCheck'
@@ -30,7 +31,7 @@ import { askCopilot } from './copilotUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, usageRestores, type AskedVendor } from './usageSources'
-import { accountEnv, accountKey, claudePlanName, claudeReadingIsNew, claudeReadingLost, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, staleUsage, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
+import { accountEnv, accountKey, claudePlanName, codexAccountOf, claudeReadingIsNew, claudeReadingLost, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, staleUsage, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
 import { accountHomes, grokHome, onAccountHomes } from './vendorHome.ts'
 
 const CODEX_TIMEOUT_MS = 20_000
@@ -140,7 +141,8 @@ export function recordCodexRateLimits(rateLimits: unknown, account?: string): vo
     old.readAt = u.readAt
     return
   }
-  store(old?.plan ? { ...u, plan: old.plan } : u)
+  // Nor does it say the resets the account holds: those stay as read too.
+  store({ ...u, ...(old?.plan ? { plan: old.plan } : {}), ...(old?.resetCredits ? { resetCredits: old.resetCredits } : {}) })
 }
 
 /** Claude Code takes a while to say its usage: its accounts are asked one after another, not at once. */
@@ -361,6 +363,35 @@ function fixtureReadings(path: string): VendorUsage[] {
   }
 }
 
+/**
+ * Who was signed in to Codex at each reading, by usageKey: a reset is used only for the account the
+ * reading shown was of (see codexResetCredit.ts). Kept in memory only, as a digest of what Codex names.
+ */
+const codexWho = new Map<string, string | null>()
+
+/** Who Codex's answers to `account/rateLimits/read` and `account/read` name, as a digest; null when they name nobody. */
+export function codexWhoOf(limits: unknown, signIn: unknown): string | null {
+  const named = codexAccountOf(limits, signIn)
+  return named === null ? null : createHash('sha256').update(named).digest('hex').slice(0, 32)
+}
+
+/** Who was signed in at the last reading of `account` (null: Codex named nobody); undefined when none was read since the app started. */
+export function codexWhoRead(account?: string): string | null | undefined {
+  return codexWho.get(usageKey('codex', account))
+}
+
+/** Where the app keeps its data. */
+export const usageFolder = (): string => dataFolder
+
+/** Answers to `account/rateLimits/read` and `account/read` of `account` asked for elsewhere (codexResetCredit.ts), kept as a reading. */
+export function keepCodexReading(result: unknown, account: string | undefined, signIn: unknown): void {
+  const said = parseCodexRateLimits(result, null, Date.now())
+  if (said.state !== 'ok') return
+  codexWho.set(usageKey('codex', account), codexWhoOf(result, signIn))
+  const old = readings.get(usageKey('codex', account))
+  store({ ...said, ...(account ? { account } : {}), ...(!said.plan && old?.plan ? { plan: old.plan } : {}) })
+}
+
 /** Asks `codex app-server` once, with the folder of `account` (unset: the usual one). */
 function askCodex(command: string, account?: string): Promise<VendorUsage> {
   const unavailable = (detail: string) => stale('codex', detail, account)
@@ -415,6 +446,7 @@ function askCodex(command: string, account?: string): Promise<VendorUsage> {
           limits = msg.error ? null : msg.result
         }
         if (signIn !== undefined && limits !== undefined) {
+          if (limits) codexWho.set(usageKey('codex', account), codexWhoOf(limits, signIn))
           // A signed-out Codex answers the rate limit question with an error.
           const reading = parseCodexRateLimits(limits, signIn, Date.now())
           finish(reading.state === 'unavailable' ? unavailable('The last reading could not be taken.') : reading)

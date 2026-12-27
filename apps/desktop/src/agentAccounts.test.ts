@@ -18,6 +18,7 @@ const AGENTS: Record<string, { starts: number; account: string }> = {
   'claudeUsage.ts': { starts: 2, account: 'the one whose usage is read' },
   'claudeVersion.ts': { starts: 1, account: "the session's: its whole environment is given" },
   'codexMcp.ts': { starts: 1, account: 'given by ipc/agentToolsIpc.ts' },
+  'codexResetCredit.ts': { starts: 1, account: 'the one whose reset is used, given by ipc/usageIpc.ts' },
   'copilotUsage.ts': { starts: 1, account: 'an agent with no accounts here' },
   'draftAgent.ts': { starts: 1, account: "the session's: given by changesDraft.ts" },
   'ipc/filesBeforeIpc.ts': { starts: 1, account: "the session's: the page gives what the session started with" },

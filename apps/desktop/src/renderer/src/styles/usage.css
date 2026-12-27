@@ -78,6 +78,11 @@
 .usage-row-label { color: var(--muted); }
 .usage-reset { grid-column: 2 / -1; color: var(--muted); font-size: 11px; text-align: right; white-space: nowrap; }
 .usage-state { margin: 2px 0 4px; color: var(--muted); }
+/* The resets of its limits a Codex account holds, under its windows (resetCredit.tsx). */
+.reset-credit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 0 2px; padding: 5px 8px; border: 1px dashed var(--line); border-radius: 6px; }
+.reset-credit-text { flex: 1; min-width: 0; }
+.reset-credit-text small { display: block; color: var(--muted); font-size: 11px; }
+.reset-credit-said { flex-basis: 100%; margin: 0; font-size: 11px; color: var(--muted); }
 /* The header's width does not depend on what is in it, and its buttons stay whole. */
 .pane-head { container-type: inline-size; }
 .pane-head .chip-wrap { flex-shrink: 0; }

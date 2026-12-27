@@ -6,8 +6,9 @@
 // going on together do so one at a time (see goOnNow).
 
 import { useSyncExternalStore, type ReactNode } from 'react'
-import { AFTER_RESET_MS, continuesLimitedChats, isHere, LIMIT_CONTINUES_MAX, limitHasRoom, limitWaitNow, USAGE_LIMIT_CONTINUE, type ClaudeStreamEvent, type LimitWait, type Session, type SessionLimit, type VendorId, type VendorUsage } from '@oyakata/core'
+import { AFTER_RESET_MS, continuesLimitedChats, isHere, sameAccountFolder, LIMIT_CONTINUES_MAX, limitHasRoom, limitWaitNow, USAGE_LIMIT_CONTINUE, type ClaudeStreamEvent, type LimitWait, type Session, type SessionLimit, type VendorId, type VendorUsage } from '@oyakata/core'
 import { LimitBand } from './limitBand'
+import { onResetUsed, ResetCreditButton, useResetCreditSaid } from './resetCredit'
 import { createListeners } from './listeners'
 import { goOnNow, goOnSince } from './terminalGoOn'
 import { entries, looksAfter, sessionsSource, settingsSource } from './terminalState'
@@ -74,12 +75,27 @@ export function watchLimitWaits(saver: typeof save): () => void {
     readings = list
     look()
   })
+  const offReset = onResetUsed(limitWasReset)
   look()
   return () => {
     off()
+    offReset()
     clearTimeout(timer)
     timer = undefined
   }
+}
+
+/**
+ * A reset of the limits of Codex's `account` was used: a chat of it that is not to go on by itself is
+ * told no more of the limit. One that is goes on once the usage read shows room (see look).
+ */
+function limitWasReset(account: string | undefined): void {
+  for (const session of sessionsSource()) {
+    if (session.vendor !== 'codex' || session.archived || !isHere(session.cwd) || !sameAccountFolder(session.account?.folder, account)) continue
+    if (!all.has(session.id) || waitOf(session.id) || botWork.has(session.id)) continue
+    clear(session.id)
+  }
+  look()
 }
 
 /** Goes on with each session whose limit is lifted, and sets when to look next. Nothing runs while none waits. */
@@ -247,9 +263,13 @@ export function UsageLimitBar(props: { session: Session; handOff?: ReactNode; ha
   const seen = useSyncExternalStore(subscribe, () => all.get(id))
   // After the app starts again, only the saved choice tells of the limit.
   const limit = seen ?? props.session.limitWait
+  // Only of a press since this chat stopped; one that went through clears the band (see limitWasReset).
+  const resetSaid = useResetCreditSaid(props.session.account?.folder, limit?.stoppedAt ?? Infinity, true)
   if (!limit) return null
   const bots = botWork.get(id)
   const handedTo = seen?.handedTo && props.hasSession(seen.handedTo.id) ? seen.handedTo : undefined
+  // Codex's resets are of this computer's sign-in: not offered for a chat that runs on another machine.
+  const resets = props.session.vendor === 'codex' && isHere(props.session.cwd) && !handedTo
   return (
     <LimitBand
       vendor={props.session.vendor}
@@ -259,6 +279,8 @@ export function UsageLimitBar(props: { session: Session; handOff?: ReactNode; ha
       onChoose={bots === undefined ? (on) => void chooseLimitWait(id, on) : undefined}
       onOpenSession={props.onOpenSession}
       handOff={bots === undefined && props.handOff}
+      said={resets ? resetSaid || undefined : undefined}
+      reset={resets && <ResetCreditButton account={props.session.account?.folder} accountName={props.session.account?.name} now={Date.now()} since={limit.stoppedAt} />}
     />
   )
 }
