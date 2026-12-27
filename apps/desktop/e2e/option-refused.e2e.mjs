@@ -163,7 +163,7 @@ try {
     await send('Flag')
     check('a flagged request that switched models is said', await until(async () => (await notices(0)).includes(switched)), JSON.stringify(await notices(0)))
     const shown = await page.locator('.chat').first().innerText()
-    check('after what was asked and before the answer', shown.lastIndexOf('Flag') < shown.indexOf(switched) && shown.indexOf(switched) < shown.indexOf('Answer to Flag'), shown.slice(-300))
+    check('after what was asked and before the answer', shown.indexOf('Flag') < shown.indexOf(switched) && shown.indexOf(switched) < shown.indexOf('Answer to Flag'), shown.slice(-300))
     check('the model chip names the model it went on with', await until(async () => /Sonnet 5(?!\.)/.test(await chip(page))), await chip(page))
     check('only that session’s model is changed', await until(async () => saved()[0].launch?.model === 'claude-sonnet-5' && saved()[1].launch?.model === undefined), JSON.stringify(saved().map((x) => x.launch)))
     await send('Stop without a reason')
