@@ -14,13 +14,13 @@ import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type PhoneAccount, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, itemQuestionExcerpt, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type PhoneAccount, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
 import { forgetCardDrafts } from '../cardDrafts'
 import { ChatView } from '../chat'
-import { forgetChatDrafts } from '../chatDraft'
+import { forgetChatDrafts, quoteItemQuestion } from '../chatDraft'
 import { FolderTrustWait } from '../folderTrustWait'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
@@ -770,6 +770,13 @@ function PhoneTurns(props: {
                 <span className="turn-title">{a.title}</span>
                 <span className="turn-meta">{[t('Item'), a.byTitle, agoText(a.at, now)].filter(Boolean).join(' · ')}</span>
               </button>
+              {/* While the session that asked is there: opened with the question quoted, as on the computer. */}
+              {a.byTitle && (
+                <button type="button" className="mini" onClick={() => {
+                  quoteItemQuestion(a.by, itemQuestionExcerpt(a, a.question))
+                  props.onOpen(a.by)
+                }}>{t('Open')}</button>
+              )}
             </div>
             {a === openAsk && (
               <ItemAnswer

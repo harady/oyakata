@@ -19,6 +19,7 @@
 // that one is closed, "Your turn" asks the person whether to start it, or leave it for later. One the
 // person themselves cancels leaves the line: those after it take its place, and nothing is asked.
 
+import { replyExcerpt } from './chatQuote.ts'
 import { unknownKeys } from './unknownKeys.ts'
 
 /** Of an item, in the order a list shows them. */
@@ -755,4 +756,17 @@ export function parseItemAnswer(value: unknown): { choice: number } | { text: st
 /** The message that gives the person's answer to the session that asked. */
 export function itemAnswerMessage(item: Pick<Item, 'n' | 'title'>, question: string, answer: string): string {
   return `The person answered your question on item ${item.n} (${item.title}).\nQuestion: ${question}\nAnswer: ${answer}`
+}
+
+/** What a reply to an item's question quotes: the item and what it asks. */
+export function itemQuestionExcerpt(item: Pick<Item, 'n' | 'title'>, question: string): string {
+  return replyExcerpt(`#${item.n} ${item.title}\n${question}`)
+}
+
+/** An answer's message (see itemAnswerMessage) read back, for the chat to show it as a reply; null for any other. */
+export function parseItemAnswerMessage(sent: string): { excerpt: string; answer: string } | null {
+  const found = /^The person answered your question on item (\d+) \((.*)\)\.\nQuestion: ([\s\S]*?)\nAnswer: ([\s\S]*)$/.exec(sent.replace(/\r\n?/g, '\n'))
+  if (!found) return null
+  const [, n, title, question, answer] = found
+  return { excerpt: itemQuestionExcerpt({ n: Number(n), title: title! }, question!), answer: answer! }
 }

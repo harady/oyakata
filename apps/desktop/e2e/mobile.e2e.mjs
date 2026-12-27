@@ -954,6 +954,23 @@ try {
     })
     writeFileSync(join(shotsDir, 'mobile-6-phone-item-question.png'), Buffer.from(png, 'base64'))
   }
+  // Open: the conversation on the phone, with the question quoted in the box, as on the computer.
+  await itemRow.getByRole('button', { name: 'Open', exact: true }).click()
+  const phoneBand = phone.locator('.phone-chat .composer-reply')
+  check('a question’s Open shows the chat on the phone, the question quoted', await until(async () => (await phoneBand.count()) === 1 && (await phoneBand.locator('b').innerText()) === 'Replying to a question' &&
+    (await phoneBand.locator('.composer-reply-words').getAttribute('title')) === '#1 Release 2.0\nShip it tonight?', 20_000), await phone.locator('.phone-chat').innerText().catch(() => 'no chat'))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-6-phone-item-open.png'), Buffer.from(png, 'base64'))
+  }
+  await phoneBand.locator('button').click()
+  await phone.locator('.phone-back').click()
+  check('(back in the list)', await until(async () => (await itemRow.count()) === 1))
   // Its note tapped while another chat is open: the chat closes, and the question is shown in "Your turn".
   await phone.evaluate(() => (location.hash = 'session=s_docs'))
   check('(another chat open)', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))

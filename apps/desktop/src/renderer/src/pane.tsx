@@ -106,6 +106,8 @@ type PaneProps = {
   onChooseScheduled: (id: string | null) => void
   /** Shows a session wherever it is (a scheduled run's). */
   onOpenSession: (id: string) => void
+  /** Shows the session that asked an item's question, with the question quoted in its box. */
+  onOpenAsk: Parameters<typeof ItemsPage>[0]['onOpenAsk']
   /** What the items' page needs for the pull requests on it. */
   itemsPullRequests: PullRequestsPageProps
   onStartItemSession: Parameters<typeof ItemsPage>[0]['onStartSession']
@@ -271,7 +273,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
           shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
-          items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, onStartSession: props.onStartItemSession, pullRequests: props.itemsPullRequests }}
+          items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, onOpenAsk: props.onOpenAsk, onStartSession: props.onStartItemSession, pullRequests: props.itemsPullRequests }}
           scheduled={{ folders: props.scheduledFolders, foldersThere: props.scheduledFoldersThere, toldThere: props.toldThere, accountsOf: props.scheduledAccounts, onTerminal: (title, line) => props.onPageTerminal(node.id, title, line), chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, hasSession: (id) => props.sessionsById.has(id), commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}

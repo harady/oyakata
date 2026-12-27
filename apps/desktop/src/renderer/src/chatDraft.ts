@@ -77,6 +77,29 @@ export function saveDraftReply(sessionId: string, excerpt: string): void {
   queueingListeners.tell()
 }
 
+// Which of the replies quote an item's question, to head them as that: the excerpt, so that one
+// given back after it could not go is still known.
+const ITEM_REPLIES_KEY = 'oyakata.chatDraftItemReplies'
+
+function readItemReplies(): Record<string, string> {
+  const parsed = loadJson(ITEM_REPLIES_KEY)
+  return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+}
+
+export function isItemReply(sessionId: string, excerpt: string): boolean {
+  return !!excerpt && readItemReplies()[sessionId] === excerpt
+}
+
+/**
+ * Quotes an item's question in a session's box, for the person to say what they will about it. A
+ * reply already being written there is left as it is, and so are the words in the box.
+ */
+export function quoteItemQuestion(sessionId: string, excerpt: string): void {
+  if (isReplyLocked(sessionId) || draftReply(sessionId)) return
+  saveJson(ITEM_REPLIES_KEY, { ...readItemReplies(), [sessionId]: excerpt })
+  saveDraftReply(sessionId, excerpt)
+}
+
 export function draftText(sessionId: string): string {
   const text = readDrafts()[sessionId]
   return typeof text === 'string' ? text : ''
@@ -86,6 +109,7 @@ export function draftText(sessionId: string): string {
 export function forgetChatDrafts(): void {
   saveItem(DRAFTS_KEY, null)
   saveItem(REPLIES_KEY, null)
+  saveItem(ITEM_REPLIES_KEY, null)
   unsavedReplies.clear()
   draftCarets.clear()
 }

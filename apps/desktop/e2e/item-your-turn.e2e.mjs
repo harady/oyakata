@@ -47,13 +47,23 @@ process.stdin.on('data', (d) => appendFileSync(${JSON.stringify(typed)}, d))
 )
 // "Other work" is a bot's conversation.
 writeFileSync(join(userData, 'bots.json'), JSON.stringify({ bots: [{ id: 'bot_releaser', name: 'Releaser', folder: join(userData, 'bots', 'releaser'), vendor: 'claude', workbenchId: 'wb', homeSessionId: 's_other', createdAt: 1 }] }))
+// What the asking session's conversation already holds: an answer given to it before.
+const conversation = '00000000-0000-4000-8000-000000000001'
+mkdirSync(join(userData, 'claude-home', 'projects', 'work'), { recursive: true })
+writeFileSync(
+  join(userData, 'claude-home', 'projects', 'work', `${conversation}.jsonl`),
+  [
+    { type: 'user', uuid: 'u0', message: { role: 'user', content: 'The person answered your question on item 1 (Release 1.2).\nQuestion: Which day?\nAnswer: After lunch' } },
+    { type: 'assistant', uuid: 'a0', parentUuid: 'u0', message: { role: 'assistant', content: [{ type: 'text', text: 'Noted.' }], stop_reason: 'end_turn' } },
+  ].map((line) => JSON.stringify(line)).join('\n') + '\n',
+)
 const session = (id, title, at) => ({ id, vendor: 'claude', cwd: work, title, createdAt: at, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' })
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [session('s_lead', 'Release lead', 1), session('s_other', 'Other work', 2)],
+    sessions: [{ ...session('s_lead', 'Release lead', 1), vendorSessionId: conversation }, session('s_other', 'Other work', 2)],
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_lead', tabs: ['s_lead', 's_other'] } }],
     activeWorkbenchId: 'wb',
     settings: { commands: { claude: `node '${agent}'` } },
@@ -100,7 +110,7 @@ try {
   const turn = page.locator('.sidebar .side-turn')
   check('nothing waits yet', (await turn.count()) === 0)
   await oyakata('item', 'add', 'Release 1.2')
-  const asked = await oyakata('item', 'ask', '1', 'Publish today?', '--choice', 'Yes', '--choice', 'After the review', '--recommend', '2', '--detail', 'The checks passed; one review is open.')
+  const asked = await oyakata('item', 'ask', '1', 'Publish today?', '--choice', 'Yes', '--choice', 'After the review', '--recommend', '2', '--detail', 'The checks passed; one review is open (https://example.com/pr/7).')
   check('the question is asked', asked.ok, asked.message)
   // Out of sight, the computer says so as it does for a session that needs the person; clicked, it opens Your turn.
   const told = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
@@ -120,6 +130,30 @@ try {
   check('its choices are buttons of one size, the recommended one marked', (await choices.count()) === 2 && (await choices.nth(1).innerText()).includes('Recommended') && (await choices.nth(1).getAttribute('class')).includes('item-choice-recommended') &&
     (await choices.nth(0).evaluate((b) => getComputedStyle(b).fontSize)) === (await choices.nth(1).evaluate((b) => getComputedStyle(b).fontSize)), (await choices.allInnerTexts()).join(' | '))
   await shot('item-your-turn.png')
+  const link = box.locator('.item-detail a')
+  check('an address in what was added can be pressed', (await link.count()) === 1 && (await link.getAttribute('href')) === 'https://example.com/pr/7' && (await box.locator('.item-detail').innerText()).endsWith('(https://example.com/pr/7).'))
+
+  // Open: the conversation, with the question quoted in the box, for the person to say what they will about it.
+  await row.getByRole('button', { name: 'Open' }).click()
+  const band = page.locator('.composer-reply')
+  check('Open shows the chat of the session that asked, the question quoted', await until(async () => (await band.count()) === 1 && (await band.locator('b').innerText()) === 'Replying to a question' && (await band.locator('.composer-reply-words').getAttribute('title')) === '#1 Release 1.2\nPublish today?'), await band.innerText().catch(() => 'no band'))
+  const answered = page.locator('.chat-user-text').first()
+  check('an answer given before reads as a reply', await until(async () => (await answered.innerText().catch(() => '')) === '> #1 Release 1.2\n> Which day?\n\nAfter lunch'), await answered.innerText().catch(() => 'no message'))
+  await shot('item-open-wide.png')
+  const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 700))
+  await shot('item-open-narrow.png')
+  await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), size)
+  const composer = page.locator('.composer-box textarea')
+  await composer.fill('Tell me more first')
+  // Opened again: what is being written stays as it is.
+  await turn.click()
+  await row.getByRole('button', { name: 'Open' }).click()
+  check('opened again, the words in the box and the quote stay', (await composer.inputValue()) === 'Tell me more first' && (await band.count()) === 1)
+  await composer.press('Enter')
+  check('the quote and the person’s words are all that is sent', await until(() => typedText().includes('> #1 Release 1.2\n> Publish today?\n\nTell me more first')), typedText().slice(-300))
+  check('the question still waits', items()[0]?.state === 'needs-you')
+  await turn.click()
 
   await choices.nth(1).click()
   check('a choice reaches the session that asked, as the person’s words', await until(() => typedText().includes('Answer: After the review')), typedText().slice(-300))
@@ -231,6 +265,12 @@ try {
   const logText = await release.locator('.items-log').innerText()
   check('an answer and its sending are one line of the log, today’s with the time only', /Answered: After the review \(sent to the session that asked\)/.test(logText) && !logText.includes('The answer was sent') && !logText.includes(String(new Date().getFullYear())), logText)
   await shot('items-page.png')
+  await release.locator('.items-detail').getByRole('button', { name: 'Open', exact: true }).click()
+  check('the items’ page opens the question too', await until(async () => (await page.locator('.composer-reply .composer-reply-words').getAttribute('title').catch(() => '')) === '#1 Release 1.2\nShip the notes?'))
+  await page.locator('.composer-reply button').click()
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  await until(async () => (await release.count()) === 1)
+  if (!(await release.locator('.items-detail').count())) await release.locator('.items-pick').click()
   await release.locator('.item-choices button', { hasText: 'Yes' }).click()
   check('its question is answered there, and reaches the session that asked', await until(() => typedText().includes('Answer: Yes') && items()[0]?.answer?.text === 'Yes'), typedText().slice(-120))
   check('the item moves on to In progress, still open', await until(async () => (await groups()).startsWith('In progress 2') && (await release.locator('.items-detail').count()) === 1), await groups())

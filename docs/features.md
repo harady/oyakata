@@ -367,7 +367,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - When the item before it ends, **Your turn** asks about the next one: **Start now** opens the New session page for it, **Later** leaves it in **Planned** as ready to start. A merged pull request asks whether its item is done.
 - **Cancel item** takes an item out of the line: those after it come after the one before it, or after none. **Open again** on a closed item brings it back.
 - An agent can use `oyakata item` to record a goal and track its progress. Open **Items** in the sidebar to see questions, linked sessions and a log for each item.
-- Answer an item's question in **Items** or **Your turn**: choose an option or write your own answer to send it to the session that asked.
+- Answer an item's question in **Items** or **Your turn**: choose an option or write your own answer to send it to the session that asked. **Open** shows that session with the question quoted in its message box, to talk about it first.
 - A new question from an item notifies you as a session that needs you does, unless **Your turn** is open in front or the project is muted. Clicking the notification opens **Your turn**.
 - Choose an open item's **Owner** to move it to another bot or take it yourself. Its links and log stay.
 - A bot an item moves to is woken for it within its limits, and an answer to the open question goes to that bot. Taking an item yourself drops its open question.
