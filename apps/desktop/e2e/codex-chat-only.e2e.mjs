@@ -1451,8 +1451,8 @@ try {
   const beforeShortcut = interrupts()
   const immediate = 'read this in the current turn'
   await box.fill(immediate)
-  await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
-  check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(shownKeys('Ctrl+Enter')))
+  check('the box has no button beside Send for the other way of sending', (await page.getByRole('button', { name: 'Queue', exact: true }).count()) === 0)
+  await page.locator('.chat[data-session-id="s_codex"]').screenshot({ path: join(shotsDir, 'codex-composer-working.png') })
   check('the composer names the two shortcuts for the running Codex turn',
     (await box.getAttribute('title')) === shownKeys('Steer (Enter) · Queue (Ctrl+Enter)'))
   await box.press('Enter')
@@ -1462,23 +1462,21 @@ try {
   check('the steered message is recorded in the conversation', await until(() =>
     page.locator('.chat-list').getByText(immediate, { exact: true }).isVisible()))
   check('Enter neither queues a follow-up nor interrupts the turn', (await pending.count()) === 0 && !turnFor(immediate) && interrupts() === beforeShortcut)
-  const queueButton = page.getByRole('button', { name: 'Queue', exact: true })
   // A reply queued as a follow-up: what it answers is not changed until the queue has taken it,
   // and goes with it although the box was written in meanwhile.
   const sentOwn = page.locator('.chat-user', { hasText: immediate })
   await sentOwn.hover()
   await sentOwn.getByRole('button', { name: 'Reply', exact: true }).click()
   await box.fill('queued as a reply')
-  await queueButton.evaluate((button, own) => {
-    const box = button.closest('.composer-box').querySelector('textarea')
-    button.click()
+  await box.evaluate((box, { own, onMac }) => {
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, bubbles: true, cancelable: true }))
     // Another message's Reply, pressed before the queue answers.
     const other = [...document.querySelectorAll('.chat-user')].find((el) => !el.textContent.includes(own))
     other?.querySelector('.chat-reply-button')?.click()
     const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
     setValue.call(box, 'typed meanwhile')
     box.dispatchEvent(new Event('input', { bubbles: true }))
-  }, immediate)
+  }, { own: immediate, onMac: mac })
   await pending.getByText('queued as a reply').waitFor()
   check('a queued reply carries the quote of the message it answers', (await pending.innerText()).includes(`> ${immediate}`), await pending.innerText())
   check('and the reply is done with, while what was typed meanwhile stays', await until(async () =>
@@ -1489,23 +1487,23 @@ try {
   const nextDraft = 'a draft written while queuing'
   await box.fill('first follow-up')
   // The queue reply cannot run in the renderer until this evaluation yields.
-  await queueButton.evaluate((button, { draft, onMac }) => {
-    const box = button.closest('.composer-box').querySelector('textarea')
-    button.click()
+  await box.evaluate((box, { draft, onMac }) => {
+    // Twice over: the second finds the first still being queued.
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, bubbles: true, cancelable: true }))
     box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, bubbles: true, cancelable: true }))
     const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
     setValue.call(box, draft)
     box.dispatchEvent(new Event('input', { bubbles: true }))
   }, { draft: nextDraft, onMac: mac })
   await pending.getByText('first follow-up').waitFor()
-  await queueButton.click({ trial: true })
+  await page.locator('.chat[data-session-id="s_codex"] .composer button.send').click({ trial: true })
   check('a draft edited while the queue reply is pending stays in the box', await box.inputValue() === nextDraft)
-  // Ctrl+Enter does the other of Enter: it queues, as the button does.
+  // Ctrl+Enter does the other of Enter: it queues.
   await box.fill('second follow-up')
   await box.press(command('Control+Enter'))
   check('Ctrl+Enter queues a follow-up', await until(async () => (await pending.getByText('second follow-up').count()) === 1 && (await box.inputValue()) === ''))
   await box.fill('removed follow-up')
-  await queueButton.click()
+  await box.press(command('Control+Enter'))
   await until(async () => (await box.inputValue()) === '')
   const records = pending.getByRole('listitem')
   check('queued messages stay in the list while the turn runs', (await records.count()) === 3 && !sent().some((m) => m.params?.input?.some((x) => x.text === 'first follow-up')))
