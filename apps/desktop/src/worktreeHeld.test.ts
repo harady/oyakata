@@ -44,7 +44,18 @@ async function heldWorktree(name: string) {
 const { removeWorktree } = await import('./main/worktrees.ts')
 /** Git has let the worktree go, with what is held still there. */
 const released = async (root: string) => {
-  for (let i = 0; i < 100 && git(root, 'worktree', 'list').includes('-tree'); i++) await new Promise((r) => setTimeout(r, 50))
+  let unread: unknown
+  for (let i = 0; i < 100; i++) {
+    try {
+      if (!git(root, 'worktree', 'list').includes('-tree')) return
+      unread = undefined
+    } catch (error) {
+      // The list cannot be read while git is deleting the record of the worktree: not yet, so ask again.
+      unread = error
+    }
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  if (unread) throw unread
 }
 
 test('a clean worktree with a file held for a moment goes once it is let go, with nothing asked', windows, async () => {
