@@ -1,8 +1,8 @@
 // End-to-end check of what keeps Oyakata from taking an update by itself while no window is open: an
 // agent at work, a question or a permission that waits, a queued message, a phone that is connected, a
-// scheduled task or a bot that is about to begin, a program running in a terminal. Each holds the update
-// back for as long as it goes on, and no longer. Drives a build of the app with Playwright, hidden like
-// layout.e2e.mjs.
+// scheduled task or a bot that is about to begin, a program running in a terminal, a clone, a download.
+// Each holds the update back for as long as it goes on, and no longer. Drives a build of the app with
+// Playwright, hidden like layout.e2e.mjs.
 //
 //   pnpm build && node e2e/update-alone.e2e.mjs
 //
@@ -10,7 +10,9 @@
 // updateAloneHere.ts), after a second of quiet in place of ten minutes. The agents are stand-ins.
 
 import { _electron as electron } from 'playwright-core'
+import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
+import { createServer as createTcpServer } from 'node:net'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -276,6 +278,43 @@ try {
   await page.keyboard.press('Enter')
   check('(a program runs in the terminal)', await until(async () => /^PROGRAM RUNS/m.test(await pane('shell').locator('.xterm-rows').innerText())), await pane('shell').locator('.xterm-rows').innerText())
   await holdsBack('a program in a terminal', /^a terminal runs a program$/, () => cue('program-done'))
+
+  // ---- A clone, and a download of a page in the app's browser: each goes on without its window ----
+  const slow = createServer((request, response) => {
+    if (request.url === '/') return response.setHeader('content-type', 'text/html').end('<a href="/file" download>Save it</a>')
+    if (request.url !== '/file') return
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="file.bin"', 'content-length': 100_000 })
+    response.write(Buffer.alloc(60_000, 97))
+    giveRest = () => response.end(Buffer.alloc(40_000, 97))
+  })
+  let giveRest = null
+  await new Promise((done) => slow.listen(0, '127.0.0.1', done))
+  const address = `http://127.0.0.1:${slow.address().port}/`
+  // It takes a connection and says nothing: Git waits.
+  const mute = createTcpServer()
+  const calls = new Set()
+  mute.on('connection', (socket) => void calls.add(socket.on('error', () => {})))
+  await new Promise((done) => mute.listen(0, '127.0.0.1', done))
+  await open()
+  await page.evaluate(([at, into]) => void window.oyakata.cloneRepository(at, into), [`https://127.0.0.1:${mute.address().port}/owner/app.git`, work])
+  check('(Git asks for the repository)', await until(() => calls.size > 0))
+  await holdsBack('a clone', /^a copy is being made$/, () => {
+    mute.close()
+    for (const socket of calls) socket.destroy()
+  })
+
+  const file = join(data, 'file.bin')
+  await app.evaluate(({ session }, to) => void session.fromPartition('persist:oyakata-browser').prependListener('will-download', (_event, item) => item.setSavePath(to)), file)
+  await open()
+  await page.evaluate((at) => window.dispatchEvent(new CustomEvent('oyakata:open-in-browser', { detail: at })), address)
+  await until(() => page.evaluate(() => document.querySelector('webview')?.executeJavaScript('!!document.querySelector("a")')).catch(() => false))
+  await page.evaluate(() => document.querySelector('webview').executeJavaScript('document.querySelector("a").click()', true))
+  check('(a download begins)', await until(() => !!giveRest))
+  await holdsBack('a download of a page', /^a copy is being made$/, async () => {
+    giveRest()
+    check('(the file is there whole, its window closed)', await until(() => existsSync(file) && readFileSync(file).length === 100_000))
+  })
+  slow.close()
 
   // ---- A phone ----
   await open()

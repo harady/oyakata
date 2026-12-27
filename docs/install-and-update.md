@@ -15,8 +15,9 @@ By default the installed app checks for a new version at launch, after the compu
 On Windows and macOS, with every window closed, Oyakata also takes the update by itself and comes back by its icon, with no window. It does so once all of this has held for ten minutes:
 
 - no session is working, waiting for your answer or holding a message to send, and no terminal is running a program;
-- no phone is connected, and no scheduled task is about to start;
-- your sessions run on through that version;
+- no phone is connected, no scheduled task is about to start, and no download or clone is under way;
+- no session is [connecting to its machine again](another-machine.md#when-the-connection-is-lost);
+- your sessions run on through that version, those on other machines too;
 - **Automatic updates** is on **Download automatically**, and **Install a downloaded update when you quit** is on.
 
 It does this at most once a day, and does not try a version again by itself when it could not be installed. When an update has waited three days with every window closed, the computer tells you once, as it does when a session needs you; click it to open the window.

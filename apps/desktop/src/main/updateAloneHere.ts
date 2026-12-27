@@ -74,7 +74,8 @@ function partsWith(restart: () => void): AloneParts {
     ready: () => (updateReady() ? (readyUpdate()?.version ?? null) : null),
     wanted: () => {
       const settings = savedSettings()
-      return updateModeOf(settings) === 'download' && installsUpdatesOnQuit(settings) && sessionsGoOnWith(readyUpdate()?.hostRenewal ?? null, machinesInUse())
+      const sessions = parseState(appState())?.sessions.filter((s) => !s.archived && !s.draft)
+      return updateModeOf(settings) === 'download' && installsUpdatesOnQuit(settings) && !!sessions && sessionsGoOnWith(readyUpdate()?.hostRenewal ?? null, machinesOf(sessions))
     },
     windowOpen: () => terminalWindows.size > 0 || openWindows().some(({ win }) => win.isVisible() || win.isMinimized()),
     busy,
@@ -107,9 +108,6 @@ function testParts(parts: AloneParts, version: string): AloneParts {
     },
   }
 }
-
-/** The other machines that sessions are on. */
-const machinesInUse = (): Set<string> => machinesOf((parseState(appState())?.sessions ?? []).filter((s) => !s.archived && !s.draft))
 
 /** What goes on, waits for the person or waits its turn. */
 function busy(): string | null {
