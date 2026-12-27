@@ -1227,7 +1227,7 @@ async function readLinked(urls: readonly string[]): Promise<void> {
 
 /** How many repositories one personalQuestion names. */
 const REPOSITORIES_PER_QUESTION = 20
-export type PersonalPullRequest = Omit<ChecksAnswer, 'checks' | 'pullRequest'> & { pullRequest: PullRequest; checks?: PullRequestCheck[]; reviewRequested: boolean }
+export type PersonalPullRequest = Omit<ChecksAnswer, 'checks' | 'pullRequest'> & { pullRequest: PullRequest; checks?: PullRequestCheck[]; reviewRequested: boolean; head?: string }
 
 /**
  * The open pull requests of these repositories on github.com (`owner/name`) that the person signed in

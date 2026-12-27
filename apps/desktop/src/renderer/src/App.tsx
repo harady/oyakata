@@ -256,6 +256,7 @@ import { EditorJumpContext, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
+import { showPullRequests } from './itemsPage'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { openSessionLink } from './appHooks/openSessionLink'
 import { keepOnlyCutReplies } from './cutReplies'
@@ -2144,6 +2145,7 @@ export function App() {
             onNew={(cwd, issue) => openNew({ cwd, issue })}
             onScheduled={openScheduled}
             onItems={openItems}
+            onPullRequests={(folder) => { showPullRequests(folder); openItems() }}
             turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}

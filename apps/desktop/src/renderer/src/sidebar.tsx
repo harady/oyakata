@@ -106,9 +106,8 @@ import { ShowSuggestionChange } from './reviewSuggestion'
 import { ChecksMark, PullRequestActivityDialog, type SeenCommit } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
-import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { LinkPullRequestDialog } from './linkPullRequest'
-import { MERGE_PULL_REQUEST_EVENT, useDetachedWorktreePaths, type MergePullRequestAsk } from './gitHead'
+import { MERGE_PULL_REQUEST_EVENT, PULL_REQUEST_CHANGED_EVENT, SHOW_PULL_REQUEST_EVENT, useDetachedWorktreePaths, type MergePullRequestAsk, type ShowPullRequestAsk } from './gitHead'
 import { knownPlace, useSameProjects } from './sameProjects'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
@@ -235,6 +234,8 @@ function SidebarLists(props: {
   onScheduled: (taskId?: string) => void
   /** Opens the items' page; offered with no items too, as they are added there. */
   onItems: () => void
+  /** Opens the items' page on the pull requests of the repository this folder is in. */
+  onPullRequests: (folder: string) => void
   /** How many sessions wait for the person, and the way to answer them in turn. */
   turns: number
   onYourTurn: () => void
@@ -488,7 +489,6 @@ function SidebarLists(props: {
   const [takeOutDropHead, setTakeOutDropHead] = useState<string | null>(null)
   const [prActivity, setPrActivity] = useState<{ root: string; branch: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
-  const [projectPulls, setProjectPulls] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const [linkPull, setLinkPull] = useState<{ sessionId: string; from?: HTMLElement } | null>(null)
   const linkPullSession = linkPull && props.state.sessions.find((s) => s.id === linkPull.sessionId)
   /** Only a session that knows its branch has a pull request to tie. */
@@ -503,12 +503,11 @@ function SidebarLists(props: {
       ...byAddress.map((url) => ({ name: pullRequestName(url), onUnlink: () => props.update((st) => unlinkPullRequest(st, s.id, url)) })),
     ]
   }
-  /** Showing the branch's session closes what would stay over it: the pull request's screen and the project's list. */
+  /** Showing the branch's session closes what would stay over it: the pull request's screen. */
   const uncovered = (checkout: ReturnType<typeof props.pullCheckout>) => checkout && {
     ...checkout,
     show: () => {
       setPrActivity(null)
-      setProjectPulls(null)
       checkout.show()
     },
   }
@@ -517,8 +516,6 @@ function SidebarLists(props: {
     prActivity?.from?.focus()
   }, [prActivity])
   const [prLand, setPrLand] = useState<{ kind: 'merge' | 'reviewers'; root: string; branch: string; pr: PullRequest; seen?: SeenCommit; from?: HTMLElement } | null>(null)
-  /** How many pull requests were changed from their dialog: a project's list under it is read again. */
-  const [prChanges, setPrChanges] = useState(0)
   const closePrLand = useCallback(() => {
     setPrLand(null)
     // Merged from its own view, that has no button for it any more: its × takes the keyboard.
@@ -539,8 +536,15 @@ function SidebarLists(props: {
       const root = (session && branchOfNow.current(session)?.root) ?? folder
       setPrLand({ kind: 'merge', root, branch, pr, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })
     }
+    const show = (event: Event) => {
+      setPrActivity({ ...(event as CustomEvent<ShowPullRequestAsk>).detail, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })
+    }
     window.addEventListener(MERGE_PULL_REQUEST_EVENT, ask)
-    return () => window.removeEventListener(MERGE_PULL_REQUEST_EVENT, ask)
+    window.addEventListener(SHOW_PULL_REQUEST_EVENT, show)
+    return () => {
+      window.removeEventListener(MERGE_PULL_REQUEST_EVENT, ask)
+      window.removeEventListener(SHOW_PULL_REQUEST_EVENT, show)
+    }
   }, [])
   const sessionList = useRef<HTMLElement>(null)
   const renameReturn = useRef<string | null>(null)
@@ -1875,7 +1879,7 @@ function SidebarLists(props: {
           // Not in an ordinary folder: whoever switches the branch there would have it fix the wrong one.
           autoFix={menuSession.worktree && showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
-          onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          onProjectPullRequests={() => props.onPullRequests(menuSession.cwd)}
           onLinkPullRequest={canLink(menuSession) || linksOf(menuSession).length ? () => setLinkPull({ sessionId: menuSession.id, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
           onRename={() => setRenaming(menuSession.id)}
           onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
@@ -1902,7 +1906,7 @@ function SidebarLists(props: {
         props.onSuggestionChange(folder, file)
       }}>
         <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity}
-          onMerge={(seen) => setPrLand({ kind: 'merge', root: prActivity.root, branch: prActivity.branch, pr: prActivity.pr, seen, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })} />
+          onMerge={prActivity.branch ? (seen) => setPrLand({ kind: 'merge', root: prActivity.root, branch: prActivity.branch, pr: prActivity.pr, seen, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined }) : undefined} />
       </ShowSuggestionChange.Provider>}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} seen={prLand.seen} onClose={closePrLand}
         // A fork's branch can have the name of one here: only a session on this very pull request can bring it up to date.
@@ -1914,15 +1918,9 @@ function SidebarLists(props: {
         onChanged={(now) => {
           props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)
           setPrActivity((shown) => shown?.pr.url === now.url ? { ...shown, pr: { ...shown.pr, ...now } } : shown)
-          setPrChanges((n) => n + 1)
+          window.dispatchEvent(new Event(PULL_REQUEST_CHANGED_EVENT))
         }} />}
       {prLand?.kind === 'reviewers' && <PullRequestReviewersDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand} />}
-      {projectPulls && <ProjectPullRequestsDialog folder={projectPulls.folder} changed={prChanges}
-        onOpen={(root, pr, branch) => setPrActivity({ root, branch, pr, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })}
-        onClose={() => {
-          setProjectPulls(null)
-          projectPulls.from?.focus()
-        }} />}
       {linkPull && linkPullSession && <LinkPullRequestDialog root={canLink(linkPullSession) ? linkPullSession.worktree!.root : undefined} links={linksOf(linkPullSession)}
         onLinked={(found) => {
           props.update((st) => ('issue' in found ? setSessionGithubLink(st, linkPull.sessionId, found.issue) : setSessionPullRequest(st, linkPull.sessionId, found.pullRequest.number)))

@@ -108,7 +108,7 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   }
   const personal = await personalPullRequests([...repositories.values()])
   const byUrl = new Map<string, ListedPullRequest>(list.map((pr) => [pr.url.toLowerCase(), pr]))
-  for (const { pullRequest, reviewRequested, ...said } of personal.list) {
+  for (const { pullRequest, reviewRequested, head, ...said } of personal.list) {
     // GitHub's search may still give one merged or closed a moment ago.
     if (pullRequest.state !== 'open' && pullRequest.state !== 'draft') continue
     const key = pullRequest.url.toLowerCase()
@@ -119,6 +119,7 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
       root: at ? rootOf.get(`${at.owner}/${at.name}`.toLowerCase()) : undefined,
       ...(had ?? { number: pullRequest.number, url: pullRequest.url, sessions: [], author: said.author }),
       title: pullRequest.title ?? had?.title, draft: pullRequest.state === 'draft', reviewRequested, updatedAt: said.updatedAt,
+      ...(reviewRequested ? {} : { mine: true }), ...(head ? { head } : {}),
       checks: said.checks ?? had?.checks, mergeable: said.mergeable ?? had?.mergeable, review: said.review ?? had?.review,
     })
   }
@@ -137,5 +138,6 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   // A repository that is not on GitHub has none to read: that is no failure. One on a machine that does not answer may have some.
   // By its folder, not by the folder's name, which another repository may have too.
   const notRead = [...new Set([...unreadRoots.filter((root) => names.get(root)), ...roots.filter((_, i) => named[i] === undefined), ...ordinary.unread].map((root) => basename(root)).concat(unread.slice(unreadRoots.length)))]
-  return { list: [...byUrl.values()].map((pr) => ({ ...pr, ...viewOf(pr), ...(willAsk(pr) ? { autoFix: true } : {}) })), unread: notRead, ...(personal.cut ? { cut: SEARCHED_MOST } : {}), ...(personal.error ? { error: personal.error } : {}) }
+  const narrow = [...repositories].flatMap(([key, name]) => { const root = rootOf.get(key); return root ? [{ name, root }] : [] }).sort((a, b) => a.name.localeCompare(b.name))
+  return { repositories: narrow, list: [...byUrl.values()].map((pr) => ({ ...pr, ...viewOf(pr), ...(willAsk(pr) ? { autoFix: true } : {}) })), unread: notRead, ...(personal.cut ? { cut: SEARCHED_MOST } : {}), ...(personal.error ? { error: personal.error } : {}) }
 }

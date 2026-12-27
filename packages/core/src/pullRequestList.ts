@@ -95,6 +95,10 @@ export interface ListedPullRequest extends PullRequestStanding {
   view?: string
   /** Who opened it (their GitHub login), for one of no session. */
   author?: string
+  /** The signed-in person opened it, where GitHub's search for their own told of it. */
+  mine?: boolean
+  /** Its branch, where that is told: the items' page finds it by this. */
+  head?: string
   /** The sessions it is of: of their branch, or linked to them. */
   sessions: { id: string; name: string; status: SessionStatus | undefined }[]
 }

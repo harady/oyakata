@@ -120,12 +120,12 @@ export const SEARCHED_MOST = 50
  * signed in opened, and for those that ask for their review. Answered by parsePersonalAnswer.
  */
 export function personalQuestion(repositories: readonly string[]): string {
-  const search = (who: string) => `search(type: ISSUE, first: ${SEARCHED_MOST}, query: ${JSON.stringify(['is:pr', 'is:open', who, 'sort:updated-desc', ...repositories.map((r) => `repo:${r}`)].join(' '))}) { issueCount nodes { ...Checks } }`
+  const search = (who: string) => `search(type: ISSUE, first: ${SEARCHED_MOST}, query: ${JSON.stringify(['is:pr', 'is:open', who, 'sort:updated-desc', ...repositories.map((r) => `repo:${r}`)].join(' '))}) { issueCount nodes { ...Checks headRefName } }`
   return `query { mine: ${search('author:@me')} asked: ${search('user-review-requested:@me')} }\n${CHECKS_FRAGMENT}`
 }
 
 /** The answer to personalQuestion, each once; null when there is none. */
-export function parsePersonalAnswer(json: string): (ChecksAnswer & { pullRequest: PullRequest; reviewRequested: boolean })[] | null {
+export function parsePersonalAnswer(json: string): (ChecksAnswer & { pullRequest: PullRequest; reviewRequested: boolean; head?: string })[] | null {
   let data: Record<string, unknown> | null
   try {
     data = record(record(JSON.parse(json))?.data)
@@ -144,7 +144,8 @@ export function parsePersonalAnswer(json: string): (ChecksAnswer & { pullRequest
     const answer = answerOf(record(node))
     if (!answer?.pullRequest || seen.has(answer.pullRequest.url)) return []
     seen.add(answer.pullRequest.url)
-    return [{ ...answer, pullRequest: answer.pullRequest, reviewRequested }]
+    const head = record(node)?.headRefName
+    return [{ ...answer, pullRequest: answer.pullRequest, reviewRequested, ...(typeof head === 'string' && head ? { head } : {}) }]
   })
 }
 

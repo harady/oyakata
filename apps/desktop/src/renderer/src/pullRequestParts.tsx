@@ -94,7 +94,7 @@ export function PullRequestFiles({ root, reply, pr, notes, sent }: { root: strin
   const lines = useMemo(() => new Map(!newer ? [] : whole?.files.map((f) => [f.path, new Set(f.patch ? parseUnifiedDiff(f.patch)?.lines.map((l) => l.newNo) : [])])), [!newer, whole])
   const rewritten = !!newer && !!between?.rewritten
   return <>
-    {from && whole && <div className="project-prs-scopes pr-files-scopes" role="group" aria-label={t('Which changes')}>
+    {from && whole && <div className="pr-files-scopes" role="group" aria-label={t('Which changes')}>
       <button type="button" className="mini" aria-pressed={!since} onClick={() => setSince(false)}>{t('All changes')}</button>
       <button type="button" className="mini" aria-pressed={since} onClick={() => setSince(true)}>{t('Since your last review')}</button>
     </div>}

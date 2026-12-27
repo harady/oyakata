@@ -87,11 +87,14 @@ try {
       await row.click({ button: 'right' })
       await page.getByRole('menuitem', { name: 'GitHub', exact: true }).hover()
       await page.getByText(item, { exact: true }).click()
-      const dialog = page.locator('dialog[open]')
-      const says = dialog.getByText(elsewhere ? 'This repository is not on GitHub.' : /^First sign in to GitHub/)
+      // Pull requests are listed on the items' page, issues in a dialog of their own.
+      const pulls = item.endsWith('requests…')
+      const dialog = page.locator(pulls ? '.items-page' : 'dialog[open]')
+      const says = dialog.getByText(elsewhere ? 'This repository is not on GitHub.' : /^First sign in to GitHub/).first()
       check(`${title}: ${item} says ${elsewhere ? 'that it is not on GitHub' : 'to sign in'}`, await says.waitFor().then(() => true, () => false), await dialog.innerText().catch(String))
       if (title === 'On GitLab') await page.screenshot({ path: join(shots, `not-on-github-${item.endsWith('requests…') ? 'pulls' : 'issues'}.png`), timeout: 10_000 }).catch(() => {})
-      await page.keyboard.press('Escape')
+      if (pulls) await page.locator('.tab.items-tab').click({ button: 'middle' })
+      else await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'detached' })
     }
   }
