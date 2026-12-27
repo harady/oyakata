@@ -50,7 +50,8 @@ export function MessageRail(props: {
   const shown = wide && items.length >= RAIL_MIN_MESSAGES
   useEffect(() => {
     const list = listRef.current
-    if (!list || !shown) return
+    // At the end, the last message is the one being read: the rows are not measured as a reply comes in.
+    if (!list || !shown || props.atEnd) return
     let frame = 0
     const read = () => {
       frame = 0
@@ -65,7 +66,7 @@ export function MessageRail(props: {
       cancelAnimationFrame(frame)
       list.removeEventListener('scroll', heard)
     }
-  }, [listRef, shown, items.length])
+  }, [listRef, shown, props.atEnd, items.length])
 
   let active = items.length - 1
   if (!props.atEnd) {
@@ -125,9 +126,10 @@ export function MessageRail(props: {
         }}
       >
         <button ref={button} className="chat-rail-marks" aria-label={t('Your messages')} aria-expanded={open} onClick={() => setOpen(true)}>
-          {marks.map((i) => (
+          {/* Keyed by place: as messages are added, the marks stay the same elements. */}
+          {marks.map((i, place) => (
             <span
-              key={items[i]!.key}
+              key={place}
               className={i === active ? 'on' : undefined}
               onClick={(e) => {
                 e.stopPropagation()
