@@ -240,6 +240,15 @@ export function stopScheduledTasks(): void {
   save()
 }
 
+/** Whether a run is being started, waits for its turn, or is due within `ms`. One that waits for its machine does not count. */
+export function scheduledRunsNear(now: number, ms: number): boolean {
+  if (looking || starting.size || backgroundRunning.size || Object.keys({ ...saved.waiting, ...saved.news }).some((id) => !saved.apart?.[id])) return true
+  return saved.tasks.some((task) => {
+    const due = task.enabled ? nextDue(task.schedule, Math.max(saved.checkedAt[task.id] ?? task.createdAt, now - 60_000)) : null
+    return due !== null && due - now <= ms
+  })
+}
+
 /** Sets the one timer for the next time a task comes due; none when no task is to run. */
 function setTimer(now = Date.now()): void {
   if (timer) clearTimeout(timer)

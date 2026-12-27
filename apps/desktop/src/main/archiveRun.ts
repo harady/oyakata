@@ -153,6 +153,9 @@ export function archiveRuns<Other = never>() {
       const one = asked.get(name)
       if (one) stopOne(one)
     },
+    get size(): number {
+      return asked.size
+    },
     stopAll(): void {
       for (const one of asked.values()) stopOne(one)
     },

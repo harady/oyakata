@@ -3,8 +3,9 @@
 // - By default the app checks at launch, after the computer wakes, and every few hours (every hour on
 //   the Latest channel), and downloads a newer version in the background. A check that came to
 //   nothing is tried again sooner (see nextCheckAfter).
-// - It never restarts on its own: the update is installed when the user quits
-//   Oyakata, or when they choose "Restart to update". Sessions resume after
+// - With a window open it never restarts on its own: the update is installed when the user quits
+//   Oyakata, or when they choose "Restart to update". Running on with no window open, it takes the
+//   update by itself once nothing goes on (updateAlone.ts). Sessions resume after
 //   the restart from their vendor conversation IDs. Installing on quit can be
 //   turned off in settings, leaving only the button.
 // - Updates come from GitHub Releases, or from a folder on this computer when
@@ -73,6 +74,12 @@ let recheck = false
 /** A check under way (the status may not say so: one ready stays offered while it runs). */
 let checking: 'manual' | 'automatic' | 'discard' | undefined
 const discarding = () => checking === 'discard'
+/** The version downloaded last, and the number its files say (electron-builder.yml, `releaseInfo`). */
+let downloaded: { version: string; hostRenewal: number | null } | undefined
+function hostRenewalIn(info: object): number | null {
+  const said = (info as { vendor?: { hostRenewal?: unknown } | null }).vendor?.hostRenewal
+  return typeof said === 'number' && Number.isInteger(said) ? said : null
+}
 let watcher: { watcher: { close: () => void }; folder: string } | null = null
 let watchTimer: ReturnType<typeof setTimeout> | undefined
 let builtIn: string | null | undefined
@@ -253,6 +260,7 @@ async function loadUpdater(): Promise<AppUpdater> {
       macUnpackOn(autoUpdater.autoInstallOnAppQuit ? 'downloaded' : 'downloaded-unstaged')
       unpacked.handed(autoUpdater.autoInstallOnAppQuit)
     }
+    downloaded = { version: info.version, hostRenewal: hostRenewalIn(info) }
     set(onDownloaded(status, info.version))
   })
   if (mac) {
@@ -468,6 +476,12 @@ export function startUpdater(
 /** Whether restartToUpdate would restart now. */
 export function updateReady(): boolean {
   return status.kind === 'ready' && !isTestRun
+}
+
+/** The update that is ready to install, and the session hosts its version goes on with (see hostRenewal.ts), where its files say. */
+export function readyUpdate(): { version: string; hostRenewal: number | null } | null {
+  if (status.kind !== 'ready') return null
+  return { version: status.version, hostRenewal: downloaded?.version === status.version ? downloaded.hostRenewal : null }
 }
 
 /** The installer was begun by restartToUpdate. */

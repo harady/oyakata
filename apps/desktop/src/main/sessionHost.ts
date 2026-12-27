@@ -383,6 +383,8 @@ class HostConnection {
     ending: readonly HostEnding[] | null = null,
     /** Its program, by which it is known whether it runs on Windows. */
     execPath: unknown = null,
+    /** The number it says of itself (see hostRenewal.ts); null for one that says none. */
+    readonly renewal: number | null = null,
   ) {
     this.endsAgain = !!ending
     this.takesAll = typeof execPath === 'string' && /\.exe$/i.test(execPath)
@@ -403,6 +405,11 @@ class HostConnection {
     socket.on('close', () => this.close())
     // Held since the host's greeting (see greet).
     socket.resume()
+  }
+
+  /** Whether a terminal runs in it. */
+  runsAny(): boolean {
+    return this.running.size > 0 || this.found.size > 0
   }
 
   /** A stop requested during connection is applied just after the greeting. Until then,
@@ -935,7 +942,7 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
     console.warn('The session host stopped on its own')
     // Those no window took up ended with it too: nothing else says so.
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
-  }, null, endingOf(hello), hello.execPath)
+  }, null, endingOf(hello), hello.execPath, typeof hello.renewal === 'number' ? hello.renewal : null)
   // How its sessions share the computer, as the settings say now (see sessionCpu.ts).
   c.send({ t: 'cpu', ...cpuShare() })
   return c
@@ -1469,9 +1476,9 @@ export function hostConfirmsStopped(id: string): boolean {
 }
 
 /** Processes still running in the host that this app has not taken up yet. */
-export function foundTerminalPids(): { id: string; pid: number }[] {
+export function foundTerminalPids(): { id: string; pid: number; agentEnded: boolean }[] {
   return connection && !connection.closed
-    ? [...connection.found.values()].map(({ id, pid }) => ({ id, pid }))
+    ? [...connection.found.values()].map(({ id, pid, agentEnded }) => ({ id, pid, agentEnded: agentEnded === true }))
     : []
 }
 
@@ -1566,6 +1573,16 @@ export function sessionHostOutlivesUpdate(): boolean {
   if (hostUnavailable) return false
   if (!connection || connection.closed) return !hostProcess
   return outsideApp(hostExe)
+}
+
+/**
+ * Whether the sessions running on this computer go on through an update to a version that goes on with
+ * hosts from the number `renewal` on (see hostRenewal.ts); null: that version does not say.
+ */
+export function sessionsGoOnWith(renewal: number | null): boolean {
+  if (!sessionHostOutlivesUpdate()) return false
+  if (!connection || connection.closed || !connection.runsAny()) return true
+  return renewal !== null && connection.renewal !== null && connection.renewal >= renewal
 }
 
 /** Whether a program is apart from the app's files (the folder its own program is in, or on macOS its app bundle). */

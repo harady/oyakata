@@ -441,6 +441,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - On Windows and macOS, closing the window leaves Oyakata and its sessions running in the background. Choose **Quit completely** to stop them.
 - On Linux, closing the last window ends the app and leaves its sessions running; **Quit completely** in the **☰** menu, under **File**, stops them. See [Install and update](install-and-update.md) for platform differences.
 - On Windows and macOS, **Open at login** starts Oyakata in the background so scheduled tasks and phone access can work after a restart.
+- On Windows and macOS, with every window closed, Oyakata updates by itself once nothing is going on, and stays in the background. See [Install and update](install-and-update.md).
 - Sessions keep running through updates unless the session host needs replacing. The release notes tell you when that will happen.
 - After the computer or the session host restarts, a terminal shows what it printed before above its new start, up to its scrollback. It is saved now and then and as Oyakata quits, and removed with the session.
 - Closing a terminal, or quitting, also ends what its shell ran in the background (such as `sleep 300 &`) on Linux and macOS. A program that left the terminal's session (`setsid`) is left alone.
