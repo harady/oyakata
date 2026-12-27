@@ -85,6 +85,11 @@ interface Proc {
   write(data: string): void
   resize(cols: number, rows: number): void
   kill(): void
+  /**
+   * Ends it again, when it was asked to end and has not: on Windows, a terminal's pseudoconsole is
+   * closed only the first time (closed again before its program has ended, it would end the host).
+   */
+  endAgain?(): void
 }
 
 interface Running {
@@ -369,6 +374,17 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
       killSessionMembersSync(q.pid)
       q.kill()
     },
+    ...(process.platform === 'win32'
+      ? {
+          endAgain: () => {
+            // Ended as a tree, as when the host ends, but not waited for: the host goes on with the
+            // others meanwhile, and one that still does not end is told of as before. Not once its
+            // program has ended (the library has been told): its number may be another's by now.
+            if ((q as unknown as { _agent?: { exitCode?: number } })._agent?.exitCode !== undefined) return
+            spawnHidden('taskkill', ['/F', '/T', '/PID', String(q.pid)], { stdio: 'ignore' }).on('error', () => {})
+          },
+        }
+      : {}),
   })
   const r: Running = { pid, p: proc(p), kind: 'terminal', cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
   startsAnew(id)
@@ -630,9 +646,7 @@ function handle(socket: Socket, raw: unknown): void {
     case 'end-again': {
       const late = ending.get(m.pid)
       if (late?.id !== m.id) return
-      // On Windows a terminal's pseudoconsole is closed once, when it was first asked (closed again,
-      // it would end the host): what is left of it is ended as a tree, as when the host ends.
-      if (process.platform === 'win32' && late.r.kind === 'terminal') killTreesSync([late.r.p.pid])
+      if (late.r.p.endAgain) late.r.p.endAgain()
       else endForgotten(late.id, late.r, late.title)
       return
     }
