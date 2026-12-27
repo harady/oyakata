@@ -36,7 +36,7 @@ import {
   type OtherChanges,
 } from '@oyakata/core'
 import { FilesBeforeNote } from './filesBeforeNote'
-import { useOwnNotices, withOwnNotices } from './ownNotices'
+import { modelLines, useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply, useToolProgress } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
@@ -376,8 +376,8 @@ export function ChatView(props: {
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const ownNotices = useOwnNotices(session.id)
   const blocks = useMemo(
-    () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), ownNotices, session.clearedAt, session.vendorSessionId),
-    [shownItems, busy, sawWorking, view, ownNotices, session.clearedAt, session.vendorSessionId],
+    () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [...ownNotices, ...modelLines(session.modelNotes)], session.clearedAt, session.vendorSessionId),
+    [shownItems, busy, sawWorking, view, ownNotices, session.modelNotes, session.clearedAt, session.vendorSessionId],
   )
   const todos = useMemo(() => latestTodos(items), [items])
   const unansweredThere = useMemo(() => session.vendor === 'codex' && !!session.movedFrom && unansweredSinceHandOver(items), [items, session.vendor, session.movedFrom])
