@@ -1350,12 +1350,6 @@ export function Composer(props: {
           }}
           onPaste={onPaste}
         />
-        {/* Codex's follow-ups: the other of what Enter does, as Ctrl+Enter does. */}
-        {canQueue && !codexSideDraft && !claudeSideDraft && (whileWorking(false).into ? (
-          <button className="mini" disabled={queueing} title={keysForPlatform(modifierSends ? t('Queue for the next turn (Ctrl+Alt+Enter)') : t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
-        ) : (
-          <button className="mini" disabled={queueing} title={keysForPlatform(modifierSends ? t('Sends it now, while the agent works (Ctrl+Alt+Enter)') : t('Sends it now, while the agent works (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
-        ))}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {planWait.current || (working && !hasMessage) ? (
           <button className="primary send stop" onClick={() => planWait.current ? stopPlanningRequest() : chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>

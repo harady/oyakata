@@ -573,24 +573,27 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {!gitHint && <WhyUnread changes={all} folder={folder} />}
         {indexError?.folder === folder && <p className="changes-note" role="alert">{indexError.message}</p>}
         {here && <FilesBeforeNote key={`kept-${folder}`} owner={changesOwner(folder)} folder={folder} busy={indexPending} discarded onDone={() => refreshChanges(folder)} />}
-        <ChangeGroupList key="staged" folder={props.folder} group="uncommitted" scope="staged" title={t('Staged changes')} files={staged} more={stagedRead.more}
-          notes={props.notes}
-          // The note's line is one of the file as it is now: a side staged in part has other numbers.
-          row={(file) => unstagedPaths.has(file.path) ? { notes: undefined, viewedAs: 'staged' } : {}}
-          onOpenFile={here ? props.onOpenFile : undefined}
-          onPreviewHtml={here ? props.onPreviewHtml : undefined}
-          indexAction={{ stage: false, pending: indexPending, run: (file, hunk) => updateIndex('staged', file, hunk), runAll: (files) => updateAll('staged', files) }} />
-        <ChangeGroupList key="unstaged" folder={props.folder} group="uncommitted" scope="unstaged" title={t('Unstaged changes')} files={unstaged} more={unstagedRead.more}
-          notes={props.notes}
-          // What differs from the last commit is what there is to see of a conflict.
-          row={(file) => conflicts?.includes(file.path) ? { scope: 'all', asked: 'unstaged' } : {}}
-          conflicts={conflicts}
-          onOpenFile={here ? props.onOpenFile : undefined}
-          onPreviewHtml={here ? props.onPreviewHtml : undefined}
-          indexAction={{
-            stage: true, pending: indexPending, run: (file, hunk) => updateIndex('unstaged', file, hunk), runAll: (files) => updateAll('unstaged', files),
-            discard, discardAll,
-          }} />
+        {/* Shown once all three are read: one that came in after would push the rows of another down, from under the pointer. */}
+        {!reading && <>
+          <ChangeGroupList key="staged" folder={props.folder} group="uncommitted" scope="staged" title={t('Staged changes')} files={staged} more={stagedRead.more}
+            notes={props.notes}
+            // The note's line is one of the file as it is now: a side staged in part has other numbers.
+            row={(file) => unstagedPaths.has(file.path) ? { notes: undefined, viewedAs: 'staged' } : {}}
+            onOpenFile={here ? props.onOpenFile : undefined}
+            onPreviewHtml={here ? props.onPreviewHtml : undefined}
+            indexAction={{ stage: false, pending: indexPending, run: (file, hunk) => updateIndex('staged', file, hunk), runAll: (files) => updateAll('staged', files) }} />
+          <ChangeGroupList key="unstaged" folder={props.folder} group="uncommitted" scope="unstaged" title={t('Unstaged changes')} files={unstaged} more={unstagedRead.more}
+            notes={props.notes}
+            // What differs from the last commit is what there is to see of a conflict.
+            row={(file) => conflicts?.includes(file.path) ? { scope: 'all', asked: 'unstaged' } : {}}
+            conflicts={conflicts}
+            onOpenFile={here ? props.onOpenFile : undefined}
+            onPreviewHtml={here ? props.onPreviewHtml : undefined}
+            indexAction={{
+              stage: true, pending: indexPending, run: (file, hunk) => updateIndex('unstaged', file, hunk), runAll: (files) => updateAll('unstaged', files),
+              discard, discardAll,
+            }} />
+        </>}
         {!reviewSessionId && comparePicker}
         {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
         {comparison && committed && !committed.base && <p className="changes-note">{t(commit ? 'Could not show this commit.' : 'Could not compare with this branch.')}</p>}

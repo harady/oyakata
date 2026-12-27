@@ -83,6 +83,38 @@ try {
   git('add', 'one.txt')
   put('one.txt', 'edited since\n')
   await until(async () => await names() === 'new.txt,one.txt,one.txt,two.txt')
+  // What is staged and what is not are read apart. However late one answers, a row stays where it was
+  // first shown: it must not move from under the pointer.
+  await side.getByRole('tab', { name: /^Files/ }).click()
+  await app.evaluate(({ ipcMain }) => {
+    const read = ipcMain._invokeHandlers.get('changes:list')
+    globalThis.readChanges = read
+    ipcMain._invokeHandlers.set('changes:list', async (...args) => {
+      if (args[2] === 'staged') await new Promise((done) => setTimeout(done, 1500))
+      return read(...args)
+    })
+  })
+  await page.evaluate(() => {
+    window.rowPlaces = {}
+    const look = () => {
+      for (const row of document.querySelectorAll('.changes-file-row')) {
+        if (getComputedStyle(row).visibility !== 'visible') continue
+        const key = `${row.closest('[aria-label]')?.getAttribute('aria-label')}: ${row.querySelector('.changes-name')?.textContent}`
+        ;(window.rowPlaces[key] ??= new Set()).add(Math.round(row.getBoundingClientRect().top))
+      }
+      window.rowLook = requestAnimationFrame(look)
+    }
+    look()
+  })
+  await side.getByRole('tab', { name: /^Changes/ }).click()
+  await until(async () => await listed('Staged changes') === 'one.txt')
+  await page.waitForTimeout(200)
+  const places = await page.evaluate(() => {
+    cancelAnimationFrame(window.rowLook)
+    return Object.entries(window.rowPlaces).map(([row, tops]) => [row, [...tops]])
+  })
+  await app.evaluate(({ ipcMain }) => ipcMain._invokeHandlers.set('changes:list', globalThis.readChanges))
+  check('rows stay where they are first shown, though what is staged answers late', places.length === 4 && places.every(([, tops]) => tops.length === 1), JSON.stringify(places))
   await questions.clear()
   await questions.sayNoTo('Discard all unstaged changes?')
   await button('Discard all…').click()
