@@ -24,6 +24,9 @@ import {
   parseClaudeUsageText,
   parseClaudeStatusLineUsage,
   parseCodexRateLimits,
+  codexResetCredits,
+  offersReset,
+  parseResetCreditOutcome,
   parseGrokBilling,
   parseVendorUsage,
   pickClaudeStatusLine,
@@ -90,6 +93,43 @@ test('a Codex rate limit answer gives its windows and plan, or says why there ar
   assert.equal(parseCodexRateLimits(null, { account: null }, NOW).state, 'signed-out')
   assert.equal(parseCodexRateLimits({ rateLimits: null }, { account: { type: 'apiKey' } }, NOW).state, 'no-limits')
   assert.equal(parseCodexRateLimits({ rateLimits: { primary: null, secondary: null } }, null, NOW).state, 'no-limits')
+})
+
+test('the resets a Codex account holds are read with its limits, and offered only once a window is used up', () => {
+  const windows = (used: number) => ({ primary: { usedPercent: used, windowDurationMins: 300, resetsAt: 1_800_010_000 }, secondary: null })
+  const credits = {
+    availableCount: 2,
+    credits: [
+      { id: 'a', status: 'available', expiresAt: 1_801_000_000 },
+      { id: 'b', status: 'available', expiresAt: null },
+      { id: 'c', status: 'redeemed', expiresAt: 1_800_500_000 },
+    ],
+  }
+  const full = parseCodexRateLimits({ rateLimits: windows(100), rateLimitResetCredits: credits }, null, NOW)
+  assert.deepEqual(full.resetCredits, { available: 2, expiresAt: 1_801_000_000_000 })
+  assert.equal(offersReset(full, NOW), true)
+  // With room left, a stale reading, another agent, or none to use: not offered.
+  assert.equal(offersReset(parseCodexRateLimits({ rateLimits: windows(99), rateLimitResetCredits: credits }, null, NOW), NOW), false)
+  assert.equal(offersReset(staleUsage(full, NOW, 'Codex did not answer in time.'), NOW), false)
+  assert.equal(offersReset({ ...full, vendor: 'claude' }, NOW), false)
+  const none = parseCodexRateLimits({ rateLimits: windows(100), rateLimitResetCredits: { availableCount: 0, credits: [] } }, null, NOW)
+  assert.equal(none.resetCredits, undefined)
+  assert.equal(offersReset(none, NOW), false)
+  // A window that has reset since the reading is not used up.
+  assert.equal(offersReset(full, 1_800_010_001_000), false)
+  // Only the count, or a count sent as a string: no end known.
+  assert.deepEqual(codexResetCredits({ availableCount: '3', credits: null }), { available: 3, expiresAt: null })
+  assert.equal(codexResetCredits(null), undefined)
+  assert.equal(codexResetCredits({ availableCount: -1 }), undefined)
+  // Kept on disk with the reading.
+  assert.deepEqual(parseVendorUsage(JSON.parse(JSON.stringify(full)))?.resetCredits, full.resetCredits)
+  assert.equal(parseVendorUsage({ ...full, resetCredits: { available: 0, expiresAt: null } })?.resetCredits, undefined)
+})
+
+test('what came of using a reset is one of the answers Codex gives', () => {
+  for (const outcome of ['reset', 'nothingToReset', 'noCredit', 'alreadyRedeemed'] as const) assert.equal(parseResetCreditOutcome({ outcome }), outcome)
+  assert.equal(parseResetCreditOutcome({ outcome: 'other' }), null)
+  assert.equal(parseResetCreditOutcome(null), null)
 })
 
 test('a failed Codex request is distinct from an answer without limits', () => {

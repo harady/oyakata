@@ -1,7 +1,9 @@
 // The usage of the accounts, and its breakdown by session.
 import type { IpcMain } from 'electron'
-import { ACCOUNTS_MAX, cleanCommand, type VendorId } from '@oyakata/core'
+import { ACCOUNTS_MAX, cleanCommand, vendorCommand, type VendorId } from '@oyakata/core'
 import { appWindows } from '../mainContext'
+import { isCodexAccount, spendCodexResetCredit } from '../codexResetCredit'
+import { savedSettings } from '../appState'
 import { readUsage } from '../usage'
 import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usageBreakdown'
 import { inFront } from '../viewers'
@@ -12,6 +14,11 @@ export function registerUsageIpc(ipcMain: IpcMain): void {
   ipcMain.on('usage:breakdown-open', () => startUsageReading())
   ipcMain.on('usage:breakdown-close', () => stopUsageReading())
   ipcMain.handle('usage:breakdown', (_e, from: unknown) => usageBreakdownNow(from))
+  // Only a press in one of the app's windows uses a reset: not a page in its browser, a phone or a command.
+  ipcMain.handle('usage:codex-reset', (e, account: unknown) => {
+    if (!appWindows.get(e.sender.id) || !isCodexAccount(account)) return 'failed'
+    return spendCodexResetCredit(vendorCommand(savedSettings(), 'codex'), account || undefined)
+  })
   ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown, accounts: unknown, hidden: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
     if (commands && typeof commands === 'object') {

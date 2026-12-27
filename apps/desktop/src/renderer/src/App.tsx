@@ -298,6 +298,7 @@ import { agreesToRepository, useAutoFix, useAutoFixQuestions } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { AppLinkDialog } from './appLinkDialog'
+import { ResetCreditDialog } from './resetCredit'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
 import { createOpenFiles, placeBeside } from './appHooks/openFiles'
@@ -2442,6 +2443,7 @@ export function App() {
         }} />}
       <ArchiveCommandDialog />
       <AppLinkDialog />
+      <ResetCreditDialog />
       {canUndoArchive && (
         <div className="archive-undo">
           <span role="status">{undoNote(archiveUndo)}</span>

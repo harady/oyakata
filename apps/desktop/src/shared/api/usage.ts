@@ -1,6 +1,13 @@
 // The part of the bridge (see ../api.ts) that is about subscription limits and usage.
 
-import type { UsageBreakdownAnswer, VendorId, VendorUsage } from '@oyakata/core'
+import type { ResetCreditOutcome, UsageBreakdownAnswer, VendorId, VendorUsage } from '@oyakata/core'
+
+/**
+ * What came of using a reset of Codex's limits: Codex's answer; 'failed' when none came (tried again,
+ * it is the same attempt and spends no more); 'otherAccount' when nothing was asked, the reading shown
+ * not being of the account signed in now (it has been read again).
+ */
+export type ResetCreditAnswer = ResetCreditOutcome | 'failed' | 'otherAccount'
 
 /** What the window can ask for and is told of subscription limits and usage. */
 export interface UsageApi {
@@ -15,6 +22,11 @@ export interface UsageApi {
   closeUsageBreakdown(): void
   /** What each conversation used from `from` on, as counted so far; null when the breakdown is not open. */
   usageBreakdown(from: number): Promise<UsageBreakdownAnswer | null>
+  /**
+   * Uses one reset of Codex's limits held by `account` (unset: the usual one), once the person has
+   * pressed for it and said yes. Codex's usage is read again with it.
+   */
+  spendCodexResetCredit(account?: string): Promise<ResetCreditAnswer>
   /** New usage readings (a Claude Code session replied, or Codex was read). */
   onUsage(listener: (list: VendorUsage[]) => void): () => void
 }

@@ -47,7 +47,20 @@ export interface VendorUsage {
   /** A failed refresh has its own time for retry limits. The retained values keep their original readAt. */
   failedAt?: number
   detail?: string
+  /** Codex: the resets of its limits this account holds, when it holds any. */
+  resetCredits?: ResetCredits
 }
+
+/** Resets of a vendor's limits an account holds, to use when the person chooses. */
+export interface ResetCredits {
+  /** How many are left: at least 1. */
+  available: number
+  /** When the first of them to end ends, in milliseconds since the epoch; null when none is known to end. */
+  expiresAt: number | null
+}
+
+/** What came of using a reset, as Codex says it. */
+export type ResetCreditOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed'
 
 export function staleUsage(previous: VendorUsage, failedAt: number, detail: string): VendorUsage {
   return { ...previous, state: 'unavailable', failedAt, detail }
@@ -285,7 +298,40 @@ export function parseCodexRateLimits(result: unknown, account: unknown, readAt: 
   }
   const accPlan = acc && typeof acc === 'object' ? (acc as { planType?: unknown }).planType : undefined
   const plan = codexPlanName(limits.planType ?? accPlan)
-  return { vendor: 'codex', state: windows.length ? 'ok' : 'no-limits', windows, readAt, ...(plan ? { plan } : {}) }
+  const credits = codexResetCredits((result as { rateLimitResetCredits?: unknown }).rateLimitResetCredits)
+  return { vendor: 'codex', state: windows.length ? 'ok' : 'no-limits', windows, readAt, ...(plan ? { plan } : {}), ...(credits ? { resetCredits: credits } : {}) }
+}
+
+/** The resets in Codex's `rateLimitResetCredits`, or undefined when it holds none (or says nothing of them). */
+export function codexResetCredits(summary: unknown): ResetCredits | undefined {
+  if (!summary || typeof summary !== 'object') return undefined
+  const s = summary as { availableCount?: unknown; credits?: unknown }
+  const count = typeof s.availableCount === 'string' && /^\d+$/.test(s.availableCount) ? Number(s.availableCount) : finite(s.availableCount)
+  if (count === null || count < 1) return undefined
+  // The list may be cut short, or left out: the first to end is of those it names.
+  const ends = (Array.isArray(s.credits) ? s.credits : []).flatMap((c: unknown) => {
+    if (!c || typeof c !== 'object') return []
+    const credit = c as { status?: unknown; expiresAt?: unknown }
+    if (credit.status !== undefined && credit.status !== 'available') return []
+    const at = toMillis(credit.expiresAt)
+    return at === null ? [] : [at]
+  })
+  return { available: Math.floor(count), expiresAt: ends.length ? Math.min(...ends) : null }
+}
+
+/** Codex's answer to `account/rateLimitResetCredit/consume`, or null when it is not one it is known to give. */
+export function parseResetCreditOutcome(result: unknown): ResetCreditOutcome | null {
+  const outcome = result && typeof result === 'object' ? (result as { outcome?: unknown }).outcome : undefined
+  return outcome === 'reset' || outcome === 'nothingToReset' || outcome === 'noCredit' || outcome === 'alreadyRedeemed' ? outcome : null
+}
+
+/**
+ * Whether a reset is offered for a reading: Codex's, read now (not a stale one), with a reset left and
+ * a window used up. Only then, so nobody spends one with room left.
+ */
+export function offersReset(usage: VendorUsage | undefined, now: number): boolean {
+  if (!usage || usage.vendor !== 'codex' || usage.state !== 'ok' || !usage.resetCredits) return false
+  return currentWindows(usage, now).some((w) => w.usedPercent >= 100)
 }
 
 /**
@@ -614,7 +660,16 @@ export function parseVendorUsage(raw: unknown): VendorUsage | null {
     readAt,
     ...(u.state === 'unavailable' && finite(u.failedAt) !== null ? { failedAt: u.failedAt } : {}),
     ...(typeof u.plan === 'string' ? { plan: u.plan } : {}),
+    ...loadedCredits(u.resetCredits),
   }
+}
+
+function loadedCredits(raw: unknown): { resetCredits?: ResetCredits } {
+  if (!raw || typeof raw !== 'object') return {}
+  const c = raw as Partial<ResetCredits>
+  const available = finite(c.available)
+  if (available === null || available < 1) return {}
+  return { resetCredits: { available: Math.floor(available), expiresAt: finite(c.expiresAt) } }
 }
 
 // --- Claude Code status line -------------------------------------------------

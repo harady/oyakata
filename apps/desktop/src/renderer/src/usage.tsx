@@ -32,6 +32,7 @@ import { KeepAwakeChip } from './keepAwake'
 import { UsageBreakdown } from './usageBreakdown'
 import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
 import { loadItem, saveItem } from './storage'
+import { noteUsageReadings, ResetCreditRow } from './resetCredit'
 
 /** How often the bar asks again on its own. */
 const REFRESH_MS = 5 * 60_000
@@ -98,7 +99,11 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
     if (folders.length) accounts[vendor] = folders
   }
   const asked = JSON.stringify([commands, accounts, hidden])
-  const [readings, setReadings] = useState<VendorUsage[]>([])
+  const [readings, setReadingsHere] = useState<VendorUsage[]>([])
+  const setReadings = useCallback((list: VendorUsage[]) => {
+    setReadingsHere(list)
+    noteUsageReadings(list)
+  }, [])
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
@@ -122,7 +127,7 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
           setNow(Date.now())
         })
     },
-    [asked],
+    [asked, setReadings],
   )
   // As the app opens, the first reading waits for the first screen, as the checks do (see firstScreen.ts).
   useEffect(() => firstScreen.after(() => {
@@ -140,7 +145,7 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }), [refresh])
-  useEffect(() => window.oyakata.onUsage(setReadings), [])
+  useEffect(() => window.oyakata.onUsage(setReadings), [setReadings])
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === DISPLAY_KEY) setDisplayState(loadDisplay())
@@ -158,8 +163,10 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
   }, [menuLeft])
   useEffect(() => {
     if (!open && menuLeft === null) return
+    // The question a reset asks opens over the window from inside the list, which stays open behind it.
+    const inQuestion = (e: Event) => e.target instanceof Element && !!e.target.closest('.reset-credit-ask')
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
+      if (e.key !== 'Escape' || e.isComposing || inQuestion(e)) return
       if (menuLeft !== null) {
         e.preventDefault()
         e.stopPropagation()
@@ -171,6 +178,7 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
       setOpen(false)
     }
     const onDown = (e: MouseEvent) => {
+      if (inQuestion(e)) return
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
       if (!menu.current?.contains(e.target as Node)) setMenuLeft(null)
     }
@@ -432,6 +440,7 @@ function VendorDetail(props: { usage: VendorUsage; account?: string; now: number
           </span>
         </div>
       ))}
+      <ResetCreditRow usage={u} accountName={props.account} now={now} />
       {gone > 0 && u.state === 'ok' && <p className="usage-state">{gone === 1 ? t('A window has reset since this reading.') : t('Some windows have reset since this reading.')}</p>}
     </section>
   )

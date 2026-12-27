@@ -140,7 +140,8 @@ export function recordCodexRateLimits(rateLimits: unknown, account?: string): vo
     old.readAt = u.readAt
     return
   }
-  store(old?.plan ? { ...u, plan: old.plan } : u)
+  // Nor does it say the resets the account holds: those stay as read too.
+  store({ ...u, ...(old?.plan ? { plan: old.plan } : {}), ...(old?.resetCredits ? { resetCredits: old.resetCredits } : {}) })
 }
 
 /** Claude Code takes a while to say its usage: its accounts are asked one after another, not at once. */
@@ -361,6 +362,31 @@ function fixtureReadings(path: string): VendorUsage[] {
   }
 }
 
+/**
+ * Which account each reading of Codex was of, as Codex names it, by usageKey: a reset is used only
+ * for the account the reading shown was of (see codexResetCredit.ts). Kept in memory only.
+ */
+const codexAccountIds = new Map<string, string | null>()
+
+function noteCodexAccountId(account: string | undefined, result: unknown): void {
+  const id = result && typeof result === 'object' ? (result as { accountId?: unknown }).accountId : undefined
+  codexAccountIds.set(usageKey('codex', account), typeof id === 'string' && id ? id : null)
+}
+
+/** The account Codex named in the last reading of `account` (null: it named none); undefined when none was read since the app started. */
+export function codexAccountIdOf(account?: string): string | null | undefined {
+  return codexAccountIds.get(usageKey('codex', account))
+}
+
+/** An answer to `account/rateLimits/read` of `account` asked for elsewhere (codexResetCredit.ts), kept as a reading. */
+export function keepCodexReading(result: unknown, account?: string): void {
+  const said = parseCodexRateLimits(result, null, Date.now())
+  if (said.state !== 'ok') return
+  noteCodexAccountId(account, result)
+  const old = readings.get(usageKey('codex', account))
+  store({ ...said, ...(account ? { account } : {}), ...(!said.plan && old?.plan ? { plan: old.plan } : {}) })
+}
+
 /** Asks `codex app-server` once, with the folder of `account` (unset: the usual one). */
 function askCodex(command: string, account?: string): Promise<VendorUsage> {
   const unavailable = (detail: string) => stale('codex', detail, account)
@@ -413,6 +439,7 @@ function askCodex(command: string, account?: string): Promise<VendorUsage> {
           signIn = msg.error ? null : msg.result
         } else if (msg.id === 3) {
           limits = msg.error ? null : msg.result
+          if (!msg.error) noteCodexAccountId(account, msg.result)
         }
         if (signIn !== undefined && limits !== undefined) {
           // A signed-out Codex answers the rate limit question with an error.

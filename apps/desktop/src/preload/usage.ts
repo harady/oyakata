@@ -6,6 +6,7 @@ import type { UsageApi } from '../shared/api'
 
 export const usageApi: UsageApi = {
   readUsage: (commands, force, refreshAgy, accounts, hidden) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true, accounts, hidden),
+  spendCodexResetCredit: (account) => ipcRenderer.invoke('usage:codex-reset', account),
   openUsageBreakdown: () => ipcRenderer.send('usage:breakdown-open'),
   closeUsageBreakdown: () => ipcRenderer.send('usage:breakdown-close'),
   usageBreakdown: (from) => ipcRenderer.invoke('usage:breakdown', from),
