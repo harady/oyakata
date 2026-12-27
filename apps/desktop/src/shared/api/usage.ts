@@ -30,9 +30,10 @@ export interface UsageApi {
   /**
    * Uses one reset of Codex's limits held by `account`, once the person has pressed for it and said
    * yes to the question, for `who` was signed in when it opened (codexResetWho): nothing is spent for
-   * anyone else. Codex's usage is read again with it.
+   * anyone else. Codex's usage is read again with it. `again`: a try again after an answer that did not
+   * come, which goes on only with that attempt of `who`, and starts none.
    */
-  spendCodexResetCredit(account: string | undefined, who: string | null): Promise<ResetCreditAnswer>
+  spendCodexResetCredit(account: string | undefined, who: string | null, again?: boolean): Promise<ResetCreditAnswer>
   /** New usage readings (a Claude Code session replied, or Codex was read). */
   onUsage(listener: (list: VendorUsage[]) => void): () => void
 }

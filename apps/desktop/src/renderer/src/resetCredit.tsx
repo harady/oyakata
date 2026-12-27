@@ -16,6 +16,8 @@ interface AccountState {
   /** What came of the last, and when. */
   said?: ResetCreditAnswer
   at?: number
+  /** Who it was for: an answer that did not come is tried again only while they are signed in. */
+  who?: string
 }
 
 /** How long what came of a press is said. */
@@ -23,8 +25,10 @@ const SAID_FOR_MS = 10 * 60_000
 
 let readings: readonly VendorUsage[] = []
 let states = new Map<string, AccountState>()
-/** The question open now, of the account by its folder (unset: the usual one). */
-let asking: { account?: string; accountName?: string } | null = null
+/** The question open now, of the account by its folder (unset: the usual one); `again`: a try again, for `who`. */
+let asking: { account?: string; accountName?: string; again?: { who: string } } | null = null
+/** Who is signed in with each account at its last reading, by usageKey, as main tells it; asked only after an answer that did not come. */
+let whoNow = new Map<string, string | null>()
 const { subscribe, tell } = createListeners()
 const used = new Set<(account: string | undefined) => void>()
 
@@ -50,12 +54,12 @@ function setState(account: string | undefined, next: AccountState): void {
   tell()
 }
 
-/** Uses one for `who`, who was signed in when the question opened. */
-async function spendOne(account: string | undefined, who: string): Promise<void> {
+/** Uses one for `who`, who was signed in when the question opened; `again`: tries again the attempt that did not answer. */
+async function spendOne(account: string | undefined, who: string, again: boolean): Promise<void> {
   if (stateOf(account)?.busy) return
-  setState(account, { busy: true })
-  const said = await window.oyakata.spendCodexResetCredit(account, who).catch((): ResetCreditAnswer => 'failed')
-  setState(account, { said, at: Date.now() })
+  setState(account, { busy: true, who })
+  const said = await window.oyakata.spendCodexResetCredit(account, who, again).catch((): ResetCreditAnswer => 'failed')
+  setState(account, { said, at: Date.now(), who })
   if (said === 'reset') for (const listener of used) listener(account)
 }
 
@@ -80,12 +84,37 @@ const SAID: Record<ResetCreditAnswer, () => string> = {
   otherAccount: () => t('No reset was used: the usage shown was not current. It has been read again; check it, then try again.'),
 }
 
-/** What a press is now: being used, what came of it, and the button while one can be used. */
+/**
+ * What a press is now: being used, what came of it, and the button while one can be used. After an
+ * answer that did not come, who is signed in is asked at each reading: what came of it is said, and
+ * tried again, only while they are the one it was for.
+ */
 function useAccount(account: string | undefined) {
   useSyncExternalStore(subscribe, () => states)
   useSyncExternalStore(subscribe, () => readings)
-  return { reading: readingOf(account), state: stateOf(account) }
+  useSyncExternalStore(subscribe, () => whoNow)
+  const reading = readingOf(account)
+  const state = stateOf(account)
+  const failed = state?.said === 'failed'
+  useEffect(() => {
+    if (!failed) return
+    let gone = false
+    void window.oyakata.codexResetWho(account).catch(() => null).then((who) => {
+      const key = usageKey('codex', account)
+      if (gone || (whoNow.has(key) && whoNow.get(key) === who)) return
+      whoNow = new Map(whoNow).set(key, who)
+      tell()
+    })
+    return () => {
+      gone = true
+    }
+  }, [account, reading, failed])
+  return { reading, state }
 }
+
+/** Whether what came of a press is still of who is signed in: always, but for an answer that did not come. */
+const ofWhoNow = (account: string | undefined, state: AccountState | undefined) =>
+  state?.said !== 'failed' || (!!state.who && whoNow.get(usageKey('codex', account)) === state.who)
 
 /** What of a press is said: one made within SAID_FOR_MS, and after `since` when given. */
 const recent = (state: AccountState | undefined, since = 0): state is AccountState & { said: ResetCreditAnswer } =>
@@ -99,7 +128,7 @@ const recent = (state: AccountState | undefined, since = 0): state is AccountSta
 export function ResetCreditButton(props: { account?: string; accountName?: string; now: number; since?: number }) {
   const { reading, state } = useAccount(props.account)
   const offered = offersReset(reading, props.now)
-  const tryAgain = recent(state, props.since) && state.said === 'failed'
+  const tryAgain = recent(state, props.since) && state.said === 'failed' && ofWhoNow(props.account, state)
   return (
     <>
       {(offered || state?.busy) && !tryAgain && (
@@ -118,7 +147,7 @@ export function ResetCreditButton(props: { account?: string; accountName?: strin
       )}
       {tryAgain && (
         <button type="button" className="mini reset-credit-use" onClick={() => {
-          asking = { account: props.account, accountName: props.accountName }
+          asking = { account: props.account, accountName: props.accountName, ...(state.who ? { again: { who: state.who } } : {}) }
           tell()
         }}>
           {t('Try again')}
@@ -134,7 +163,7 @@ export function ResetCreditButton(props: { account?: string; accountName?: strin
  */
 export function useResetCreditSaid(account: string | undefined, since?: number, failedOnly = false): string {
   const { state } = useAccount(account)
-  return recent(state, since) && !(failedOnly && state.said === 'reset') ? SAID[state.said]() : ''
+  return recent(state, since) && !(failedOnly && state.said === 'reset') && ofWhoNow(account, state) ? SAID[state.said]() : ''
 }
 
 /** In a Codex entry of the usage list: how many resets it holds and when the first ends, the button, and what came of a press. */
@@ -160,10 +189,11 @@ export function ResetCreditRow(props: { usage: VendorUsage; accountName?: string
 /** The question before a reset is used, over the window; Cancel is chosen as it opens. */
 export function ResetCreditDialog() {
   const open = useSyncExternalStore(subscribe, () => asking)
-  return open && <Question account={open.account} accountName={open.accountName} />
+  return open && <Question account={open.account} accountName={open.accountName} again={open.again} />
 }
 
-function Question(props: { account?: string; accountName?: string }) {
+/** `again`: a try again, which is only for who the attempt was for. */
+function Question(props: { account?: string; accountName?: string; again?: { who: string } }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
   useEffect(() => {
@@ -172,8 +202,8 @@ function Question(props: { account?: string; accountName?: string }) {
   const reading = useAccount(props.account).reading
   const credits = reading?.resetCredits
   const now = Date.now()
-  /** Who was signed in when it opened: undefined until known. */
-  const [who, setWho] = useState<string | null | undefined>(undefined)
+  /** Who was signed in when it opened (a try again: who it was for): undefined until known. */
+  const [who, setWho] = useState<string | null | undefined>(props.again?.who)
   const close = () => {
     asking = null
     tell()
@@ -213,7 +243,7 @@ function Question(props: { account?: string; accountName?: string }) {
           onClick={() => {
             if (typeof who !== 'string') return
             close()
-            void spendOne(props.account, who)
+            void spendOne(props.account, who, !!props.again)
           }}
         >
           {t('Use reset')}

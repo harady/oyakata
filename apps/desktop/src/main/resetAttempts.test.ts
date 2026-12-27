@@ -12,16 +12,18 @@ type Said = ResetCreditAnswer | 'notAsked'
 function standIn(kept?: { now: KeptAttempts; saved: KeptAttempts[] }) {
   const asks: { key: string; again: boolean; account: string | undefined; who: string }[] = []
   const answers: ((a: Said) => void)[] = []
+  const askings: (() => void)[] = []
   let keys = 0
   const use = resetAttempts(
-    (key, again, account, _command, who) => {
+    (key, again, account, _command, who, asking) => {
       asks.push({ key, again, account, who })
+      askings.push(asking)
       return new Promise((resolve) => answers.push(resolve))
     },
     () => `key-${++keys}`,
     kept && { load: () => kept.now, save: (all) => { kept.now = all; kept.saved.push(all) } },
   )
-  return { use, asks, answer: (a: Said) => answers.shift()!(a) }
+  return { use, asks, answer: (a: Said) => answers.shift()!(a), asking: () => askings.at(-1)!() }
 }
 
 test('pressed twice while it is on its way, a reset is asked for once', async () => {
@@ -152,4 +154,35 @@ test('a stand-in that throws counts as no answer, and keeps its attempt', async 
   assert.equal(await use(undefined, 'codex', 'A'), 'failed')
   assert.equal(await use(undefined, 'codex', 'A'), 'reset')
   assert.deepEqual(keys, ['key-1', 'key-1'])
+})
+
+test('an attempt is kept from just before Codex is asked, should the app end before the answer', () => {
+  const kept = { now: {} as KeptAttempts, saved: [] as KeptAttempts[] }
+  const before = standIn(kept)
+  void before.use(undefined, 'codex', 'A')
+  assert.deepEqual(kept.now, {})
+  before.asking()
+  assert.deepEqual(Object.values(kept.now), [{ key: 'key-1', who: 'A' }])
+  // The app ended there, with no answer: started again, the press is the same attempt.
+  const after = standIn(kept)
+  void after.use(undefined, 'codex', 'A')
+  assert.deepEqual(after.asks[0], { key: 'key-1', again: true, account: undefined, who: 'A' })
+})
+
+test('a try again goes on only with an attempt of that account, and starts none', async () => {
+  const codex = standIn()
+  const first = codex.use(undefined, 'codex', 'A')
+  codex.answer('failed')
+  await first
+  // Another account signed in since: its try again is not one, and asks nothing.
+  assert.equal(await codex.use(undefined, 'codex', 'B', true), 'otherAccount')
+  assert.equal(codex.asks.length, 1)
+  // The one it was for goes on with its own.
+  const again = codex.use(undefined, 'codex', 'A', true)
+  assert.deepEqual(codex.asks[1], { key: 'key-1', again: true, account: undefined, who: 'A' })
+  codex.answer('reset')
+  assert.equal(await again, 'reset')
+  // Answered: a try again now has nothing to go on with.
+  assert.equal(await codex.use(undefined, 'codex', 'A', true), 'otherAccount')
+  assert.equal(codex.asks.length, 2)
 })

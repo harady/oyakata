@@ -36,20 +36,23 @@ export function codexResetWho(account?: string): string | null {
   return codexWhoRead(account || undefined) ?? null
 }
 
-/** Uses one reset of `account` (unset: the usual one), started with `command`, for `who` (from when the question opened). */
-export function spendCodexResetCredit(command: string, account: string | undefined, who: unknown): Promise<ResetCreditAnswer> {
+/**
+ * Uses one reset of `account` (unset: the usual one), started with `command`, for `who` (from when the
+ * question opened). `again`: a try again, which only goes on with an attempt of `who` already asked.
+ */
+export function spendCodexResetCredit(command: string, account: string | undefined, who: unknown, again?: unknown): Promise<ResetCreditAnswer> {
   // A test run asks only stand-ins, never Codex itself (see isTestRun).
   if (isTestRun() && command === vendorById('codex').command) return Promise.resolve('failed')
   // Who the question was for cannot be told: nothing is spent.
   if (typeof who !== 'string' || !who) return Promise.resolve('otherAccount')
-  return attempt(account || undefined, command, who)
+  return attempt(account || undefined, command, who, again === true)
 }
 
 /** The attempts waiting for Codex's answer, kept so that one goes on as itself after the app starts again. */
 const keptFile = () => (usageFolder() ? join(usageFolder(), 'codex-reset-attempts.json') : '')
 
 const attempt = resetAttempts(
-  (key, again, account, command, who) => consumeOnce(command, account, key, again, who),
+  (key, again, account, command, who, asking) => consumeOnce(command, account, key, again, who, asking),
   undefined,
   {
     load: () => {
@@ -67,9 +70,10 @@ const attempt = resetAttempts(
 /**
  * One conversation with `codex app-server`: read who is signed in and the usage, then spend one reset
  * with `key`, then read again. `again`: Codex was asked for this attempt before, and may have spent
- * it, so it is asked whatever the usage says, and says what came of that attempt.
+ * it, so it is asked whatever the usage says, and says what came of that attempt. `asking` is called just
+ * before Codex is asked to spend it, so the attempt is kept even if the app ends before the answer.
  */
-function consumeOnce(command: string, account: string | undefined, key: string, again: boolean, who: string): Promise<ConsumeSaid> {
+function consumeOnce(command: string, account: string | undefined, key: string, again: boolean, who: string, asking: () => void): Promise<ConsumeSaid> {
   return new Promise((resolve) => {
     const child = runHidden(`${command} app-server`, { input: true, env: { ...sessionEnv(process.env), ...accountEnv('codex', account) } })
     let exited = false
@@ -110,6 +114,7 @@ function consumeOnce(command: string, account: string | undefined, key: string, 
       if (!again && !reading.resetCredits) return finish('noCredit')
       if (!again && !offersReset(reading, Date.now())) return finish('nothingToReset')
       asked = true
+      asking()
       send({ id: 3, method: 'account/rateLimitResetCredit/consume', params: { idempotencyKey: key } })
     }
     child.onData((data) => {

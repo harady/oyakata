@@ -24,13 +24,15 @@ interface Attempt {
 /**
  * One attempt at a time for each account folder and each account Codex names in it (`who`, from
  * when the question was opened). A press while one is on its way is that one; a press for another
- * account is its own. An attempt Codex was asked for is kept, here and in `kept`, until it answers.
+ * account is its own. `consume` calls `asking` just before it asks Codex to spend one: from then the
+ * attempt is kept, here and in `kept`, until Codex answers it. `again`: a try again, which goes on
+ * only with an attempt kept for that account, and starts none ('otherAccount' when there is none).
  */
 export function resetAttempts(
-  consume: (key: string, again: boolean, account: string | undefined, command: string, who: string) => Promise<ConsumeSaid>,
+  consume: (key: string, again: boolean, account: string | undefined, command: string, who: string, asking: () => void) => Promise<ConsumeSaid>,
   newKey: () => string = randomUUID,
   kept?: { load: () => KeptAttempts; save: (all: KeptAttempts) => void },
-): (account: string | undefined, command: string, who: string) => Promise<ResetCreditAnswer> {
+): (account: string | undefined, command: string, who: string, again?: boolean) => Promise<ResetCreditAnswer> {
   let attempts: Map<string, Attempt> | undefined
   const all = () => {
     if (!attempts) {
@@ -55,22 +57,26 @@ export function resetAttempts(
       // Kept in memory still.
     }
   }
-  return (account, command, who) => {
+  return (account, command, who, again = false) => {
     const name = `${usageKey('codex', account)}\n${who}`
     const was = all().get(name)
     if (was?.running) return was.running
+    // A try again with no attempt of this account to go on with: it was another's, so none is used.
+    if (again && !was?.asked) return Promise.resolve('otherAccount')
     const attempt: Attempt = was ?? { key: newKey(), who, asked: false, ...(account ? { account } : {}) }
     all().set(name, attempt)
-    const running = consume(attempt.key, attempt.asked, account, command, who)
+    const asking = () => {
+      if (attempt.asked) return
+      attempt.asked = true
+      save()
+    }
+    const running = consume(attempt.key, attempt.asked, account, command, who, asking)
       .catch((): ConsumeSaid => 'failed')
       .then((said): ResetCreditAnswer => {
         attempt.running = undefined
         if (said === 'failed') {
           // Not known whether it was spent: the next press for this account tries it again.
-          if (!attempt.asked) {
-            attempt.asked = true
-            save()
-          }
+          asking()
         } else if ((said === 'notAsked' || said === 'otherAccount') && attempt.asked) {
           // Not asked this time, but before: it may still have been spent, so it stays.
         } else {

@@ -212,10 +212,14 @@ try {
   limits(usual, { used: 100 })
   writeFileSync(join(usual, 'slow'), '')
   check('used up, the usual account offers one too', await refreshUntil(() => use().isVisible()))
-  const both = await page.evaluate(async () => {
+  const pressing = page.evaluate(async () => {
     const signedIn = await window.oyakata.codexResetWho()
     return Promise.all([window.oyakata.spendCodexResetCredit(undefined, signedIn), window.oyakata.spendCodexResetCredit(undefined, signedIn)])
   })
+  // Asked, with its answer on its way: the attempt is on disk already, should the app end now.
+  const keptFile = join(userData, 'codex-reset-attempts.json')
+  check('the attempt is kept on disk before its answer comes', await until(() => asked(usual).length === 1 && existsSync(keptFile) && readFileSync(keptFile, 'utf8').includes(asked(usual)[0])))
+  const both = await pressing
   check('pressed twice, one is used', both.join() === 'reset,reset' && asked(usual).length === 1 && limits(usual).credits === 1, JSON.stringify([both, asked(usual), limits(usual)]))
   rmSync(join(usual, 'slow'))
 
@@ -254,7 +258,10 @@ try {
   const lostOfOne = lastKey()
   limits(usual, { accountId: 'acct-7', userId: 'user-7', email: 'seven@example.com', used: 100, credits: 2 })
   await refreshUntil(async () => (await who()) !== whoOne)
-  await tryAgain.click()
+  check('signed in as another, the first one’s try again is no longer offered', await until(async () => !(await tryAgain.isVisible()) && await use().isVisible() && !(await row().innerText()).includes('Trying again uses no more resets.')), await row().innerText().catch(() => ''))
+  const notTheirs = await page.evaluate(async () => window.oyakata.spendCodexResetCredit(undefined, await window.oyakata.codexResetWho(), true))
+  check('a try again for one who has no attempt uses none', notTheirs === 'otherAccount' && asked(usual).length === 4, JSON.stringify([notTheirs, asked(usual)]))
+  await use().click()
   await yes()
   await until(() => asked(usual).length === 5)
   await says('Codex limits were reset.')

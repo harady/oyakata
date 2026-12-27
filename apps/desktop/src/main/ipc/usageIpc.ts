@@ -16,9 +16,9 @@ export function registerUsageIpc(ipcMain: IpcMain): void {
   ipcMain.handle('usage:breakdown', (_e, from: unknown) => usageBreakdownNow(from))
   // Only a press in one of the app's windows uses a reset: not a page in its browser, a phone or a command.
   ipcMain.handle('usage:codex-reset-who', (e, account: unknown) => (appWindows.get(e.sender.id) && isCodexAccount(account) ? codexResetWho(account || undefined) : null))
-  ipcMain.handle('usage:codex-reset', (e, account: unknown, who: unknown) => {
+  ipcMain.handle('usage:codex-reset', (e, account: unknown, who: unknown, again: unknown) => {
     if (!appWindows.get(e.sender.id) || !isCodexAccount(account)) return 'failed'
-    return spendCodexResetCredit(vendorCommand(savedSettings(), 'codex'), account || undefined, who)
+    return spendCodexResetCredit(vendorCommand(savedSettings(), 'codex'), account || undefined, who, again)
   })
   ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown, accounts: unknown, hidden: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
