@@ -57,7 +57,8 @@ export function MessageRail(props: {
   const button = useRef<HTMLButtonElement>(null)
   const topRow = useRef(props.topRow)
   topRow.current = props.topRow
-  useLayoutEffect(() => {
+  // Not a layout effect: the list comes after this in the chat, and is not there yet at that time.
+  useEffect(() => {
     const list = listRef.current
     if (!list) return
     const measure = () => setSize((was) => (was.width === list.clientWidth && was.height === list.clientHeight ? was : { width: list.clientWidth, height: list.clientHeight }))
