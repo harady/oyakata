@@ -35,9 +35,11 @@ const limits = (home, change) => {
   return { ...now, ...change }
 }
 /** The resets the stand-in was asked to use, with the key of each. */
+/** How many times the stand-in was asked for the usage. */
+const reads = (home) => (existsSync(join(home, 'reads.log')) ? readFileSync(join(home, 'reads.log'), 'utf8').split('\n').filter(Boolean).length : 0)
 const asked = (home) => (existsSync(join(home, 'asked.log')) ? readFileSync(join(home, 'asked.log'), 'utf8').split('\n').filter(Boolean) : [])
-limits(usual, { used: 50, credits: 2, accountId: 'acct-1', redeemed: [] })
-limits(work, { used: 100, credits: 3, accountId: 'acct-2', redeemed: [] })
+limits(usual, { used: 50, credits: 2, accountId: 'acct-1', userId: 'user-1', email: 'one@example.com', redeemed: [] })
+limits(work, { used: 100, credits: 3, accountId: 'acct-2', userId: 'user-2', email: 'two@example.com', redeemed: [] })
 
 const codex = join(userData, 'codex.mjs')
 writeFileSync(codex, `import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -63,8 +65,9 @@ const threadId = '12345678-1111-4222-8333-0123456789ab'
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line)
   if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.177.3' } })
-  else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt', planType: 'pro' }, requiresOpenaiAuth: true } })
-  else if (m.method === 'account/rateLimits/read') out({ id: m.id, result: reading() })
+  else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt', email: held().email ?? null, planType: 'pro', workspaceName: null }, userId: held().userId ?? null, requiresOpenaiAuth: true } })
+  // Offline: the usage cannot be read.
+  else if (m.method === 'account/rateLimits/read') appendFileSync(join(home, 'reads.log'), 'read\n'), out(existsSync(join(home, 'no-read')) ? { id: m.id, error: { code: -32000, message: 'offline' } } : { id: m.id, result: reading() })
   else if (m.method === 'account/rateLimitResetCredit/consume') {
     const key = m.params.idempotencyKey
     appendFileSync(join(home, 'asked.log'), key + '\\n')
@@ -193,35 +196,107 @@ try {
   check('and the usage is read again with it', await until(async () => (await row('Work').innerText()).includes('2 resets available') && (await use('Work').count()) === 0))
   await shot('reset-credit-2-used.png')
 
+  /** Who the app last read as signed in with the usual account, as the question holds it. */
+  const who = () => page.evaluate(() => window.oyakata.codexResetWho())
+  const whoOne = await who()
+  check('who is signed in is told', typeof whoOne === 'string')
+  const lastKey = () => asked(usual).at(-1)
+  const yes = async () => {
+    await dialog.waitFor()
+    await until(() => dialog.getByRole('button', { name: 'Use reset', exact: true }).isEnabled())
+    await dialog.getByRole('button', { name: 'Use reset', exact: true }).click()
+  }
+  const says = (words) => until(async () => (await row().innerText()).includes(words))
+
   // Pressed twice while it is on its way, it is asked for once.
   limits(usual, { used: 100 })
   writeFileSync(join(usual, 'slow'), '')
   check('used up, the usual account offers one too', await refreshUntil(() => use().isVisible()))
-  const both = await page.evaluate(() => Promise.all([window.oyakata.spendCodexResetCredit(), window.oyakata.spendCodexResetCredit()]))
+  const both = await page.evaluate(async () => {
+    const signedIn = await window.oyakata.codexResetWho()
+    return Promise.all([window.oyakata.spendCodexResetCredit(undefined, signedIn), window.oyakata.spendCodexResetCredit(undefined, signedIn)])
+  })
   check('pressed twice, one is used', both.join() === 'reset,reset' && asked(usual).length === 1 && limits(usual).credits === 1, JSON.stringify([both, asked(usual), limits(usual)]))
   rmSync(join(usual, 'slow'))
 
-  // Spent, with its answer lost: tried again, it is the same attempt and spends no more.
+  // Spent, with its answer lost: tried again, it is the same attempt and spends no more, even after a
+  // try again that could not read the usage.
   limits(usual, { used: 100, credits: 2 })
   writeFileSync(join(usual, 'lose-answer'), '')
   await refreshUntil(() => use().isVisible())
   await use().click()
-  await dialog.getByRole('button', { name: 'Use reset', exact: true }).click()
+  await yes()
+  const lost = lastKey()
   const tryAgain = row().getByRole('button', { name: 'Try again', exact: true })
   check('an answer that did not come says so, and that trying again uses no more', await until(async () => (await row().innerText()).includes('Trying again uses no more resets.') && await tryAgain.isVisible()), await row().innerText().catch(() => ''))
+  writeFileSync(join(usual, 'no-read'), '')
   await tryAgain.click()
   await dialog.waitFor()
   check('trying again asks first too', asked(usual).length === 2)
-  await dialog.getByRole('button', { name: 'Use reset', exact: true }).click()
-  check('tried again, it says what came of it', await until(async () => (await row().innerText()).includes('Codex limits were reset.')), await row().innerText().catch(() => ''))
-  const keys = asked(usual).slice(1)
-  check('with the same attempt, spending one only', keys.length === 2 && keys[0] === keys[1] && limits(usual).credits === 1, JSON.stringify([keys, limits(usual)]))
+  const readsBefore = reads(usual)
+  await yes()
+  await until(async () => reads(usual) > readsBefore && await tryAgain.isVisible())
+  check('offline, a try again asks nothing', reads(usual) > readsBefore && asked(usual).length === 2, JSON.stringify(asked(usual)))
+  rmSync(join(usual, 'no-read'))
+  await tryAgain.click()
+  await yes()
+  check('tried again, it says what came of it', await says('Codex limits were reset.'), await row().innerText().catch(() => ''))
+  check('with the same attempt, spending one only', asked(usual).length === 3 && lastKey() === lost && limits(usual).credits === 1, JSON.stringify([asked(usual), limits(usual)]))
 
-  // Another account signed in since the reading shown: nothing is used.
-  limits(usual, { used: 100, credits: 2, accountId: 'acct-9' })
+  // An answer lost, then another account signed in with the same folder: its press is its own, and
+  // the first account's attempt waits for it.
+  limits(usual, { used: 100, credits: 2 })
+  writeFileSync(join(usual, 'lose-answer'), '')
+  await refreshUntil(() => use().isVisible())
+  await use().click()
+  await yes()
+  await until(() => tryAgain.isVisible())
+  const lostOfOne = lastKey()
+  limits(usual, { accountId: 'acct-7', userId: 'user-7', email: 'seven@example.com', used: 100, credits: 2 })
+  await refreshUntil(async () => (await who()) !== whoOne)
+  await tryAgain.click()
+  await yes()
+  await until(() => asked(usual).length === 5)
+  await says('Codex limits were reset.')
+  check('another account in the same folder is never tried as the first one’s attempt', lastKey() !== lostOfOne && limits(usual).credits === 1, JSON.stringify([asked(usual), limits(usual)]))
+  limits(usual, { accountId: 'acct-1', userId: 'user-1', email: 'one@example.com', used: 100, credits: 2 })
+  await refreshUntil(async () => (await who()) === whoOne && await use().isVisible())
+  await use().click()
+  await yes()
+  await until(() => asked(usual).length === 6)
+  check('back, the first account tries its own attempt, and spends no more', lastKey() === lostOfOne && limits(usual).credits === 2, JSON.stringify([asked(usual), limits(usual)]))
+
+  // Another account signed in while the question is open: it closes, and nothing is used.
+  limits(usual, { used: 100 })
+  await refreshUntil(() => use().isVisible())
   const before = asked(usual).length
-  const other = await page.evaluate(() => window.oyakata.spendCodexResetCredit())
-  check('another account signed in uses none', other === 'otherAccount' && asked(usual).length === before && limits(usual).credits === 2, JSON.stringify([other, limits(usual)]))
+  await use().click()
+  await dialog.waitFor()
+  limits(usual, { accountId: 'acct-8', userId: 'user-8', email: 'eight@example.com' })
+  const command = `node "${codex}"`
+  await until(async () => {
+    await page.evaluate((c) => window.oyakata.readUsage({ codex: c }, true), command)
+    return (await dialog.count()) === 0
+  }, 40_000)
+  check('another account signed in closes the question', (await dialog.count()) === 0 && await says('the usage shown was not current') && asked(usual).length === before, await row().innerText().catch(() => ''))
+
+  // Signed in to an account the question cannot be told apart from another by: nothing is used.
+  const whoEight = await who()
+  limits(usual, { accountId: null, userId: null, email: 'a@example.com' })
+  await refreshUntil(async () => { const now = await who(); return now !== null && now !== whoEight && await use().isVisible() })
+  await use().click()
+  await dialog.waitFor()
+  limits(usual, { email: 'b@example.com' })
+  await yes()
+  await until(async () => (await row().innerText()).includes('the usage shown was not current'))
+  check('with no account id, another email is another account', asked(usual).length === before, JSON.stringify(asked(usual)))
+  limits(usual, { email: null })
+  await refreshUntil(async () => (await who()) === null)
+  await use().click()
+  await until(async () => (await dialog.count()) === 0)
+  check('an account Codex does not name is never used', asked(usual).length === before && limits(usual).credits === 2)
+  limits(usual, { accountId: 'acct-1', userId: 'user-1', email: 'one@example.com' })
+  await refreshUntil(async () => (await who()) === whoOne)
   await page.keyboard.press('Escape')
 
   // A chat its limit stopped offers one too, and says no more of the limit once it is used.
@@ -234,13 +309,14 @@ try {
   check('beside the choice to go on at the reset', await band.getByRole('button', { name: 'Continue when it resets' }).isVisible())
   await shot('reset-credit-3-band.png')
   const spent = asked(usual).length
+  const left = limits(usual).credits
   await bandUse.click()
   await dialog.waitFor()
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   check('Cancel there uses none', asked(usual).length === spent && (await band.count()) === 1)
   await bandUse.click()
   await dialog.getByRole('button', { name: 'Use reset', exact: true }).click()
-  check('a yes there resets it, and the chat says no more of the limit', await until(async () => (await band.count()) === 0) && limits(usual).credits === 1 && asked(usual).length === spent + 1, JSON.stringify(limits(usual)))
+  check('a yes there resets it, and the chat says no more of the limit', await until(async () => (await band.count()) === 0) && limits(usual).credits === left - 1 && asked(usual).length === spent + 1, JSON.stringify(limits(usual)))
 } finally {
   await app.close()
 }
@@ -266,7 +342,7 @@ try {
   await use.click()
   const dialog = page.locator('dialog.reset-credit-ask')
   await dialog.waitFor()
-  check('its question says the next reset moves too', (await dialog.innerText()).includes('使うと、次に戻る日も変わります。'), await dialog.innerText())
+  check('its question says the next reset moves too', (await dialog.innerText()).includes('使うと、次にリセットされる日時も変わります。'), await dialog.innerText())
   await shot('reset-credit-ja-2-ask.png')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')

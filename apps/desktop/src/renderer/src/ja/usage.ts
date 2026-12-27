@@ -110,7 +110,7 @@ export const usage: Readonly<Record<string, string>> = {
   'Reset your Codex limits?': 'Codex の制限をリセットしますか？',
   'Reset the Codex limits of {account}?': '{account} の Codex の制限をリセットしますか？',
   'This uses one reset and resets your current Codex usage limits now. This cannot be undone.': 'リセットの権利を 1 回使い、Codex の今の使用量の上限をすぐにリセットします。この操作は元に戻せません。',
-  'Using it also changes when your limits next reset.': '使うと、次に戻る日も変わります。',
+  'Using it also changes when your limits next reset.': '使うと、次にリセットされる日時も変わります。',
   '{before} left → {after} after this': '残り {before} 回 → 使ったあとは {after} 回',
   'Codex limits were reset.': 'Codex の制限をリセットしました。',
   'There is nothing to reset now. No reset was used.': '今はリセットするものがありません。権利は使われていません。',

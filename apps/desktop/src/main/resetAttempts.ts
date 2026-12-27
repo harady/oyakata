@@ -1,46 +1,85 @@
-// One attempt at using a reset of Codex's limits at a time for each account, and the key Codex knows it by
-// (see codexResetCredit.ts).
+// The attempts at using a reset of Codex's limits, and the key Codex knows each by (see
+// codexResetCredit.ts). When in doubt, nothing is spent: an attempt Codex was asked for is tried
+// again only as itself, with its key, until Codex has said what came of it.
 
 import { randomUUID } from 'node:crypto'
 import { usageKey } from '@oyakata/core'
 import type { ResetCreditAnswer } from '../shared/api'
 
-/** How long an attempt that got no answer is tried again as the same one. Later, a press is a new attempt. */
-export const ATTEMPT_KEPT_MS = 60 * 60_000
+/** What one conversation with Codex came to: 'notAsked' when it could not get as far as asking. */
+export type ConsumeSaid = ResetCreditAnswer | 'notAsked'
+
+/** The attempts Codex was asked for and has not answered, by account folder and account: kept on disk. */
+export type KeptAttempts = Record<string, { key: string; account?: string; who: string }>
 
 interface Attempt {
   key: string
-  since: number
+  account?: string
+  who: string
+  /** Codex was asked to spend it once at least: it may have, so it stays until Codex says what came of it. */
+  asked: boolean
   running?: Promise<ResetCreditAnswer>
 }
 
 /**
- * One attempt at a time for each account: a press while one is on its way is that one. The key stays
- * for a try again until Codex has answered, or for ATTEMPT_KEPT_MS.
+ * One attempt at a time for each account folder and each account Codex names in it (`who`, from
+ * when the question was opened). A press while one is on its way is that one; a press for another
+ * account is its own. An attempt Codex was asked for is kept, here and in `kept`, until it answers.
  */
 export function resetAttempts(
-  consume: (key: string, again: boolean, account: string | undefined, command: string) => Promise<ResetCreditAnswer | 'notAsked'>,
-  now: () => number = Date.now,
+  consume: (key: string, again: boolean, account: string | undefined, command: string, who: string) => Promise<ConsumeSaid>,
   newKey: () => string = randomUUID,
-): (account: string | undefined, command: string) => Promise<ResetCreditAnswer> {
-  const attempts = new Map<string, Attempt>()
-  return (account, command) => {
-    const name = usageKey('codex', account)
-    const was = attempts.get(name)
+  kept?: { load: () => KeptAttempts; save: (all: KeptAttempts) => void },
+): (account: string | undefined, command: string, who: string) => Promise<ResetCreditAnswer> {
+  let attempts: Map<string, Attempt> | undefined
+  const all = () => {
+    if (!attempts) {
+      attempts = new Map()
+      try {
+        for (const [name, a] of Object.entries(kept?.load() ?? {})) {
+          if (a && typeof a.key === 'string' && typeof a.who === 'string') attempts.set(name, { key: a.key, who: a.who, asked: true, ...(typeof a.account === 'string' ? { account: a.account } : {}) })
+        }
+      } catch {
+        // None kept.
+      }
+    }
+    return attempts
+  }
+  const save = () => {
+    if (!kept) return
+    const out: KeptAttempts = {}
+    for (const [name, a] of all()) if (a.asked) out[name] = { key: a.key, who: a.who, ...(a.account ? { account: a.account } : {}) }
+    try {
+      kept.save(out)
+    } catch {
+      // Kept in memory still.
+    }
+  }
+  return (account, command, who) => {
+    const name = `${usageKey('codex', account)}\n${who}`
+    const was = all().get(name)
     if (was?.running) return was.running
-    const attempt: Attempt = was && now() - was.since < ATTEMPT_KEPT_MS ? { key: was.key, since: was.since } : { key: newKey(), since: now() }
-    attempts.set(name, attempt)
-    const running = consume(attempt.key, attempt.key === was?.key, account, command)
-      .catch((): ResetCreditAnswer => 'failed')
-      .then((answer): ResetCreditAnswer => {
-        // Not known whether it was spent: the next press tries the same attempt again.
-        if (answer === 'failed') attempt.running = undefined
-        // Codex was not asked to spend it (it could not be read first): the next press starts anew.
-        else if (attempts.get(name) === attempt) attempts.delete(name)
-        return answer === 'notAsked' ? 'failed' : answer
+    const attempt: Attempt = was ?? { key: newKey(), who, asked: false, ...(account ? { account } : {}) }
+    all().set(name, attempt)
+    const running = consume(attempt.key, attempt.asked, account, command, who)
+      .catch((): ConsumeSaid => 'failed')
+      .then((said): ResetCreditAnswer => {
+        attempt.running = undefined
+        if (said === 'failed') {
+          // Not known whether it was spent: the next press for this account tries it again.
+          if (!attempt.asked) {
+            attempt.asked = true
+            save()
+          }
+        } else if ((said === 'notAsked' || said === 'otherAccount') && attempt.asked) {
+          // Not asked this time, but before: it may still have been spent, so it stays.
+        } else {
+          all().delete(name)
+          if (attempt.asked) save()
+        }
+        return said === 'notAsked' ? 'failed' : said
       })
     attempt.running = running
     return running
   }
 }
-

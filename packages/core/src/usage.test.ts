@@ -25,6 +25,7 @@ import {
   parseClaudeStatusLineUsage,
   parseCodexRateLimits,
   codexResetCredits,
+  codexAccountOf,
   offersReset,
   parseResetCreditOutcome,
   parseGrokBilling,
@@ -124,6 +125,18 @@ test('the resets a Codex account holds are read with its limits, and offered onl
   // Kept on disk with the reading.
   assert.deepEqual(parseVendorUsage(JSON.parse(JSON.stringify(full)))?.resetCredits, full.resetCredits)
   assert.equal(parseVendorUsage({ ...full, resetCredits: { available: 0, expiresAt: null } })?.resetCredits, undefined)
+})
+
+test('who Codex says is signed in is told by all it names, and not at all when it names nobody', () => {
+  const signIn = (userId: string | null, email: string | null) => ({ account: { type: 'chatgpt', email, planType: 'pro' }, userId })
+  const a = codexAccountOf({ accountId: 'acct-1' }, signIn('user-1', 'a@example.com'))
+  assert.ok(a)
+  assert.equal(codexAccountOf({ accountId: 'acct-1' }, signIn('user-1', 'a@example.com')), a)
+  assert.notEqual(codexAccountOf({ accountId: 'acct-1' }, signIn('user-1', 'b@example.com')), a)
+  // With no account id, the email still tells two apart.
+  assert.notEqual(codexAccountOf({ accountId: null }, signIn(null, 'a@example.com')), codexAccountOf({ accountId: null }, signIn(null, 'b@example.com')))
+  assert.equal(codexAccountOf({ accountId: null }, signIn(null, null)), null)
+  assert.equal(codexAccountOf(null, null), null)
 })
 
 test('what came of using a reset is one of the answers Codex gives', () => {

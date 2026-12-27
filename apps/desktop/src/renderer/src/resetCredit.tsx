@@ -4,7 +4,7 @@
 // here uses one by itself, and no phone shows the button: only the readings of this computer are of
 // its accounts.
 
-import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { formatResetIn, offersReset, sameAccountFolder, usageKey, type VendorUsage } from '@oyakata/core'
 import type { ResetCreditAnswer } from '../../shared/api'
 import { createListeners } from './listeners'
@@ -50,10 +50,11 @@ function setState(account: string | undefined, next: AccountState): void {
   tell()
 }
 
-async function spendOne(account: string | undefined): Promise<void> {
+/** Uses one for `who`, who was signed in when the question opened. */
+async function spendOne(account: string | undefined, who: string): Promise<void> {
   if (stateOf(account)?.busy) return
   setState(account, { busy: true })
-  const said = await window.oyakata.spendCodexResetCredit(account).catch((): ResetCreditAnswer => 'failed')
+  const said = await window.oyakata.spendCodexResetCredit(account, who).catch((): ResetCreditAnswer => 'failed')
   setState(account, { said, at: Date.now() })
   if (said === 'reset') for (const listener of used) listener(account)
 }
@@ -171,10 +172,27 @@ function Question(props: { account?: string; accountName?: string }) {
   const reading = useAccount(props.account).reading
   const credits = reading?.resetCredits
   const now = Date.now()
+  /** Who was signed in when it opened: undefined until known. */
+  const [who, setWho] = useState<string | null | undefined>(undefined)
   const close = () => {
     asking = null
     tell()
   }
+  // Asked as it opens, and again at each reading meanwhile: another account signed in, or one that
+  // cannot be told, closes it, and nothing is used.
+  useEffect(() => {
+    let gone = false
+    void window.oyakata.codexResetWho(props.account).catch(() => null).then((signedIn) => {
+      if (gone) return
+      if (signedIn === null || (who !== undefined && signedIn !== who)) {
+        close()
+        setState(props.account, { said: 'otherAccount', at: Date.now() })
+      } else if (who === undefined) setWho(signedIn)
+    })
+    return () => {
+      gone = true
+    }
+  }, [reading]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <dialog ref={dialog} className="modal reset-credit-ask" aria-labelledby={heading} onCancel={(e) => { e.preventDefault(); close() }}>
       <h1 id={heading}>{props.accountName ? t('Reset the Codex limits of {account}?', { account: props.accountName }) : t('Reset your Codex limits?')}</h1>
@@ -191,10 +209,11 @@ function Question(props: { account?: string; accountName?: string }) {
         <button
           type="button"
           className="primary"
-          disabled={!credits}
+          disabled={!credits || typeof who !== 'string'}
           onClick={() => {
+            if (typeof who !== 'string') return
             close()
-            void spendOne(props.account)
+            void spendOne(props.account, who)
           }}
         >
           {t('Use reset')}

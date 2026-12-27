@@ -23,10 +23,16 @@ export interface UsageApi {
   /** What each conversation used from `from` on, as counted so far; null when the breakdown is not open. */
   usageBreakdown(from: number): Promise<UsageBreakdownAnswer | null>
   /**
-   * Uses one reset of Codex's limits held by `account` (unset: the usual one), once the person has
-   * pressed for it and said yes. Codex's usage is read again with it.
+   * Who was signed in to Codex with `account` (unset: the usual one) at its last reading, as an opaque
+   * mark the question before a reset holds; null when that cannot be told.
    */
-  spendCodexResetCredit(account?: string): Promise<ResetCreditAnswer>
+  codexResetWho(account?: string): Promise<string | null>
+  /**
+   * Uses one reset of Codex's limits held by `account`, once the person has pressed for it and said
+   * yes to the question, for `who` was signed in when it opened (codexResetWho): nothing is spent for
+   * anyone else. Codex's usage is read again with it.
+   */
+  spendCodexResetCredit(account: string | undefined, who: string | null): Promise<ResetCreditAnswer>
   /** New usage readings (a Claude Code session replied, or Codex was read). */
   onUsage(listener: (list: VendorUsage[]) => void): () => void
 }

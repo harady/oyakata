@@ -319,6 +319,20 @@ export function codexResetCredits(summary: unknown): ResetCredits | undefined {
   return { available: Math.floor(count), expiresAt: ends.length ? Math.min(...ends) : null }
 }
 
+/**
+ * Who Codex says is signed in, from its answers to `account/rateLimits/read` (`accountId`) and
+ * `account/read` (`userId`, the account's `email`), as one string to compare; null when it names
+ * nobody, and one cannot be told from another.
+ */
+export function codexAccountOf(limits: unknown, signIn: unknown): string | null {
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
+  const accountId = text(limits && typeof limits === 'object' ? (limits as { accountId?: unknown }).accountId : undefined)
+  const s = signIn && typeof signIn === 'object' ? (signIn as { userId?: unknown; account?: unknown }) : {}
+  const userId = text(s.userId)
+  const email = text(s.account && typeof s.account === 'object' ? (s.account as { email?: unknown }).email : undefined)
+  return accountId || userId || email ? JSON.stringify([accountId, userId, email]) : null
+}
+
 /** Codex's answer to `account/rateLimitResetCredit/consume`, or null when it is not one it is known to give. */
 export function parseResetCreditOutcome(result: unknown): ResetCreditOutcome | null {
   const outcome = result && typeof result === 'object' ? (result as { outcome?: unknown }).outcome : undefined
