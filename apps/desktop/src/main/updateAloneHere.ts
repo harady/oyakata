@@ -3,16 +3,21 @@
 import { app } from 'electron'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { installsUpdatesOnQuit, updateModeOf, type SessionStatus } from '@oyakata/core'
+import { installsUpdatesOnQuit, parseState, updateModeOf, type SessionStatus } from '@oyakata/core'
 import { pendingBrowserAccess } from './agentBrowser'
 import { pendingApprovals } from './approvals'
 import { archiveCommandsRunning } from './archiveCommand'
-import { sessionById, savedSettings } from './appState'
+import { appState, sessionById, savedSettings } from './appState'
 import { notifyUpdateWaits } from './attention'
 import { listBots } from './bots'
 import { botWakeInfo } from './botWakes'
+import { browserDownloadsGoing } from './browserDownloads'
+import { machinesOf } from './farConversations'
+import { farDownloadsGoing } from './farDownload'
 import { hiddenRunsGoing, isTestRun } from './hiddenRun'
 import { hostRestarting } from './hostRestart'
+import { cloning } from './ipc/cloneIpc'
+import { reconnectingNow } from './machineBack'
 import { closesToTray, endedAgents, movingSessions, openWindows, phoneActs, ptys, starting, statuses, terminalWindows, waitingForTrust } from './mainContext'
 import { mobileDevices } from './mobile'
 import { hasQueuedMessages } from './queuedMessages'
@@ -69,7 +74,7 @@ function partsWith(restart: () => void): AloneParts {
     ready: () => (updateReady() ? (readyUpdate()?.version ?? null) : null),
     wanted: () => {
       const settings = savedSettings()
-      return updateModeOf(settings) === 'download' && installsUpdatesOnQuit(settings) && sessionsGoOnWith(readyUpdate()?.hostRenewal ?? null)
+      return updateModeOf(settings) === 'download' && installsUpdatesOnQuit(settings) && sessionsGoOnWith(readyUpdate()?.hostRenewal ?? null, machinesInUse())
     },
     windowOpen: () => terminalWindows.size > 0 || openWindows().some(({ win }) => win.isVisible() || win.isMinimized()),
     busy,
@@ -103,6 +108,9 @@ function testParts(parts: AloneParts, version: string): AloneParts {
   }
 }
 
+/** The other machines that sessions are on. */
+const machinesInUse = (): Set<string> => machinesOf((parseState(appState())?.sessions ?? []).filter((s) => !s.archived && !s.draft))
+
 /** What goes on, waits for the person or waits its turn. */
 function busy(): string | null {
   for (const [id, { status }] of statuses) if (AT_WORK.has(status)) return `session ${id} is ${status}`
@@ -110,6 +118,9 @@ function busy(): string | null {
   if (starting.size || movingSessions.size || hostRestarting()) return 'a session starts'
   if (phoneActs.size || mobileDevices().some((d) => d.connected)) return 'a phone is connected'
   if (sideChatsAsking() || archiveCommandsRunning()) return 'an answer is awaited'
+  // Cut off from its machine, perhaps with its agent at work: after a restart nothing makes that connection again.
+  if (Object.values(reconnectingNow()).some((cut) => !cut.left)) return 'a session is being reconnected'
+  if (cloning() || farDownloadsGoing() || browserDownloadsGoing()) return 'a copy is being made'
   for (const id of new Set([...ptys.keys(), ...statuses.keys(), ...foundTerminalPids().map((t) => t.id)])) if (hasQueuedMessages(id) || mailOnItsWay(id)) return `a message waits for session ${id}`
   return null
 }
