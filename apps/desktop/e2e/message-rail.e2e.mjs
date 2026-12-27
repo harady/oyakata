@@ -69,7 +69,8 @@ try {
   await marks.waitFor({ timeout: 15_000 })
   const rows = chat.locator('.chat-rail-list > button')
   // The list has the messages of the part not read too, once the file is outlined.
-  await marks.click()
+  await page.mouse.move(5, 5)
+  await marks.hover()
   await page.waitForFunction((n) => document.querySelectorAll('.chat-rail-list > button').length === n, TURNS + 1, { timeout: 30_000 }).catch(async (error) => {
     const seen = await rows.locator('span').allInnerTexts()
     console.log('message-rail: listed', seen.length, seen.slice(0, 4), seen.slice(-4), await page.locator('.chat-rail-list').count())
@@ -100,7 +101,8 @@ try {
   await staysAt(`Question number ${TURNS - 5}`, 'as a reply is written')
 
   // One far back, in a part not read.
-  await marks.click()
+  await page.mouse.move(5, 5)
+  await marks.hover()
   await rows.filter({ hasText: /^Question number 3(?!\d)/ }).click()
   assert.ok(await atTop('Question number 3'), 'a message in a part not read is read and gone to')
   await staysAt('Question number 3', 'once read')
