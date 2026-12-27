@@ -82,8 +82,17 @@ const showImage = () => {
   process.stdout.write(rule + '\\r\\n❯ [Image #' + ++boxed + ']\\r\\n' + rule + '\\r\\n')
 }
 let buf = ''
+let boxShown = false
 process.stdin.on('data', (d) => {
-  if (/^\\x1b\\[200~[^\\r]*\\.png\\x1b\\[201~$/i.test(d.toString())) showImage()
+  // The box is gone once its message is sent.
+  if (boxShown && d.toString().includes('\\r')) {
+    process.stdout.write('\\x1b[3A\\r\\x1b[J')
+    boxShown = false
+  }
+  if (/^\\x1b\\[200~[^\\r]*\\.(png|jpg)\\x1b\\[201~$/i.test(d.toString())) {
+    showImage()
+    boxShown = true
+  }
   buf += d.toString()
   let at
   while ((at = buf.search(/\\r/)) >= 0) {
