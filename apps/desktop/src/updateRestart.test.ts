@@ -47,6 +47,7 @@ loadAsBuilt({
     export const leaveSessionHost = async () => at.sessionsGo('left')
     export const stopSessionHostAndWait = async () => at.sessionsGo('stopped')`,
   '../sessionMail': 'export const keepMailForNextStart = () => {}',
+  '../updateAloneHere': 'export const startUpdateAlone = () => {}',
   '../updater': `
     export const updateReady = () => true
     export const readyToInstall = async () => globalThis.standInRestart.installable
