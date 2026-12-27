@@ -81,6 +81,7 @@ const SAID: Record<ResetCreditAnswer, () => string> = {
   noCredit: () => t('This account has no resets left.'),
   alreadyRedeemed: () => t('That reset has already been used.'),
   failed: () => t('The reset did not finish. Trying again uses no more resets.'),
+  notRead: () => t("No reset was used: Codex's usage could not be read."),
   otherAccount: () => t('No reset was used: the usage shown was not current. It has been read again; check it, then try again.'),
 }
 

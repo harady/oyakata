@@ -83,7 +83,8 @@ export function resetAttempts(
           all().delete(name)
           if (attempt.asked) save()
         }
-        return said === 'notAsked' ? 'failed' : said
+        // Not asked this time: with an attempt asked before, it may still have been spent, so it is tried again as itself.
+        return said === 'notAsked' ? (attempt.asked ? 'failed' : 'notRead') : said
       })
     attempt.running = running
     return running

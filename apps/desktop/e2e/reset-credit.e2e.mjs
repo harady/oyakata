@@ -208,10 +208,19 @@ try {
   }
   const says = (words) => until(async () => (await row().innerText()).includes(words))
 
-  // Pressed twice while it is on its way, it is asked for once.
+  // Pressed while the usage cannot be read: nothing was asked, it says so, and it can be pressed again.
   limits(usual, { used: 100 })
-  writeFileSync(join(usual, 'slow'), '')
   check('used up, the usual account offers one too', await refreshUntil(() => use().isVisible()))
+  writeFileSync(join(usual, 'no-read'), '')
+  const askedBefore = asked(usual).length
+  await use().click()
+  await yes()
+  check('pressed when the usage cannot be read, it says none was used', await says("No reset was used: Codex's usage could not be read."), await row().innerText().catch(() => ''))
+  check('and offers the same button again, with nothing asked', await use().isVisible() && !(await row().getByRole('button', { name: 'Try again', exact: true }).isVisible()) && asked(usual).length === askedBefore)
+  rmSync(join(usual, 'no-read'))
+
+  // Pressed twice while it is on its way, it is asked for once.
+  writeFileSync(join(usual, 'slow'), '')
   const pressing = page.evaluate(async () => {
     const signedIn = await window.oyakata.codexResetWho()
     return Promise.all([window.oyakata.spendCodexResetCredit(undefined, signedIn), window.oyakata.spendCodexResetCredit(undefined, signedIn)])

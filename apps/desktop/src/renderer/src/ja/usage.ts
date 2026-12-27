@@ -117,5 +117,6 @@ export const usage: Readonly<Record<string, string>> = {
   'This account has no resets left.': 'このアカウントには、リセットの権利が残っていません。',
   'That reset has already been used.': 'その権利はもう使われています。',
   'The reset did not finish. Trying again uses no more resets.': 'リセットが完了しませんでした。再試行しても、権利は追加で使われません。',
+  "No reset was used: Codex's usage could not be read.": 'Codex から使用量を読み取れなかったため、権利は使われていません。',
   'No reset was used: the usage shown was not current. It has been read again; check it, then try again.': '表示していた使用量が最新ではなかったため、権利は使われていません。読み直したので、確かめてからもう一度お試しください。',
 }
