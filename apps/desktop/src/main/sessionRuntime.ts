@@ -763,7 +763,7 @@ export function killSession(sessionId: string, again = false): void {
 
 /**
  * Stops a session's process and waits for it: true once it has ended (or there was none), false
- * if it had not after 5 s, or while a host left running has not said what it runs. `again` as in killSession.
+ * if it had not after a while (see stopWaitMs), or while a host left running has not said what it runs. `again` as in killSession.
  */
 export function stopSession(sessionId: string, again = false): Promise<boolean> {
   const p = ptys.get(sessionId)
@@ -783,5 +783,12 @@ export function stopSession(sessionId: string, again = false): Promise<boolean> 
   const exit = ending.get(sessionId) ?? hostAwaited()
   killSession(sessionId, again)
   if (!exit) return Promise.resolve(true)
-  return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
+  return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), stopWaitMs(sessionById(sessionId)?.cwd)))])
 }
+
+/**
+ * How long a session has to stop. Longer on another machine: where Windows there refuses `taskkill` to
+ * the person, that alone takes some five seconds to be said, and only then is it ended another way (see
+ * childEnd.ts).
+ */
+const stopWaitMs = (cwd: string | undefined): number => (cwd && machinePlace(cwd) ? 20_000 : 5000)
