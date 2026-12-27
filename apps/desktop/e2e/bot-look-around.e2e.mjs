@@ -193,12 +193,11 @@ try {
   check('a row says why, and whose it is', (await notes.locator('.items-said').innerText()) === 'Two releases have none.' && (await notes.locator('.items-owner').innerText()) === 'Scout')
   // Passing on all at once asks first, and saying no leaves them.
   const dismissAll = itemsPage.getByRole('button', { name: 'Dismiss all' })
-  let asked = ''
-  page.once('dialog', (d) => {
-    asked = d.message()
-    void d.dismiss()
+  await page.evaluate(() => {
+    window.confirm = (message) => { window.dismissAsked = message; return false }
   })
   await dismissAll.click()
+  const asked = await page.evaluate(() => window.dismissAsked)
   check('all at once asks how many first', asked === 'Dismiss all 2 suggestions?', asked)
   await sleep(1_000)
   check('and saying no leaves them', (await items()).filter((i) => i.suggested && i.state === 'planned').length === 2)
@@ -228,7 +227,9 @@ try {
   const again = (await page.evaluate(() => window.oyakata.createBot({ name: 'Again', role: 'Look.', projects: [], vendor: 'claude' }))).bot
   await page.evaluate(([id, hours]) => window.oyakata.updateBot(id, { lookAround: { hours, weekdaysOnly: false, focus: 'Again.' } }), [again.id, everyHour])
   check('(two more suggestions wait)', await until(async () => (await groups()).startsWith('Suggested 2')), await groups())
-  page.once('dialog', (d) => void d.accept())
+  await page.evaluate(() => {
+    window.confirm = () => true
+  })
   await itemsPage.getByRole('button', { name: 'Dismiss all' }).click()
   const theirs = async () => (await items()).filter((i) => i.owner?.bot === again.id)
   check('said yes to, all of them are closed', await until(async () => (await theirs()).length === 2 && (await theirs()).every((i) => i.state === 'canceled')), JSON.stringify((await theirs()).map((i) => [i.title, i.state])))
