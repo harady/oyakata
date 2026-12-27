@@ -5,16 +5,17 @@ import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
-const page = { screen: [] as string[], drawn: null as string[] | null, sent: [] as string[] }
+const page = { screen: [] as string[], drawn: null as string[] | null, sent: [] as string[], took: true, draft: [] as string[], notSent: [] as string[], sessions: [] as { id: string; view: string }[] }
 Object.assign(globalThis, { page })
 loadAsBuilt({
   './i18n': 'export const t = (text) => text',
-  './firstMessages': 'export const firstMessageDone = () => {}, firstMessageWaiting = () => {}',
+  './firstMessages': 'export const firstMessageDone = () => {}, firstMessageWaiting = () => {}, firstMessageNotSent = (_id, text) => { page.notSent.push(text) }',
+  './chatDraft': 'export const addToChatDraft = (_id, text) => { page.draft.push(text) }',
   './terminalState': `export const entries = new Map(), firstMessages = new Map(), lastInputAt = new Map(), outputAt = new Map(), mailHolds = new Map(), untrusted = new Set(), hostRestarting = new Set()
-export const isHeld = () => false, inputWithin = () => false`,
+export const isHeld = () => false, inputWithin = () => false, sessionsSource = () => page.sessions`,
   './terminalScreen': 'export const replaying = () => false, screenLines = (_id, _count, options) => (options?.withoutDim ? page.screen : page.drawn ?? page.screen)',
   './hostSlow': 'export const hostSlow = () => false',
-  './terminalSend': 'export const machineOf = () => null, sendMessage = (_id, text) => { page.sent.push(text); return true }',
+  './terminalSend': 'export const machineOf = () => null, sendMessage = (_id, text) => { page.sent.push(text); return Promise.resolve(page.took) }',
 })
 mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_000_000 })
 const { hostRestartOver, sendWhenReady } = await import('./renderer/src/terminalFirstMessage.ts')
@@ -83,6 +84,26 @@ test('one with words being written in its box is left alone', () => {
 test('one that waited for the person is asked once its box is empty, however long that takes', () => {
   assert.equal(askedWith(claude('and then the'), { then: claude() }), 1)
   assert.equal(askedWith([' Which one?', ' ❯ 1. This', '   2. That', ' Enter to select · Esc to cancel'], { then: claude() }), 1)
+})
+
+test('a first message whose picture the agent does not take in goes back into the chat box', async () => {
+  page.screen = claude()
+  page.drawn = null
+  page.sessions = [{ id: 's', view: 'chat' }]
+  for (const took of [true, false]) {
+    page.took = took
+    page.sent = []
+    entries.set('s', { vendor: 'claude', status: 'running', drawing: { opened: true, term: { write: () => {} } } })
+    outputAt.set('s', Date.now())
+    sendWhenReady('s', 'What is this?', undefined, { vendor: 'claude', attachments: [{ path: '/tmp/shot.png', image: true }], source: 'composer' })
+    firstMessages.get('s').lastOutputAt = Date.now()
+    for (let i = 0; i < 20; i++) mock.timers.tick(300)
+    await new Promise(setImmediate)
+    assert.deepEqual(page.sent, ['What is this?'])
+    assert.deepEqual(page.draft.splice(0), took ? [] : ['/tmp/shot.png\nWhat is this?'])
+    assert.deepEqual(page.notSent.splice(0), took ? [] : ['What is this?'])
+  }
+  page.took = true
 })
 
 test('one whose session is put away before its agent is ready is given back once it is taken up again', () => {
