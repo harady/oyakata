@@ -242,7 +242,7 @@ writeFileSync(stateFile, JSON.stringify({
   sessions: [
     { id: 's_there', vendor: 'claude', cwd: place, title: 'There already', createdAt: 1, view: 'chat', chatOnly: true },
     { id: 's_moves', vendor: 'claude', cwd: join(local, 'part'), title: 'Fix the login', createdAt: 2, view: 'chat', chatOnly: true, vendorSessionId: CONVERSATION, lastActiveAt: 3 },
-    { id: 's_codex', vendor: 'codex', cwd: join(local, 'part'), title: 'Tidy the login', createdAt: 3, view: 'chat', chatOnly: true, vendorSessionId: CODEX_THREAD, lastActiveAt: 2, account: { name: 'Work', folder: codexHere } },
+    { id: 's_codex', vendor: 'codex', cwd: join(local, 'part'), title: 'Tidy the login', createdAt: 3, view: 'chat', chatOnly: true, vendorSessionId: CODEX_THREAD, launch: { model: 'chosen-model' }, lastActiveAt: 2, account: { name: 'Work', folder: codexHere } },
   ],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_there', tabs: ['s_there', 's_moves', 's_codex'] } }],
   activeWorkbenchId: 'wb_main',

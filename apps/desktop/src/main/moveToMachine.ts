@@ -152,11 +152,11 @@ const STILL_THERE = 'A worktree made for it is still there:'
  * Has Codex there go on with `items` in `cwd`, a place there. The session is kept as being in that
  * conversation (`keepAs`) only once it was read there with all of them; until then it is taken back.
  */
-async function giveToCodex(machine: Machine, cwd: string, items: readonly CodexItem[], keepAs: (thread: string) => Promise<boolean>): Promise<{ thread: string } | { thread: null; error: string }> {
+async function giveToCodex(machine: Machine, cwd: string, model: string | undefined, items: readonly CodexItem[], keepAs: (thread: string) => Promise<boolean>): Promise<{ thread: string } | { thread: null; error: string }> {
   const folder = parsePlace(cwd)!.path
   let saved = true
   try {
-    const thread = await handOverToCodex(await codexOn(machine, folder), { cwd: folder, items, version: app.getVersion() }, async (thread) => {
+    const thread = await handOverToCodex(await codexOn(machine, folder), { cwd: folder, model, items, version: app.getVersion() }, async (thread) => {
       const there = (await codexOverOn(machine, thread))?.count
       if (there !== items.length) throw new Error(`it holds ${there ?? 'an unknown number'} of ${items.length} entries`)
       return (saved = await keepAs(thread))
@@ -226,7 +226,7 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
       ['existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', 'account', 'addedFolders'],
     )
     if (items) {
-      const given = await giveToCodex(machine, made.cwd, items, keepAs)
+      const given = await giveToCodex(machine, made.cwd, session.launch?.model, items, keepAs)
       done = given.thread !== null
       if (given.thread !== null) return { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: given.thread } }
       const gone = await takeBackFar(made.path, { branch, commit: source.commit }).catch(() => false)
