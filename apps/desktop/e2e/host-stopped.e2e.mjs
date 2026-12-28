@@ -192,7 +192,12 @@ const hostPid = () => JSON.parse(read('session-host.json') || '{}').pid ?? 0
 const endHost = () => {
   const pid = hostPid()
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
-  else process.kill(pid, 'SIGKILL')
+  else {
+    const rows = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).stdout.split('\n').map((row) => row.trim().split(/\s+/).map(Number))
+    const all = [pid]
+    for (const one of all) all.push(...rows.filter(([, parent]) => parent === one).map(([child]) => child))
+    for (const one of all) if (alive(one)) process.kill(one, 'SIGKILL')
+  }
   return until(() => !alive(pid))
 }
 
@@ -243,7 +248,7 @@ try {
   check('the one cut off in a turn is asked to go on', await until(() => count(got('s_chat'), 'was restarted while you were working') === 1, 60_000), got('s_chat'))
   check('so is the one in Codex', await until(() => count(got('s_codex'), 'was restarted while you were working') === 1, 60_000), got('s_codex'))
   check('what was typed is still there', (await box(2).inputValue()) === 'typed, not sent', await box(2).inputValue())
-  check('what was queued waits for the person still', (await queued.count()) === 1 && !got('s_codex').includes('Codex, afterwards'), `${await queued.count()} ${got('s_codex')}`)
+  check('what was queued waits for the person still', await until(async () => (await queued.count()) === 1) && !got('s_codex').includes('Codex, afterwards'), `${await queued.count()} ${got('s_codex')}`)
   await sleep(3000)
   check('each started once, the one at rest asked nothing', same(starts(), { s_agent: 2, s_chat: 2, s_codex: 2, s_away: 2 }) && got('s_away') === '', `${JSON.stringify(starts())} ${got('s_away')}`)
 
