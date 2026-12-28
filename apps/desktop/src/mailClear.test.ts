@@ -1,0 +1,143 @@
+// `session send --clear` (src/main/sessionMail.ts): a conversation is cleared only while nothing in
+// it would be lost, looked at again right before /clear; what else reaches it goes first, and the
+// clear is then given up.
+
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test, type TestContext } from 'node:test'
+import type { AppState, SessionStatus } from '@oyakata/core'
+import { loadAsBuilt } from './mainImports.ts'
+
+const dir = mkdtempSync(join(tmpdir(), 'oyakata-mail-clear-'))
+after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+loadAsBuilt({ electron: `export const app = { getVersion: () => '0', getPath: () => ${JSON.stringify(dir)} }`, './telemetry': 'export const countUsage = () => {}' })
+
+type Mail = typeof import('./main/sessionMail.ts')
+let runs = 0
+/** The app started, with `target` at rest in a conversation of agents' messages alone. */
+async function started(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const mail = (await import(`./main/sessionMail.ts?run=${++runs}`)) as Mail
+  const sessions = ['a', 'b', 'target'].map((id) => ({ id, title: id, vendor: 'claude', cwd: dir, vendorSessionId: `conversation-${id}`, launch: { permission: 'acceptEdits' } }))
+  const status = new Map<string, SessionStatus>([['a', 'waiting'], ['b', 'waiting'], ['target', 'waiting']])
+  const typed: { to: string; text: string }[] = []
+  /** What the app knows of the target, as the test has it change. */
+  const knows = { personAt: 0, plans: false as boolean | undefined, asked: false, whileAsked: () => {} }
+  mail.startSessionMail({
+    state: () => ({ sessions, workbenches: [] }) as unknown as AppState,
+    status: (id) => status.get(id),
+    agentEnded: () => false,
+    archiveBlock: () => null,
+    delegated: () => {},
+    midTurn: () => false,
+    type: async (to, text) => { typed.push({ to, text }); return true },
+    command: async (to, text) => { typed.push({ to, text }); return true },
+    clearable: async () => { knows.whileAsked(); return true },
+    plansLater: () => knows.plans,
+    askedPerson: () => knows.asked,
+    personAt: () => knows.personAt,
+  }, join(dir, `${runs}.json`))
+  await mail.restoreHeldMail()
+  const pass = async (seconds: number) => {
+    for (let s = 0; s < seconds; s++) {
+      t.mock.timers.tick(1000)
+      for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done))
+    }
+  }
+  const send = async (by: string, message: string, clear = false) => {
+    const reply = mail.sessionsCommand(by, { kind: 'session-send', to: 'target', message, ...(clear ? { clear: true as const } : {}) })
+    // The answer may wait on the files written meanwhile: time goes on until it is there.
+    let answered = false
+    void reply.finally(() => (answered = true))
+    await pass(8)
+    for (let more = 0; more < 8 && !answered; more++) await pass(1)
+    return reply
+  }
+  const to = (id: string) => typed.filter((m) => m.to === id).map((m) => m.text)
+  const got = (id: string, words: string) => to(id).filter((text) => text.includes(words)).length
+  return { mail, status, knows, pass, send, to, got }
+}
+
+test('a conversation a person typed in within a day is not cleared', async (t) => {
+  const app = await started(t)
+  app.knows.personAt = Date.now() - 23 * 3_600_000
+  const reply = await app.send('a', '<work>', true)
+  assert.equal(reply.ok, false)
+  assert.match(reply.message, /in the last 24 hours/)
+  assert.deepEqual(app.to('target'), [])
+  app.mail.keepMailForNextStart()
+})
+
+test('what happens while the window is asked is seen before /clear', async (t) => {
+  for (const change of ['person', 'asked'] as const) {
+    const app = await started(t)
+    app.status.set('target', 'working')
+    assert.equal((await app.send('a', '<work>', true)).ok, true)
+    app.knows.whileAsked = () => { if (change === 'person') app.knows.personAt = Date.now(); else app.knows.asked = true }
+    app.status.set('target', 'waiting')
+    app.mail.mailStatusChanged('target', 'waiting')
+    await app.pass(10)
+    assert.deepEqual(app.to('target'), [], change)
+    if (change === 'person') assert.equal(app.got('a', 'was not cleared and your message was not delivered'), 1)
+    app.mail.keepMailForNextStart()
+    t.mock.timers.reset()
+  }
+})
+
+test('another message goes first and the clear is given up', async (t) => {
+  const app = await started(t)
+  app.status.set('target', 'working')
+  await app.send('a', '<work>', true)
+  await app.send('b', '<news>')
+  app.status.set('target', 'waiting')
+  app.mail.mailStatusChanged('target', 'waiting')
+  await app.pass(40)
+  assert.equal(app.got('target', '<news>'), 1)
+  assert.equal(app.got('target', '/clear'), 0)
+  assert.equal(app.got('target', '<work>'), 0)
+  assert.equal(app.got('a', 'was not cleared and your message was not delivered'), 1)
+  app.mail.keepMailForNextStart()
+})
+
+test('of two asking to clear, the first alone is taken', async (t) => {
+  const app = await started(t)
+  app.status.set('target', 'working')
+  assert.equal((await app.send('a', '<first>', true)).ok, true)
+  const second = await app.send('b', '<second>', true)
+  assert.equal(second.ok, false)
+  assert.match(second.message, /something else is on its way/)
+  app.mail.keepMailForNextStart()
+})
+
+test('not knowing whether it planned to wake up, it is not cleared until it says', async (t) => {
+  const app = await started(t)
+  app.knows.plans = undefined
+  const before = await app.send('a', '<work>', true)
+  assert.equal(before.ok, false)
+  assert.match(before.message, /since Oyakata started/)
+  app.knows.plans = false
+  const reply = app.send('a', '<work>', true)
+  await app.pass(2)
+  assert.deepEqual(app.to('target'), ['/clear'])
+  app.mail.mailCleared('target')
+  await app.pass(10)
+  assert.equal((await reply).ok, true)
+  assert.equal(app.got('target', '<work>'), 1)
+  app.mail.keepMailForNextStart()
+})
+
+test('a person’s words from more than a day ago do not keep it', async (t) => {
+  const app = await started(t)
+  app.knows.personAt = Date.now() - 25 * 3_600_000
+  const reply = app.send('a', '<work>', true)
+  await app.pass(2)
+  assert.deepEqual(app.to('target'), ['/clear'])
+  app.mail.mailCleared('target')
+  await app.pass(10)
+  assert.equal((await reply).ok, true)
+  assert.equal(app.got('target', '<work>'), 1)
+  app.mail.keepMailForNextStart()
+})

@@ -10,6 +10,7 @@ import { vendorsWith } from './vendorAbilities.ts'
 import { aboutSeconds, minuteRefusal, type Counted } from './minuteLimit.ts'
 import { isBotId } from './bots.ts'
 import { STATUS_LABEL, type SessionStatus, type TurnEnd } from './status.ts'
+import { isPersonsPrompt } from './claudeHooks.ts'
 import type { PastTurn } from './history.ts'
 import { sessionsInLayout } from './layout.ts'
 
@@ -422,7 +423,7 @@ export function sessionMailLostText(to: Pick<Session, 'title'>): string {
  * What keeps a session's conversation from being cleared for a message (`session send --clear`):
  * something that would be lost, or a way of clearing it the app cannot make sure of.
  */
-export type SessionClearHold = 'bot' | 'vendor' | 'asking' | 'item' | 'background' | 'planned' | 'held' | 'person' | 'draft'
+export type SessionClearHold = 'bot' | 'vendor' | 'asking' | 'item' | 'background' | 'planned' | 'unseen' | 'held' | 'person' | 'draft'
 
 const CLEAR_HOLDS: Record<SessionClearHold, string> = {
   bot: 'it is a bot\'s conversation',
@@ -431,13 +432,44 @@ const CLEAR_HOLDS: Record<SessionClearHold, string> = {
   item: 'it asked the person something that is not answered yet',
   background: 'work it started still runs in the background',
   planned: 'it has planned to wake up later, and that would run in the new conversation',
+  unseen: 'it has not said, since Oyakata started, whether it planned to wake up later; it does when its next turn ends',
   held: 'something else is on its way to it, meant for the conversation it has',
-  person: 'a person is talking there: the latest request was typed by them',
+  person: 'a person typed or answered in its conversation in the last 24 hours, or may have',
   draft: 'someone has words or files in its input box that are not sent',
 }
 
 export function sessionClearRefusal(to: Pick<Session, 'title'>, hold: SessionClearHold): string {
   return `oyakata: "${to.title}" was not cleared and nothing was sent: ${CLEAR_HOLDS[hold]}. Without --clear the message goes into the conversation it has`
+}
+
+/** How long after a person typed or answered in a conversation it is not cleared for another's message. */
+export const SESSION_CLEAR_PERSON_MS = 24 * 60 * 60_000
+
+/**
+ * When a person's words were last written in these lines of a Claude Code record; undefined when none
+ * are, null when they are there with no time.
+ */
+export function recordedPersonAt(lines: readonly string[]): number | null | undefined {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let entry: { type?: unknown; timestamp?: unknown; isMeta?: unknown; isSidechain?: unknown; isCompactSummary?: unknown; message?: { content?: unknown }; toolUseResult?: { answers?: unknown } }
+    try {
+      entry = JSON.parse(lines[i]!)
+    } catch {
+      continue
+    }
+    if (entry?.type !== 'user' || entry.isMeta || entry.isSidechain || entry.isCompactSummary) continue
+    const content = entry.message?.content
+    const words = typeof content === 'string' ? content : Array.isArray(content) ? content.map((b) => ((b as { type?: unknown }).type === 'text' ? String((b as { text?: unknown }).text ?? '') : '')).join('') : ''
+    // An answer to a question it asked is a tool's result; a command typed is recorded in tags, and says nothing.
+    const person = !!entry.toolUseResult?.answers || (!/^\s*<(command-|local-command)/.test(words) && isPersonsPrompt(words))
+    const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN
+    if (person) return Number.isFinite(at) ? at : null
+  }
+}
+
+/** What the sender is told when its --clear, held a while, is given up: nothing was cleared. */
+export function sessionClearCancelledText(to: Pick<Session, 'title'>, hold: SessionClearHold, text: string): string {
+  return `[Oyakata: the session ${JSON.stringify(to.title)} was not cleared and your message was not delivered: ${CLEAR_HOLDS[hold]}. The message: ${excerpt(text)}]`
 }
 
 /** What the sender is told when the conversation was cleared and its message then did not get in. */

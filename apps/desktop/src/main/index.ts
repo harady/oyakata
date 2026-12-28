@@ -35,6 +35,7 @@ import { startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { runPlanned, runPlans } from './finishedRuns'
 import { conversationGone } from './conversationGone'
+import { personInRecord } from './personInRecord'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { startFarDownloads } from './farDownload'
@@ -53,7 +54,7 @@ import { proxyFromEnv } from './proxyFromEnv'
 import { setResolveProxy } from './netRoute'
 import { startKeepAwake } from './keepAwake'
 import { setSpellCheck } from './spellCheck'
-import { delegated, endAsKept, mayClearFor, noteFreshConversation, notePersonSpoke, noteSentBy, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
+import { delegated, endAsKept, personSpokeAt, personTimeGuessed, noteRecordedPerson, noteFreshConversation, notePersonSpoke, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepAgentPace } from './keepAgentPace'
 import { inventoryCommand } from './cliInventory'
@@ -552,8 +553,12 @@ app.whenReady().then(async () => {
       clearable: (id) => phoneAct(id, { kind: 'mail', text: '', checkOnly: true, clearing: true }),
       plansLater: runPlans,
       askedPerson: (id) => itemAsks(allItems()).some((item) => item.ask.by === id),
-      mayClear: mayClearFor,
-      sentBy: noteSentBy,
+      personAt: personSpokeAt,
+      readPersonAt: async (s) => {
+        if (s.vendor !== 'claude' || !personTimeGuessed(s.id) || !isHere(s.cwd)) return
+        const at = await personInRecord(s)
+        if (at !== undefined) noteRecordedPerson(s.id, at)
+      },
       freshConversation: noteFreshConversation,
       personTyped: notePersonSpoke,
       nothingSaid: (s) => (isHere(s.cwd) ? conversationGone(s.vendor, s.vendorSessionId, vendorCommand(savedSettings(), s.vendor)) : Promise.resolve(false)),

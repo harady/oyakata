@@ -4,8 +4,7 @@ import {
   applyCliRequest,
   atRest,
   CLI_HELP,
-  ConversationTalks,
-  savedTalk,
+  recordedPersonAt,
   parseSessionSend,
   sessionClearRefusal,
   sessionClearedLostText,
@@ -414,18 +413,15 @@ test('the list says why a turn that is over is not simply done, after the status
   assert.deepEqual(json.map((x) => [x.status, x.turnEnd]), [['waiting', 'limit'], ['waiting', 'failed'], ['waiting', 'watching'], ['working', undefined]])
 })
 
-test('a conversation a person typed in is cleared only for one that has written since', () => {
-  const talks = new ConversationTalks()
-  assert.equal(talks.mayClear('s', 'lead'), false)
-  talks.fresh('s')
-  assert.equal(talks.mayClear('s', 'lead'), true)
-  assert.equal(talks.submitted('s', 'mail'), false)
-  talks.submitted('s', 'composer')
-  talks.sent('s', 'other')
-  assert.equal(talks.mayClear('s', 'lead'), false)
-  talks.sent('s', 'lead')
-  assert.equal(talks.mayClear('s', 'lead'), true)
-  talks.submitted('s', 'terminal')
-  assert.equal(talks.mayClear('s', 'lead'), false)
-  assert.deepEqual(savedTalk(JSON.parse(JSON.stringify(talks.kept().s))), { after: [] })
+test('the record says when a person last wrote, not agents, commands or tool results', () => {
+  const line = (at: string, content: unknown, extra: object = {}) => JSON.stringify({ type: 'user', timestamp: at, message: { content }, ...extra })
+  const lines = [
+    line('2026-01-01T00:00:00Z', 'Plan it'),
+    line('2026-01-02T00:00:00Z', '[Oyakata: a message from the session "A"]\ngo'),
+    line('2026-01-03T00:00:00Z', '<command-name>/clear</command-name>'),
+    line('2026-01-04T00:00:00Z', [{ type: 'tool_result', content: 'x' }], { toolUseResult: {} }),
+  ]
+  assert.equal(recordedPersonAt(lines), Date.parse('2026-01-01T00:00:00Z'))
+  assert.equal(recordedPersonAt([...lines, line('2026-01-05T00:00:00Z', [{ type: 'tool_result' }], { toolUseResult: { answers: { q: 'a' } } })]), Date.parse('2026-01-05T00:00:00Z'))
+  assert.equal(recordedPersonAt(lines.slice(1)), undefined)
 })
