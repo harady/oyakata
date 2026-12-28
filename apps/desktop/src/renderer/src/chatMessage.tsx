@@ -314,7 +314,7 @@ export const NO_SENDER = (): null => null
 export const SenderOpener = createContext<(name: string) => (() => void) | null>(NO_SENDER)
 
 /** Where the conversation was cleared, with the way back to it until the next message begins a new one. */
-function ClearedLine() {
+export function ClearedLine() {
   const undo = useContext(UndoClear)
   const by = useContext(ClearedFor)
   return (

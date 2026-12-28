@@ -132,7 +132,7 @@ export const SESSION_SEND_HELP = [
   '                            compact it first, and type the message in once that is over',
   '      --clear               For work unrelated to what it did: once at rest, clear its',
   '                            conversation (/clear), then type the message into the new one.',
-  '                            Claude Code only; refused while anything there would be lost',
+  '                            Claude Code and Codex chats; refused while anything would be lost',
   '  session read <name> [--last <n>]',
   '                            Print the latest turns of a session\'s conversation (Claude Code,',
   '                            Codex, Grok Build, Antigravity): what it was asked and answered',
@@ -422,11 +422,11 @@ export function sessionMailLostText(to: Pick<Session, 'title'>): string {
  * What keeps a session's conversation from being cleared for a message (`session send --clear`):
  * something that would be lost, or a way of clearing it the app cannot make sure of.
  */
-export type SessionClearHold = 'bot' | 'vendor' | 'asking' | 'item' | 'background' | 'planned' | 'unseen' | 'held' | 'person' | 'draft'
+export type SessionClearHold = 'bot' | 'vendor' | 'asking' | 'item' | 'background' | 'planned' | 'unseen' | 'held' | 'person' | 'draft' | 'permission'
 
 const CLEAR_HOLDS: Record<SessionClearHold, string> = {
   bot: 'it is a bot\'s conversation',
-  vendor: 'only a Claude Code conversation can be cleared from here',
+  vendor: 'only a Claude Code conversation or a Codex chat can be cleared from here',
   asking: 'it waits for an answer to a question',
   item: 'it asked the person something that is not answered yet',
   background: 'work it started still runs in the background',
@@ -435,6 +435,7 @@ const CLEAR_HOLDS: Record<SessionClearHold, string> = {
   held: 'something else is on its way to it, meant for the conversation it has',
   person: 'a person typed or answered in its conversation in the last 24 hours, or may have',
   draft: 'someone has words or files in its input box that are not sent',
+  permission: 'the permission it runs with cannot be read, or is about to change, so it could not be seen to stay the same',
 }
 
 export function sessionClearRefusal(to: Pick<Session, 'title'>, hold: SessionClearHold): string {
@@ -452,6 +453,26 @@ export function sessionClearCancelledText(to: Pick<Session, 'title'>, hold: Sess
 /** What the sender is told when the conversation was cleared and its message then did not get in. */
 export function sessionClearedLostText(to: Pick<Session, 'title'>, text: string): string {
   return `[Oyakata: the conversation of the session ${JSON.stringify(to.title)} was cleared, but your message was not delivered: it stopped before it could take it. Send it again without --clear. The message: ${excerpt(text)}]`
+}
+
+/** The permissions of a Codex chat, from the least it may do to the most. */
+const CODEX_PERMISSIONS = ['read-only', 'workspace-write', 'full-access']
+
+export interface CodexPermissionNow {
+  permission?: string
+  network?: boolean
+}
+
+/** Whether a Codex chat begun anew may do no more than it could before; false where either cannot be read. */
+export function codexPermissionKept(before: CodexPermissionNow, after: CodexPermissionNow): boolean {
+  const was = CODEX_PERMISSIONS.indexOf(before.permission ?? '')
+  const is = CODEX_PERMISSIONS.indexOf(after.permission ?? '')
+  return was >= 0 && is >= 0 && is <= was && (!after.network || !!before.network)
+}
+
+/** What the sender is told when the conversation was cleared and may now do more, so its message was not typed in. */
+export function sessionClearWiderText(to: Pick<Session, 'title'>, text: string): string {
+  return `[Oyakata: the conversation of the session ${JSON.stringify(to.title)} was cleared, but your message was not typed in: it could not be seen that it runs with no more permission than before. Look at it before sending again. The message: ${excerpt(text)}]`
 }
 
 /** What the sender is told when the app could not see whether the conversation was cleared: the message is not typed in. */

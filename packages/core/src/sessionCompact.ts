@@ -26,7 +26,7 @@ export interface SessionCompactRequest {
 export type SessionCommandAct =
   | { kind: 'command'; text: string }
   /** Its conversation was cleared for another session's message (see `session send --clear`): whose, and the one it left. */
-  | { kind: 'cleared'; by: string; previous: string }
+  | { kind: 'new-conversation' } | { kind: 'cleared'; by: string; previous: string }
 
 /** The agents whose conversation can be compacted from another session. */
 export const SESSION_COMPACT_VENDORS = vendorsWith('compact')

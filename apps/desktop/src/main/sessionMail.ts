@@ -60,6 +60,9 @@ import {
   sessionClearedLostText,
   sessionClearUnsureText,
   sessionClearCancelledText,
+  sessionClearWiderText,
+  codexPermissionKept,
+  type CodexPermissionNow,
   SESSION_CLEAR_PERSON_MS,
   type SessionClearHold,
   sessionReadRefusal,
@@ -172,6 +175,12 @@ export interface MailParts {
   personTyped?(sessionId: string): void
   /** Whether its conversation has nothing in it yet: there is no record of it to clear. */
   nothingSaid?(session: Session): Promise<boolean>
+  /** For a Codex chat: what keeps its conversation, or the permission it runs with now (see codexClearable). */
+  codexClearable?(sessionId: string): Promise<'background' | 'permission' | CodexPermissionNow>
+  /** Has a Codex chat begin a new conversation, as its own New conversation does. */
+  newConversation?(sessionId: string): Promise<boolean | 'unsure'>
+  /** The conversation a Codex chat has open now, and what it may do there. */
+  codexOpenedNow?(sessionId: string): ({ threadId: string } & CodexPermissionNow) | null
   /** Another session's agent started it: nothing in its conversation is a person's yet. */
   startedByAgent?(sessionId: string): void
   /** Records that its conversation was cleared for a message of `by`, and takes the note of its old work away. */
@@ -231,8 +240,11 @@ interface Held {
 
 /** How long Claude Code has to say it cleared its conversation before the app gives up on knowing. */
 const CLEAR_SEEN_MS = 20_000
-/** The sessions whose /clear was typed in and not seen done yet. */
-const clearing = new Map<string, { mail: Held; previous: string; typedAt: number; timer: ReturnType<typeof setTimeout> }>()
+/** How long a Codex chat has to open its new conversation, its process started again, and how often it is looked at. */
+const NEW_SEEN_MS = 60_000
+const NEW_LOOK_MS = 500
+/** The sessions whose /clear was typed in and not seen done yet (a Codex chat: begun anew). */
+const clearing = new Map<string, { mail: Held; previous: string; typedAt: number; timer: ReturnType<typeof setTimeout>; look?: ReturnType<typeof setTimeout> }>()
 
 /** Whether there is a conversation to clear: one never spoken in, or just cleared, takes the message as it is. */
 const hasConversation = async (s: Session): Promise<boolean> =>
@@ -242,7 +254,7 @@ const hasConversation = async (s: Session): Promise<boolean> =>
 function clearHold(target: Session, mail: Held | null): SessionClearHold | null {
   const p = parts
   if (!p) return 'held'
-  if (target.vendor !== 'claude') return 'vendor'
+  if (target.vendor !== 'claude' && !usesCodexAppServer(target)) return 'vendor'
   const status = p.status(target.id)
   if (status === 'needs-approval') return 'asking'
   if (p.askedPerson?.(target.id)) return 'item'
@@ -252,9 +264,18 @@ function clearHold(target: Session, mail: Held | null): SessionClearHold | null 
   if (person === undefined || Date.now() - person < SESSION_CLEAR_PERSON_MS) return 'person'
   // What is held for it goes first, and then the clear is given up (see overtaken); asked for, it is refused.
   if ((!mail && held.has(target.id)) || compactions.has(target.id) || compactingNow.has(target.id) || unanswered.has(target.id)) return 'held'
+  // A Codex agent plans no wake-up of its own.
+  if (target.vendor !== 'claude') return null
   const plans = p.plansLater?.(target.id)
   // At work, it says so as its turn ends: looked at again then.
   return plans ? 'planned' : plans === undefined && atRest(status) ? 'unseen' : null
+}
+
+/** What keeps a Codex chat from being begun anew, or the permission it runs with now, one that can be compared afterwards. */
+async function codexHold(sessionId: string): Promise<SessionClearHold | CodexPermissionNow> {
+  const now = await parts?.codexClearable?.(sessionId)
+  if (typeof now === 'string') return now
+  return now && codexPermissionKept(now, now) ? now : 'permission'
 }
 
 /**
@@ -272,7 +293,9 @@ async function clearFirst(sessionId: string, mail: Held): Promise<boolean> {
     later(sessionId, 0)
     return false
   }
-  let hold = clearHold(target, mail)
+  const codex = target.vendor === 'codex'
+  const before = codex ? await codexHold(sessionId) : undefined
+  let hold = clearHold(target, mail) ?? (typeof before === 'string' ? before : null)
   const typedThere = !hold && !!p.clearable && !(await p.clearable(sessionId))
   // Looked at again right before /clear: much may have happened while the window was asked.
   if (!hold) hold = clearHold(target, mail)
@@ -293,12 +316,14 @@ async function clearFirst(sessionId: string, mail: Held): Promise<boolean> {
     return false
   }
   // Waited for from before the command goes: Claude Code may say it cleared before the window answers.
-  const wait = { mail, previous: target.vendorSessionId!, typedAt: Date.now(), timer: setTimeout(() => clearUnseen(sessionId), CLEAR_SEEN_MS) }
+  const wait: NonNullable<ReturnType<typeof clearing.get>> = { mail, previous: target.vendorSessionId!, typedAt: Date.now(), timer: setTimeout(() => clearUnseen(sessionId), codex ? NEW_SEEN_MS : CLEAR_SEEN_MS) }
   clearing.set(sessionId, wait)
   typing.add(sessionId)
-  const done = await p.command(sessionId, '/clear').catch(() => false)
+  if (codex) lookForNew(sessionId, before as CodexPermissionNow)
+  const done = await (codex ? p.newConversation?.(sessionId) ?? Promise.resolve(false) : p.command(sessionId, '/clear')).catch(() => false)
   typing.delete(sessionId)
   if (!done && clearing.get(sessionId) === wait) {
+    clearTimeout(wait.look)
     clearTimeout(wait.timer)
     clearing.delete(sessionId)
     later(sessionId, AGAIN_MS)
@@ -324,10 +349,34 @@ function overtaken(sessionId: string, batch: readonly Held[]): void {
   for (const m of held.get(sessionId) ?? []) if (m.clear && !batch.includes(m) && clearing.get(sessionId)?.mail !== m) cancelClear(sessionId, m, 'held')
 }
 
+/** A Codex chat begun anew: once its new conversation is open, the message goes only if it may do no more there. */
+function lookForNew(sessionId: string, before: CodexPermissionNow): void {
+  const wait = clearing.get(sessionId)
+  const now = parts?.codexOpenedNow?.(sessionId)
+  if (!wait || going) return
+  if (!now || now.threadId === wait.previous) {
+    wait.look = setTimeout(() => lookForNew(sessionId, before), NEW_LOOK_MS)
+    return
+  }
+  if (codexPermissionKept(before, now)) return mailCleared(sessionId)
+  clearTimeout(wait.timer)
+  clearing.delete(sessionId)
+  takeOut(sessionId, [wait.mail])
+  sendWaits.failed(wait.mail.id)
+  parts?.personCleared?.(sessionId, wait.typedAt, wait.previous)
+  const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
+  if (wait.mail.from) {
+    parts?.cleared?.(sessionId, wait.mail.from.title, wait.previous)
+    tell(wait.mail.from.id, sessionClearWiderText(target, wait.mail.text))
+  }
+  later(sessionId, 0)
+}
+
 /** Claude Code cleared a session's conversation (its SessionEnd hook, reason `clear`). */
 export function mailCleared(sessionId: string): void {
   const wait = clearing.get(sessionId)
   if (!wait) return
+  clearTimeout(wait.look)
   clearTimeout(wait.timer)
   clearing.delete(sessionId)
   delete wait.mail.clear
@@ -343,6 +392,7 @@ export function mailCleared(sessionId: string): void {
 function clearUnseen(sessionId: string): void {
   const wait = clearing.get(sessionId)
   if (!wait || going) return
+  clearTimeout(wait.look)
   clearing.delete(sessionId)
   takeOut(sessionId, [wait.mail])
   sendWaits.failed(wait.mail.id)
@@ -892,7 +942,8 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // With --clear, refused at once where something would be lost; one at work is looked at again once at rest.
   const clear = !toBot && !!request.clear && (await hasConversation(target))
   if (clear) {
-    const hold = clearHold(target, null) ?? (p.clearable && atRest(p.status(target.id)) && !(await p.clearable(target.id)) ? 'draft' : null)
+    const codex = target.vendor === 'codex' && usesCodexAppServer(target) ? await codexHold(target.id) : null
+    const hold = clearHold(target, null) ?? (typeof codex === 'string' ? codex : null) ?? (p.clearable && atRest(p.status(target.id)) && !(await p.clearable(target.id)) ? 'draft' : null)
     if (hold) return { ok: false, message: sessionClearRefusal(target, hold) }
   }
   // What a bot is sent is kept in a file of its own, as it comes.

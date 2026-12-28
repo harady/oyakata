@@ -1054,6 +1054,27 @@ function nothingUnderWay(sessionId: string, s: CodexSession): boolean {
 }
 
 /**
+ * For clearing a chat's conversation (`session send --clear`): the permission it runs with now;
+ * 'background' while anything it started is at work, or is not known not to be; 'permission' where
+ * that permission is not known or about to change.
+ */
+export async function codexClearable(sessionId: string): Promise<'background' | 'permission' | { permission: string; network: boolean }> {
+  const s = sessions.get(sessionId)
+  if (!s?.threadOpened || s.followUps.length) return 'background'
+  if (s.nextTurn.sandboxPolicy !== undefined || s.nextTurn.approvalPolicy !== undefined) return 'permission'
+  if (!nothingUnderWay(sessionId, s) || (await inTime(somethingRuns(s))) !== false) return 'background'
+  const permission = s.permissions.codexActivePermission
+  return permission ? { permission, network: s.permissions.codexNetwork === true } : 'permission'
+}
+
+/** The conversation a chat's Codex has open now, and what it may do there; null while it has none. */
+export function codexOpenedNow(sessionId: string): { threadId: string; permission?: string; network: boolean } | null {
+  const s = sessions.get(sessionId)
+  if (!s?.threadOpened || !s.threadId) return null
+  return { threadId: s.threadId, permission: s.permissions.codexActivePermission, network: s.permissions.codexNetwork === true }
+}
+
+/**
  * The permission to start the chat again in before the message it is about to be sent: it ran on over an
  * update of the app, started as the version before starts Codex. Its conversation goes on as it is, and
  * the message goes to it as this version has it. Only with nothing under way or waiting, as for the

@@ -18,15 +18,17 @@ loadAsBuilt({ electron: `export const app = { getVersion: () => '0', getPath: ()
 type Mail = typeof import('./main/sessionMail.ts')
 let runs = 0
 /** The app started, with `target` at rest in a conversation of agents' messages alone. */
-async function started(t: TestContext) {
+async function started(t: TestContext, vendor = 'claude') {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   const mail = (await import(`./main/sessionMail.ts?run=${++runs}`)) as Mail
-  const sessions = ['a', 'b', 'target'].map((id) => ({ id, title: id, vendor: 'claude', cwd: dir, vendorSessionId: `conversation-${id}`, launch: { permission: 'acceptEdits' } }))
+  const sessions = ['a', 'b', 'target'].map((id) => ({ id, title: id, vendor: id === 'target' ? vendor : 'claude', ...(vendor === 'codex' && id === 'target' ? { view: 'chat', chatOnly: true } : {}), cwd: dir, vendorSessionId: `conversation-${id}`, launch: { permission: 'acceptEdits' } }))
   const status = new Map<string, SessionStatus>([['a', 'waiting'], ['b', 'waiting'], ['target', 'waiting']])
   const typed: { to: string; text: string }[] = []
   /** What the app knows of the target, as the test has it change. */
   const knows = { personAt: 0, plans: false as boolean | undefined, asked: false, whileAsked: () => {} }
   const startedByAgent: string[] = []
+  const box = { free: true }
+  const codex = { before: { permission: 'workspace-write', network: false } as { permission: string; network: boolean } | 'background', opened: { threadId: 'conversation-target', permission: 'workspace-write', network: false } }
   mail.startSessionMail({
     state: () => ({ sessions, workbenches: [] }) as unknown as AppState,
     status: (id) => status.get(id),
@@ -36,7 +38,10 @@ async function started(t: TestContext) {
     midTurn: () => false,
     type: async (to, text) => { typed.push({ to, text }); return true },
     command: async (to, text) => { typed.push({ to, text }); return true },
-    clearable: async () => { knows.whileAsked(); return true },
+    clearable: async () => { knows.whileAsked(); return box.free },
+    codexClearable: async () => codex.before,
+    codexOpenedNow: () => codex.opened,
+    newConversation: async (to) => { typed.push({ to, text: '/new' }); return true },
     plansLater: () => knows.plans,
     askedPerson: () => knows.asked,
     personAt: () => knows.personAt,
@@ -60,7 +65,7 @@ async function started(t: TestContext) {
   }
   const to = (id: string) => typed.filter((m) => m.to === id).map((m) => m.text)
   const got = (id: string, words: string) => to(id).filter((text) => text.includes(words)).length
-  return { mail, status, knows, pass, send, to, got, startedByAgent }
+  return { mail, status, knows, pass, send, to, got, startedByAgent, box, codex }
 }
 
 test('a conversation a person typed in within a day is not cleared', async (t) => {
@@ -151,4 +156,48 @@ test('a session another agent starts, with a first message or none, is known as 
   app.mail.sessionStarted('left', 'a', { agent: 'claude', callerEnded: true })
   assert.deepEqual(app.startedByAgent, ['new', 'tasked'])
   app.mail.keepMailForNextStart()
+})
+
+test('nor one that asked the person, has work in the background, or holds words not sent', async (t) => {
+  for (const [what, why] of [['item', /asked the person/], ['background', /in the background/], ['draft', /not sent/]] as const) {
+    const app = await started(t)
+    if (what === 'item') app.knows.asked = true
+    if (what === 'background') app.status.set('target', 'background')
+    if (what === 'draft') app.box.free = false
+    const reply = await app.send('a', '<work>', true)
+    assert.equal(reply.ok, false, what)
+    assert.match(reply.message, why)
+    assert.deepEqual(app.to('target'), [], what)
+    app.mail.keepMailForNextStart()
+    t.mock.timers.reset()
+  }
+})
+
+test('a Codex chat is begun anew, and sent to only when it may do no more there', async (t) => {
+  for (const [permission, goes] of [['read-only', true], ['workspace-write', true], ['full-access', false], [undefined, false]] as const) {
+    const app = await started(t, 'codex')
+    const reply = app.send('a', '<work>', true)
+    for (let i = 0; i < 12 && !app.to('target').length; i++) await app.pass(1)
+    assert.deepEqual(app.to('target'), ['/new'])
+    app.codex.opened = { threadId: 'next', permission: permission!, network: false }
+    await app.pass(10)
+    assert.equal(app.got('target', '<work>'), goes ? 1 : 0, String(permission))
+    await reply
+    if (!goes) assert.equal(app.got('a', 'no more permission than before'), 1)
+    app.mail.keepMailForNextStart()
+    t.mock.timers.reset()
+  }
+})
+
+test('a Codex chat with something at work, or whose permission cannot be read, is left as it is', async (t) => {
+  for (const [before, why] of [['background', /in the background/], [{ permission: 'custom', network: false }, /permission it runs with/]] as const) {
+    const app = await started(t, 'codex')
+    app.codex.before = before
+    const reply = await app.send('a', '<work>', true)
+    assert.equal(reply.ok, false)
+    assert.match(reply.message, why)
+    assert.deepEqual(app.to('target'), [])
+    app.mail.keepMailForNextStart()
+    t.mock.timers.reset()
+  }
 })
