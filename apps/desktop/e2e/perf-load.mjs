@@ -101,11 +101,27 @@ try {
     const of = (name) => all.find((m) => m.name === name)?.value
     return { script: of('ScriptDuration'), style: of('RecalcStyleDuration'), layout: of('LayoutDuration') }
   }
+  const profiling = !!process.env.OYAKATA_PERF_PROFILE
+  const events = []
+  if (profiling) {
+    await browser.send('Profiler.enable')
+    await browser.send('Profiler.setSamplingInterval', { interval: 100 })
+    browser.on('Tracing.dataCollected', ({ value }) => events.push(...value))
+    await browser.send('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline.stack', transferMode: 'ReportEvents' })
+    await browser.send('Profiler.start')
+  }
   const partsBefore = await partsNow()
   const before = await metrics()
   const started = Date.now()
   await page.waitForTimeout(SECONDS * 1000)
   const after = await metrics()
+  if (profiling) {
+    const { profile } = await browser.send('Profiler.stop')
+    const ended = new Promise((resolve) => browser.once('Tracing.tracingComplete', resolve))
+    await browser.send('Tracing.end')
+    await ended
+    reportProfile(profile, events, (Date.now() - started) / 1000)
+  }
   const secs = (Date.now() - started) / 1000
   const partsAfter = await partsNow()
   if (sample) result.parts = Object.fromEntries(Object.entries(partsAfter).map(([part, spent]) => [part, ((spent - partsBefore[part]) / secs) * 1000]))
@@ -142,3 +158,42 @@ if (save) {
 }
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed && !save ? 1 : 0)
+
+/** The functions the page spent its time in, and its style and layout work by what asked for it. */
+function reportProfile(profile, events, secs) {
+  const total = profile.endTime - profile.startTime
+  const per = total / profile.samples.length / 1000
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]))
+  const name = (n) => `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').pop()}:${n.callFrame.lineNumber}:${n.callFrame.columnNumber}`
+  const self = new Map()
+  const inclusive = new Map()
+  const parent = new Map()
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id)
+  const hits = new Map()
+  for (const id of profile.samples) hits.set(id, (hits.get(id) ?? 0) + 1)
+  for (const [id, count] of hits) {
+    const n = byId.get(id)
+    self.set(name(n), (self.get(name(n)) ?? 0) + count * per)
+    const seen = new Set()
+    for (let at = id; at !== undefined; at = parent.get(at)) {
+      const key = name(byId.get(at))
+      if (seen.has(key)) continue
+      seen.add(key)
+      inclusive.set(key, (inclusive.get(key) ?? 0) + count * per)
+    }
+  }
+  const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${(v / secs).toFixed(2)} ms/s  ${k}`)
+  console.log('PERF-PROFILE self'); for (const l of top(self, 40)) console.log('  ' + l)
+  console.log('PERF-PROFILE inclusive'); for (const l of top(inclusive, 60)) console.log('  ' + l)
+  const parts = new Map()
+  for (const e of events) {
+    if (e.ph !== 'X' || !['Layout', 'UpdateLayoutTree', 'Paint', 'PrePaint', 'Layerize', 'UpdateLayer', 'CompositeLayers', 'ParseHTML', 'HitTest', 'ScrollLayer'].includes(e.name)) continue
+    const stack = e.args?.beginData?.stackTrace ?? e.args?.data?.stackTrace
+    const from = stack?.length ? stack.slice(0, 3).map((f) => `${f.functionName || '(anon)'}:${f.lineNumber}`).join(' < ') : '(none)'
+    const key = `${e.name}  ${from}`
+    const was = parts.get(key) ?? [0, 0]
+    parts.set(key, [was[0] + (e.dur ?? 0) / 1000, was[1] + 1])
+  }
+  console.log('PERF-PROFILE rendering')
+  for (const [k, [ms, n]] of [...parts].sort((a, b) => b[1][0] - a[1][0]).slice(0, 40)) console.log(`  ${(ms / secs).toFixed(2)} ms/s  ${(n / secs).toFixed(1)}/s  ${k}`)
+}
