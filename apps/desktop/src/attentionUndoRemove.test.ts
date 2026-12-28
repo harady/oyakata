@@ -5,7 +5,7 @@ import { attentionMarks, noteState, startAttention } from './main/attention.ts'
 test('a removed session put back with Undo keeps its marks', () => {
   startAttention({ looking: () => false, notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en' })
   const kept = { id: 'kept', vendor: 'claude' }
-  const back = { id: 'back', vendor: 'claude', unread: true, personReply: true, yourTurnAt: 5000, lastActiveAt: 4000, askedByAgent: true }
+  const back = { id: 'back', vendor: 'claude', unread: true, personReply: true, yourTurnAt: 5000, lastActiveAt: 4000, askedByAgent: true, personAt: 1000 }
   noteState({ sessions: [kept, back] })
   const before = attentionMarks()
   assert.deepEqual(before.unread, ['back'])
