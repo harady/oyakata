@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, net, protocol, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell, webContents } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 import { APP_HOST, APP_SCHEME } from './ipcSender'
@@ -17,6 +17,7 @@ import { allowsSkippingPermissions, applyStatePatch, checksSpelling, createIniti
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
+import { timeRequests } from '../shared/slowCalls'
 import type { AgentEvent } from '../shared/api'
 import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
@@ -179,6 +180,7 @@ if (!isFirstInstance) {
   else app.quit()
 } else if (!uninstalling) {
   startLog(app.getVersion())
+  timeRequests(ipcMain)
   watchMainThread()
 }
 
