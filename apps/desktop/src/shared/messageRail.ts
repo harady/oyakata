@@ -24,8 +24,6 @@ export function ownMessage(text: string): string | null {
 export interface RailItem {
   key: string
   text: string
-  /** The start of the answer, where the chat has it. */
-  reply?: string
   /** Its row in the chat; -1 when that part of the conversation is not read. */
   index: number
   /** Where its line starts in the file, for one not read. */
@@ -56,6 +54,23 @@ export function railItem({ outline, own, earlier, loaded, later }: RailList, i: 
   const turn = own[i < earlier ? i : later + i - earlier - loaded.length]!
   const at = outline!.at[turn]!
   return { key: `at:${at}`, text: outline!.askHead[turn]!, index: -1, at }
+}
+
+/** A message as the open list shows it, with the start of its answer where the chat has it. */
+export type RailRow = RailItem & { reply?: string }
+
+/** All of them as the list shows them. Made when it is open: nothing else shows the answers. */
+export function railRows(list: RailList, blocks: readonly ChatShown[]): RailRow[] {
+  return Array.from({ length: railLength(list) }, (_, i) => {
+    const item = railItem(list, i)
+    let reply: string | undefined
+    for (let index = item.index + 1; item.index >= 0 && index < blocks.length; index++) {
+      const block = blocks[index]!
+      if (block.kind === 'user') break
+      if (block.kind === 'text') reply = block.text
+    }
+    return reply === undefined ? item : { ...item, reply: reply.slice(0, HEAD) }
+  })
 }
 
 /**
@@ -94,20 +109,13 @@ export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutlin
     seen = blocks
     let keep = loaded.length
     while (keep > 0 && loaded[keep - 1]!.index >= same) keep--
-    // The one before them is made again too: its answer may be among what changed.
-    const from = keep > 0 ? loaded[--keep]!.index : same
     loaded.length = keep
-    let last: RailItem | null = null
-    for (let index = from; index < blocks.length; index++) {
+    for (let index = same; index < blocks.length; index++) {
       const block = blocks[index]!
-      if (block.kind === 'user') {
-        let text = heads.get(block)
-        if (text === undefined) heads.set(block, (text = ownMessage(block.text)))
-        last = null
-        if (text === null) continue
-        last = { key: `user:${block.id}`, text, index }
-        loaded.push(last)
-      } else if (block.kind === 'text' && last) last.reply = block.text.slice(0, HEAD)
+      if (block.kind !== 'user') continue
+      let text = heads.get(block)
+      if (text === undefined) heads.set(block, (text = ownMessage(block.text)))
+      if (text !== null) loaded.push({ key: `user:${block.id}`, text, index })
     }
   }
   return (blocks, outline, before, after) => {

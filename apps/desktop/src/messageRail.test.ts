@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ownMessage, railItem, railLength, railMarks, railReader } from './shared/messageRail.ts'
+import { ownMessage, railItem, railLength, railMarks, railReader, railRows } from './shared/messageRail.ts'
 
 test('a message the person wrote is kept in one line', () => {
   assert.equal(ownMessage('Fix the\n\nsettings page'), 'Fix the settings page')
@@ -31,7 +31,8 @@ test('a growing conversation does not make the unread list again, nor look at a 
   const read = railReader()
   const before = read([asked], outline, 20, null)
   const after = read([asked, { kind: 'text', id: 'a', text: 'Done.' }], outline, 20, null)
-  assert.deepEqual(Array.from({ length: railLength(after) }, (_, i) => [railItem(after, i).text, railItem(after, i).reply]), [['one', undefined], ['two', undefined], ['four', 'Done.']])
+  assert.equal(railItem(after, 2).text, 'four')
+  assert.deepEqual(railRows(after, [asked, { kind: 'text', id: 'a', text: 'Done.' }]).map((row) => [row.text, row.reply]), [['one', undefined], ['two', undefined], ['four', 'Done.']])
   // The outline is gone through once.
   assert.equal(after.own, before.own)
   assert.equal(looked, 1)
@@ -39,14 +40,16 @@ test('a growing conversation does not make the unread list again, nor look at a 
   assert.equal(railLength(read([asked], outline, 10, null)), 2)
 })
 
-test('a block that changes is read again, with the message it answers', () => {
+test('a block that changes is read again, and an answer is the last before the next message', () => {
   const said = (id: string, text: string) => ({ kind: 'user' as const, id, text, images: [] })
   const reply = (text: string) => ({ kind: 'text' as const, id: text, text })
   const read = railReader()
   const first = said('1', 'one')
   const second = said('2', 'two')
-  assert.equal(read([first, reply('a')], undefined, 0, null).loaded[0]!.reply, 'a')
-  assert.deepEqual(read([first, reply('b'), second], undefined, 0, null).loaded.map((i) => [i.text, i.reply, i.index]), [['one', 'b', 0], ['two', undefined, 2]])
-  assert.deepEqual(read([second, reply('c')], undefined, 0, null).loaded.map((i) => [i.text, i.reply, i.index]), [['two', 'c', 0]])
+  const rows = (blocks: Parameters<typeof read>[0]) => railRows(read(blocks, undefined, 0, null), blocks).map((i) => [i.text, i.reply, i.index])
+  assert.deepEqual(rows([first, reply('a')]), [['one', 'a', 0]])
+  assert.deepEqual(rows([first, reply('a'), reply('b'), second]), [['one', 'b', 0], ['two', undefined, 3]])
+  assert.deepEqual(rows([first, reply('b'), said('m', '/rename x'), reply('z')]), [['one', 'b', 0]])
+  assert.deepEqual(rows([second, reply('c')]), [['two', 'c', 0]])
   assert.deepEqual(read([], undefined, 0, null).loaded, [])
 })

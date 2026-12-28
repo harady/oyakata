@@ -99,15 +99,28 @@ try {
     assert.ok(await atTop(text), `the view stays at ${text} ${when}`)
   }
 
+  // Open, the list keeps up: an answer that goes on, then a message of the person's.
+  const add = (entry) => appendFileSync(file, JSON.stringify(entry) + '\n')
+  add({ type: 'assistant', uuid: 't-live', message: { content: [{ type: 'text', text: 'The answer went on.' }] } })
+  await rows.last().getByText('The answer went on.').waitFor({ timeout: 15_000 })
+  add({ type: 'user', uuid: 'u-live', message: { role: 'user', content: 'Asked with the list open' } })
+  await rows.last().getByText('Asked with the list open').waitFor({ timeout: 15_000 })
+  assert.equal(await rows.count(), TURNS + 2, 'the list has the new message')
+
   // A message just above the end, drawn or not: gone to, and left there as a reply is written.
   await rows.filter({ hasText: `Question number ${TURNS - 5}` }).click()
   assert.ok(await atTop(`Question number ${TURNS - 5}`), 'pressed, a message is gone to')
   appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 't-more', message: { content: [{ type: 'text', text: 'Written while reading above.' }] } }) + '\n')
   await staysAt(`Question number ${TURNS - 5}`, 'as a reply is written')
 
-  // One far back, in a part not read.
+  // One far back, in a part not read. More read above with the list open leaves it whole.
   await page.mouse.move(5, 5)
   await marks.hover()
+  await rows.first().waitFor()
+  const all = await rows.count()
+  await list.evaluate((el) => { el.scrollTop = 0 })
+  await page.waitForTimeout(1500)
+  assert.equal(await rows.count(), all, 'the list is the same with more read above')
   await rows.filter({ hasText: /^Question number 3(?!\d)/ }).click()
   assert.ok(await atTop('Question number 3'), 'a message in a part not read is read and gone to')
   await staysAt('Question number 3', 'once read')
