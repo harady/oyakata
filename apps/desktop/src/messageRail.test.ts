@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ownMessage, railItem, railLength, railMarks, railReader, railRows } from './shared/messageRail.ts'
+import { ownMessage, railItem, railLength, railMarks, railReader, railRows, railStill } from './shared/messageRail.ts'
 
 test('a message the person wrote is kept in one line', () => {
   assert.equal(ownMessage('Fix the\n\nsettings page'), 'Fix the settings page')
@@ -52,4 +52,25 @@ test('a block that changes is read again, and an answer is the last before the n
   assert.deepEqual(rows([first, reply('b'), said('m', '/rename x'), reply('z')]), [['one', 'b', 0]])
   assert.deepEqual(rows([second, reply('c')]), [['two', 'c', 0]])
   assert.deepEqual(read([], undefined, 0, null).loaded, [])
+})
+
+test('the marks are made again whenever the person\'s messages may have moved, and only then', () => {
+  const user = (id: string) => ({ kind: 'user' as const, id, text: id, images: [] })
+  const text = (id: string, said = id) => ({ kind: 'text' as const, id, text: said })
+  const outline = { size: 0, at: [], askHead: [], ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [], replyAt: [] }
+  const blocks = [user('u1'), text('t1'), user('u2'), text('t2')] as never[]
+  const was = { blocks, outline, before: 0, after: null }
+  const now = (change: Partial<typeof was>) => ({ ...was, ...change })
+  // A reply going on, or more of it: the same.
+  assert.equal(railStill(was, now({ blocks: [...blocks.slice(0, 3), text('t2', 'longer')] as never[] })), true)
+  assert.equal(railStill(was, now({ blocks: [...blocks, text('t3')] as never[] })), true)
+  // A message of theirs added, changed or gone; another conversation; more read; another outline.
+  assert.equal(railStill(was, now({ blocks: [...blocks, user('u3')] as never[] })), false)
+  assert.equal(railStill(was, now({ blocks: [blocks[0], blocks[1], user('u2'), blocks[3]] as never[] })), false)
+  assert.equal(railStill(was, now({ blocks: blocks.slice(0, 3) })), false)
+  assert.equal(railStill(was, now({ blocks: [user('v1'), text('w1'), user('v2'), text('w2')] as never[] })), false)
+  assert.equal(railStill(was, now({ blocks: [text('x'), ...blocks.slice(1)] as never[] })), false)
+  assert.equal(railStill(was, now({ before: 10 })), false)
+  assert.equal(railStill(was, now({ after: 99 })), false)
+  assert.equal(railStill(was, now({ outline: { ...outline } })), false)
 })

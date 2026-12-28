@@ -416,6 +416,12 @@ export function ChatView(props: {
     searchMatch,
     matchShown,
   })
+  // The same functions each time, reading the view as it is now: the marks are not drawn again with
+  // each line of a reply, and would be left with an older view's (see messageRail.tsx).
+  const railView = useRef({ topRow, goToMessage })
+  railView.current = { topRow, goToMessage }
+  const railTopRow = useCallback(() => railView.current.topRow(), [])
+  const railPick = useCallback((to: { index: number; at?: number }) => railView.current.goToMessage(to), [])
   // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
   useEffect(() => {
@@ -559,7 +565,7 @@ export function ChatView(props: {
           </p>
         </div>
       )}
-      <MessageRail blocks={blocks} outline={outline} before={before} after={after} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />
+      <MessageRail blocks={blocks} outline={outline} before={before} after={after} listRef={listRef} topRow={railTopRow} atEnd={atEnd} onPick={railPick} />
       <div
         className={`chat-list${loaded ? '' : ' opening'}`}
         ref={listRef}

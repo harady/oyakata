@@ -128,6 +128,32 @@ export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutlin
   }
 }
 
+/** What the marks are made from. */
+export interface RailSource {
+  blocks: readonly ChatShown[]
+  outline: ChatOutline | undefined
+  before: number
+  after: number | null
+}
+
+/**
+ * Whether a conversation that changed leaves the person's messages where they were: only rows that are
+ * not theirs added at the end or changed, none moved, and the same parts read. Then the marks need
+ * not be made again.
+ */
+export function railStill(was: RailSource, now: RailSource): boolean {
+  if (was.outline !== now.outline || was.before !== now.before || was.after !== now.after) return false
+  const a = was.blocks
+  const b = now.blocks
+  if (a === b) return true
+  if (b.length < a.length) return false
+  for (let i = 0; i < b.length; i++) {
+    if (i < a.length && a[i] === b[i]) continue
+    if (b[i]!.kind === 'user' || (i < a.length && a[i]!.kind === 'user')) return false
+  }
+  return true
+}
+
 /**
  * Which of `count` messages get a mark in a pane with room for `room`: all of them when they fit,
  * else evenly spaced ones from the first to the last, the one being read among them.
