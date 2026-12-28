@@ -235,12 +235,12 @@ export const workingNow = new Set<string>()
  */
 export const backgroundNow = new Set<string>()
 /**
- * Those cut off when the app last went away and not asked to go on yet. `background`: only what it
- * left in the background was. `waits`: it runs again, and waits for its turn to be asked (see
+ * Those cut off when the app last went away, or with their session host as it runs (`host`), and
+ * not asked to go on yet. `background`: only what it left in the background was. `waits`: it runs again, and waits for its turn to be asked (see
  * goOnTurns.ts). They stay in the file until they are asked, or work without it, so that the app
  * going away again meanwhile (an update, say) does not lose them.
  */
-interface CutOff { background: boolean; waits: boolean }
+interface CutOff { background: boolean; waits: boolean; host?: true }
 let cutOff: Map<string, CutOff> | undefined
 let cutOffUnknown = false
 const workingFile = () => join(app.getPath('userData'), 'working-sessions.json')
@@ -267,8 +267,15 @@ export function hasUnfinishedWork(id: string): boolean {
   return workingNow.has(id) || backgroundNow.has(id) || cutOffSessions().has(id) || cutOffUnknown
 }
 /** The sessions to ask to go on as they are resumed, and those of them to tell only of their work in the background. */
-export function cutOffNow(): { sessionId: string; background: boolean }[] {
-  return [...cutOffSessions()].map(([sessionId, { background }]) => ({ sessionId, background }))
+export function cutOffNow(): { sessionId: string; background: boolean; host?: true }[] {
+  return [...cutOffSessions()].map(([sessionId, { background, host }]) => ({ sessionId, background, ...(host ? { host } : {}) }))
+}
+/** These were cut off as their session host ended: each is to be asked to go on, however it is started, unless it gets to work before that. */
+export function noteCutOffWithHost(working: readonly string[], background: readonly string[]): void {
+  if (!working.length && !background.length) return
+  for (const id of working) cutOffSessions().set(id, { background: false, waits: false, host: true })
+  for (const id of background) cutOffSessions().set(id, { background: true, waits: false, host: true })
+  saveWorking()
 }
 /** What a session that runs already waits to be asked to go on for; null when it does not wait. */
 export function waitsToGoOn(sessionId: string): 'turn' | 'background' | null {
@@ -287,9 +294,10 @@ export function noteGoOnTurn(sessionId: string, given: boolean): void {
   else cut.waits = true
   saveWorking()
 }
-/** A session found running in the session host as the app came back: it was not cut off. */
+/** A session found running in the session host as the app came back: it was not cut off. That says nothing of one cut off with a host since. */
 export function noteRanOn(sessionId: string): void {
-  if (cutOffSessions().get(sessionId)?.waits === false) noteGoOnTurn(sessionId, true)
+  const cut = cutOffSessions().get(sessionId)
+  if (cut && !cut.waits && !cut.host) noteGoOnTurn(sessionId, true)
 }
 const workStartedListeners = new Set<(sessionId: string) => void>()
 /** Tells `listener` each time a session's agent starts a turn (it was not at work before). */

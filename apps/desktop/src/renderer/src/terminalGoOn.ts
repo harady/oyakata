@@ -10,7 +10,7 @@ import type { GoOnCause } from './terminalTypes'
 let interruptedAtStart: Promise<Map<string, GoOnCause>> | null = null
 const interrupted = () =>
   (interruptedAtStart ??= window.oyakata.workingAtStart().then(
-    (cut) => new Map<string, GoOnCause>(cut.map(({ sessionId, background }) => [sessionId, background ? 'app-background' : 'app'])),
+    (cut) => new Map(cut.map(({ sessionId, background, host }): [string, GoOnCause] => [sessionId, `${host ? 'host' : 'app'}${background ? '-background' : ''}`])),
     () => new Map<string, GoOnCause>(),
   ))
 /** Those to be asked whatever the main process has of them (see interruptedStill). */
@@ -20,9 +20,9 @@ export async function wasInterrupted(sessionId: string): Promise<GoOnCause | nul
   const cut = await interrupted()
   const cause = cut.get(sessionId) ?? null
   cut.delete(sessionId)
-  // The first look may be long ago: one that got to work since (given a message, or asked as it ran
-  // on) has nothing left to go on with.
-  if (cause?.startsWith('app') && !stillCut.delete(sessionId)) {
+  // It may have been cut off long ago: one that got to work since (given a message, or asked as it
+  // ran on, also in another window) has nothing left to go on with.
+  if (cause && !stillCut.delete(sessionId)) {
     const now = await window.oyakata.workingAtStart().catch(() => null)
     if (now && !now.some((one) => one.sessionId === sessionId)) return null
   }

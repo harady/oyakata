@@ -778,8 +778,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   copyFile(path: string): Promise<string>
   /** Asks where to save a copy of a file (a picture the chat names, say), then saves it; resolves to why it could not, or '' (also when the person cancels). */
   saveCopy(path: string, cwd?: string): Promise<string>
-  /** The sessions that were in the middle of a turn when the app last went away, or (`background`) waited for work they had left in the background. */
-  workingAtStart(): Promise<{ sessionId: string; background: boolean }[]>
+  /** The sessions that were in the middle of a turn when the app last went away, or their session host ended (`host`), or (`background`) waited for work they had left in the background; none that got to work since. */
+  workingAtStart(): Promise<{ sessionId: string; background: boolean; host?: true }[]>
   /**
    * Asked again and again for a session cut off mid-turn, ready to be asked to go on (`shown`: the
    * window shows it): true gives it its turn, decided for every window together (one at a time, a

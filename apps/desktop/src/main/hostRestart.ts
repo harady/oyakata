@@ -3,7 +3,7 @@
 // its conversation continued; one cut off mid-turn is asked to go on, and one that waited for work it
 // left in the background is told that it stopped, as after the app restarts.
 import { HOST_NOT_KNOWN, type HostRestartReply } from '../shared/api'
-import { backgroundNow, workingNow } from './appState'
+import { backgroundNow, noteCutOffWithHost, workingNow } from './appState'
 import { openWindows } from './mainContext'
 import { HOST_END_WAIT_MS } from './quit'
 import { restartSessionHost } from './sessionHost'
@@ -47,8 +47,10 @@ export function tellRestarting(ids: string[]): void {
 /**
  * Tells each window which of `ids` it looks after, with those of them cut off in the middle of a
  * turn and those whose work in the background stopped. Also one with none, so nothing waits on there.
+ * Kept here too: whichever window one is started in, it is asked to go on only if it has not got to work since.
  */
 export function sendToOwners(channel: 'host:restarted' | 'host:stopped', ids: string[], working: ReadonlySet<string>, background: ReadonlySet<string>): void {
+  noteCutOffWithHost(ids.filter((id) => working.has(id)), ids.filter((id) => background.has(id)))
   const byPage = byWindow(ids)
   for (const w of openWindows()) {
     const mine = byPage.get(w.pageId) ?? []
