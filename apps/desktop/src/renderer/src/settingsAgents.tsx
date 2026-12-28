@@ -126,10 +126,10 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
         {tools && <>
           <h4>{t('MCP servers: {agent}', { agent: 'Claude Code' })}</h4>
           {claudeAccount?.row}
-          <McpServers key={claudeAccount?.shown.folder ?? ''} folder={folder} declared={tools.servers} account={claudeAccount?.shown} />
+          <McpServers folder={folder} declared={tools.servers} account={claudeAccount?.shown} />
           <h4>{t('MCP servers: {agent}', { agent: 'Codex' })}</h4>
           {codexAccount?.row}
-          <CodexMcpServers key={codexAccount?.shown.folder ?? ''} state={state} folder={folder} account={codexAccount?.shown} />
+          <CodexMcpServers state={state} folder={folder} account={codexAccount?.shown} />
           <h4>{t('Skills')}</h4>
           {tools.skills.length ? <ul>{tools.skills.map(({ name, source }) => <li key={`${source}/${name}`}>{name} · <code>{source}</code></li>)}</ul>
             : <p className="hint">{t('No project skills found.')}</p>}

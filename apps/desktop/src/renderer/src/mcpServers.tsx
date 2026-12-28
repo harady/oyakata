@@ -17,6 +17,24 @@ const STATE_WORDS: Record<McpServerState, string> = {
 
 export interface McpAccount { name: string; folder?: string }
 
+/**
+ * What a screen holds of the servers of one account in one folder. Another one shown starts anew, but
+ * one whose CLI is still at work is kept (a sign-in goes on in the browser for minutes): shown again,
+ * it says that it waits, or what became of it.
+ */
+export function useMcpView<V extends { busy: string | null }>(none: V, folder: string, account: McpAccount | undefined): [V, (change: Partial<V>) => void] {
+  const place = `${account?.folder ?? ''}\n${folder}`
+  const [views, setViews] = useState<Record<string, V>>({})
+  const [shown, setShown] = useState(place)
+  if (shown !== place) {
+    setShown(place)
+    setViews(Object.fromEntries(Object.entries(views).filter(([at, view]) => at === place || view.busy !== null)))
+  }
+  return [views[place] ?? none, (change) => setViews((all) => ({ ...all, [place]: { ...(all[place] ?? none), ...change } }))]
+}
+
+const NOTHING_YET = { servers: null as McpServerInfo[] | null, busy: null as string | null, message: '', added: false }
+
 /** Splits on spaces, keeping what is inside quotes together. */
 export function words(text: string): string[] {
   return [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? '')
@@ -39,40 +57,28 @@ function envOf(text: string): Record<string, string> | null {
  * more than one (`folder`: none for the usual one).
  */
 export function McpServers({ folder, declared, account }: { folder: string; declared: string[]; account?: McpAccount }) {
-  const [servers, setServers] = useState<McpServerInfo[] | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [message, setMessage] = useState('')
-  const [added, setAdded] = useState(false)
+  const [{ servers, busy, message, added }, show] = useMcpView(NOTHING_YET, folder, account)
   const [form, setForm] = useState({ name: '', scope: 'local' as McpScope, transport: 'stdio' as McpTransport, target: '', args: '', env: '' })
-  const [shownFor, setShownFor] = useState(folder)
-  if (shownFor !== folder) {
-    setShownFor(folder)
-    setServers(null)
-    setAdded(false)
-    setMessage('')
-  }
   const refresh = async () => {
     const result = await window.oyakata.mcpList(folder, account?.folder).catch((): { ok: false; error: string } => ({ ok: false, error: '' }))
-    if (result.ok) setServers(result.servers)
-    else setMessage(t(result.error || 'The servers could not be checked.'))
+    show(result.ok ? { servers: result.servers } : { message: t(result.error || 'The servers could not be checked.') })
   }
   const run = async (key: string, act: () => Promise<McpResult>, again = true) => {
-    setBusy(key)
-    setAdded(false)
-    setMessage('')
+    show({ busy: key, added: false, message: '' })
     const result = await act().catch((): McpResult => ({ ok: false, error: '' }))
-    if (!result.ok) setMessage(t(result.error || 'The change could not be made.'))
+    if (!result.ok) show({ message: t(result.error || 'The change could not be made.') })
     if (again) await refresh()
-    setBusy(null)
+    show({ busy: null })
   }
   const submit = () => {
     const env = envOf(form.env)
-    if (!env) return setMessage(t('Write each variable as NAME=value on its own line.'))
+    if (!env) return show({ message: t('Write each variable as NAME=value on its own line.') })
     void run('add', async () => {
       const result = await window.oyakata.mcpAdd(folder, { name: form.name.trim(), scope: form.scope, transport: form.transport, target: form.target.trim(), args: form.transport === 'stdio' ? words(form.args) : undefined, env }, account?.folder)
       if (result.ok) {
-        setForm({ ...form, name: '', target: '', args: '', env: '' })
-        setAdded(true)
+        // What was typed since, for another account or folder, stays.
+        setForm((now) => now === form ? { ...form, name: '', target: '', args: '', env: '' } : now)
+        show({ added: true })
       }
       return result
     })

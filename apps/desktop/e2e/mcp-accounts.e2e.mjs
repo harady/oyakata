@@ -1,10 +1,11 @@
 // MCP servers with more than one account of an agent: the settings show those of one account, and say
-// which one a server is added to before it is; and a chat signs in for the account it runs with. With
+// which one a server is added to before it is; a sign-in waited for is there still after a look at
+// another account; and a chat signs in for the account it runs with. With
 // stand-ins for the agents: no real account is used, no server is started and no sign-in opens.
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -34,17 +35,22 @@ appendFileSync(log, '')
 
 // Claude Code: its servers are in its account's folder, and a chat says one of them needs sign-in.
 const claude = join(root, 'claude.mjs')
-writeFileSync(claude, `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+writeFileSync(claude, `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 const home = process.env.CLAUDE_CONFIG_DIR
 const held = join(home, 'servers.json')
+/** Held back until the file of this name is gone. */
+const wait = async (name) => { while (existsSync(join(home, name))) await new Promise((r) => setTimeout(r, 50)) }
 if (args.includes('--version')) { console.log('2.1.358 (Claude Code)'); process.exit(0) }
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true })); process.exit(0) }
 if (args[0] === 'mcp') {
   appendFileSync(${JSON.stringify(log)}, JSON.stringify({ home, args: args.slice(1) }) + '\\n')
+  await wait(args[1] + '-waits')
   const servers = JSON.parse(readFileSync(held, 'utf8'))
-  if (args[1] === 'list') for (const name of servers) console.log(name + ': npx ' + name + ' - ✔ Connected')
+  const signed = existsSync(join(home, 'signed-in'))
+  if (args[1] === 'list') for (const name of servers) console.log(name + (name === 'tracker' ? ': https://example.com/mcp - ' + (signed ? '✔ Connected' : '! Needs authentication') : ': npx ' + name + ' - ✔ Connected'))
+  if (args[1] === 'login') writeFileSync(join(home, 'signed-in'), '')
   if (args[1] === 'add') writeFileSync(held, JSON.stringify([...servers, args[args.indexOf('--') - 1]]))
   process.exit(0)
 }
@@ -136,6 +142,42 @@ try {
   check('another account chosen, nothing of the one before is shown', await claudeServers.locator('.mcp-rows').count() === 0)
   await claudeServers.getByRole('button', { name: 'Check servers' }).click()
   check('and its own servers are', await until(async () => await names(claudeServers) === 'usual-notes'), await names(claudeServers))
+
+  // Both agents show their usual account now.
+  await account('claude').selectOption({ label: 'Work' })
+  check('from the usual account to another, the list of the one before is gone', await claudeServers.count() === 1 && await codexServers.count() === 1, `${await claudeServers.count()} ${await codexServers.count()}`)
+  await account('claude').selectOption({ label: 'Default account' })
+
+  // A sign-in goes on in the browser for minutes: another account is looked at meanwhile.
+  const hold = (which, name) => writeFileSync(join(homes.claude[which], name), '')
+  const letGo = (which, name) => rmSync(join(homes.claude[which], name))
+  const row = (name) => claudeServers.locator('.mcp-rows li').filter({ hasText: name })
+  writeFileSync(claudeHeld('usual'), JSON.stringify(['usual-notes', 'tracker']))
+  await claudeServers.getByRole('button', { name: 'Check servers' }).click()
+  await row('tracker').getByRole('button', { name: 'Sign in' }).waitFor()
+  hold('usual', 'login-waits')
+  await row('tracker').getByRole('button', { name: 'Sign in' }).click()
+  await claudeServers.getByText('Waiting for sign-in…').waitFor()
+  await account('claude').selectOption({ label: 'Work' })
+  check('with a sign-in waited for, another account shows nothing of it and can be looked at', await claudeServers.locator('.mcp-rows').count() === 0 && await claudeServers.getByRole('button', { name: 'Check servers' }).isEnabled())
+  await account('claude').selectOption({ label: 'Default account' })
+  check('back at the account, the sign-in is waited for still', await until(async () => await claudeServers.getByText('Waiting for sign-in…').isVisible(), 3000), await claudeServers.innerText())
+  await account('claude').selectOption({ label: 'Work' })
+  letGo('usual', 'login-waits')
+  await until(() => readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).slice(-2).map((r) => r.args[0]).join() === 'login,list')
+  check('one done while another account is shown says nothing there', await claudeServers.locator('.mcp-rows').count() === 0)
+  await account('claude').selectOption({ label: 'Default account' })
+  check('and its own account shows what became of it', await until(async () => await claudeServers.locator('.mcp-rows li[data-state="connected"]').filter({ hasText: 'tracker' }).count() === 1, 5000), await claudeServers.innerText())
+
+  // A list that comes late is of the account it was asked for.
+  hold('usual', 'list-waits')
+  await claudeServers.getByRole('button', { name: 'Check servers' }).click()
+  await claudeServers.getByText('Checking…').waitFor()
+  await account('claude').selectOption({ label: 'Work' })
+  await claudeServers.getByRole('button', { name: 'Check servers' }).click()
+  await until(async () => await names(claudeServers) === 'work-notes,calendar')
+  letGo('usual', 'list-waits')
+  check("another account's list that comes late does not take the place of the one shown", !(await until(async () => await names(claudeServers) !== 'work-notes,calendar', 2000)), await names(claudeServers))
 
   await account('codex').selectOption({ label: 'Work' })
   await codexServers.getByRole('button', { name: 'Show servers' }).click()

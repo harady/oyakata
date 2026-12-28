@@ -4,9 +4,11 @@ import type { CodexMcpChange } from '../../shared/api'
 import { openFile } from './files'
 import { t } from './i18n'
 import { originIn } from './instructionFilesList'
-import { type McpAccount, words } from './mcpServers'
+import { type McpAccount, useMcpView, words } from './mcpServers'
 import { SettingRow } from './settingRow'
 
+/** `adding`: what became of adding one is said beside its button, which the list can push out of sight of the top. */
+const NOTHING_YET = { servers: null as CodexMcpServer[] | null, busy: null as string | null, message: '', adding: false }
 const EMPTY = { name: '', transport: 'stdio' as CodexMcpAdd['transport'], target: '', args: '', variables: '' }
 
 /**
@@ -15,54 +17,38 @@ const EMPTY = { name: '', transport: 'stdio' as CodexMcpAdd['transport'], target
  * `account`: the one they are of, once there is more than one.
  */
 export function CodexMcpServers({ state, folder, account }: { state: AppState; folder: string; account?: McpAccount }) {
-  const [servers, setServers] = useState<CodexMcpServer[] | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [message, setMessage] = useState('')
-  /** What became of adding one is said beside its button, which the list can push out of sight of the top. */
-  const [adding, setAdding] = useState(false)
+  const [{ servers, busy, message, adding }, show] = useMcpView(NOTHING_YET, folder, account)
   const [form, setForm] = useState(EMPTY)
-  const [shownFor, setShownFor] = useState(folder)
-  if (shownFor !== folder) {
-    setShownFor(folder)
-    setServers(null)
-    setMessage('')
-  }
   const list = async () => {
     const result = await window.oyakata.codexMcpList(folder, account?.folder).catch(() => ({ ok: false as const, error: '' }))
-    if (result.ok) setServers(result.servers)
-    else setMessage(t(result.error || 'The servers could not be checked.'))
+    show(result.ok ? { servers: result.servers } : { message: t(result.error || 'The servers could not be checked.') })
   }
   const refresh = async () => {
-    setBusy('list')
-    setAdding(false)
-    setMessage('')
+    show({ busy: 'list', adding: false, message: '' })
     await list()
-    setBusy(null)
+    show({ busy: null })
   }
   const change = async (key: string, what: CodexMcpChange): Promise<boolean> => {
-    setBusy(key)
-    setAdding(key === 'add')
-    setMessage('')
+    show({ busy: key, adding: key === 'add', message: '' })
     const result = await window.oyakata.codexMcpChange(folder, what, account?.folder).catch(() => ({ ok: false as const, error: '' }))
     if (result.ok) await list()
     else {
       // Codex may have made it all the same, and only its answer been late.
       if (servers) await list()
-      setMessage(t(result.error || 'The change could not be made.'))
+      show({ message: t(result.error || 'The change could not be made.') })
     }
-    setBusy(null)
+    show({ busy: null })
     return result.ok
   }
   const add = async () => {
-    setAdding(true)
     const names = form.variables.split(/[\s,]+/).filter(Boolean)
-    if (!names.every(isVariableName) || (form.transport === 'http' && names.length > 1)) return setMessage(t('Write only the names of the variables, not their values.'))
+    if (!names.every(isVariableName) || (form.transport === 'http' && names.length > 1)) return show({ adding: true, message: t('Write only the names of the variables, not their values.') })
     const name = form.name.trim()
     const target = form.target.trim()
     const server: CodexMcpAdd = form.transport === 'http'
       ? { transport: 'http', name, url: target, tokenVariable: names[0] }
       : { transport: 'stdio', name, command: target, args: words(form.args), variables: names }
-    if (await change('add', { kind: 'add', server })) setForm({ ...EMPTY, transport: form.transport })
+    if (await change('add', { kind: 'add', server })) setForm((now) => now === form ? { ...EMPTY, transport: form.transport } : now)
   }
   const stdio = form.transport === 'stdio'
   return (
@@ -104,7 +90,7 @@ export function CodexMcpServers({ state, folder, account }: { state: AppState; f
                       if (confirm(t('Remove the MCP server "{name}" from Codex, in every folder? This cannot be undone. To keep it for later, turn it off instead.', { name }))) void change(`${name} gone`, { kind: 'remove', name })
                     }}>{t('Remove')}</button>
                   </>}
-                  {file && <button type="button" className="mini" onClick={() => { setAdding(false); void openFile(file, folder, originIn(state, folder)).then(setMessage) }}>{t('Open file')}</button>}
+                  {file && <button type="button" className="mini" onClick={() => { show({ adding: false }); void openFile(file, folder, originIn(state, folder)).then((message) => show({ message })) }}>{t('Open file')}</button>}
                 </span>
               </li>
             )
