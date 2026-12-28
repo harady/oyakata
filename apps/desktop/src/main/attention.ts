@@ -87,7 +87,7 @@ export const delegated = new DelegatedTurns()
  * cleared), and which conversation that is of (see Session.personAt). `left` is the one just cleared,
  * until the new one is heard of.
  */
-const person = new Map<string, { at: number; in?: string; left?: string; seen?: true }>()
+const person = new Map<string, { at: number; in?: string; left?: string; seen?: true; typed?: number }>()
 /** Those whose conversation is one just cleared, to be taken back perhaps (see undoClear): by its ID. */
 const cleared = new Map<string, unknown>()
 const PERSONS = new Set<unknown>(['composer', 'terminal', 'phone', 'answer'])
@@ -170,7 +170,7 @@ export function noteState(state: unknown): void {
     }
     if (conversation && conversation !== spoke.in && conversation !== spoke.left) {
       // The first a session gets, and the one a clear begins, go on with what is kept; another does not.
-      person.set(id, { at: spoke.in === undefined ? spoke.at : Date.now(), in: conversation })
+      person.set(id, { at: spoke.in === undefined ? spoke.at : Date.now(), in: conversation, ...(spoke.typed ? { typed: spoke.typed } : {}) })
       changed = true
     }
     if (!known && x.limitEnded === true) limitEnded.add(id)
@@ -261,14 +261,15 @@ export function goalChanged(sessionId: string, change: CodexGoalChange): void {
 /** A person typed or answered in its conversation: for what may be cleared alone, not for their turn. */
 export function notePersonSpoke(id: string): void {
   const { seen: _, ...kept } = person.get(id) ?? {}
-  person.set(id, { ...kept, at: Date.now() })
+  person.set(id, { ...kept, at: Date.now(), typed: Date.now() })
   hooks?.changed()
 }
 
 /** Its conversation was cleared by the /clear typed at `typedAt`: what a person typed since then stands. */
 export function noteCleared(id: string, typedAt: number, previous: string): void {
-  const at = person.get(id)?.at ?? 0
-  person.set(id, { at: at >= typedAt ? at : 0, left: previous })
+  // Only what a person did since: the new conversation may have been heard of first.
+  const typed = person.get(id)?.typed ?? 0
+  person.set(id, { at: typed >= typedAt ? typed : 0, left: previous })
   hooks?.changed()
 }
 

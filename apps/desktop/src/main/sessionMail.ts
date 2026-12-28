@@ -63,6 +63,7 @@ import {
   sessionClearWiderText,
   codexPermissionKept,
   type CodexPermissionNow,
+  type CodexBegun,
   SESSION_CLEAR_PERSON_MS,
   type SessionClearHold,
   sessionReadRefusal,
@@ -234,6 +235,10 @@ interface Held {
   clear?: true
   /** The conversation was cleared for it. */
   cleared?: true
+  /** See KeptMail.before: kept with it, so that a restart does not lose what to compare. */
+  before?: CodexBegun
+  /** Since when this run of the app has waited for that conversation to open. */
+  lookedSince?: number
   /** Its sender was told what keeps the conversation from being cleared. */
   toldHeldBack?: true
 }
@@ -287,6 +292,7 @@ async function clearFirst(sessionId: string, mail: Held): Promise<boolean> {
   const p = parts
   const target = p?.state()?.sessions.find((s) => s.id === sessionId)
   if (!p?.command || !target || clearing.has(sessionId)) return false
+  if (mail.before) return checkBegun(sessionId, target, mail, mail.before)
   if (!(await hasConversation(target))) {
     delete mail.clear
     keep()
@@ -294,10 +300,14 @@ async function clearFirst(sessionId: string, mail: Held): Promise<boolean> {
     return false
   }
   const codex = target.vendor === 'codex'
-  const before = codex ? await codexHold(sessionId) : undefined
+  let before = codex ? await codexHold(sessionId) : undefined
   let hold = clearHold(target, mail) ?? (typeof before === 'string' ? before : null)
   const typedThere = !hold && !!p.clearable && !(await p.clearable(sessionId))
   // Looked at again right before /clear: much may have happened while the window was asked.
+  if (!hold && codex) {
+    before = await codexHold(sessionId)
+    if (typeof before === 'string') hold = before
+  }
   if (!hold) hold = clearHold(target, mail)
   if (hold === 'person') {
     cancelClear(sessionId, mail, hold)
@@ -319,7 +329,13 @@ async function clearFirst(sessionId: string, mail: Held): Promise<boolean> {
   const wait: NonNullable<ReturnType<typeof clearing.get>> = { mail, previous: target.vendorSessionId!, typedAt: Date.now(), timer: setTimeout(() => clearUnseen(sessionId), codex ? NEW_SEEN_MS : CLEAR_SEEN_MS) }
   clearing.set(sessionId, wait)
   typing.add(sessionId)
-  if (codex) lookForNew(sessionId, before as CodexPermissionNow)
+  if (codex) {
+    const now = before as CodexPermissionNow
+    mail.before = { previous: wait.previous, at: wait.typedAt, ...(now.permission ? { permission: now.permission } : {}), network: !!now.network }
+    // Kept before it is asked for: what the new conversation is compared with must outlive the app.
+    keep()
+    lookForNew(sessionId, now)
+  }
   const done = await (codex ? p.newConversation?.(sessionId) ?? Promise.resolve(false) : p.command(sessionId, '/clear')).catch(() => false)
   typing.delete(sessionId)
   if (!done && clearing.get(sessionId) === wait) {
@@ -346,7 +362,56 @@ function cancelClear(sessionId: string, mail: Held, hold: SessionClearHold): voi
  */
 function overtaken(sessionId: string, batch: readonly Held[]): void {
   if (!batch.some((m) => m.from && m.from.id !== sessionId)) return
-  for (const m of held.get(sessionId) ?? []) if (m.clear && !batch.includes(m) && clearing.get(sessionId)?.mail !== m) cancelClear(sessionId, m, 'held')
+  for (const m of held.get(sessionId) ?? []) if (m.clear && !m.before && !batch.includes(m) && clearing.get(sessionId)?.mail !== m) cancelClear(sessionId, m, 'held')
+}
+
+/**
+ * A Codex chat was asked to begin anew for a message, and that was not seen done (the app started
+ * again, or the window did not say): the message goes only into a conversation that may do no more.
+ */
+function checkBegun(sessionId: string, target: Session, mail: Held, before: CodexBegun): boolean {
+  const now = parts?.codexOpenedNow?.(sessionId)
+  const opened = now && now.threadId !== before.previous ? now : null
+  // Nothing was begun: it has the conversation it had, and is looked at as any other.
+  if (!opened && target.vendorSessionId === before.previous) {
+    delete mail.before
+    keep()
+    later(sessionId, AGAIN_MS)
+    return false
+  }
+  if (!opened) {
+    mail.lookedSince ??= Date.now()
+    if (Date.now() - mail.lookedSince < NEW_SEEN_MS) later(sessionId, NEW_LOOK_MS)
+    else {
+      takeOut(sessionId, [mail])
+      sendWaits.failed(mail.id)
+      if (mail.from) tell(mail.from.id, sessionClearUnsureText(target, mail.text))
+    }
+    return false
+  }
+  if (!codexPermissionKept(before, opened)) {
+    notTheSame(sessionId, mail, before.previous)
+    return false
+  }
+  delete mail.clear
+  delete mail.before
+  mail.cleared = true
+  keep()
+  if (mail.from) parts?.cleared?.(sessionId, mail.from.title, before.previous)
+  later(sessionId, 1000)
+  return false
+}
+
+/** Begun anew, and it may do more there: the message is not typed in. */
+function notTheSame(sessionId: string, mail: Held, previous: string): void {
+  takeOut(sessionId, [mail])
+  sendWaits.failed(mail.id)
+  const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
+  if (mail.from) {
+    parts?.cleared?.(sessionId, mail.from.title, previous)
+    tell(mail.from.id, sessionClearWiderText(target, mail.text))
+  }
+  later(sessionId, 0)
 }
 
 /** A Codex chat begun anew: once its new conversation is open, the message goes only if it may do no more there. */
@@ -361,15 +426,8 @@ function lookForNew(sessionId: string, before: CodexPermissionNow): void {
   if (codexPermissionKept(before, now)) return mailCleared(sessionId)
   clearTimeout(wait.timer)
   clearing.delete(sessionId)
-  takeOut(sessionId, [wait.mail])
-  sendWaits.failed(wait.mail.id)
   parts?.personCleared?.(sessionId, wait.typedAt, wait.previous)
-  const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
-  if (wait.mail.from) {
-    parts?.cleared?.(sessionId, wait.mail.from.title, wait.previous)
-    tell(wait.mail.from.id, sessionClearWiderText(target, wait.mail.text))
-  }
-  later(sessionId, 0)
+  notTheSame(sessionId, wait.mail, wait.previous)
 }
 
 /** Claude Code cleared a session's conversation (its SessionEnd hook, reason `clear`). */
@@ -380,6 +438,7 @@ export function mailCleared(sessionId: string): void {
   clearTimeout(wait.timer)
   clearing.delete(sessionId)
   delete wait.mail.clear
+  delete wait.mail.before
   wait.mail.cleared = true
   keep()
   parts?.personCleared?.(sessionId, wait.typedAt, wait.previous)
@@ -1613,7 +1672,7 @@ function keptNow(): KeptMail[] {
   // Given mid-turn and not answered for yet, or not said to be taken in time: marked not known.
   const kept = (of: Map<string, Held[]>, unsure: boolean): KeptMail[] =>
     [...of].flatMap(([to, queue]) =>
-      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}), ...(m.overLimit ? { overLimit: true as const } : {}), ...(m.clear ? { clear: true as const } : {}), ...(m.cleared ? { cleared: true as const } : {}) })),
+      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}), ...(m.overLimit ? { overLimit: true as const } : {}), ...(m.clear ? { clear: true as const } : {}), ...(m.cleared ? { cleared: true as const } : {}), ...(m.before ? { before: m.before } : {}) })),
     )
   return [...kept(held, false), ...kept(unanswered, true)]
 }
@@ -1889,7 +1948,7 @@ function takeBack(files: unknown[], sides: string[]): void {
   // One given mid-turn and never said to be taken before the app went is never given again: its
   // sender is told it may not have gone in, however long ago (it may have, all the same).
   for (const m of [...kept, ...tooOld].filter((k) => k.unsure)) tellUnsure(m.to, [m], 'restarted')
-  for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, order: readBackOrder++, ...(m.overLimit ? { overLimit: true as const } : {}), ...(m.clear ? { clear: true as const } : {}), ...(m.cleared ? { cleared: true as const } : {}) }])
+  for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, order: readBackOrder++, ...(m.overLimit ? { overLimit: true as const } : {}), ...(m.clear ? { clear: true as const } : {}), ...(m.cleared ? { cleared: true as const } : {}), ...(m.before ? { before: m.before } : {}) }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
     // Ahead of any sent since the app started (held, not typed, until now).

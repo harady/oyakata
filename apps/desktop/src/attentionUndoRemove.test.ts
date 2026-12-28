@@ -57,3 +57,13 @@ test('one an agent started holds no person’s words until a person types there'
   assert.equal(personSpokeAt('started'), 0)
   assert.notEqual(personSpokeAt('typed'), 0)
 })
+
+test('a new conversation heard of before the clear is said done holds no person’s words', () => {
+  const at = (conversation: string) => noteState({ sessions: [{ id: 'codex', vendor: 'codex', vendorSessionId: conversation, personAt: 0, personIn: 'first' }] })
+  at('first')
+  const typedAt = Date.now()
+  at('second')
+  noteCleared('codex', typedAt, 'first')
+  at('second')
+  assert.equal(personSpokeAt('codex'), 0)
+})
