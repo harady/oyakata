@@ -120,7 +120,7 @@ test('not knowing whether it planned to wake up, it is not cleared until it says
   assert.match(before.message, /since Oyakata started/)
   app.knows.plans = false
   const reply = app.send('a', '<work>', true)
-  await app.pass(2)
+  for (let i = 0; i < 12 && !app.to('target').length; i++) await app.pass(1)
   assert.deepEqual(app.to('target'), ['/clear'])
   app.mail.mailCleared('target')
   await app.pass(10)
@@ -133,7 +133,7 @@ test('a person’s words from more than a day ago do not keep it', async (t) => 
   const app = await started(t)
   app.knows.personAt = Date.now() - 25 * 3_600_000
   const reply = app.send('a', '<work>', true)
-  await app.pass(2)
+  for (let i = 0; i < 12 && !app.to('target').length; i++) await app.pass(1)
   assert.deepEqual(app.to('target'), ['/clear'])
   app.mail.mailCleared('target')
   await app.pass(10)

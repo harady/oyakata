@@ -82,9 +82,12 @@ const pendingAnnouncements = new Map<string, SessionAnnouncement['reason']>()
 let announcementTimer: ReturnType<typeof setTimeout> | undefined
 /** Sessions at work for another agent (see sessionMail.ts, which says so). */
 export const delegated = new DelegatedTurns()
-/** When a person last typed or answered in each conversation (see Session.personAt), and which are guesses. */
-const personAt = new Map<string, number>()
-const personGuess = new Set<string>()
+/**
+ * For each session, when a person last typed or answered in its conversation (0: not since it was
+ * cleared), and which conversation that is of (see Session.personAt). `left` is the one just cleared,
+ * until the new one is heard of.
+ */
+const person = new Map<string, { at: number; in?: string; left?: string }>()
 /** Those whose conversation is one just cleared, to be taken back perhaps (see undoClear): by its ID. */
 const cleared = new Map<string, unknown>()
 const PERSONS = new Set<unknown>(['composer', 'terminal', 'phone', 'answer'])
@@ -136,8 +139,7 @@ export function noteState(state: unknown): void {
     else if (cleared.has(id)) {
       // Undone, the same conversation is the session's again; a new one has another ID.
       if (cleared.get(id) === x.vendorSessionId) {
-        personAt.set(id, Date.now())
-        personGuess.delete(id)
+        person.set(id, { at: Date.now(), in: x.vendorSessionId as string })
         changed = true
       }
       cleared.delete(id)
@@ -154,14 +156,22 @@ export function noteState(state: unknown): void {
     })
     if (!known || (arrived && (x.personPending === true || x.askedByAgent === true || typeof x.lastActiveAt === 'number'))) {
       delegated.restore(id, x.personPending === true && !x.archived, x.askedByAgent === true)
-      // One from before this was kept, or new to the app: a person may have typed just now.
-      if (!personAt.has(id)) {
-        const saved = typeof x.personAt === 'number' && Number.isFinite(x.personAt) && x.personAt >= 0 ? x.personAt : undefined
-        personAt.set(id, saved ?? Date.now())
-        if (saved === undefined || x.personGuess === true) personGuess.add(id)
-        if (saved === undefined) changed = true
-      }
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
+    }
+    // Every session, open or not: a conversation seen for the first time (also one from before this
+    // was kept) counts as one a person typed in just then.
+    const conversation = typeof x.vendorSessionId === 'string' ? x.vendorSessionId : undefined
+    let spoke = person.get(id)
+    if (!spoke) {
+      const saved = typeof x.personAt === 'number' && Number.isFinite(x.personAt) && x.personAt >= 0 ? x.personAt : undefined
+      spoke = saved === undefined ? { at: Date.now(), in: conversation } : { at: saved, ...(typeof x.personIn === 'string' ? { in: x.personIn } : {}) }
+      person.set(id, spoke)
+      if (saved === undefined) changed = true
+    }
+    if (conversation && conversation !== spoke.in && conversation !== spoke.left) {
+      // The first a session gets, and the one a clear begins, go on with what is kept; another does not.
+      person.set(id, { at: spoke.in === undefined ? spoke.at : Date.now(), in: conversation })
+      changed = true
     }
     if (!known && x.limitEnded === true) limitEnded.add(id)
     if (x.archived === true) limitEnded.delete(id)
@@ -198,8 +208,7 @@ export function noteState(state: unknown): void {
     lastActive.delete(id)
     limitEnded.delete(id)
     delegated.forget(id)
-    personAt.delete(id)
-    personGuess.delete(id)
+    person.delete(id)
     cleared.delete(id)
     replies.delete(id)
     endedMidway.delete(id)
@@ -221,7 +230,7 @@ export function withAttention<T>(state: T): T {
 export function attentionMarks(): AttentionMarks {
   return {
     unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id) && !unknownRecipient.has(id)),
-    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], askedByAgent: delegated.kept(), personAt: Object.fromEntries(personAt), personGuess: [...personGuess],
+    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], askedByAgent: delegated.kept(), personAt: Object.fromEntries([...person].map(([id, p]) => [id, p.at])), personIn: Object.fromEntries([...person].flatMap(([id, p]) => (p.in ? [[id, p.in]] : []))),
     lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
   }
 }
@@ -251,29 +260,18 @@ export function goalChanged(sessionId: string, change: CodexGoalChange): void {
 
 /** A person typed or answered in its conversation: for what may be cleared alone, not for their turn. */
 export function notePersonSpoke(id: string): void {
-  personAt.set(id, Date.now())
-  personGuess.delete(id)
+  person.set(id, { ...person.get(id), at: Date.now() })
   hooks?.changed()
 }
 
-/** Its conversation begins with nothing said in it. */
-export function noteFreshConversation(id: string): void {
-  personAt.set(id, 0)
-  personGuess.delete(id)
+/** Its conversation was cleared by the /clear typed at `typedAt`: what a person typed since then stands. */
+export function noteCleared(id: string, typedAt: number, previous: string): void {
+  const at = person.get(id)?.at ?? 0
+  person.set(id, { at: at >= typedAt ? at : 0, left: previous })
   hooks?.changed()
 }
 
-export const personSpokeAt = (id: string): number | undefined => personAt.get(id)
-
-/** Whether that time is only when the app first saw the conversation. */
-export const personTimeGuessed = (id: string): boolean => personGuess.has(id)
-
-/** Its record says when a person last typed there. */
-export function noteRecordedPerson(id: string, at: number): void {
-  if (!personGuess.delete(id)) return
-  personAt.set(id, at)
-  hooks?.changed()
-}
+export const personSpokeAt = (id: string): number | undefined => person.get(id)?.at
 
 /** Called on submission, never inferred from the words a vendor reports back. */
 export function notePrompt(id: string, source: unknown): (() => void) | undefined {

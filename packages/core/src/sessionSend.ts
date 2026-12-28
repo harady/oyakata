@@ -10,7 +10,6 @@ import { vendorsWith } from './vendorAbilities.ts'
 import { aboutSeconds, minuteRefusal, type Counted } from './minuteLimit.ts'
 import { isBotId } from './bots.ts'
 import { STATUS_LABEL, type SessionStatus, type TurnEnd } from './status.ts'
-import { isPersonsPrompt } from './claudeHooks.ts'
 import type { PastTurn } from './history.ts'
 import { sessionsInLayout } from './layout.ts'
 
@@ -444,28 +443,6 @@ export function sessionClearRefusal(to: Pick<Session, 'title'>, hold: SessionCle
 
 /** How long after a person typed or answered in a conversation it is not cleared for another's message. */
 export const SESSION_CLEAR_PERSON_MS = 24 * 60 * 60_000
-
-/**
- * When a person's words were last written in these lines of a Claude Code record; undefined when none
- * are, null when they are there with no time.
- */
-export function recordedPersonAt(lines: readonly string[]): number | null | undefined {
-  for (let i = lines.length - 1; i >= 0; i--) {
-    let entry: { type?: unknown; timestamp?: unknown; isMeta?: unknown; isSidechain?: unknown; isCompactSummary?: unknown; message?: { content?: unknown }; toolUseResult?: { answers?: unknown } }
-    try {
-      entry = JSON.parse(lines[i]!)
-    } catch {
-      continue
-    }
-    if (entry?.type !== 'user' || entry.isMeta || entry.isSidechain || entry.isCompactSummary) continue
-    const content = entry.message?.content
-    const words = typeof content === 'string' ? content : Array.isArray(content) ? content.map((b) => ((b as { type?: unknown }).type === 'text' ? String((b as { text?: unknown }).text ?? '') : '')).join('') : ''
-    // An answer to a question it asked is a tool's result; a command typed is recorded in tags, and says nothing.
-    const person = !!entry.toolUseResult?.answers || (!/^\s*<(command-|local-command)/.test(words) && isPersonsPrompt(words))
-    const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN
-    if (person) return Number.isFinite(at) ? at : null
-  }
-}
 
 /** What the sender is told when its --clear, held a while, is given up: nothing was cleared. */
 export function sessionClearCancelledText(to: Pick<Session, 'title'>, hold: SessionClearHold, text: string): string {

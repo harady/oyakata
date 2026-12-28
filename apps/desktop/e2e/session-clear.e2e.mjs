@@ -116,9 +116,8 @@ const uuid = (n) => `11111111-2222-4333-8444-${String(n).padStart(12, '0')}`
 const session = (id, title, n, extra = {}) => {
   const old = n ? uuid(n) : undefined
   if (old) {
-    const { at = Date.now() } = extra
     writeFileSync(join(config, 'projects', 'e2e', `${old}.jsonl`), [
-      { type: 'user', uuid: 'u1', timestamp: new Date(at).toISOString(), message: { role: 'user', content: `Old work of ${title}` } },
+      { type: 'user', uuid: 'u1', message: { role: 'user', content: `Old work of ${title}` } },
       { type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'text', text: 'Done' }] } },
     ].map((l) => JSON.stringify(l) + '\n').join(''))
   }
@@ -131,9 +130,8 @@ const sessions = [
   session('s_chat', 'Worker', 1, { note: 'Writing the old thing', personAt: Date.now() - 25 * 3_600_000 }),
   session('s_term', 'Terminal worker', 2, terminal),
   session('s_person', 'Talking', 3),
-  // Nothing kept of when a person spoke, as in a conversation from before this was: its record says.
-  session('s_today', 'Earlier today', 8, { personAt: undefined }),
-  session('s_before', 'Days ago', 9, { personAt: undefined, at: Date.now() - 48 * 3_600_000 }),
+  // Nothing kept of when a person spoke, as in a conversation from before this was.
+  session('s_unknown', 'Earlier', 8, { personAt: undefined }),
   session('s_asked', 'Asker', 10),
   session('s_draft', 'Drafting', 4),
   session('s_fresh', 'Fresh', 0),
@@ -178,7 +176,7 @@ try {
   check('the stand-ins start', await until(() => read('s_lead', 'url') && read('s_term', 'url'), 40_000))
   await sleep(2500)
   // Each has ended a turn since the app started, so what it planned is known.
-  for (const id of ['s_chat', 's_term', 's_person', 's_today', 's_before', 's_draft', 's_silent', 's_gone']) giveCue(out(id, 'cue'), 'rest')
+  for (const id of ['s_chat', 's_term', 's_person', 's_unknown', 's_draft', 's_silent', 's_gone']) giveCue(out(id, 'cue'), 'rest')
   giveCue(out('s_asked', 'cue'), 'ask')
   await sleep(2500)
 
@@ -207,8 +205,8 @@ try {
   await sleep(1500)
   const person = await send('Talking', 'not this', '--clear')
   check('and it is still not cleared for a third', !person.ok && /last 24 hours/.test(person.message), JSON.stringify(person))
-  const earlier = await send('Earlier today', 'not this', '--clear')
-  check('nor one whose record has a person’s words of today', !earlier.ok && /last 24 hours/.test(earlier.message), JSON.stringify(earlier))
+  const earlier = await send('Earlier', 'not this', '--clear')
+  check('nor one from before this was kept', !earlier.ok && /last 24 hours/.test(earlier.message), JSON.stringify(earlier))
   const asked = await send('Asker', 'not this', '--clear')
   check('nor one where a person has just answered', !asked.ok && /last 24 hours/.test(asked.message), JSON.stringify(asked))
 
@@ -221,15 +219,13 @@ try {
   await sleep(1500)
   const planned = await send('Planner', 'not this', '--clear')
   check('nor one that planned to wake up', !planned.ok && /wake up later/.test(planned.message), JSON.stringify(planned))
-  check('nothing was typed into any of those', !heard('s_person').some((t) => t === '/clear' || t.includes('not this')) && !heard('s_today').length && !heard('s_asked').length && !heard('s_draft').length && !heard('s_plan').some((t) => t === '/clear' || t.includes('not this')))
+  check('nothing was typed into any of those', !heard('s_person').some((t) => t === '/clear' || t.includes('not this')) && !heard('s_unknown').length && !heard('s_asked').length && !heard('s_draft').length && !heard('s_plan').some((t) => t === '/clear' || t.includes('not this')))
 
   const fresh = await send('Fresh', 'a first task', '--clear')
   check('an empty conversation takes it as it is', fresh.ok && await until(() => got('s_fresh', 'a first task') === 1) && !heard('s_fresh').includes('/clear'), `${JSON.stringify(fresh)} ${read('s_fresh', 'heard')}`)
 
   // Past the number of messages a session may send in a minute.
   await advanceMainTime(app, 61_000)
-  const before = await send('Days ago', 'work after days', '--clear')
-  check('one whose record has none since days ago is cleared', before.ok && await until(() => got('s_before', 'work after days') === 1) && heard('s_before')[0] === '/clear', `${JSON.stringify(before)} ${read('s_before', 'heard')}`)
   const gone = await send('Gone', 'work never taken', '--clear')
   check('one that ends once cleared: its sender is told it was cleared and not delivered', await until(() => got('s_lead', 'was cleared, but your message was not delivered') === 1, 40_000), `${JSON.stringify(gone)} ${read('s_lead', 'heard')}`)
 

@@ -162,8 +162,8 @@ export interface Session {
    * --clear`; 0 while nothing of a person's is in it.
    */
   personAt?: number
-  /** `personAt` is only when the app first saw the conversation: its record may say better. */
-  personGuess?: true
+  /** The conversation (`vendorSessionId`) that `personAt` is of. */
+  personIn?: string
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
   archived?: true
   /** When it was archived (ms since 1970), used to find older worktrees for cleanup. */
@@ -1395,7 +1395,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, clearedBy, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, personAt, personGuess, modelNotes, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, clearedBy, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, personAt, personIn, modelNotes, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1415,7 +1415,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (askedByAgent === true) out.askedByAgent = true
     if (typeof personAt === 'number' && Number.isFinite(personAt) && personAt >= 0) {
       out.personAt = personAt
-      if (personGuess === true) out.personGuess = true
+      if (typeof personIn === 'string' && personIn) out.personIn = personIn
     }
     if (archived === true) {
       out.archived = true

@@ -26,7 +26,7 @@ function updateSession(state: AppState, id: string, fn: (s: Session) => Session)
 }
 
 /** Sets or clears a flag that is stored only when on. */
-function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'askedByAgent' | 'personGuess' | 'personPending' | 'personReply' | 'endedMidway' | 'endedRun' | 'limitEnded' | 'archived'>(s: Session, key: K, on: boolean): Session {
+function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'askedByAgent' | 'personPending' | 'personReply' | 'endedMidway' | 'endedRun' | 'limitEnded' | 'archived'>(s: Session, key: K, on: boolean): Session {
   if (Boolean(s[key]) === on) return s
   const next: Session = { ...s }
   if (on) next[key] = true
@@ -193,9 +193,9 @@ export interface AttentionMarks {
   limitEnded?: readonly string[]
   /** Those another agent was the last to speak to (see delegatedTurns.ts). */
   askedByAgent?: readonly string[]
-  /** When a person last typed or answered in each conversation (see Session.personAt), and which are guesses. */
+  /** When a person last typed or answered in each conversation (see Session.personAt), and which conversation that is of. */
   personAt?: Readonly<Record<string, number>>
-  personGuess?: readonly string[]
+  personIn?: Readonly<Record<string, string>>
   lastActive: Readonly<Record<string, number>>
   /** Of the unread, when the person's latest turn ended (see Session.yourTurnAt). */
   yourTurnAt?: Readonly<Record<string, number>>
@@ -212,7 +212,6 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
   const pending = new Set(marks.personPending)
   const replies = new Set(marks.personReplies)
   const askedByAgent = new Set(marks.askedByAgent)
-  const personGuess = new Set(marks.personGuess)
   const endedMidway = new Set(marks.endedMidway)
   const endedRuns = new Set(marks.endedRuns)
   const limitEnded = new Set(marks.limitEnded)
@@ -228,7 +227,8 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
     next = withFlag(next, 'askedByAgent', askedByAgent.has(s.id))
     const person = marks.personAt?.[s.id]
     if (person !== undefined && person !== next.personAt) next = { ...next, personAt: person }
-    next = withFlag(next, 'personGuess', personGuess.has(s.id))
+    const personIn = marks.personIn?.[s.id]
+    if (personIn !== undefined && personIn !== next.personIn) next = { ...next, personIn }
     next = withTurnAt(next, next.unread && !next.unreadForAgent ? marks.yourTurnAt?.[s.id] : undefined)
     const at = marks.lastActive[s.id]
     if (typeof at === 'number' && Number.isFinite(at) && at !== next.lastActiveAt) next = { ...next, lastActiveAt: at }

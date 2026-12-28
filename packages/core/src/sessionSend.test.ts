@@ -4,7 +4,6 @@ import {
   applyCliRequest,
   atRest,
   CLI_HELP,
-  recordedPersonAt,
   parseSessionSend,
   sessionClearRefusal,
   sessionClearedLostText,
@@ -411,17 +410,4 @@ test('the list says why a turn that is over is not simply done, after the status
   ])
   const json = JSON.parse(sessionListJson(s, 'x', status, end)) as { status: string; turnEnd?: string }[]
   assert.deepEqual(json.map((x) => [x.status, x.turnEnd]), [['waiting', 'limit'], ['waiting', 'failed'], ['waiting', 'watching'], ['working', undefined]])
-})
-
-test('the record says when a person last wrote, not agents, commands or tool results', () => {
-  const line = (at: string, content: unknown, extra: object = {}) => JSON.stringify({ type: 'user', timestamp: at, message: { content }, ...extra })
-  const lines = [
-    line('2026-01-01T00:00:00Z', 'Plan it'),
-    line('2026-01-02T00:00:00Z', '[Oyakata: a message from the session "A"]\ngo'),
-    line('2026-01-03T00:00:00Z', '<command-name>/clear</command-name>'),
-    line('2026-01-04T00:00:00Z', [{ type: 'tool_result', content: 'x' }], { toolUseResult: {} }),
-  ]
-  assert.equal(recordedPersonAt(lines), Date.parse('2026-01-01T00:00:00Z'))
-  assert.equal(recordedPersonAt([...lines, line('2026-01-05T00:00:00Z', [{ type: 'tool_result' }], { toolUseResult: { answers: { q: 'a' } } })]), Date.parse('2026-01-05T00:00:00Z'))
-  assert.equal(recordedPersonAt(lines.slice(1)), undefined)
 })
