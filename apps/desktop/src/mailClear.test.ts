@@ -26,6 +26,7 @@ async function started(t: TestContext) {
   const typed: { to: string; text: string }[] = []
   /** What the app knows of the target, as the test has it change. */
   const knows = { personAt: 0, plans: false as boolean | undefined, asked: false, whileAsked: () => {} }
+  const startedByAgent: string[] = []
   mail.startSessionMail({
     state: () => ({ sessions, workbenches: [] }) as unknown as AppState,
     status: (id) => status.get(id),
@@ -39,6 +40,7 @@ async function started(t: TestContext) {
     plansLater: () => knows.plans,
     askedPerson: () => knows.asked,
     personAt: () => knows.personAt,
+    startedByAgent: (id) => void startedByAgent.push(id),
   }, join(dir, `${runs}.json`))
   await mail.restoreHeldMail()
   const pass = async (seconds: number) => {
@@ -58,7 +60,7 @@ async function started(t: TestContext) {
   }
   const to = (id: string) => typed.filter((m) => m.to === id).map((m) => m.text)
   const got = (id: string, words: string) => to(id).filter((text) => text.includes(words)).length
-  return { mail, status, knows, pass, send, to, got }
+  return { mail, status, knows, pass, send, to, got, startedByAgent }
 }
 
 test('a conversation a person typed in within a day is not cleared', async (t) => {
@@ -139,5 +141,14 @@ test('a person’s words from more than a day ago do not keep it', async (t) => 
   await app.pass(10)
   assert.equal((await reply).ok, true)
   assert.equal(app.got('target', '<work>'), 1)
+  app.mail.keepMailForNextStart()
+})
+
+test('a session another agent starts, with a first message or none, is known as its start', async (t) => {
+  const app = await started(t)
+  app.mail.sessionStarted('new', 'a', { agent: 'claude' })
+  app.mail.sessionStarted('tasked', 'a', { agent: 'claude', message: 'go' })
+  app.mail.sessionStarted('left', 'a', { agent: 'claude', callerEnded: true })
+  assert.deepEqual(app.startedByAgent, ['new', 'tasked'])
   app.mail.keepMailForNextStart()
 })

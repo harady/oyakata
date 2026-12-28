@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, noteCleared, notePersonSpoke, noteState, personSpokeAt, startAttention } from './main/attention.ts'
+import { attentionMarks, noteCleared, noteStartedByAgent, notePersonSpoke, noteState, personSpokeAt, startAttention } from './main/attention.ts'
 
 test('a removed session put back with Undo keeps its marks', () => {
   startAttention({ looking: () => false, notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en' })
@@ -47,4 +47,13 @@ test('only a clear leaves a conversation with no person’s words, and what was 
   noteCleared('one', typedAt, 'third')
   at('fourth')
   assert.ok(personSpokeAt('one')! >= typedAt)
+})
+
+test('one an agent started holds no person’s words until a person types there', () => {
+  noteState({ sessions: [{ id: 'started', vendor: 'claude', vendorSessionId: 's1' }, { id: 'typed', vendor: 'claude', vendorSessionId: 's2' }] })
+  notePersonSpoke('typed')
+  noteStartedByAgent('started')
+  noteStartedByAgent('typed')
+  assert.equal(personSpokeAt('started'), 0)
+  assert.notEqual(personSpokeAt('typed'), 0)
 })

@@ -172,6 +172,8 @@ export interface MailParts {
   personTyped?(sessionId: string): void
   /** Whether its conversation has nothing in it yet: there is no record of it to clear. */
   nothingSaid?(session: Session): Promise<boolean>
+  /** Another session's agent started it: nothing in its conversation is a person's yet. */
+  startedByAgent?(sessionId: string): void
   /** Records that its conversation was cleared for a message of `by`, and takes the note of its old work away. */
   cleared?(sessionId: string, by: string, previous: string): void
   /** Whether a large Claude Code conversation resting long is compacted (the setting). */
@@ -653,7 +655,10 @@ export function mailCompacting(sessionId: string): void {
 export function sessionStarted(startedId: string, callerId: string, request: { agent: VendorId; report?: true; message?: string; callerEnded?: true }): void {
   if (request.report) watches.report(startedId, toldFor(callerId))
   const caller = parts?.state()?.sessions.find((s) => s.id === callerId)
-  if (!request.message || request.callerEnded || !caller || caller.vendor === 'shell') return
+  // What a shell starts is a person's.
+  if (request.callerEnded || !caller || caller.vendor === 'shell') return
+  parts?.startedByAgent?.(startedId)
+  if (!request.message) return
   parts?.delegated(startedId)
 }
 
