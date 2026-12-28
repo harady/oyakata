@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host's own code has not changed since 0.4.0. The readers of a chat's lines it shares with the app know four kinds more (Codex's sandbox set up, a model's safety measures with and without a model to go on with, and Claude Code's own words about an error). The host reads a session's state from those lines, and none of the four changes it; the lines themselves go to the app as they are. So running sessions stay in the hosts they are in.",
-  "script": "b7b9bce2c0a02fab",
-  "terminalLibrary": "1.1.0, patch 491bb2d15e76121a, Windows part npm:node-pty@1.2.0-beta.13",
+  "why": "The host's own code has not changed since 0.4.1. In what it shares with the app only the guide for agents reads differently, and that text is written by the app. The terminal library passes a terminal's close on once on Windows; the host is not asked there to close one again before its program has ended, and a host that was left running gets this when it is next replaced. So running sessions stay in the hosts they are in.",
+  "script": "b1022ef58c4a56bf",
+  "terminalLibrary": "1.1.0, patch 1ff2283527047958, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

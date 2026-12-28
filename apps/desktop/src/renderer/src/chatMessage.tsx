@@ -2,7 +2,7 @@
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { chatInput, contextReportStart, parseHandoff, parseItemAnswerMessage, parsePullRequestAsk, parseSessionMail, isHere, withReply, type ChatItem, type FileToRestore, type Session } from '@oyakata/core'
-import { ChatFindTarget, ChatLocation, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
+import { ChatFindTarget, ChatLocation, ReplyTo, Rewind, SentNow, UndoClear, ClearedFor, type RewindRequest } from './chatContexts'
 import { compactNumber, shortPath } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
@@ -314,11 +314,13 @@ export const NO_SENDER = (): null => null
 export const SenderOpener = createContext<(name: string) => (() => void) | null>(NO_SENDER)
 
 /** Where the conversation was cleared, with the way back to it until the next message begins a new one. */
-function ClearedLine() {
+export function ClearedLine() {
   const undo = useContext(UndoClear)
+  const by = useContext(ClearedFor)
   return (
     <p className="chat-compaction">
-      {t('Context cleared')}
+      {by ? t('Cleared for a message from “{name}”', { name: by.title }) : t('Context cleared')}
+      {by && <button className="link-button chat-undo-clear" onClick={by.open}>{t('Open the previous conversation')}</button>}
       {undo && <button className="link-button chat-undo-clear" title={t('Go back to the conversation before /clear')} onClick={undo}>{t('Undo')}</button>}
     </p>
   )

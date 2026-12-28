@@ -1499,6 +1499,11 @@ export function App() {
       return () => goTo(found.id, state.workbenches.find((w) => paneHolding(w.layout, found.id))?.id ?? null)
     },
     onRewind: createRewind({ stateRef, update, rewinding }),
+    onOpenPrevious: (session: Session) => {
+      const by = session.clearedBy
+      if (!by) return
+      void resumeConversation({ vendor: session.vendor, id: by.previous, cwd: session.cwd, title: t('{title} (previous)', { title: session.title }), accountFolder: session.account?.folder } as PastConversation)
+    },
     // Back to the conversation `/clear` left: its agent is started again, resuming it.
     onUndoClear: (session: Session) => {
       const now = terminals.statusOf(session.id)

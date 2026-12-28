@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react'
-import { canHandOffNow, isOverSsh, mobileStartAccount, runsChatOnly, takeOutOfArchive, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
+import { canHandOffNow, isOverSsh, mobileStartAccount, runsChatOnly, takeOutOfArchive, setClearedBy, setSessionNote, setVendorSessionId, usesCodexAppServer, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { conversationFor } from '../chatConversation'
 import { phoneSent } from '../sentCards'
@@ -9,6 +9,8 @@ import { takeUp } from '../takeUp'
 import { chooseLimitWait, handedOff, knowLimit } from '../usageLimit'
 import { ANSWER_WAIT_MS } from '../yourTurn'
 import { handOffNow } from './handOffNow'
+import { draftText, isDraftQueueing } from '../chatDraft'
+import { draftFiles } from '../draftAttachments'
 
 export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archive: RefObject<(sessions: Session[]) => void>; update: (fn: (s: AppState) => AppState) => void }) {
   // What a phone asked this window to do in a session's terminal: send a message, type keys, or
@@ -91,7 +93,25 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
       const done = await handOffNow(stateRef, put.update, session, act.vendor, account ?? null, true)
       return done === 'not-now' ? 'unsure' : done === 'done'
     }
+    if (act.kind === 'cleared') {
+      // The note it kept was of the work that was cleared away.
+      put.update((s) => setSessionNote(setClearedBy(s, sessionId, { title: act.by, previous: act.previous }), sessionId, ''))
+      return true
+    }
+    // Before its conversation is cleared: words or files waiting unsent in the chat hold it.
+    if (act.kind === 'mail' && act.clearing && (draftText(sessionId).trim() || draftFiles(sessionId).files.length || isDraftQueueing(sessionId))) return false
     if (!(await takeUp(session))) return false
+    // A Codex chat begun anew for another session's message, as its New conversation does.
+    if (act.kind === 'new-conversation') {
+      if (!usesCodexAppServer(session)) return false
+      // Looked at again here, where it is stopped: a turn or words of the person's may have come since.
+      if (!['running', 'waiting', 'quiet'].includes(terminals.statusOf(sessionId)) || terminals.mailNotNow(sessionId, session.vendor)) return false
+      if (draftText(sessionId).trim() || draftFiles(sessionId).files.length || isDraftQueueing(sessionId)) return false
+      put.update((s) => setVendorSessionId(s, sessionId, null))
+      const { vendorSessionId: _left, forkOf: _source, ...fresh } = session
+      void terminals.continueInChat(fresh)
+      return true
+    }
     if (act.kind === 'escape') {
       terminals.sendEscape(sessionId)
       return true
@@ -99,6 +119,8 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
     if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
     // A message from another session (`oyakata session send`): only if the agent is at rest now, or
     // (Claude Code at work) into the turn under way, its input box free.
+    // A terminal's input box is read off its screen: what else holds a message now does not hold the clear.
+    if (act.kind === 'mail' && act.clearing) return terminals.mailNotNow(sessionId, session.vendor) !== 'draft'
     if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true, act.scheduled === true)
     // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)

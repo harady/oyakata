@@ -193,6 +193,9 @@ export interface AttentionMarks {
   limitEnded?: readonly string[]
   /** Those another agent was the last to speak to (see delegatedTurns.ts). */
   askedByAgent?: readonly string[]
+  /** When a person last typed or answered in each conversation (see Session.personAt), and which conversation that is of. */
+  personAt?: Readonly<Record<string, number>>
+  personIn?: Readonly<Record<string, string>>
   lastActive: Readonly<Record<string, number>>
   /** Of the unread, when the person's latest turn ended (see Session.yourTurnAt). */
   yourTurnAt?: Readonly<Record<string, number>>
@@ -222,6 +225,10 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
     next = withFlag(next, 'endedRun', !!next.endedMidway && endedRuns.has(s.id))
     next = withFlag(next, 'limitEnded', !s.archived && limitEnded.has(s.id))
     next = withFlag(next, 'askedByAgent', askedByAgent.has(s.id))
+    const person = marks.personAt?.[s.id]
+    if (person !== undefined && person !== next.personAt) next = { ...next, personAt: person }
+    const personIn = marks.personIn?.[s.id]
+    if (personIn !== undefined && personIn !== next.personIn) next = { ...next, personIn }
     next = withTurnAt(next, next.unread && !next.unreadForAgent ? marks.yourTurnAt?.[s.id] : undefined)
     const at = marks.lastActive[s.id]
     if (typeof at === 'number' && Number.isFinite(at) && at !== next.lastActiveAt) next = { ...next, lastActiveAt: at }

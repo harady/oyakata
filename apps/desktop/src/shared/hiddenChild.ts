@@ -21,7 +21,8 @@ import {
   type SpawnSyncReturns,
 } from 'node:child_process'
 import { lstatSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
+import { timed } from './slowCalls.ts'
 
 /**
  * Writing to a program that has ended (or closed its input) fails with EPIPE, as an error of its
@@ -84,16 +85,19 @@ export function programPath(file: string, env: NodeJS.ProcessEnv = process.env, 
 
 export type HiddenSpawnOptions = Omit<SpawnOptions, 'stdio' | 'windowsHide' | 'shell'> & { stdio?: Stdio }
 
+/** Starting a program holds the thread until the system has started it: timed, by the program's name. */
+const starting = <T>(file: string, start: () => T): T => timed(`starting ${basename(file)}`, start)
+
 /** spawn, hidden, its standard streams piped (or ignored). */
 export function spawnHidden(file: string, args: readonly string[], options: HiddenSpawnOptions = {}): ChildProcess {
-  return quietInput(spawn(programPath(file, options.env), args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true }))
+  return starting(file, () => quietInput(spawn(programPath(file, options.env), args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true })))
 }
 
 export type HiddenSpawnSyncOptions = Omit<SpawnSyncOptions, 'stdio' | 'windowsHide' | 'shell'> & { stdio?: Stdio }
 
 /** spawnSync, hidden, its standard streams piped (or ignored). */
 export function spawnSyncHidden(file: string, args: readonly string[], options: HiddenSpawnSyncOptions = {}): SpawnSyncReturns<Buffer | string> {
-  return spawnSync(programPath(file, options.env), args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true })
+  return starting(file, () => spawnSync(programPath(file, options.env), args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true }))
 }
 
 export type HiddenExecFileOptions = Omit<ExecFileOptions, 'windowsHide' | 'shell'> & { encoding?: 'utf8' | 'base64' }
@@ -105,5 +109,5 @@ export function execFileHidden(
   options: HiddenExecFileOptions,
   done: (error: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void,
 ): ChildProcess {
-  return quietInput(execFile(programPath(file, options.env), args, { ...hereFolder(options), encoding: options.encoding ?? 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr))))
+  return starting(file, () => quietInput(execFile(programPath(file, options.env), args, { ...hereFolder(options), encoding: options.encoding ?? 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr)))))
 }

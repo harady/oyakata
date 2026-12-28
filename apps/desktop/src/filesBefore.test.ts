@@ -124,13 +124,16 @@ test('a copy that is not what was kept is not written', async () => {
 })
 
 test('they are kept for a week, the last ones first, and dropped with the note', async () => {
+  // Dated from now on, not back: the tidying the start begins may still be looking, and takes a
+  // folder dated long ago that is still being filled for one a run left unfinished.
   const now = Date.now()
+  const later = now + FILES_KEPT_MS - 60_000
   put('a.txt', 'one')
-  const old = await restored(['a.txt'], () => put('a.txt', 'two'), 's1', now - FILES_KEPT_MS + 60_000)
-  const last = await restored(['a.txt'], () => put('a.txt', 'three'), 's1', now)
-  const other = await restored(['a.txt'], () => put('a.txt', 'four'), 's2', now)
+  const old = await restored(['a.txt'], () => put('a.txt', 'two'), 's1', now)
+  const last = await restored(['a.txt'], () => put('a.txt', 'three'), 's1', later)
+  const other = await restored(['a.txt'], () => put('a.txt', 'four'), 's2', later)
   assert.equal((await filesBeforeOf('s1'))?.id, last)
-  await tidyFilesBefore(undefined, now + 2 * 60_000)
+  await tidyFilesBefore(undefined, now + FILES_KEPT_MS + 60_000)
   assert.deepEqual(readdirSync(kept).sort(), [last, other].sort())
   assert.ok(old)
   await dropFilesBefore('s1')

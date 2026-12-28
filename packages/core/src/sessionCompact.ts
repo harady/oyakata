@@ -23,10 +23,10 @@ export interface SessionCompactRequest {
  * that does it (with a phone's acts): only while the agent is at rest, else not done, to be tried
  * again later.
  */
-export interface SessionCommandAct {
-  kind: 'command'
-  text: string
-}
+export type SessionCommandAct =
+  | { kind: 'command'; text: string }
+  /** Its conversation was cleared for another session's message (see `session send --clear`): whose, and the one it left. */
+  | { kind: 'new-conversation' } | { kind: 'cleared'; by: string; previous: string }
 
 /** The agents whose conversation can be compacted from another session. */
 export const SESSION_COMPACT_VENDORS = vendorsWith('compact')

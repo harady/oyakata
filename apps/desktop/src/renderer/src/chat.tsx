@@ -51,7 +51,7 @@ import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, type RewindRequest } from './chatContexts'
+import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, ClearedFor, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -60,7 +60,7 @@ import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
 import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
-import { NO_SENDER, SenderOpener } from './chatMessage'
+import { NO_SENDER, SenderOpener, ClearedLine } from './chatMessage'
 import { MessageRail } from './messageRail'
 import { RAIL_MIN_WIDTH } from '../../shared/messageRail'
 import { ShownBlock } from './chatBlocks'
@@ -128,6 +128,8 @@ export function ChatView(props: {
   onRewind?: (req: RewindRequest) => Promise<string | null>
   /** Goes back to the conversation just cleared; unset where it cannot be. */
   onUndoClear?: () => void
+  /** Opens the conversation this one was cleared out of; unset where it cannot be. */
+  onOpenPrevious?: () => void
   /** Leaves the conversation for a new one in this session. */
   onNewConversation?: () => void
   /** Opens the session a message came from, by its name; null when no such session is there. */
@@ -390,6 +392,8 @@ export function ChatView(props: {
     }
   }, [items, session.vendor])
   const showEmpty = ((items.length === 0 && blocks.length === 0) || !loaded) && !streamingText.length && !begun.length
+  // A Codex chat's new conversation records no /clear to put the line at: it heads the conversation.
+  const clearedAnew = session.vendor === 'codex' && !!session.clearedBy
   // Only the agent itself has a chat run over ACP: one that ended before giving it has nothing on its way.
   const willLoad = !(status === 'exited' && usesAcp(session))
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
@@ -523,6 +527,7 @@ export function ChatView(props: {
     <SentNow.Provider value={steered.messages.size ? steered.messages : NO_STEERED_MESSAGES}>
     <Rewind.Provider value={rewind}>
     <UndoClear.Provider value={session.clearedAt && !rewindBusy && props.onUndoClear ? props.onUndoClear : null}>
+    <ClearedFor.Provider value={session.clearedBy && props.onOpenPrevious ? { title: session.clearedBy.title, open: props.onOpenPrevious } : null}>
     <FollowLatest.Provider value={followLatest}>
     <ToolProgress.Provider value={progress}>
     <ToolsStopped.Provider value={toolsStopped}>
@@ -572,6 +577,7 @@ export function ChatView(props: {
         ) : (
           <>
             {(start > 0 || unreadAbove > 0) && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceAbove, unreadAbove) }} />}
+            {clearedAnew && start === 0 && unreadAbove === 0 && <ClearedLine />}
             {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} language={currentLanguage()} />)}
             {(end < blocks.length || unreadBelow > 0) && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceBelow, unreadBelow) }} />}
           </>
@@ -642,6 +648,7 @@ export function ChatView(props: {
     </ToolsStopped.Provider>
     </ToolProgress.Provider>
     </FollowLatest.Provider>
+    </ClearedFor.Provider>
     </UndoClear.Provider>
     </Rewind.Provider>
     </SentNow.Provider>

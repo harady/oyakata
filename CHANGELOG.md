@@ -4,10 +4,28 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- A mark beside a chat for each message you sent, with a list of them, to go back to any of them.
+
+## [0.4.2] - 2026-12-28
+
+### Added
+- Resets of Codex's usage limits: the usage panel says how many the account holds and when the first ends. Once a limit is used up, **Use reset** there, and above a chat that limit stopped, uses one after you confirm.
+
+### Changed
+- **Open** on an item's question shows the session that asked, with the question quoted by its message box, so you can talk about it before you answer.
+- An answer to an item's question reads in the chat as the question and your answer.
+- Web addresses in what a question adds can be pressed.
+- When work on an item waits on a decision of yours, agents are told to ask on the item, so that the question waits in **Your turn**.
+
+### Fixed
+- A Codex chat that went on through an update starts again in the same conversation with your next message, once nothing is under way in it, and so has what the new version brings.
+- An agent on another machine or in WSL is given longer to stop when its session is moved or stopped.
+- On Windows, a terminal is closed only once.
+
 ## [0.4.1] - 2026-12-27
 
 ### Added
-- A mark beside a chat for each message you sent, with a list of them, to go back to any of them.
 - On Windows, a chat in **Workspace** that needs Codex's sandbox offers to set it up. Open chats go on in the sandbox once it is ready.
 - On Windows and macOS, with every window closed, Oyakata installs a downloaded update by itself once nothing is going on, and comes back by its icon. With a window open, nothing restarts until you choose.
 - A line in a Claude Code chat when a model's safety measures flag a request: which model it was, and which one is used from here on.

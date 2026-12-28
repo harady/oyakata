@@ -27,6 +27,7 @@ import { tellFromTray, type TrayWords } from './tray'
 import { chatsShownChanged, dropViewer, readOnReturn, readTerminalWindow, readWorkbench } from './viewers'
 import { withDot } from './windowMark'
 import { keepWindowPlace, type KeptEntry, keptWindowsAway, windowGone, windowPlacesChanged } from './windowPlace'
+import { timed } from '../shared/slowCalls'
 
 /** Notifications shown lately, kept so they can be clicked (on screen or in the notification center). */
 const shownNotifications = new Set<Notification>()
@@ -186,7 +187,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
   if (place?.maximized) w.maximize()
   // Saved in test runs too (to their own data folder), so the saving can be checked.
   keepWindowPlace(w, () => me.workbenchId, again?.entry)
-  if (badge.overlay) w.setOverlayIcon(badge.overlay.image, badge.overlay.description)
+  const overlay = badge.overlay
+  if (overlay) timed('marking the taskbar icon', () => w.setOverlayIcon(overlay.image, overlay.description))
   // The page's maximize button (Linux) shows whether the window is maximized.
   const tellMaximized = () => !w.isDestroyed() && w.webContents.send('window:maximized', w.isMaximized())
   w.on('maximize', tellMaximized)
@@ -528,7 +530,7 @@ export function showNotification(note: AttentionNote): void {
     else (showing ?? leadWindow())?.webContents.send('notify:clicked', sessionId)
   })
   void followNotification(notification).then((answer) => noteAnswer(note.request === true && answer === 'failed'))
-  notification.show()
+  timed('showing a notification', () => notification.show())
 }
 
 /**

@@ -99,6 +99,13 @@ To hand a session at rest work unlike what it did, add --compact to \`session se
 conversation is over a fifth full, it is compacted first and your message typed in once that is
 over (one at work, or with little in it, gets the message as usual).
 
+For work that has nothing to do with what it did, add --clear instead: once it is at rest its
+conversation is cleared (/clear; a Codex chat begins a new one) and your message goes into the new one,
+so say all it needs to know there. Claude Code and Codex chats only. It is refused, and nothing sent,
+while something there would be lost:
+a person typing or answering there in the last 24 hours, a question not answered, work in the
+background, a wake-up it planned, words not sent, or other messages waiting for it.
+
 ## Start another session
 
     oyakata session new --agent <${SESSION_NEW_AGENT_LIST}> [--cwd <folder>] [--name <name>]

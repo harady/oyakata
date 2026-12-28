@@ -6,6 +6,7 @@ import { readWorkbench, setTurnShown } from '../viewers'
 import { badge, foldState, pagesUp, settingsOnLoad, showNotification, showOnLoad } from '../windowManager'
 import { playChosenSound, playSound } from '../notificationSound'
 import { notificationHealth, onRequestMissed, openNotificationSettings, requestMissed, sendTestNotification } from '../notificationDelivery'
+import { timed } from '../../shared/slowCalls'
 
 export function registerNoticesIpc(ipcMain: IpcMain): void {
   // What the page shows (the sessions in its panes): those the person can see are read.
@@ -73,7 +74,8 @@ export function registerNoticesIpc(ipcMain: IpcMain): void {
     else if (process.platform === 'win32') {
       const image = n && typeof overlay === 'string' && overlay.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(overlay) : null
       badge.overlay = { image, description: n && typeof description === 'string' ? description.slice(0, 100) : '' }
-      for (const w of openWindows()) w.win.setOverlayIcon(badge.overlay.image, badge.overlay.description)
+      const shown = badge.overlay
+      for (const w of openWindows()) timed('marking the taskbar icon', () => w.win.setOverlayIcon(shown.image, shown.description))
     } else app.setBadgeCount(n)
   })
 }
