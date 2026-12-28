@@ -251,7 +251,11 @@ test('a Codex chat that would not begin anew is given what comes next, and then 
   void app.send('a', '<work>', true)
   for (let i = 0; i < 40 && !app.to('target').length; i++) await app.pass(1)
   app.box.begins = true
+  // At work before it is asked again, so that the other message is waiting with it.
+  app.status.set('target', 'working')
   await app.send('b', '<news>')
+  app.status.set('target', 'waiting')
+  app.mail.mailStatusChanged('target', 'waiting')
   await app.pass(60)
   assert.equal(app.got('target', '<news>'), 1)
   assert.equal(app.got('target', '/new'), 1)
