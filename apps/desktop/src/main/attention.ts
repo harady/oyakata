@@ -233,6 +233,11 @@ export function noteSentBy(id: string, from: string): void {
   hooks?.changed()
 }
 
+/** A person's words reached it by way of another session (a shell): for what may be cleared alone, not for their turn. */
+export function notePersonSpoke(id: string): void {
+  if (talks.submitted(id, 'composer')) hooks?.changed()
+}
+
 /** Its conversation begins with nothing said in it. */
 export function noteFreshConversation(id: string): void {
   talks.fresh(id)
