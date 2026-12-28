@@ -342,7 +342,7 @@
 .chat-sent-card.lost .mini { flex-shrink: 0; }
 /* The marks of the person's messages at the right of a chat (messageRail.tsx). */
 .chat-rail-anchor { position: relative; height: 0; z-index: 3; }
-.chat-rail { position: absolute; right: calc(var(--chat-scrollbar, 0px) - var(--chat-rail-gutter, 0px) + 2px); transform: translateY(-50%); }
+.chat-rail { position: absolute; right: calc(var(--chat-scrollbar, 0px) - var(--chat-rail-gutter, 0px) + 2px); transform: translateY(-50%); contain: layout style; will-change: transform; }
 .chat-rail-marks { display: flex; flex-direction: column; align-items: center; width: 24px; padding: 2px 0; background: none; border: 0; cursor: pointer; }
 .chat-rail-marks > span { width: 24px; height: 9px; display: flex; align-items: center; justify-content: center; }
 .chat-rail-marks > span::before { content: ''; width: 8px; height: 2px; border-radius: 2px; background: var(--muted); opacity: .55; }
