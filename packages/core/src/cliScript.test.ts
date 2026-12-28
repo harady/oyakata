@@ -147,3 +147,29 @@ test('a session keeps the hashes of its latest tokens, the newest first, each on
   // Anything else in the file (a token written by mistake, say) is not kept.
   assert.equal(withCliTokenHash('0123abcd\nnot a hash\n', hash(2)), `${hash(2)}\n`)
 })
+
+test('a waiting send gives --clear beside its arguments, for a host an earlier version left running', async () => {
+  const bodies: { args: string[]; clear?: boolean }[] = []
+  const server: Server = createServer((req, res) => {
+    let text = ''
+    req.on('data', (d) => (text += d))
+    req.on('end', () => {
+      bodies.push(JSON.parse(text))
+      res.end(JSON.stringify({ ok: true, message: 'answered' }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const env = { OYAKATA_CLI_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}${PATH}` }
+  try {
+    await run(env, ['session', 'send', '--to', 'Docs', '--clear', '--wait', '--message', '--clear'])
+    await run(env, ['session', 'send', '--to', 'Docs', '--wait', '--', '--clear'])
+    await run(env, ['session', 'send', '--to', 'Docs', '--clear', 'hello'])
+    assert.deepEqual(bodies.map((b) => [b.args.slice(2), b.clear]), [
+      [['--to', 'Docs', '--wait', '--message', '--clear'], true],
+      [['--to', 'Docs', '--wait', '--', '--clear'], undefined],
+      [['--to', 'Docs', '--clear', 'hello'], undefined],
+    ])
+  } finally {
+    server.close()
+  }
+})

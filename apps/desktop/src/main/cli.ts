@@ -134,10 +134,12 @@ export function handleCli(
   /** The folder `oyakata session new --cwd` names on another machine, or why nothing starts in it (see farSessionFolder.ts). */
   farFolder: (place: string, vendor: SessionNewRequest['agent']) => Promise<{ folder: string; replacedSeen?: number } | { error: string }> = async () => ({ error: 'oyakata: --cwd cannot be on another machine' }),
 ): Promise<CliReply> {
-  const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
+  const body = (payload ?? {}) as { session?: unknown; args?: unknown; clear?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
   if (body.session !== undefined && body.session !== sessionId) return Promise.resolve({ ok: false, message: 'oyakata: a session can only change itself' })
-  const read = parseCliArgs(Array.isArray(body.args) ? body.args : [])
+  const args: unknown[] = Array.isArray(body.args) ? body.args : []
+  // A waiting send's --clear comes beside the arguments (see CLI_SCRIPT); it goes after "session send".
+  const read = parseCliArgs((body.clear === true ? [...args.slice(0, 2), '--clear', ...args.slice(2)] : args) as string[])
   if ('ok' in read) return Promise.resolve(read)
   if (read.kind === 'ask') {
     // Answered here; the window is not asked. Only in the session's own folder, or one inside it:
