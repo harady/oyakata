@@ -104,6 +104,8 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
     setReadingsHere(list)
     noteUsageReadings(list)
   }, [])
+  /** How many changes to the readings the main process has told of. */
+  const told = useRef(0)
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
@@ -119,9 +121,11 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
     (force: boolean, refreshAgy = false) => {
       const [commands, accounts, hidden] = JSON.parse(asked) as [Partial<Record<VendorId, string>>, Partial<Record<VendorId, string[]>>, VendorId[]]
       setBusy(true)
+      const before = told.current
       void window.oyakata
         .readUsage(commands, force, refreshAgy, accounts, hidden)
-        .then(setReadings)
+        // A change told of meanwhile is newer: an answer sent just before it can arrive after it.
+        .then((list) => { if (told.current === before) setReadings(list) })
         .finally(() => {
           setBusy(false)
           setNow(Date.now())
@@ -145,7 +149,10 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }), [refresh])
-  useEffect(() => window.oyakata.onUsage(setReadings), [setReadings])
+  useEffect(() => window.oyakata.onUsage((list) => {
+    told.current++
+    setReadings(list)
+  }), [setReadings])
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === DISPLAY_KEY) setDisplayState(loadDisplay())
