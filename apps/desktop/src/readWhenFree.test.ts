@@ -69,7 +69,7 @@ async function holdUntilLetGo(file: string): Promise<() => void> {
   }
 }
 
-test('the host left running is found, however long its note is held, with the app going on meanwhile', { skip }, async () => {
+test('the host left running is found, however long its note is held, with the app going on meanwhile', { skip }, async (t) => {
   const { initSessionHost, prepareSessionHost } = await import('./main/sessionHost.ts')
   const { HOST_PROTOCOL } = await import('./shared/hostProtocol.ts')
   const pipe = `\\\\.\\pipe\\oyakata-test-${process.pid}`
@@ -94,10 +94,16 @@ test('the host left running is found, however long its note is held, with the ap
   }, 10)
   const found = await prepareSessionHost()
   clearInterval(beat)
+  // The app sees that it went and says so, after looking for a while whether its process has ended:
+  // done by then, none of those looks is counted as another test's waits.
+  const said = new Promise<void>((done) => {
+    t.mock.method(console, 'warn', (line: unknown) => {
+      if (String(line).startsWith('The session host stopped on its own')) done()
+    })
+  })
   for (const socket of sockets) socket.destroy()
   server.close()
-  // The app sees that it went, for the next test.
-  await new Promise((done) => setTimeout(done, 300))
+  await said
   assert.deepEqual({ greeted: sockets.length, found }, { greeted: 1, found: ['s_1'] })
   assert.ok(stood < 500, `the app stood still for ${Math.round(stood)} ms`)
 })

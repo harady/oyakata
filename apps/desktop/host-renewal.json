@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host's own code has not changed since 0.4.1. In what it shares with the app only the guide for agents reads differently, and that text is written by the app. The terminal library passes a terminal's close on once on Windows; the host is not asked there to close one again before its program has ended, and a host that was left running gets this when it is next replaced. So running sessions stay in the hosts they are in.",
-  "script": "b1022ef58c4a56bf",
+  "why": "The host gains a note it leaves in the data folder when it ends by itself, a word on the memory it uses, sent as the app connects and then at most once a minute along with a change of a session's status, and the timing around the programs it starts, which nothing reads there. A host of an earlier version works as before with this app: it only says less in the log, and the app's line says so. It does not know --clear of session send. The app reads that itself, so it works; only with --wait does such a host stop waiting after 170 seconds. So running sessions stay in the hosts they are in.",
+  "script": "1c4dc85eb5e7aa8f",
   "terminalLibrary": "1.1.0, patch 1ff2283527047958, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
