@@ -87,7 +87,7 @@ export const delegated = new DelegatedTurns()
  * cleared), and which conversation that is of (see Session.personAt). `left` is the one just cleared,
  * until the new one is heard of.
  */
-const person = new Map<string, { at: number; in?: string; left?: string }>()
+const person = new Map<string, { at: number; in?: string; left?: string; seen?: true }>()
 /** Those whose conversation is one just cleared, to be taken back perhaps (see undoClear): by its ID. */
 const cleared = new Map<string, unknown>()
 const PERSONS = new Set<unknown>(['composer', 'terminal', 'phone', 'answer'])
@@ -164,7 +164,7 @@ export function noteState(state: unknown): void {
     let spoke = person.get(id)
     if (!spoke) {
       const saved = typeof x.personAt === 'number' && Number.isFinite(x.personAt) && x.personAt >= 0 ? x.personAt : undefined
-      spoke = saved === undefined ? { at: Date.now(), in: conversation } : { at: saved, ...(typeof x.personIn === 'string' ? { in: x.personIn } : {}) }
+      spoke = saved === undefined ? { at: Date.now(), in: conversation, seen: true } : { at: saved, ...(typeof x.personIn === 'string' ? { in: x.personIn } : {}) }
       person.set(id, spoke)
       if (saved === undefined) changed = true
     }
@@ -260,7 +260,8 @@ export function goalChanged(sessionId: string, change: CodexGoalChange): void {
 
 /** A person typed or answered in its conversation: for what may be cleared alone, not for their turn. */
 export function notePersonSpoke(id: string): void {
-  person.set(id, { ...person.get(id), at: Date.now() })
+  const { seen: _, ...kept } = person.get(id) ?? {}
+  person.set(id, { ...kept, at: Date.now() })
   hooks?.changed()
 }
 
@@ -268,6 +269,17 @@ export function notePersonSpoke(id: string): void {
 export function noteCleared(id: string, typedAt: number, previous: string): void {
   const at = person.get(id)?.at ?? 0
   person.set(id, { at: at >= typedAt ? at : 0, left: previous })
+  hooks?.changed()
+}
+
+/**
+ * Another session's agent started it, so what it was first seen with is no person's words; what a
+ * person has typed there since stands.
+ */
+export function noteStartedByAgent(id: string): void {
+  const kept = person.get(id)
+  if (kept && !kept.seen) return
+  person.set(id, { at: 0, ...(kept?.in ? { in: kept.in } : {}) })
   hooks?.changed()
 }
 
