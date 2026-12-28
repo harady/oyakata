@@ -1751,6 +1751,8 @@ async function writeKept(file: string): Promise<void> {
         if (main) await removeSides(file)
         else sideWritten = true
       } catch (err) {
+        // Its file was taken away as the app goes (see keepMailForNextStart).
+        if (going) return
         // Not written: written with the next change, or as the app goes.
         changed = true
         console.warn('Oyakata could not keep the held messages:', err)
@@ -1875,6 +1877,15 @@ export function keepMailForNextStart(): void {
   clearTimeout(expiry)
   clearTimeout(readAgain)
   if (!keptIn || !(changed || writing || checking.size || keptNow().length)) return
+  // A write on its way may be putting an older text in place at this very moment. Its own file is
+  // taken away first: its rename has been done by now, and is written over below, or finds nothing.
+  for (const file of [keptIn, sideFileOf(keptIn)]) {
+    try {
+      unlinkSync(`${file}.part`)
+    } catch {
+      // Not there: not written yet, or in place already.
+    }
+  }
   try {
     if (fileRead) {
       writeNow(keptIn, keptNow())
