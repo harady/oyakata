@@ -4,6 +4,8 @@ import {
   applyCliRequest,
   atRest,
   CLI_HELP,
+  ConversationTalks,
+  savedTalk,
   parseSessionSend,
   sessionClearRefusal,
   sessionClearedLostText,
@@ -410,4 +412,20 @@ test('the list says why a turn that is over is not simply done, after the status
   ])
   const json = JSON.parse(sessionListJson(s, 'x', status, end)) as { status: string; turnEnd?: string }[]
   assert.deepEqual(json.map((x) => [x.status, x.turnEnd]), [['waiting', 'limit'], ['waiting', 'failed'], ['waiting', 'watching'], ['working', undefined]])
+})
+
+test('a conversation a person typed in is cleared only for one that has written since', () => {
+  const talks = new ConversationTalks()
+  assert.equal(talks.mayClear('s', 'lead'), false)
+  talks.fresh('s')
+  assert.equal(talks.mayClear('s', 'lead'), true)
+  assert.equal(talks.submitted('s', 'mail'), false)
+  talks.submitted('s', 'composer')
+  talks.sent('s', 'other')
+  assert.equal(talks.mayClear('s', 'lead'), false)
+  talks.sent('s', 'lead')
+  assert.equal(talks.mayClear('s', 'lead'), true)
+  talks.submitted('s', 'terminal')
+  assert.equal(talks.mayClear('s', 'lead'), false)
+  assert.deepEqual(savedTalk(JSON.parse(JSON.stringify(talks.kept().s))), { after: [] })
 })

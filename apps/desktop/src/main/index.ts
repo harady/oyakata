@@ -53,7 +53,7 @@ import { proxyFromEnv } from './proxyFromEnv'
 import { setResolveProxy } from './netRoute'
 import { startKeepAwake } from './keepAwake'
 import { setSpellCheck } from './spellCheck'
-import { delegated, endAsKept, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
+import { delegated, endAsKept, mayClearFor, noteFreshConversation, notePrompt, noteSentBy, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepAgentPace } from './keepAgentPace'
 import { inventoryCommand } from './cliInventory'
@@ -552,7 +552,10 @@ app.whenReady().then(async () => {
       clearable: (id) => phoneAct(id, { kind: 'mail', text: '', checkOnly: true, clearing: true }),
       plansLater: runPlans,
       askedPerson: (id) => itemAsks(allItems()).some((item) => item.ask.by === id),
-      askedByAgent: (id) => delegated.kept().includes(id),
+      mayClear: mayClearFor,
+      sentBy: noteSentBy,
+      freshConversation: noteFreshConversation,
+      personTyped: (id) => void notePrompt(id, 'composer'),
       nothingSaid: (s) => (isHere(s.cwd) ? conversationGone(s.vendor, s.vendorSessionId, vendorCommand(savedSettings(), s.vendor)) : Promise.resolve(false)),
       cleared: (id, by, previous) => void phoneAct(id, { kind: 'cleared', by, previous }),
       context: contextOf,

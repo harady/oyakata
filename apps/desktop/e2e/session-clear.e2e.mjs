@@ -112,14 +112,17 @@ const session = (id, title, n, extra = {}) => {
       { type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'text', text: 'Done' }] } },
     ].map((l) => JSON.stringify(l) + '\n').join(''))
   }
-  return { id, vendor: 'claude', cwd: work, title, createdAt: 1, view: 'chat', chatOnly: true, askedByAgent: true, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions', ...(old ? { vendorSessionId: old } : {}), ...extra }
+  return { id, vendor: 'claude', cwd: work, title, createdAt: 1, view: 'chat', chatOnly: true, talk: { after: [], agentsOnly: true }, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions', ...(old ? { vendorSessionId: old } : {}), ...extra }
 }
 const terminal = { view: undefined, chatOnly: undefined }
 const sessions = [
   session('s_lead', 'Lead', 0, terminal),
-  session('s_chat', 'Worker', 1, { note: 'Writing the old thing' }),
+  // A person wrote there once; Lead has written since.
+  session('s_chat', 'Worker', 1, { note: 'Writing the old thing', talk: { after: ['s_lead'] } }),
   session('s_term', 'Terminal worker', 2, terminal),
-  session('s_person', 'Talking', 3, { askedByAgent: undefined }),
+  session('s_person', 'Talking', 3),
+  // Nothing known of who spoke there, as in a conversation from before this was kept.
+  session('s_unknown', 'Earlier', 8, { talk: undefined }),
   session('s_draft', 'Drafting', 4),
   session('s_fresh', 'Fresh', 0),
   session('s_plan', 'Planner', 5),
@@ -177,8 +180,19 @@ try {
   const term = await send('Terminal worker', 'work for the terminal', '--clear')
   check('so is one in a terminal', term.ok && await until(() => heard('s_term').length === 2) && heard('s_term')[0] === '/clear' && heard('s_term')[1].includes('work for the terminal'), `${JSON.stringify(term)} ${read('s_term', 'heard')}`)
 
+  const box = chat('Talking').locator('.composer textarea')
+  await box.fill('My own request')
+  await box.press('End')
+  await box.press('Enter')
+  check('a person’s request goes in', await until(() => got('s_person', 'My own request') === 1), read('s_person', 'heard'))
+  await sleep(1000)
+  const report = await as('s_term', 'session', 'send', '--to', 'Talking', '--message', 'a report from elsewhere')
+  check('then another agent’s report', report.ok && await until(() => got('s_person', 'a report from elsewhere') === 1), JSON.stringify(report))
+  await sleep(1500)
   const person = await send('Talking', 'not this', '--clear')
-  check('one a person is talking in is not cleared', !person.ok && /a person is talking there/.test(person.message), JSON.stringify(person))
+  check('and it is still not cleared for a third', !person.ok && /a person is talking there/.test(person.message), JSON.stringify(person))
+  const earlier = await send('Earlier', 'not this', '--clear')
+  check('nor one where it is not known who spoke', !earlier.ok && /a person is talking there/.test(earlier.message), JSON.stringify(earlier))
 
   await chat('Drafting').locator('.composer textarea').fill('half a thought')
   await sleep(500)
@@ -189,7 +203,7 @@ try {
   await sleep(1500)
   const planned = await send('Planner', 'not this', '--clear')
   check('nor one that planned to wake up', !planned.ok && /wake up later/.test(planned.message), JSON.stringify(planned))
-  check('nothing was typed into any of those', !heard('s_person').length && !heard('s_draft').length && !heard('s_plan').some((t) => t === '/clear' || t.includes('not this')))
+  check('nothing was typed into any of those', !heard('s_person').some((t) => t === '/clear' || t.includes('not this')) && !heard('s_unknown').length && !heard('s_draft').length && !heard('s_plan').some((t) => t === '/clear' || t.includes('not this')))
 
   const fresh = await send('Fresh', 'a first task', '--clear')
   check('an empty conversation takes it as it is', fresh.ok && await until(() => got('s_fresh', 'a first task') === 1) && !heard('s_fresh').includes('/clear'), `${JSON.stringify(fresh)} ${read('s_fresh', 'heard')}`)

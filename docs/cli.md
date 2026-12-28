@@ -97,7 +97,7 @@ Tells this session once, the next time that session finishes its turn (with its 
 
 `session send --clear` types `/clear` into the other session and, once Claude Code says it cleared, the message. The model, permission mode, account and folder stay as they were, the session's note is taken away, and its chat shows who it was cleared for, with a button that opens the previous conversation. A conversation with nothing in it gets the message as it is.
 
-Nothing is cleared or sent while something there would be lost or left running: an unanswered question, background work, a wake-up the agent planned (it would run in the new conversation), words or files not sent, other messages waiting for it, or a latest request typed by a person. If the conversation is cleared and the message then cannot go in, or the app cannot see that it was cleared, the sender is told and given the message back.
+Nothing is cleared or sent while something there would be lost or left running: an unanswered question, background work, a wake-up the agent planned (it would run in the new conversation), words or files not sent, other messages waiting for it, or anything a person typed there after the sender's own last message (if the sender never wrote there, anything a person typed in that conversation). Reports from other agents do not count, and where it is not known who spoke, it is not cleared. If the conversation is cleared and the message then cannot go in, or the app cannot see that it was cleared, the sender is told and given the message back.
 
 ### `oyakata session compact <name> [<what to keep>]`
 

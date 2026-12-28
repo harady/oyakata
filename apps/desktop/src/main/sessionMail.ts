@@ -163,8 +163,13 @@ export interface MailParts {
   plansLater?(sessionId: string): boolean
   /** Whether it has asked the person something that is not answered yet. */
   askedPerson?(sessionId: string): boolean
-  /** Whether the last to speak to it was another agent, not a person. */
-  askedByAgent?(sessionId: string): boolean
+  /** Whether no person has typed in its conversation since `from` last wrote there (or at all, if `from` never did). */
+  mayClear?(sessionId: string, from: string): boolean
+  /** A message of the session `from` went in, or what `from` started it with. */
+  sentBy?(sessionId: string, from: string): void
+  /** Its conversation begins with nothing said in it. */
+  freshConversation?(sessionId: string): void
+  personTyped?(sessionId: string): void
   /** Whether its conversation has nothing in it yet: there is no record of it to clear. */
   nothingSaid?(session: Session): Promise<boolean>
   /** Records that its conversation was cleared for a message of `by`, and takes the note of its old work away. */
@@ -232,7 +237,7 @@ const hasConversation = async (s: Session): Promise<boolean> =>
   !(s.vendor === 'claude' || s.vendor === 'codex') || (!!s.vendorSessionId && !s.clearedAt && !(await parts?.nothingSaid?.(s)))
 
 /** What keeps a session's conversation from being cleared now, apart from words in its input box; null when nothing does. */
-function clearHold(target: Session, mail: Held | null): SessionClearHold | null {
+function clearHold(target: Session, sender: string, mail: Held | null): SessionClearHold | null {
   const p = parts
   if (!p) return 'held'
   if (target.vendor !== 'claude') return 'vendor'
@@ -242,7 +247,7 @@ function clearHold(target: Session, mail: Held | null): SessionClearHold | null 
   if (status === 'background' || p.subagentsRunning?.(target.id)) return 'background'
   if (p.plansLater?.(target.id)) return 'planned'
   if ((held.get(target.id) ?? []).some((m) => m !== mail && (!mail || m.order < mail.order)) || compactions.has(target.id) || compactingNow.has(target.id) || unanswered.has(target.id)) return 'held'
-  return p.askedByAgent?.(target.id) ? null : 'person'
+  return p.mayClear?.(target.id, sender) ? null : 'person'
 }
 
 /**
@@ -260,7 +265,7 @@ async function clearFirst(sessionId: string, mail: Held): Promise<boolean> {
     later(sessionId, 0)
     return false
   }
-  const hold = clearHold(target, mail)
+  const hold = clearHold(target, mail.from?.id ?? '', mail)
   // Someone talks there now: it stays theirs, and waiting would not end, as what agents send waits behind this.
   if (hold === 'person') {
     takeOut(sessionId, [mail])
@@ -301,6 +306,7 @@ export function mailCleared(sessionId: string): void {
   if (!wait) return
   clearTimeout(wait.timer)
   clearing.delete(sessionId)
+  parts?.freshConversation?.(sessionId)
   delete wait.mail.clear
   wait.mail.cleared = true
   keep()
@@ -625,6 +631,9 @@ export function mailCompacting(sessionId: string): void {
 export function sessionStarted(startedId: string, callerId: string, request: { agent: VendorId; report?: true; message?: string; callerEnded?: true }): void {
   if (request.report) watches.report(startedId, toldFor(callerId))
   const caller = parts?.state()?.sessions.find((s) => s.id === callerId)
+  parts?.freshConversation?.(startedId)
+  if (request.message && !request.callerEnded && caller && caller.vendor !== 'shell') parts?.sentBy?.(startedId, callerId)
+  else if (request.message) parts?.personTyped?.(startedId)
   if (!request.message || request.callerEnded || !caller || caller.vendor === 'shell') return
   parts?.delegated(startedId)
 }
@@ -859,7 +868,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // With --clear, refused at once where something would be lost; one at work is looked at again once at rest.
   const clear = !toBot && !!request.clear && (await hasConversation(target))
   if (clear) {
-    const hold = clearHold(target, null) ?? (p.clearable && atRest(p.status(target.id)) && !(await p.clearable(target.id)) ? 'draft' : null)
+    const hold = clearHold(target, caller.id, null) ?? (p.clearable && atRest(p.status(target.id)) && !(await p.clearable(target.id)) ? 'draft' : null)
     if (hold) return { ok: false, message: sessionClearRefusal(target, hold) }
   }
   // What a bot is sent is kept in a file of its own, as it comes.
@@ -1148,12 +1157,20 @@ function takeOut(sessionId: string, batch: readonly Held[]): void {
   if (batch.some((m) => m.task)) parts?.taskPromptsChanged?.()
 }
 
+/** Records who wrote; a message sent from a shell is a person typing. */
+function noteSender(sessionId: string, from: string): void {
+  const shell = parts?.state()?.sessions.find((s) => s.id === from)?.vendor === 'shell'
+  if (!shell) parts?.sentBy?.(sessionId, from)
+  else parts?.personTyped?.(sessionId)
+}
+
 /**
  * What was typed in goes from what is held, each command waiting for its message is answered, and
  * each sender told it was held is told it went in.
  */
 function settle(sessionId: string, batch: readonly Held[], midTurn: boolean): void {
   takeOut(sessionId, batch)
+  for (const m of batch) if (m.from && m.from.id !== sessionId) noteSender(sessionId, m.from.id)
   for (const m of batch) m.typed?.(midTurn)
   tellWentIn(sessionId, batch)
 }

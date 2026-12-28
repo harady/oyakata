@@ -3,6 +3,7 @@
 // looking), archived (put away: out of the list and every workbench, kept to
 // come back to).
 
+import type { ConversationTalk } from './delegatedTurns.ts'
 import { farConversationHeld } from './farConversations.ts'
 import { clearSession, putTabBack, tabPlace, type TabPlace } from './layout.ts'
 import type { AppState, Session, SessionStatus } from './index.ts'
@@ -193,6 +194,8 @@ export interface AttentionMarks {
   limitEnded?: readonly string[]
   /** Those another agent was the last to speak to (see delegatedTurns.ts). */
   askedByAgent?: readonly string[]
+  /** Who has spoken in each conversation (see ConversationTalk). */
+  talk?: Readonly<Record<string, ConversationTalk>>
   lastActive: Readonly<Record<string, number>>
   /** Of the unread, when the person's latest turn ended (see Session.yourTurnAt). */
   yourTurnAt?: Readonly<Record<string, number>>
@@ -222,6 +225,8 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
     next = withFlag(next, 'endedRun', !!next.endedMidway && endedRuns.has(s.id))
     next = withFlag(next, 'limitEnded', !s.archived && limitEnded.has(s.id))
     next = withFlag(next, 'askedByAgent', askedByAgent.has(s.id))
+    const talk = marks.talk?.[s.id]
+    if (talk && JSON.stringify(talk) !== JSON.stringify(next.talk)) next = { ...next, talk }
     next = withTurnAt(next, next.unread && !next.unreadForAgent ? marks.yourTurnAt?.[s.id] : undefined)
     const at = marks.lastActive[s.id]
     if (typeof at === 'number' && Number.isFinite(at) && at !== next.lastActiveAt) next = { ...next, lastActiveAt: at }

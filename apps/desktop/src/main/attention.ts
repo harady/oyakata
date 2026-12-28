@@ -13,7 +13,7 @@
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parsePlace, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnEnd, type TurnSource, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, ConversationTalks, DelegatedTurns, savedTalk, folderToTrust, notificationDelivery, parsePlace, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnEnd, type TurnSource, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
 import { messagesFrom } from './messagesFrom.ts'
@@ -82,6 +82,7 @@ const pendingAnnouncements = new Map<string, SessionAnnouncement['reason']>()
 let announcementTimer: ReturnType<typeof setTimeout> | undefined
 /** Sessions at work for another agent (see sessionMail.ts, which says so). */
 export const delegated = new DelegatedTurns()
+const talks = new ConversationTalks()
 /** Whether the state has been read once: until then, the marks it holds are taken as they are. */
 let known = false
 
@@ -138,6 +139,8 @@ export function noteState(state: unknown): void {
     })
     if (!known || (arrived && (x.personPending === true || x.askedByAgent === true || typeof x.lastActiveAt === 'number'))) {
       delegated.restore(id, x.personPending === true && !x.archived, x.askedByAgent === true)
+      const talk = savedTalk(x.talk)
+      if (talk) talks.restore(id, talk)
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
     }
     if (!known && x.limitEnded === true) limitEnded.add(id)
@@ -175,6 +178,7 @@ export function noteState(state: unknown): void {
     lastActive.delete(id)
     limitEnded.delete(id)
     delegated.forget(id)
+    talks.forget(id)
     replies.delete(id)
     endedMidway.delete(id)
     endedRuns.delete(id)
@@ -195,7 +199,7 @@ export function withAttention<T>(state: T): T {
 export function attentionMarks(): AttentionMarks {
   return {
     unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id) && !unknownRecipient.has(id)),
-    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], askedByAgent: delegated.kept(),
+    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], askedByAgent: delegated.kept(), talk: talks.kept(),
     lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
   }
 }
@@ -223,9 +227,25 @@ export function goalChanged(sessionId: string, change: CodexGoalChange): void {
   if (change.kind !== 'pause' && change.kind !== 'clear') notePrompt(sessionId, 'composer')
 }
 
+/** A message of another session went in: who has spoken after the person (see ConversationTalk). */
+export function noteSentBy(id: string, from: string): void {
+  talks.sent(id, from)
+  hooks?.changed()
+}
+
+/** Its conversation begins with nothing said in it. */
+export function noteFreshConversation(id: string): void {
+  talks.fresh(id)
+  hooks?.changed()
+}
+
+export const mayClearFor = (id: string, from: string): boolean => talks.mayClear(id, from)
+
 /** Called on submission, never inferred from the words a vendor reports back. */
 export function notePrompt(id: string, source: unknown): (() => void) | undefined {
   messagesFrom.submitted(id, source as TurnSource | undefined)
+  // Kept even if the agent then refuses it: taken as a person's words either way.
+  if (talks.submitted(id, source)) hooks?.changed()
   const undo = delegated.submitted(id, source)
   if (!undo) return
   hooks?.changed()
