@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { advanceMainTime, advancePageTime, shortenMainWaits } from './testClock.mjs'
 import { giveCue, tempFolder } from './testData.mjs'
 import { captureWindow } from './captureWindow.mjs'
+import { CODEX_GUIDE_POINTER } from '../../../packages/core/src/agentGuide.ts'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -585,7 +586,7 @@ try {
   )
   const codexRuns = started('codex')
   const laneArgs = codexRuns.find((r) => !r.cwd.includes('own-settings'))?.args ?? []
-  check('Codex is given the pointer to the guide', laneArgs.includes("developer_instructions='This session runs inside Oyakata, an app running coding agents of several vendors side by side. The oyakata command on your PATH lets you work with the other sessions: list them, send one a message, read what one answered, be told when one finishes, start one, archive one you started, rename this session or another, or note what you are doing now. It also lists file tabs, scheduled tasks, work items and worktrees. Run oyakata guide before you use it. A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'"), JSON.stringify(laneArgs))
+  check('Codex is given the pointer to the guide', laneArgs.includes(`developer_instructions='${CODEX_GUIDE_POINTER}'`), JSON.stringify(laneArgs))
   const ownArgs = codexRuns.find((r) => r.cwd.includes('own-settings'))?.args
   check('a Codex whose own settings set developer instructions keeps them (none given)', !!ownArgs && !ownArgs.some((a) => a.includes('developer_instructions')), JSON.stringify(ownArgs))
   const guide = await command('guide')
