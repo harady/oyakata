@@ -8,6 +8,7 @@ import { dropEarlyKeys } from '../earlyKeysHeld'
 import { noteStatus } from '../attention'
 import { streamStillAsks } from '../claudeStreamSessions'
 import { watchGrokConversation } from '../grokWatch'
+import { noteStartedAgain } from '../hostStopped'
 import { ending, exitedSessions, movingSessions, ptys, send, starting, statuses, statusSources, stops, unconfirmedCodex, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
 import { grokRecordSaid } from '../sessionHooks'
@@ -82,6 +83,7 @@ export function registerSessionStartIpc(ipcMain: IpcMain, { adoptSession, startT
     }
     starting.set(req.sessionId, started)
     exitedSessions.delete(req.sessionId)
+    noteStartedAgain(req.sessionId)
     if (waitingForTrust.delete(req.sessionId)) mobileChanged()
     void started.then((r) => {
       // Taken up, it was given what was typed for it already.

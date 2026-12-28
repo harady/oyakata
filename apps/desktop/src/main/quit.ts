@@ -1,6 +1,6 @@
 // Quitting: asked first while agents work, and after the file edits a window holds; and what is
 // stopped, written or left to the session host once it was agreed to.
-import { app, BrowserWindow, dialog, ipcMain, Notification } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor } from 'electron'
 import { existsSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { join } from 'node:path'
@@ -46,6 +46,14 @@ import { closeSideChats } from './sideChats'
  * would keep the app from quitting, so without that word in a few seconds the app asks itself.
  */
 export const quitState = { agreed: false, asked: false, sessionEnds: false, farHostsStopped: false, unserved: false }
+/** When the system last said that it shuts down or signs out. It can still be called off, by another app say: taken so after a minute. */
+let systemEndsAt = -Infinity
+const SYSTEM_ENDS_MS = 60_000
+export function noteSystemEnds(): void {
+  systemEndsAt = Date.now()
+}
+/** Whether the app goes, or the system with it: the sessions end then, which is no news to anyone. */
+export const goingAway = (): boolean => quitState.agreed || Date.now() - systemEndsAt < SYSTEM_ENDS_MS
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 /** Whether the page's answer is waited for: what it says once the app asks itself comes too late. */
@@ -290,6 +298,8 @@ export function writeAsSessionEnds(): void {
  * once it knows whether it is the first instance; a hidden check's owner is watched from then on.
  */
 export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: DraftAttachments): void {
+  // macOS and Linux say so to the app, Windows to its windows (see windowManager.ts).
+  if (process.platform !== 'win32') powerMonitor.on('shutdown', noteSystemEnds)
   // A hidden check can be killed before it closes Electron. Losing its private
   // connection also catches an owner that exited before this app finished starting.
   const ownerPort = Number(process.env.OYAKATA_E2E_OWNER_PORT)

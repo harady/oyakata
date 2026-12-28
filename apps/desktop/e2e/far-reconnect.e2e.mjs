@@ -263,6 +263,7 @@ try {
       if (n === 1) check('cut 1: a try fails while it is away', await until(() => tried().length > triedBefore), lines(tries).slice(-5).join('\n').slice(0, 2000))
       else await wait(2500)
     }
+    check(`cut ${n}: no line says that sessions stopped`, (await page.locator('.host-stopped').count()) === 0)
     if (n === 4) process.kill(endsPid, 'SIGKILL')
     if (away) rmSync(down)
     const back = async () => (await reconnecting()) === 0 && (await box.isEnabled()) && !(await restarts(chat)) && !(await restarts(shell))
@@ -326,6 +327,12 @@ try {
     await shell.getByRole('button', { name: 'Restart', exact: true }).click()
     check('behind a jump host, Restart connects as before, and the others come back', await until(async () => !(await restarts(chat)) && !(await restarts(shell)) && (await box.isEnabled()), 60_000), await said())
     check('behind a jump host, as they ran', starts() === 1 && (await pidOf(shell, 'jumped')) === shellPid, `${starts()} ${await said()}`)
+    // The session host there goes, and what it ran with it: said in each session, as when the connection goes.
+    const hosts = readdirSync(join(home, '.oyakata', 'data')).map((id) => JSON.parse(read(join(home, '.oyakata', 'data', id, 'session-host.json')) || '{}').pid).filter((pid) => pid && alive(pid))
+    for (const pid of hosts) process.kill(pid, 'SIGKILL')
+    check('its session host gone, the sessions there offer Restart', hosts.length === 1 && await until(async () => (await restarts(chat)) === 1 && (await restarts(shell)) === 1), `${hosts} ${await said()}`)
+    await wait(2000)
+    check('and no line says that sessions of this computer stopped', (await page.locator('.host-stopped').count()) === 0)
   }
 } catch (error) {
   check('the check runs to its end', false, error instanceof Error ? error.stack : String(error))

@@ -39,10 +39,25 @@ function byWindow(ids: string[]): Map<number, string[]> {
 }
 
 /** Each window is told which of its sessions end with the host, before they do: what waits to be sent to one waits on (none: they do not start again). */
-function tellRestarting(ids: string[]): void {
+export function tellRestarting(ids: string[]): void {
   const byPage = byWindow(ids)
   for (const w of openWindows()) if (!w.win.isDestroyed()) w.win.webContents.send('host:restarting', byPage.get(w.pageId) ?? [])
 }
+
+/**
+ * Tells each window which of `ids` it looks after, with those of them cut off in the middle of a
+ * turn and those whose work in the background stopped. Also one with none, so nothing waits on there.
+ */
+export function sendToOwners(channel: 'host:restarted' | 'host:stopped', ids: string[], working: ReadonlySet<string>, background: ReadonlySet<string>): void {
+  const byPage = byWindow(ids)
+  for (const w of openWindows()) {
+    const mine = byPage.get(w.pageId) ?? []
+    if (!w.win.isDestroyed()) w.win.webContents.send(channel, mine, mine.filter((id) => working.has(id)), mine.filter((id) => background.has(id)))
+  }
+}
+
+/** Each window starts again those it looks after, their conversations continued. */
+export const startAgainInWindows = (ids: string[], working: ReadonlySet<string>, background: ReadonlySet<string>): void => sendToOwners('host:restarted', ids, working, background)
 
 async function restart(): Promise<HostRestartReply> {
   let ended: string[] = []
@@ -65,11 +80,6 @@ async function restart(): Promise<HostRestartReply> {
     throw err
   }).finally(mailHostRestarted)
   if (!ids) return { ok: false, error: 'Sessions run inside the app, with no session host to restart.' }
-  const byPage = byWindow(ids)
-  for (const w of openWindows()) {
-    // Also one with none to start, so nothing waits on there.
-    const mine = byPage.get(w.pageId) ?? []
-    if (!w.win.isDestroyed()) w.win.webContents.send('host:restarted', mine, mine.filter((id) => working.has(id)), mine.filter((id) => background.has(id)))
-  }
+  startAgainInWindows(ids, working, background)
   return error ? { ok: false, error } : { ok: true, sessions: ids.length }
 }

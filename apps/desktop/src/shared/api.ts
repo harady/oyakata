@@ -635,6 +635,15 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * and those that waited for work they had left in the background, to tell that it stopped.
    */
   onHostRestarted(listener: (sessionIds: string[], working: string[], background: string[]) => void): () => void
+  /** The sessions that ended as the session host went by itself, and have not been started since; none once they are being started again, or the person closed the line. */
+  hostStopped(): Promise<string[]>
+  onHostStoppedList(listener: (sessionIds: string[]) => void): () => void
+  /** The session host went by itself: those of this window's sessions that end with it, and of them those cut off, as in onHostRestarted. They start again only when asked. */
+  onHostStopped(listener: (sessionIds: string[], working: string[], background: string[]) => void): () => void
+  /** Starts them all again: each window is told its own (see onHostRestarted). */
+  resumeStopped(): void
+  /** Leaves them stopped, and says so no more. */
+  dismissStopped(): void
   /** Whether the session host takes long to start: the sessions that wait for it say so. */
   hostSlow(): Promise<boolean>
   onHostSlow(listener: (slow: boolean) => void): () => void

@@ -222,6 +222,7 @@ import { askAside } from './sideQuestion'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
+import { HostStoppedBar } from './hostStoppedBar'
 import { LowMemoryBar } from './lowMemoryBar'
 import { NotificationsOffBar } from './notificationsOffBar'
 import { NotStoppedBar } from './notStopped'
@@ -2125,6 +2126,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
+      <HostStoppedBar there={(id) => state.sessions.some((s) => s.id === id && !s.archived)} />
       <LowMemoryBar sessionRunning={state.sessions.some((s) => !isOverSsh(s.cwd) && sessionRuns(sessionStatus(s.id)))} onOpen={() => setOverlay('resources')} />
       <NotificationsOffBar />
       <NotStoppedBar onOpen={() => setOverlay('resources')} />

@@ -92,8 +92,8 @@ export function hostEndSaid(end: HostEnd): string {
 export interface HostSeen {
   /** How many programs it ran as it went. */
   programs: number
-  /** How those that ended in the last seconds before it did, by their exit codes. */
-  endedBefore: readonly number[]
+  /** How those that ended in the last seconds before it did, by their exit codes (a terminal can end with none on Windows). */
+  endedBefore: readonly (number | undefined)[]
   /** What it used when it last said so, and how long ago that was. One that never did is of an earlier version, which leaves no note either. */
   load?: { usedMB: number; heapMB: number; secondsAgo: number }
   freeMB: number
@@ -106,7 +106,7 @@ export function hostLostLine(said: HostEnd | null, seen: HostSeen): string {
   const codes = [...new Set(seen.endedBefore)]
   return [
     `The session host stopped on its own: ${said ? hostEndSaid(said) : seen.load ? 'it left no reason (it may have been ended from outside, or have crashed)' : 'why is not known (a host of an earlier version does not say)'}`,
-    `it ran ${seen.programs} programs${codes.length ? `, and ${seen.endedBefore.length} more had ended just before (code ${codes.join(', ')})` : ''}`,
+    `it ran ${seen.programs} programs${codes.length ? `, and ${seen.endedBefore.length} more had ended just before (code ${codes.map((code) => code ?? 'none').join(', ')})` : ''}`,
     ...(seen.exit === 'runs' ? ['its process runs on'] : seen.exit === undefined || seen.exit === null ? [] : [`its exit code ${seen.exit}`]),
     ...(seen.load ? [`it used ${seen.load.usedMB} MB (heap ${seen.load.heapMB} MB) ${seen.load.secondsAgo} s before`] : []),
     ...(said ? [] : [`${seen.freeMB} MB free on the computer`]),
