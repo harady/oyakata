@@ -4,6 +4,18 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-29
+
+### Added
+- `oyakata session send --clear`: once the other session is at rest, clears its conversation and sends the message into the new one, for work unrelated to what it did (Claude Code, and Codex in a chat). It is refused while something there would be lost, such as words a person typed in the last 24 hours, an unanswered question or background work. The chat shows who it was cleared for and opens the previous conversation.
+
+### Changed
+- When the session host ends by itself, the app's log says why, as far as that is known. What an error said, folders and anything of your sessions are left out.
+- When the app is held up for a moment, its log names the longest call it was waiting on.
+
+### Fixed
+- Messages held for a session are kept as they last were when the app quits.
+
 ## [0.4.2] - 2026-12-28
 
 ### Added
