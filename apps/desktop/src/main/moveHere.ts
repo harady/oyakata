@@ -23,6 +23,7 @@ import { keepMade, lookAtTarget, moveIn, type MoveIn } from './moveTarget'
 import { agentHere } from './agentHere'
 import { sideProgramHere } from './sideProgram'
 import type { StartPiped } from '../shared/pipedProgram'
+import { makeAccountFolder } from './vendorHome'
 
 /** What a plan to come back was made from, for the move itself. */
 interface Here {
@@ -46,6 +47,8 @@ const staysInside = (path: unknown): path is string => typeof path === 'string' 
 
 /** Codex on this computer, run in `folder` beside the sessions with the account the conversation goes on with. */
 const codexIn = (folder: string, account: VendorAccount | undefined): StartPiped => {
+  // Codex does not start where the account's folder was removed since the app started; with an empty one it asks for a sign-in.
+  if (account) makeAccountFolder(account.folder)
   const { command, env } = agentHere(savedSettings(), 'codex', account)
   return sideProgramHere(command, folder, env)
 }
