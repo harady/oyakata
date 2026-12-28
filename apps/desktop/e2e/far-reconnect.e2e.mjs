@@ -225,6 +225,8 @@ try {
   const shellPid = await pidOf(shell, 'one')
   const endsPid = await pidOf(ends, 'two')
   check('two shells run there', shellPid > 0 && endsPid > 0, await said())
+  /** The tries of its own, which let ssh ask nothing. */
+  const tried = () => lines(tries).filter((line) => line.startsWith('never '))
   // How it gets there is asked of ssh once it is reached; without the answer, it is not automatic.
   await wait(2000)
   if (failed) throw new Error('nothing to cut')
@@ -232,6 +234,7 @@ try {
 
   for (let n = 1; n <= CUTS; n++) {
     const away = !windows && n % 3 === 1
+    const triedBefore = tried().length
     await send(`hello ${n}`)
     check(`cut ${n}: a message goes`, await until(() => received(`hello ${n}`) === 1), await said())
     if (away) writeFileSync(down, '')
@@ -255,7 +258,10 @@ try {
       check(`cut ${n}: and nothing reads as exited`, (await page.locator('.sidebar .status', { hasText: 'Exited' }).count()) === (n > 4 ? 1 : 0), await said())
       // Typed while it is away, it waits for the shell that runs on there.
       await type(shell, `echo "early${n}=$$="`)
-      await wait(2500)
+      // Back as soon as one try has failed: each one more lengthens the waits after the later cuts too
+      // (see machineReconnect.ts), and that of the third would be half a minute.
+      if (n === 1) check('cut 1: a try fails while it is away', await until(() => tried().length > triedBefore), lines(tries).slice(-5).join('\n').slice(0, 2000))
+      else await wait(2500)
     }
     if (n === 4) process.kill(endsPid, 'SIGKILL')
     if (away) rmSync(down)
@@ -279,8 +285,6 @@ try {
   check('the connections did not add up', await until(() => connections('connect').length === atFirst), `${atFirst} at first, now ${connections('connect').length}`)
 
   if (!windows) {
-    // The tries of its own, which let ssh ask nothing.
-    const tried = () => lines(tries).filter((line) => line.startsWith('never '))
     check('its own tries could not have asked for a passphrase in a window', tried().length >= CUTS && tried().every((line) => line.includes('BatchMode=yes')), lines(tries).slice(-20).join('\n').slice(0, 2000))
     // Turned away: not tried again, but offered, with why. A changed host key is not passed over by Restart either.
     for (const [what, ssh, words] of [
@@ -290,7 +294,7 @@ try {
       writeFileSync(refuses, ssh)
       cut()
       check(`${what}: the sessions offer Restart, and say why`, await until(async () => (await restarts(chat)) === 1 && (await reconnecting()) === 0 && (await chat.innerText()).includes(words)), await said())
-      check(`${what}: in a terminal too`, (await screen(shell)).replace(/\s+/g, '').includes(words.replace(/\s+/g, '')), await said())
+      check(`${what}: in a terminal too`, await until(async () => (await screen(shell)).replace(/\s+/g, '').includes(words.replace(/\s+/g, ''))), await said())
       check(`${what}: and does not say that Restart alone connects`, !(await chat.innerText()).includes('Restart connects again'), await said())
       const before = tried().length
       await wait(6000)
@@ -315,7 +319,7 @@ try {
     cut()
     const words = 'Oyakata does not reconnect by itself through a jump host (ProxyJump).'
     check('behind a jump host, the sessions offer Restart, and say why', await until(async () => (await restarts(chat)) === 1 && (await reconnecting()) === 0 && (await chat.innerText()).includes(words)), await said())
-    check('behind a jump host, in a terminal too', (await screen(shell)).replace(/\s+/g, '').includes(words.replace(/\s+/g, '')), await said())
+    check('behind a jump host, in a terminal too', await until(async () => (await screen(shell)).replace(/\s+/g, '').includes(words.replace(/\s+/g, ''))), await said())
     await captureWindow(app, join(shotsDir, 'far-reconnect-jump-host.png'))
     await wait(6000)
     check('behind a jump host, it is not tried', tried().length === before, tried().slice(before).join('\n').slice(0, 2000))
