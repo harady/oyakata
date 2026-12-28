@@ -79,8 +79,9 @@ const HELLO_MS = 5_000
 const PIPE_ERROR_CHARS = 4096
 /** How long a session's `oyakata` command waits for the app's answer (its own wait is shorter). */
 const CLI_ANSWER_MS = 170_000
-/** How often the app is told what the host uses, after once as it comes. */
+/** What the host uses is told at most this often, along with a session's status; an idle host says nothing. */
 const LOAD_MS = 60_000
+let loadToldAt = 0
 
 /** What the host needs of a session's process, a terminal or a pipe. */
 interface Proc {
@@ -327,6 +328,19 @@ function send(message: FromHost): void {
   if (client && !client.destroyed) client.write(messageLine(message))
 }
 
+/** What the host uses, for the app's log should this host go without a word (see hostEnd.ts). */
+function tellLoad(): void {
+  loadToldAt = Date.now()
+  send({ t: 'load', ...hostLoad() })
+}
+
+/** A session's status changed. */
+function tellStatus(id: string, pid: number, status: ReturnType<StatusTracker['current']>): void {
+  if (!keepsStatus) return
+  send({ t: 'status', id, pid, ...status })
+  if (Math.abs(Date.now() - loadToldAt) >= LOAD_MS) tellLoad()
+}
+
 /**
  * Stops every terminal with all it started, removes the info file if it is still this host's and
  * the socket it listens on (on Windows a pipe, which goes by itself), and ends. `why`: said first,
@@ -364,7 +378,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   }
   const pid = p.pid
   // Told to the client, unless it has not taken the terminal up yet: it is told then (see attach).
-  const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => keepsStatus && send({ t: 'status', id, pid, ...s }))
+  const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => tellStatus(id, pid, s))
   const proc = (q: IPty): Proc => ({
     pid: q.pid,
     write: (d) => q.write(d),
@@ -480,7 +494,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
       send({ t: 'spawned', rid, ok: false, error: `Could not start ${spawn.file}` })
       return
     }
-    const status = new StatusTracker(spawn.statusSource ?? 'hooks', (s) => keepsStatus && send({ t: 'status', id, pid, ...s }))
+    const status = new StatusTracker(spawn.statusSource ?? 'hooks', (s) => tellStatus(id, pid, s))
     const proc: Proc = {
       pid,
       write: (d) => {
@@ -593,7 +607,7 @@ function handle(socket: Socket, raw: unknown): void {
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
     send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, renewal, execPath: process.execPath, keepsStatus, shellAfter: true, reads: true, ending: [...ending].map(([pid, { id, r, title }]) => ({ id, pid, ...(r.cwd ? { cwd: r.cwd } : {}), ...(title ? { title } : {}) })), ...(hooks ? { hooks: { ...hooks, byHeader: true } } : {}) })
-    send({ t: 'load', ...hostLoad() })
+    tellLoad()
     return
   }
   switch (m.t) {
@@ -722,7 +736,6 @@ const firstClient = setTimeout(() => end(0, 'unmet'), FIRST_CLIENT_MS)
 process.on('uncaughtException', (err) => end(1, 'error', err))
 
 server.on('error', (err) => end(1, 'pipe', err))
-setInterval(() => send({ t: 'load', ...hostLoad() }), LOAD_MS).unref()
 // The hooks' endpoint first: the app learns its address from the hello.
 void startHooks().then(() =>
   server.listen(pipe, () => {
