@@ -14,6 +14,8 @@ export interface ChatOutline {
   /** Its question's width in characters (one as wide as two counts two), and its line breaks; -1: none. */
   ask: number[]
   askBreaks: number[]
+  /** The start of the question, when the person wrote it; null when none, or another session or the app sent it. */
+  askHead: (string | null)[]
   /** Pictures given with its question. */
   pictures: number[]
   /** 1 when it has steps (calls, or replies before its last), shown folded in one row. */
