@@ -19,11 +19,13 @@
 
 import type { ChildProcess } from 'node:child_process'
 import { spawnHidden } from '../shared/hiddenChild'
+import { hostEndSaid, hostLostLine, takeHostEnd, type HostSeen } from '../shared/hostEnd'
 import { awakeTimeout } from '../shared/awakeTimer'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
+import { freemem } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
@@ -297,6 +299,8 @@ interface HostProcess {
   kill(): void
   /** Resolves once it has ended, or after `ms`. */
   ended(ms: number): Promise<void>
+  /** Its exit code, or what ended it; only of one this app started. */
+  code?(): number | string | null
 }
 
 function startedProcess(child: ChildProcess): HostProcess {
@@ -304,6 +308,7 @@ function startedProcess(child: ChildProcess): HostProcess {
     pid: child.pid ?? 0,
     running: () => child.exitCode === null && child.signalCode === null,
     kill: () => void child.kill(),
+    code: () => child.exitCode ?? child.signalCode,
     ended: (ms) =>
       child.exitCode !== null || child.signalCode !== null
         ? Promise.resolve()
@@ -344,6 +349,9 @@ function foundProcess(pid: number): HostProcess {
   }
 }
 
+/** What ended this long before a host went is told with it (see hostLostLine). */
+const JUST_BEFORE_MS = 5_000
+
 class HostConnection {
   private readonly reader = new MessageReader()
   private nextRid = 1
@@ -359,6 +367,8 @@ class HostConnection {
   readonly endsAgain: boolean
   readonly takesAll: boolean
   closed = false
+  private justEnded: { at: number; code: number }[] = []
+  private load: { usedMB: number; heapMB: number; at: number } | null = null
   private closedDone: () => void = () => {}
   /** Resolves once it has closed, and every terminal it ran has been reported ended. */
   readonly whenClosed = new Promise<void>((done) => {
@@ -376,7 +386,7 @@ class HostConnection {
     readonly shellAfter: boolean,
     readonly reads: boolean,
     /** Told once it has closed, with the sessions whose terminals were not taken up yet. */
-    private readonly onClose: (untaken: string[]) => void,
+    private readonly onClose: (untaken: string[], seen: HostSeen) => void,
     /** The machine it runs on, as `wsl:<name>` or `ssh:<name>`; null for this computer's. */
     readonly machine: string | null = null,
     /** What it was asked to end and has not; null for one of an earlier version, which does not say. */
@@ -542,6 +552,9 @@ class HostConnection {
         asked.done(terminal)
         return
       }
+      case 'load':
+        if (Number.isFinite(m.usedMB) && Number.isFinite(m.heapMB)) this.load = { usedMB: m.usedMB, heapMB: m.heapMB, at: Date.now() }
+        return
       case 'data':
       case 'replay':
         this.running.get(`${m.id}\n${m.pid}`)?.received(m.data, m.t === 'replay', m.t === 'replay' ? m.size : undefined)
@@ -553,6 +566,7 @@ class HostConnection {
         const key = `${m.id}\n${m.pid}`
         const terminal = this.running.get(key)
         this.running.delete(key)
+        this.justEnded = [...this.justEnded.filter((e) => Date.now() - e.at < JUST_BEFORE_MS), { at: Date.now(), code: m.exitCode }]
         endedNow(this, m.pid)
         if (this.machine === null) agentRunsListener?.(m.pid, false)
         const untaken = this.found.get(m.id)?.pid === m.pid
@@ -621,12 +635,24 @@ class HostConnection {
     }
   }
 
+  /** What there is to say of it as it goes, for the log. */
+  seen(): HostSeen {
+    const now = Date.now()
+    return {
+      programs: this.sessions().length,
+      endedBefore: this.justEnded.filter((e) => now - e.at < JUST_BEFORE_MS).map((e) => e.code),
+      ...(this.load ? { load: { usedMB: this.load.usedMB, heapMB: this.load.heapMB, secondsAgo: Math.round((now - this.load.at) / 1000) } } : {}),
+      freeMB: Math.round(freemem() / 1024 / 1024),
+    }
+  }
+
   /** Whether the app let go of the host, to run on with its terminals. */
   private left = false
 
   /** The host went: whatever it ran has ended, and whatever was asked of it will not come. */
   private close(): void {
     if (this.closed) return
+    const seen = this.seen()
     this.closed = true
     for (const asked of this.asked.values()) {
       asked.stopWaiting()
@@ -648,7 +674,7 @@ class HostConnection {
     for (const gone of this.prompts.values()) gone()
     this.prompts.clear()
     endingHostGone(this)
-    this.onClose(untaken)
+    this.onClose(untaken, seen)
     this.closedDone()
   }
 
@@ -932,14 +958,24 @@ function hooksOf(hello: Extract<FromHost, { t: 'hello' }>): HostHooks | null {
 
 const endingOf = (hello: Extract<FromHost, { t: 'hello' }>): readonly HostEnding[] | null => (Array.isArray(hello.ending) ? hello.ending : null)
 
+/** Says in the log that the host went by itself, and why, as far as that can be told. */
+async function tellLost(seen: HostSeen): Promise<void> {
+  // Read at once: the next host is started, or looked for, meanwhile.
+  const said = takeHostEnd(dataDir)
+  const proc = hostProcess
+  await proc?.ended(1000)
+  const exit = proc?.running() ? 'runs' : proc?.code?.()
+  console.warn(hostLostLine(said, { ...seen, exit }))
+}
+
 function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>): HostConnection {
   const hooks = hooksOf(hello)
-  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken, seen) => {
     // A host the app ends or leaves is let go of first (see endHost and leaveSessionHost): this
     // one went by itself, and took its terminals with it.
     if (connection !== c) return
     connection = null
-    console.warn('The session host stopped on its own')
+    void tellLost(seen)
     // Those no window took up ended with it too: nothing else says so.
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
   }, null, endingOf(hello), hello.execPath, typeof hello.renewal === 'number' ? hello.renewal : null)
@@ -1157,6 +1193,8 @@ async function noteOnceFree(): Promise<string | null> {
  * program's by now (the computer restarted, say).
  */
 async function findHost(): Promise<HostConnection | null> {
+  const end = takeHostEnd(dataDir)
+  if (end) console.warn(`The session host ended with no app: ${hostEndSaid(end)}`)
   const text = await noteOnceFree()
   if (text === null) return null
   let info: Partial<HostInfo>
