@@ -29,6 +29,9 @@ export function runPlanned(sessionId: string, plans: boolean | undefined): void 
   else planned.set(sessionId, plans)
 }
 
+/** Whether a session's agent said it has planned to go on later by itself. */
+export const runPlans = (sessionId: string): boolean => planned.get(sessionId) === true
+
 /** What a session's agent is at now: the hour begins as its turn ends, and is over with the next one. */
 export function runStatus(sessionId: string, status: SessionStatus): void {
   if (status === 'waiting' && resting.has(sessionId)) return

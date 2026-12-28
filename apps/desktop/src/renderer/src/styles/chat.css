@@ -126,7 +126,7 @@
 .chat-ci.failed .chat-ci-link { color: var(--ask); }
 /* Where the conversation was compacted: one grey line where the agent's words go. */
 .chat-compaction { color: var(--muted); margin-top: 0; margin-bottom: 0; }
-.chat-undo-clear { margin-left: 8px; font-size: inherit; text-decoration: underline; }
+.chat-undo-clear { margin-left: 8px; font-size: inherit; text-decoration: underline; white-space: normal; text-align: left; }
 /* What a command such as /rename printed: a small fixed-width line, not a reply. */
 .chat-command-output { margin-top: 0; margin-bottom: 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-command-output.error { color: var(--ask); }

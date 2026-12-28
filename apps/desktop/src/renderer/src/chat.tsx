@@ -51,7 +51,7 @@ import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, type RewindRequest } from './chatContexts'
+import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, ClearedFor, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -126,6 +126,8 @@ export function ChatView(props: {
   onRewind?: (req: RewindRequest) => Promise<string | null>
   /** Goes back to the conversation just cleared; unset where it cannot be. */
   onUndoClear?: () => void
+  /** Opens the conversation this one was cleared out of; unset where it cannot be. */
+  onOpenPrevious?: () => void
   /** Leaves the conversation for a new one in this session. */
   onNewConversation?: () => void
   /** Opens the session a message came from, by its name; null when no such session is there. */
@@ -513,6 +515,7 @@ export function ChatView(props: {
     <SentNow.Provider value={steered.messages.size ? steered.messages : NO_STEERED_MESSAGES}>
     <Rewind.Provider value={rewind}>
     <UndoClear.Provider value={session.clearedAt && !rewindBusy && props.onUndoClear ? props.onUndoClear : null}>
+    <ClearedFor.Provider value={session.clearedBy && props.onOpenPrevious ? { title: session.clearedBy.title, open: props.onOpenPrevious } : null}>
     <FollowLatest.Provider value={followLatest}>
     <ToolProgress.Provider value={progress}>
     <ToolsStopped.Provider value={toolsStopped}>
@@ -631,6 +634,7 @@ export function ChatView(props: {
     </ToolsStopped.Provider>
     </ToolProgress.Provider>
     </FollowLatest.Provider>
+    </ClearedFor.Provider>
     </UndoClear.Provider>
     </Rewind.Provider>
     </SentNow.Provider>

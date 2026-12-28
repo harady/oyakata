@@ -24,6 +24,8 @@ export const ChatFindTarget = createContext<string | undefined>(undefined)
 export const FollowLatest = createContext<() => void>(() => {})
 /** Goes back to the conversation just cleared (`/clear`); null when it cannot be, or there is none. */
 export const UndoClear = createContext<(() => void) | null>(null)
+/** Whose message this conversation was cleared for (`session send --clear`), and what opens the one before it. */
+export const ClearedFor = createContext<{ title: string; open: () => void } | null>(null)
 
 /** Reads calls kept short again, for the conversation the chat shows (see readWhole). */
 export const ReadWhole = createContext<(toolIds: readonly string[]) => void>(() => {})

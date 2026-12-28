@@ -64,6 +64,7 @@ Sends a message to another session's agent. Claude Code, and a Codex chat, take 
 | `--message <text>` | The message (or give it as the last words). |
 | `--file <path>` | Read the message from a UTF-8 file. Use it for long messages or text a shell would mangle. |
 | `--compact` | For work unlike what the session was doing: if its conversation is large, compact it first and type the message once that is over. |
+| `--clear` | For work unrelated to what the session was doing: once it is at rest, clear its conversation and type the message into the new one (Claude Code only). See [clearing for new work](#clearing-for-new-work). |
 | `--wait` | Wait for the turn that receives the message and print its final answer to standard output. |
 | `--timeout <seconds>` | With `--wait`, set the time allowed, including time in the delivery queue. The default is 1800 seconds (30 minutes). |
 
@@ -91,6 +92,12 @@ It stops after 15 seconds, and looks only at the newest 4,000 conversations on t
 ### `oyakata session watch <name>`
 
 Tells this session once, the next time that session finishes its turn (with its answer) or waits for a person. Send first, then watch, to hear back when the work is done. The word arrives as a message, so end your turn after asking. A session can watch 5 others at once (20 for all sessions together).
+
+#### Clearing for new work
+
+`session send --clear` types `/clear` into the other session and, once Claude Code says it cleared, the message. The model, permission mode, account and folder stay as they were, the session's note is taken away, and its chat shows who it was cleared for, with a button that opens the previous conversation. A conversation with nothing in it gets the message as it is.
+
+Nothing is cleared or sent while something there would be lost or left running: an unanswered question, background work, a wake-up the agent planned (it would run in the new conversation), words or files not sent, other messages waiting for it, or a latest request typed by a person. If the conversation is cleared and the message then cannot go in, or the app cannot see that it was cleared, the sender is told and given the message back.
 
 ### `oyakata session compact <name> [<what to keep>]`
 
