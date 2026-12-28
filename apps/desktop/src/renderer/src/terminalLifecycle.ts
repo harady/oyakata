@@ -139,6 +139,12 @@ function wireIpc(): void {
     hostRestarting.clear()
     for (const id of ids) hostRestarting.add(id)
   })
+  window.oyakata.onHostStopped((ids, working, background) => {
+    noteInterrupted(working, background)
+    // Those whose turn to start again had not come wait to be asked for again, as the others do.
+    for (const id of ids) calledOff.add(id)
+    for (let i = inTurn.length - 1; i >= 0; i--) if (calledOff.has(inTurn[i]!.id)) inTurn.splice(i, 1)
+  })
   let heardSlow = false
   window.oyakata.onHostSlow((slow) => {
     heardSlow = true
@@ -1011,6 +1017,8 @@ async function startTurnFor(id: string, e: Entry): Promise<boolean> {
 /** Sessions waiting to be started in turn, and whether the turn is going. */
 const inTurn: Session[] = []
 let inTurnRunning = false
+/** Those that ended with a session host that went by itself, till they are asked for again: one waiting for its turn then does not start. */
+const calledOff = new Set<string>()
 
 /**
  * Starts these sessions one after another, in the hidden pool, each once the one before has
@@ -1023,6 +1031,7 @@ let inTurnRunning = false
 export function startInTurn(sessions: readonly Session[]): void {
   // Each window comes here as it opens: with no session shown in it, it still hears how they all are.
   wireIpc()
+  for (const s of sessions) calledOff.delete(s.id)
   void (async () => {
     const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).then(async (left) => left && !(await window.oyakata.waitsToGoOn(s.id))).catch(() => false)))
     const next = sessions.filter((_, i) => !runs[i])
@@ -1033,7 +1042,7 @@ export function startInTurn(sessions: readonly Session[]): void {
     inTurnRunning = true
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
-      const passedOver = () => e.status !== 'not-started' || e.starting || held.has(s.id)
+      const passedOver = () => e.status !== 'not-started' || e.starting || held.has(s.id) || calledOff.has(s.id)
       // An agent waits for its turn (see startTurn in the main process); a shell starts quickly.
       if (passedOver() || reconnectingTo(s.id) || (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) || passedOver()) {
         hostRestartOver(s.id)

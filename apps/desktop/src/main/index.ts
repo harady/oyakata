@@ -103,10 +103,11 @@ import {
   codexOpenedNow,
 } from './codexAppServerSessions'
 import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust, mobilePort } from './mainContext'
-import { inFront, sessionLookedAt, turnInFront } from './viewers'
+import { appLookedAt, inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { hostRestarting } from './hostRestart'
+import { stoppedWithHost } from './hostStopped'
 import { quitState, registerQuitCleanup } from './quit'
 import { noteHookMoved, noteMoved, startQuiet } from './quietSessions'
 import { folderForLink, LINK_PROBLEMS, openedLink } from './sessionLinks'
@@ -765,7 +766,8 @@ app.whenReady().then(async () => {
     },
     changed: attentionChanged,
     language: () => ui.language,
-    leaving: () => quitState.agreed || hostRestarting(),
+    leaving: (id) => quitState.agreed || hostRestarting() || (id !== undefined && stoppedWithHost(id)),
+    inApp: appLookedAt,
   })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))

@@ -137,6 +137,19 @@ const api: OyakataApi = {
     ipcRenderer.on('host:restarted', handler)
     return () => ipcRenderer.removeListener('host:restarted', handler)
   },
+  hostStopped: () => ipcRenderer.invoke('host:stopped-now'),
+  onHostStoppedList: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
+    ipcRenderer.on('host:stopped-list', handler)
+    return () => ipcRenderer.removeListener('host:stopped-list', handler)
+  },
+  onHostStopped: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[], background: string[]) => listener(sessionIds, working, background)
+    ipcRenderer.on('host:stopped', handler)
+    return () => ipcRenderer.removeListener('host:stopped', handler)
+  },
+  resumeStopped: () => ipcRenderer.send('host:resume-stopped'),
+  dismissStopped: () => ipcRenderer.send('host:dismiss-stopped'),
   hostSlow: () => ipcRenderer.invoke('host:is-slow'),
   onHostSlow: (listener) => {
     const handler = (_e: IpcRendererEvent, slow: boolean) => listener(slow)

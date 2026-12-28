@@ -138,6 +138,13 @@ export function onFoundStatus(listener: (id: string, status: TrackedStatus, stop
   foundStatusListener = listener
 }
 
+let hostStoppedListener: ((sessions: readonly string[]) => void) | null = null
+
+/** Told when this computer's host goes by itself, with the sessions it ran, before they are said to have ended (see hostStopped.ts). */
+export function onHostStopped(listener: (sessions: readonly string[]) => void): void {
+  hostStoppedListener = listener
+}
+
 /** Told of an agent's program on this computer as it runs from now on (started, or found running), and as it ends. */
 let agentRunsListener: ((pid: number, runs: boolean) => void) | null = null
 
@@ -351,6 +358,8 @@ function foundProcess(pid: number): HostProcess {
 
 /** What ended this long before a host went is told with it (see hostLostLine). */
 const JUST_BEFORE_MS = 5_000
+/** One that failed this shortly before it ended with it: what ends the host may end what it runs first. */
+const WITH_IT_MS = 1_000
 
 class HostConnection {
   private readonly reader = new MessageReader()
@@ -367,7 +376,9 @@ class HostConnection {
   readonly endsAgain: boolean
   readonly takesAll: boolean
   closed = false
-  private justEnded: { at: number; code: number }[] = []
+  private justEnded: { at: number; code: number; id: string; asked: boolean }[] = []
+  /** Those the app asked to end: they did not end with the host. */
+  private readonly askedToEnd = new Set<number>()
   private load: { usedMB: number; heapMB: number; at: number } | null = null
   private closedDone: () => void = () => {}
   /** Resolves once it has closed, and every terminal it ran has been reported ended. */
@@ -442,6 +453,7 @@ class HostConnection {
   endOne(id: string, pid: number, cwd?: string): void {
     if (this.closed) return
     const title = titleToKeep(id)
+    this.askedToEnd.add(pid)
     this.send({ t: 'kill', id, ...(title ? { title } : {}) })
     endAsked(this, id, pid, cwd)
   }
@@ -566,7 +578,7 @@ class HostConnection {
         const key = `${m.id}\n${m.pid}`
         const terminal = this.running.get(key)
         this.running.delete(key)
-        this.justEnded = [...this.justEnded.filter((e) => Date.now() - e.at < JUST_BEFORE_MS), { at: Date.now(), code: m.exitCode }]
+        this.justEnded = [...this.justEnded.filter((e) => Date.now() - e.at < JUST_BEFORE_MS), { at: Date.now(), code: m.exitCode, id: m.id, asked: this.askedToEnd.delete(m.pid) }]
         endedNow(this, m.pid)
         if (this.machine === null) agentRunsListener?.(m.pid, false)
         const untaken = this.found.get(m.id)?.pid === m.pid
@@ -664,6 +676,8 @@ class HostConnection {
     // what their running agents still use (their settings files, say). Those of another machine may
     // run on there too: only the connection went, and they are told so.
     if (this.machine && !this.left && !machinesLeft) machineLost?.(this.machine, this.sessions())
+    // One the app ends or leaves is let go of first (see onClose where it is made): this one went by itself.
+    if (!this.machine && !this.left && connection === this) hostStoppedListener?.([...new Set([...this.sessions(), ...this.justEnded.filter((e) => e.code && !e.asked && Date.now() - e.at < WITH_IT_MS).map((e) => e.id)])])
     // No `exit` comes for these any more, and Windows gives their process IDs to other programs later.
     if (!this.machine) for (const terminal of this.running.values()) agentRunsListener?.(terminal.pid, false)
     if (!this.left) for (const terminal of this.running.values()) terminal.end(-1, this.machine ? MACHINE_CONNECTION_LOST : undefined)

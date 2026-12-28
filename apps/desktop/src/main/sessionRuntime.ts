@@ -44,6 +44,7 @@ import { mailSessionStopped, mailStatusChanged, mailTakenUp } from './sessionMai
 import { noteSideloadRefused, saysSideloadRefused, SIDELOAD_WORDS_MAX, sideloadRefused } from './claudeSideload.ts'
 import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
+import { noteStartedAgain } from './hostStopped'
 import { forgetQuiet, noteChatOutput, noteMoved, noteTerminalMoved } from './quietSessions'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
@@ -464,6 +465,7 @@ export function createSessionRuntime() {
       const startedAt = Date.now()
       const stopsAtStart = stops.get(req.sessionId) ?? 0
       exitedSessions.delete(req.sessionId)
+      noteStartedAgain(req.sessionId)
       // Started at the page's size; one taken up from the session host is at the size it had.
       if (req.adopt) {
         terminalSizes.delete(req.sessionId)

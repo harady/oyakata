@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { SessionStatus } from '@oyakata/core'
 import { StatusTracker } from './shared/statusTracker.ts'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskExpired, notifyTaskUntrusted, notifyTaskWaits, replyRead, replyShown, seen, setUnread, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, dropHostNote, notifyHostStopped, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskExpired, notifyTaskUntrusted, notifyTaskWaits, replyRead, replyShown, seen, setUnread, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -592,4 +592,48 @@ test('a scheduled run that waits for its machine is told of by that machine, and
   assert.deepEqual(told.splice(0), ['scheduled:task:t_1 Look - box に接続できません | 7:00 の実行は、つながりしだい始めます'])
   notifyTaskUntrusted({ id: 't_1', name: 'Look', cwd: 'ssh://box/code/api' })
   assert.match(told.join(), /^scheduled:task:t_1 Look - 実行されませんでした \| box のフォルダー/)
+})
+
+test('sessions that end with their host are said once, to someone away from the app, and not one by one', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const told: string[] = []
+  let inApp = false
+  let language: 'en' | 'ja' = 'en'
+  const withHost = new Set<string>()
+  const say = (where: string) => (note: { sessionId: string; title: string; body: string }) => told.push(`${where} ${note.sessionId}: ${note.title} | ${note.body}`)
+  startAttention({ looking: () => false, notify: say('pc'), push: say('phone'), sound: () => told.push('sound'), changed: () => {}, language: () => language, leaving: (id) => id !== undefined && withHost.has(id), inApp: () => inApp })
+  const ids = ['first', 'a', 'b', 'quiet']
+  noteState({
+    sessions: ids.map((id) => ({ id: `with-${id}`, title: id.toUpperCase(), vendor: 'claude', cwd: id === 'quiet' ? '/code/quiet' : '/code/shop' })),
+    settings: { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] },
+  })
+  const go = (...gone: string[]) => {
+    for (const id of gone) withHost.add(`with-${id}`)
+    notifyHostStopped([...withHost])
+    for (const id of gone) noteStatus(`with-${id}`, 'working', 'exited')
+  }
+
+  // One ended a moment before the host did: it is of them.
+  notePrompt('with-first', 'composer')
+  noteStatus('with-first', 'working', 'exited')
+  go('first', 'a', 'b', 'quiet')
+  assert.deepEqual(told, [], 'not at once: the computer may be shutting down')
+  mock.timers.tick(3000)
+  assert.deepEqual(told.splice(0), ['phone with-first: 3 sessions stopped | FIRST, A, B', 'pc with-first: 3 sessions stopped | FIRST, A, B'])
+  mock.timers.tick(5000)
+  assert.deepEqual(told, [])
+
+  language = 'ja'
+  go('a')
+  mock.timers.tick(3000)
+  assert.equal(told.splice(0)[0], 'phone with-first: 3 件のセッションが止まりました | FIRST、A、B')
+
+  // Started again by then, or someone looks at the app, which says it.
+  go('a')
+  dropHostNote()
+  mock.timers.tick(3000)
+  inApp = true
+  go('a')
+  mock.timers.tick(3000)
+  assert.deepEqual(told, [])
 })

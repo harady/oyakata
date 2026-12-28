@@ -108,7 +108,9 @@ let hooks: {
   changed: () => void
   language: () => 'en' | 'ja'
   /** Whether the app ends the sessions itself, quitting or to start their host again: a turn cut off by that is still under way for the next start. */
-  leaving?: () => boolean
+  leaving?: (sessionId?: string) => boolean
+  /** Whether the person looks at the app, in any window with the workbenches. */
+  inApp?: () => boolean
 } | null = null
 
 export function startAttention(h: NonNullable<typeof hooks>): void {
@@ -330,7 +332,7 @@ function queueAnnouncement(id: string, reason: SessionAnnouncement['reason']): v
  * `stopped`: a person or the app ended it, so that is no news.
  */
 export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust', end?: TurnEnd, stopped = false): void {
-  if (!hooks || (after === 'exited' && UNDER_WAY.includes(before) && hooks.leaving?.())) return
+  if (!hooks || (after === 'exited' && UNDER_WAY.includes(before) && hooks.leaving?.(sessionId))) return
   if (before !== after) pendingAnnouncements.delete(sessionId)
   // A question or a permission it asked was answered: a person was in its conversation.
   if (before === 'needs-approval' && after !== before && after !== 'exited') notePersonSpoke(sessionId)
@@ -444,6 +446,47 @@ function tellEndedMidway(): void {
   hooks.push?.(note)
   if (delivery === 'sound') hooks.sound()
   else hooks.notify(note)
+}
+
+let hostTimer: ReturnType<typeof setTimeout> | undefined
+/** How much of the sessions' names the note about a host that stopped holds. */
+const HOST_NOTE_NAMES = 200
+
+/**
+ * The session host went by itself, and these sessions with it: said in one note, and not of each.
+ * After a while, as a computer that shuts down has ended the app by then; not to someone who looks
+ * at the app, where a line says it (see hostStopped.ts).
+ */
+export function notifyHostStopped(ids: readonly string[]): void {
+  for (const id of ids) {
+    endedNow.delete(id)
+    endedRuns.delete(id)
+  }
+  clearTimeout(hostTimer)
+  hostTimer = setTimeout(() => {
+    if (!hooks || hooks.leaving?.() || hooks.inApp?.()) return
+    const delivery = notificationDelivery(settings, 'finished')
+    const heard = ids.flatMap((id) => {
+      const session = sessions.get(id)
+      return session && !session.archived && !session.draft && !projectMuted(settings, session, process.platform, knownPlace) ? [{ id, title: session.title }] : []
+    })
+    if (delivery === 'unread' || !heard.length) return
+    const ja = hooks.language() === 'ja'
+    const names = heard.map(({ title }) => title).join(ja ? '、' : ', ')
+    const note = {
+      sessionId: heard[0]!.id,
+      title: ja ? `${heard.length} 件のセッションが止まりました` : heard.length === 1 ? '1 session stopped' : `${heard.length} sessions stopped`,
+      body: names.length > HOST_NOTE_NAMES ? `${names.slice(0, HOST_NOTE_NAMES)}…` : names,
+    }
+    hooks.push?.(note)
+    if (delivery === 'sound') hooks.sound()
+    else hooks.notify(note)
+  }, ENDED_TOGETHER_MS)
+}
+
+/** They run again, or the person closed the line: nothing is left to say. */
+export function dropHostNote(): void {
+  clearTimeout(hostTimer)
 }
 
 function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, asks?: 'trust', end?: TurnEnd): void {

@@ -100,6 +100,9 @@ export function sessionLookedAt(id: string): boolean {
   return (terminal !== undefined && lookedAt(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && lookedAt(w.win))
 }
 
+/** Whether the person looks at any window with the workbenches. */
+export const appLookedAt = (): boolean => openWindows().some((w) => lookedAt(w.win))
+
 /** Each use of a window (a key, the mouse over it): what it shows is read if it was left unread for them being away. */
 export function readOnReturn(w: BrowserWindow, read: () => void): void {
   w.webContents.on('input-event', () => {

@@ -30,6 +30,7 @@ import { freeMemory } from '../freeMemory'
 import { readSystemRoom, startTurn } from '../goOnTurns'
 import { turnToGoOn } from '../waitedForMachine'
 import { restartHostFromApp } from '../hostRestart'
+import { dismissStopped, hostStoppedNow, resumeStopped, watchHostStopped } from '../hostStopped'
 import { registerHtmlPreview } from '../htmlPreview'
 import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
@@ -306,6 +307,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('session:stop-again', (_e, keys: unknown) => endThemAgain(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : []))
   ipcMain.handle('session:usage', (_e, pids: unknown) => readProcessUsage(Array.isArray(pids) ? pids.filter((pid) => Number.isInteger(pid)) : []))
   ipcMain.handle('host:restart', () => restartHostFromApp())
+  watchHostStopped()
+  ipcMain.handle('host:stopped-now', () => hostStoppedNow())
+  ipcMain.on('host:resume-stopped', () => resumeStopped())
+  ipcMain.on('host:dismiss-stopped', () => dismissStopped())
   ipcMain.handle('host:is-slow', () => hostIsSlow())
   onHostSlow((slow) => send('host:slow', slow))
   ipcMain.handle('machine:reconnecting', () => reconnectingNow())
