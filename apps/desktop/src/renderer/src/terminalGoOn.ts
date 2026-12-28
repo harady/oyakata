@@ -8,23 +8,28 @@ import type { GoOnCause } from './terminalTypes'
 // told once that this stopped: it would wait for ever. The main process keeps the list of the first from the
 // statuses, and keeps the computer awake while agents work.
 let interruptedAtStart: Promise<Map<string, GoOnCause>> | null = null
+const causeOf = ({ background, host }: { background: boolean; host?: true }): GoOnCause => `${host ? 'host' : 'app'}${background ? '-background' : ''}`
 const interrupted = () =>
   (interruptedAtStart ??= window.oyakata.workingAtStart().then(
-    (cut) => new Map(cut.map(({ sessionId, background, host }): [string, GoOnCause] => [sessionId, `${host ? 'host' : 'app'}${background ? '-background' : ''}`])),
+    (cut) => new Map(cut.map((one) => [one.sessionId, causeOf(one)])),
     () => new Map<string, GoOnCause>(),
   ))
 /** Those to be asked whatever the main process has of them (see interruptedStill). */
 const stillCut = new Set<string>()
-/** What cut a session's turn short when it last stopped, if anything did; told once per session. */
+/**
+ * What cut a session's turn short when it last stopped, if anything did and it is to be asked to go on
+ * still. The main process has them for every window: one is off its list as it is given its turn to be
+ * asked, or gets to work before that (given a message, or in another window). One that ends while it
+ * waits for its turn, with its session host or by itself, is asked once it is started again.
+ */
 export async function wasInterrupted(sessionId: string): Promise<GoOnCause | null> {
   const cut = await interrupted()
-  const cause = cut.get(sessionId) ?? null
+  let cause = cut.get(sessionId) ?? null
   cut.delete(sessionId)
-  // It may have been cut off long ago: one that got to work since (given a message, or asked as it
-  // ran on, also in another window) has nothing left to go on with.
-  if (cause && !stillCut.delete(sessionId)) {
+  if (!stillCut.delete(sessionId)) {
     const now = await window.oyakata.workingAtStart().catch(() => null)
-    if (now && !now.some((one) => one.sessionId === sessionId)) return null
+    const one = now?.find((o) => o.sessionId === sessionId)
+    if (now) cause = one ? causeOf(one) : null
   }
   return cause && asksToGoOn(sessionId) ? cause : null
 }
