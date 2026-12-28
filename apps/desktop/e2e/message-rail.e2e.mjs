@@ -107,6 +107,39 @@ try {
   await rows.last().getByText('Asked with the list open').waitFor({ timeout: 15_000 })
   assert.equal(await rows.count(), TURNS + 2, 'the list has the new message')
 
+  // Messages added while the list is closed and the end followed, then more read above: a mark, one
+  // of fewer than the messages, still goes to the message it stands for.
+  await page.mouse.move(5, 5)
+  await marks.hover()
+  await rows.first().waitFor()
+  const listed = await rows.locator('span').allInnerTexts()
+  await page.mouse.move(5, 5)
+  await page.locator('.chat-rail-list').waitFor({ state: 'detached' })
+  for (const late of ['Added late one', 'Added late two']) {
+    add({ type: 'user', uuid: late, message: { role: 'user', content: late } })
+    add({ type: 'assistant', uuid: `${late}-reply`, message: { content: [{ type: 'text', text: 'A late answer. '.repeat(200) }] } })
+  }
+  await list.getByText('Added late two').first().waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(500)
+  const spans = chat.locator('.chat-rail-marks > span')
+  const slots = await spans.count()
+  assert.ok(slots < listed.length, 'fewer marks than messages')
+  const every = [...listed, 'Added late one', 'Added late two']
+  const place = Math.floor(slots / 2)
+  const meant = every[Math.round((place * (every.length - 1)) / (slots - 1))]
+  const pressMark = async () => {
+    await spans.nth(place).click()
+    await page.mouse.move(5, 5)
+  }
+  await pressMark()
+  assert.ok(await atTop(meant), `a mark goes to its message (${meant}) after messages were added`)
+  await list.evaluate((el) => { el.scrollTop = 0 })
+  await page.waitForTimeout(1500)
+  await pressMark()
+  assert.ok(await atTop(meant), `and after more was read above (${meant})`)
+  await marks.hover()
+  await rows.first().waitFor()
+
   // A message just above the end, drawn or not: gone to, and left there as a reply is written.
   await rows.filter({ hasText: `Question number ${TURNS - 5}` }).click()
   assert.ok(await atTop(`Question number ${TURNS - 5}`), 'pressed, a message is gone to')
@@ -125,36 +158,6 @@ try {
   assert.ok(await atTop('Question number 3'), 'a message in a part not read is read and gone to')
   await staysAt('Question number 3', 'once read')
   await captureWindow(app, join(shots, 'rail-2-gone-to.png'))
-
-  // Messages added while the list is closed, then more read above: a mark, one of fewer than the
-  // messages, still goes to the message it stands for.
-  await page.mouse.move(5, 5)
-  await marks.hover()
-  await rows.first().waitFor()
-  const listed = await rows.locator('span').allInnerTexts()
-  await page.mouse.move(5, 5)
-  await page.locator('.chat-rail-list').waitFor({ state: 'detached' })
-  for (const late of ['Added late one', 'Added late two']) {
-    add({ type: 'user', uuid: late, message: { role: 'user', content: late } })
-    add({ type: 'assistant', uuid: `${late}-reply`, message: { content: [{ type: 'text', text: 'A late answer. '.repeat(200) }] } })
-  }
-  await page.waitForTimeout(2000)
-  const spans = chat.locator('.chat-rail-marks > span')
-  const slots = await spans.count()
-  assert.ok(slots < listed.length, 'fewer marks than messages')
-  const every = [...listed, 'Added late one', 'Added late two']
-  const place = Math.floor(slots / 2)
-  const meant = every[Math.round((place * (every.length - 1)) / (slots - 1))]
-  const pressMark = async () => {
-    await spans.nth(place).click()
-    await page.mouse.move(5, 5)
-  }
-  await pressMark()
-  assert.ok(await atTop(meant), `a mark goes to its message (${meant}) after messages were added`)
-  await list.evaluate((el) => { el.scrollTop = 0 })
-  await page.waitForTimeout(1500)
-  await pressMark()
-  assert.ok(await atTop(meant), `and after more was read above (${meant})`)
 
   // With the keyboard: opened, moved, picked; and Esc closes it.
   await marks.focus()
