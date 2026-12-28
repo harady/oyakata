@@ -5,7 +5,7 @@ import {
   answerAsks,
   chatInput,
   contextReportStart,
-  latestTodos,
+  latestCalls,
   parseTodos,
   chatPastes,
   terminalDropPastes,
@@ -621,8 +621,37 @@ test('a task list is read from Claude Code and Codex calls, and the latest one i
     { text: 'Write it', status: 'pending' },
   ])
   assert.equal(parseTodos({ todos: [] }), undefined)
-  assert.equal(latestTodos(items)?.length, 3)
-  assert.equal(latestTodos([]), null)
+  const cache = { items: [], todos: -1, plan: -1 }
+  assert.equal(latestCalls(items, cache).todos?.length, 3)
+  assert.deepEqual(latestCalls([], cache), { todos: null, plan: null })
+})
+
+test('the latest task list and plan are found again only in what changed', () => {
+  let looked = 0
+  const said = (id: string): ChatItem => ({ get kind() { looked++; return 'text' as const }, id, text: id })
+  const call = (id: string, more: Partial<ChatTool>): ChatItem => ({ kind: 'tool', id, name: 'x', summary: '', ...more })
+  const list = (text: string) => [{ text, status: 'pending' as const }]
+  const cache = { items: [] as readonly ChatItem[], todos: -1, plan: -1 }
+  const long = Array.from({ length: 50 }, (_, i) => said('t' + i))
+  assert.deepEqual(latestCalls(long, cache), { todos: null, plan: null })
+
+  // A line added: only it is looked at.
+  looked = 0
+  const added = [...long, said('new')]
+  assert.deepEqual(latestCalls(added, cache), { todos: null, plan: null })
+  assert.equal(looked, 2)
+
+  const first = [...added, call('a', { todos: list('one'), plan: 'Go' }), said('after')]
+  assert.deepEqual(latestCalls(first, cache), { todos: list('one'), plan: 'Go' })
+  // Found before, and kept as more is said; a newer one takes its place, each on its own.
+  const second = [...first, said('more'), call('b', { todos: list('two') })]
+  assert.deepEqual(latestCalls(second, cache), { todos: list('two'), plan: 'Go' })
+  // The call itself changed, older items were put before it, or the end went away.
+  const changed = second.map((item) => (item.id === 'b' ? call('b', {}) : item))
+  assert.deepEqual(latestCalls(changed, cache), { todos: list('one'), plan: 'Go' })
+  assert.deepEqual(latestCalls([call('old', { plan: 'Old' }), ...changed], cache), { todos: list('one'), plan: 'Go' })
+  assert.deepEqual(latestCalls([call('old', { plan: 'Old' }), ...long], cache), { todos: null, plan: 'Old' })
+  assert.deepEqual(latestCalls(long, cache), { todos: null, plan: null })
 })
 
 test('what /context reports is shown in the chat, as its tables, in place of what it printed', () => {

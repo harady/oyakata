@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NEW_ACP_CHAT, acpChatChanges, acpChatCutOff, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, acpPromptLine, type AcpChat } from './index.ts'
+import { NEW_ACP_CHAT, acpChatChanges, acpChatCutOff, acpChatTurnEnded, acpChatUserMessage, latestCalls, parseAcpLine, reduceAcpChat, reduceChat, acpPromptLine, type AcpChat } from './index.ts'
 import { foldFinishedTurns, groupToolRuns } from './toolRuns.ts'
 
 // Lines as Antigravity CLI 1.5.20's `agy acp` wrote them for one turn, cut down.
@@ -154,7 +154,7 @@ test('the plan is one task list, kept up to date', () => {
     `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"plan","entries":[{"content":"Write it","status":"${status}","priority":"high"},{"content":"Check it","status":"pending","priority":"low"}]}}}`
   const chat = follow(NEW_ACP_CHAT, [plan('in_progress'), plan('completed')])
   assert.equal(chat.items.filter((i) => i.kind === 'tool').length, 1)
-  assert.deepEqual(latestTodos(chat.items), [
+  assert.deepEqual(latestCalls(chat.items, { items: [], todos: -1, plan: -1 }).todos, [
     { text: 'Write it', status: 'completed' },
     { text: 'Check it', status: 'pending' },
   ])

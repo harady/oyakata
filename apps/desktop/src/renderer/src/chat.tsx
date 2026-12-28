@@ -15,7 +15,8 @@ import {
   formatChatQuote,
   filesChangedSince,
   filesToRestore,
-  latestTodos,
+  latestCalls,
+  type LatestCallsCache,
   claudeGoal,
   steeredIn,
   sentBeforeRead,
@@ -377,16 +378,11 @@ export function ChatView(props: {
     () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [...ownNotices, ...modelLines(session.modelNotes)], session.clearedAt, session.vendorSessionId, { before: before > 0, after: after !== null }),
     [shownItems, busy, sawWorking, view, ownNotices, session.modelNotes, session.clearedAt, session.vendorSessionId, before, after],
   )
-  const todos = useMemo(() => latestTodos(items), [items])
+  const callsCache = useRef<LatestCallsCache>({ items: [], todos: -1, plan: -1 })
+  const { todos, plan: latestPlan } = useMemo(() => latestCalls(items, callsCache.current), [items])
   const unansweredThere = useMemo(() => session.vendor === 'codex' && !!session.movedFrom && unansweredSinceHandOver(items), [items, session.vendor, session.movedFrom])
   const goal = useMemo(() => (session.vendor === 'claude' ? claudeGoal(items) : null), [items, session.vendor])
-  const plan = useMemo(() => {
-    if (session.vendor !== 'claude') return
-    for (let i = items.length - 1; i >= 0; i--) {
-      const item = items[i]
-      if (item?.kind === 'tool' && item.plan) return item.plan
-    }
-  }, [items, session.vendor])
+  const plan = session.vendor === 'claude' ? (latestPlan ?? undefined) : undefined
   const showEmpty = ((items.length === 0 && blocks.length === 0) || !loaded) && !streamingText.length && !begun.length
   // Only the agent itself has a chat run over ACP: one that ended before giving it has nothing on its way.
   const willLoad = !(status === 'exited' && usesAcp(session))

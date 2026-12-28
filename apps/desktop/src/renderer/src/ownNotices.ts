@@ -131,16 +131,18 @@ export function useOwnNotices(sessionId: string): Own[] {
 
 /**
  * The conversation with each line before the first message sent after it; one that `answers` a
- * message goes right after the last one sent before it. Those of before a /clear are gone.
+ * message goes right after the last one sent before it. Those of before a /clear are gone. With
+ * none to put in, it is `shown` itself: a long conversation is not copied for each line added.
  */
 export function withOwnNotices<T extends { kind: string; at?: unknown }>(shown: T[], notices: Own[], clearedAt = 0, threadId?: string, more = { before: false, after: false }): (T | ChatNotice)[] {
-  const out: (T | ChatNotice)[] = [...shown]
+  let out: (T | ChatNotice)[] | undefined
   for (const { id, at, text, warning, answers, conversation } of notices) {
     if (at < clearedAt || (warning && warning.threadId !== threadId) || (conversation && conversation !== threadId)) continue
-    const place = noticePlace(out, at, !!answers, more)
+    const place = noticePlace(out ?? shown, at, !!answers, more)
     if (place === null) continue
     const line: ChatNotice = { kind: 'notice', id, text: text(), ...(warning ? { warning: true as const } : {}) }
+    out ??= [...shown]
     out.splice(place, 0, line)
   }
-  return out
+  return out ?? shown
 }

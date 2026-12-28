@@ -226,11 +226,15 @@ export function useChatWindow(props: {
       setColumn(columnLimit())
     }
     if (showEmpty) return
-    for (let i = 0; i < onPage.length; i++) {
-      const row = blockElement(i)
-      if (!row) break
+    // Where a row starts is asked for once: it is also where the one before it ends.
+    let row = blockElement(0) ?? null
+    let top = row?.offsetTop ?? 0
+    for (let i = 0; row && i < onPage.length; i++) {
       const next = row.nextElementSibling as HTMLElement | null
-      heights.note(blockKey(onPage[i]!), next ? next.offsetTop - row.offsetTop : row.offsetHeight + (parseFloat(getComputedStyle(el).rowGap) || 0), blocks, start + i)
+      const nextTop = next?.offsetTop ?? 0
+      heights.note(blockKey(onPage[i]!), next ? nextTop - top : row.offsetHeight + (parseFloat(getComputedStyle(el).rowGap) || 0), blocks, start + i)
+      row = next
+      top = nextTop
     }
   }
   /** The first and last rows in view, drawn or not: where the view is in the room of rows not drawn, by `tops`. */

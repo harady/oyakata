@@ -807,13 +807,36 @@ export function steeredIn(items: readonly ChatItem[], steeredAt: readonly number
   return { interruptions, messages }
 }
 
-/** The agent's latest task list in the conversation, or null when it has none. */
-export function latestTodos(items: readonly ChatItem[]): ChatTodo[] | null {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i]
-    if (item?.kind === 'tool' && item.todos) return item.todos
+/** The items `latestCalls` looked in last, and where it found each (-1: nowhere). */
+export interface LatestCallsCache {
+  items: readonly ChatItem[]
+  todos: number
+  plan: number
+}
+
+/**
+ * The agent's latest task list in the conversation, and the latest plan it asked to go ahead with;
+ * null when there is none. Only the items that are not as they were last time are looked in again:
+ * a long conversation with neither would be gone through whole for each line added. `cache` holds
+ * what was found last; pass the same object each time.
+ */
+export function latestCalls(items: readonly ChatItem[], cache: LatestCallsCache): { todos: ChatTodo[] | null; plan: string | null } {
+  const most = Math.min(items.length, cache.items.length)
+  let same = 0
+  while (same < most && items[same] === cache.items[same]) same++
+  const find = (found: number, what: 'todos' | 'plan'): number => {
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (i < same && found < same) return found
+      const item = items[i]!
+      if (item.kind === 'tool' && item[what]) return i
+    }
+    return -1
   }
-  return null
+  cache.todos = find(cache.todos, 'todos')
+  cache.plan = find(cache.plan, 'plan')
+  cache.items = items
+  const call = (at: number) => items[at] as ChatTool | undefined
+  return { todos: call(cache.todos)?.todos ?? null, plan: call(cache.plan)?.plan ?? null }
 }
 
 /**
