@@ -105,7 +105,7 @@ try {
   const events = []
   if (profiling) {
     await browser.send('Profiler.enable')
-    await browser.send('Profiler.setSamplingInterval', { interval: 100 })
+    await browser.send('Profiler.setSamplingInterval', { interval: 500 })
     browser.on('Tracing.dataCollected', ({ value }) => events.push(...value))
     await browser.send('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline.stack', transferMode: 'ReportEvents' })
     await browser.send('Profiler.start')
@@ -120,7 +120,7 @@ try {
     const ended = new Promise((resolve) => browser.once('Tracing.tracingComplete', resolve))
     await browser.send('Tracing.end')
     await ended
-    reportProfile(profile, events, (Date.now() - started) / 1000)
+    result.profile = reportProfile(profile, events, (Date.now() - started) / 1000)
   }
   const secs = (Date.now() - started) / 1000
   const partsAfter = await partsNow()
@@ -164,7 +164,8 @@ function reportProfile(profile, events, secs) {
   const total = profile.endTime - profile.startTime
   const per = total / profile.samples.length / 1000
   const byId = new Map(profile.nodes.map((n) => [n.id, n]))
-  const name = (n) => `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').pop()}:${n.callFrame.lineNumber}:${n.callFrame.columnNumber}`
+  // By name and file, not place: the same function is elsewhere in another build.
+  const name = (n) => `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').pop().replace(/-[\w-]{8}\.js$/, '.js')}`
   const self = new Map()
   const inclusive = new Map()
   const parent = new Map()
@@ -196,4 +197,6 @@ function reportProfile(profile, events, secs) {
   }
   console.log('PERF-PROFILE rendering')
   for (const [k, [ms, n]] of [...parts].sort((a, b) => b[1][0] - a[1][0]).slice(0, 40)) console.log(`  ${(ms / secs).toFixed(2)} ms/s  ${(n / secs).toFixed(1)}/s  ${k}`)
+  const kept = (m) => Object.fromEntries([...m].filter(([, v]) => v / secs >= 0.01).map(([k, v]) => [k, v / secs]))
+  return { self: kept(self), inclusive: kept(inclusive), rendering: Object.fromEntries([...parts].map(([k, [ms, n]]) => [k, [ms / secs, n / secs]])) }
 }

@@ -72,7 +72,7 @@ for (const ref of new Set(Object.values(versions))) {
 
 const measure = (app, chats) => {
   const r = spawnSync(process.execPath, [join(here, 'perf-load.mjs'), '--sample', '--seconds', String(SECONDS), ...(chats === 1 ? ['--one-chat'] : [])], {
-    cwd: here, env: { ...process.env, OYAKATA_PERF_APP_DIR: app }, encoding: 'utf8', windowsHide: true, timeout: 300_000, maxBuffer: 1e8,
+    cwd: here, env: { ...process.env, OYAKATA_PERF_APP_DIR: app, OYAKATA_PERF_PROFILE: '1' }, encoding: 'utf8', windowsHide: true, timeout: 300_000, maxBuffer: 1e8,
   })
   const sample = /^PERF-LOAD-SAMPLE\t(.*)$/m.exec(r.stdout ?? '')
   if (r.error || r.status !== 0 || !sample) throw new Error(`Measuring failed: ${r.error?.message ?? r.status}\n${(r.stdout ?? '').slice(-2500)}\n${(r.stderr ?? '').slice(-2500)}`)
@@ -86,8 +86,8 @@ try {
     for (const chats of LAYOUTS) {
       for (const name of ORDERS[round]) {
         if (monitor && !(await monitor.quiet(180_000))) console.log('Measuring without a quiet moment from other programs')
-        const { growingCpu: cpu, parts } = measure(built.get(versions[name === 'again' ? 'previous' : name]), chats)
-        readings.push({ computer: Number(values.computer), chats, round, name, cpu, parts })
+        const { growingCpu: cpu, parts, profile } = measure(built.get(versions[name === 'again' ? 'previous' : name]), chats)
+        readings.push({ computer: Number(values.computer), chats, round, name, cpu, parts, profile })
         console.log(`Round ${round + 1}/${ROUNDS}, chats: ${chats}, ${name}: ${cpu.toFixed(2)}% of one core`)
       }
     }
