@@ -139,6 +139,8 @@ export type ToHost =
 
 /** From the host to the app. */
 export type FromHost =
+  /** What the host uses, said as the app connects and now and then with a status: the last is told in the log if it goes without a word (see hostEnd.ts). */
+  | { t: 'load'; usedMB: number; heapMB: number }
   /**
    * `fingerprint`: the mark of the code it runs (see hostFingerprint.ts). `renewal`: the number that
    * says whether a later version of the app goes on with it (see hostRenewal.ts; 0.1.11 and before
