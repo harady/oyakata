@@ -362,7 +362,13 @@ function cancelClear(sessionId: string, mail: Held, hold: SessionClearHold): voi
  */
 function overtaken(sessionId: string, batch: readonly Held[]): void {
   if (!batch.some((m) => m.from && m.from.id !== sessionId)) return
-  for (const m of held.get(sessionId) ?? []) if (m.clear && !m.before && !batch.includes(m) && clearing.get(sessionId)?.mail !== m) cancelClear(sessionId, m, 'held')
+  for (const m of held.get(sessionId) ?? []) if (m.clear && !batch.includes(m) && clearing.get(sessionId)?.mail !== m && !(m.before && begunAnew(sessionId, m.before))) cancelClear(sessionId, m, 'held')
+}
+
+/** Whether a Codex chat asked to begin anew has left the conversation it had then. */
+function begunAnew(sessionId: string, before: CodexBegun): boolean {
+  const open = parts?.codexOpenedNow?.(sessionId)?.threadId
+  return (!!open && open !== before.previous) || parts?.state()?.sessions.find((s) => s.id === sessionId)?.vendorSessionId !== before.previous
 }
 
 /**

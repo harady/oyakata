@@ -29,7 +29,7 @@ async function started(t: TestContext, vendor = 'claude', file?: string, convers
   /** What the app knows of the target, as the test has it change. */
   const knows = { personAt: 0, plans: false as boolean | undefined, asked: false, whileAsked: () => {} }
   const startedByAgent: string[] = []
-  const box = { free: true }
+  const box = { free: true, begins: true }
   const codex = { before: { permission: 'workspace-write', network: false } as { permission: string; network: boolean } | 'background', opened: conversation ? { threadId: conversation, permission: 'full-access', network: true } : { threadId: 'conversation-target', permission: 'workspace-write', network: false } }
   mail.startSessionMail({
     state: () => ({ sessions, workbenches: [] }) as unknown as AppState,
@@ -43,7 +43,7 @@ async function started(t: TestContext, vendor = 'claude', file?: string, convers
     clearable: async () => { knows.whileAsked(); return box.free },
     codexClearable: async () => codex.before,
     codexOpenedNow: () => codex.opened,
-    newConversation: async (to) => { typed.push({ to, text: '/new' }); return true },
+    newConversation: async (to) => { typed.push({ to, text: '/new' }); return box.begins },
     plansLater: () => knows.plans,
     askedPerson: () => knows.asked,
     personAt: () => knows.personAt,
@@ -241,6 +241,22 @@ test('what came to run in a Codex chat while the window was asked keeps it', asy
   app.mail.mailStatusChanged('target', 'waiting')
   await app.pass(10)
   assert.deepEqual(app.to('target'), [])
+  app.mail.keepMailForNextStart()
+  await app.written()
+})
+
+test('a Codex chat that would not begin anew is given what comes next, and then not begun anew', async (t) => {
+  const app = await started(t, 'codex')
+  app.box.begins = false
+  void app.send('a', '<work>', true)
+  for (let i = 0; i < 40 && !app.to('target').length; i++) await app.pass(1)
+  app.box.begins = true
+  await app.send('b', '<news>')
+  await app.pass(60)
+  assert.equal(app.got('target', '<news>'), 1)
+  assert.equal(app.got('target', '/new'), 1)
+  assert.equal(app.got('target', '<work>'), 0)
+  assert.equal(app.got('a', 'was not cleared and your message was not delivered'), 1)
   app.mail.keepMailForNextStart()
   await app.written()
 })
