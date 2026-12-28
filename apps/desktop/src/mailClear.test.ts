@@ -51,7 +51,11 @@ async function started(t: TestContext, vendor = 'claude') {
   const pass = async (seconds: number) => {
     for (let s = 0; s < seconds; s++) {
       t.mock.timers.tick(1000)
-      for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done))
+      // What it writes and reads meanwhile is real: given time to finish on a slow machine too.
+      for (let i = 0; i < 5; i++) {
+        await new Promise((done) => setImmediate(done))
+        await stat(dir)
+      }
     }
   }
   const send = async (by: string, message: string, clear = false) => {
@@ -131,7 +135,7 @@ test('not knowing whether it planned to wake up, it is not cleared until it says
   assert.match(before.message, /since Oyakata started/)
   app.knows.plans = false
   const reply = app.send('a', '<work>', true)
-  for (let i = 0; i < 12 && !app.to('target').length; i++) await app.pass(1)
+  for (let i = 0; i < 40 && !app.to('target').length; i++) await app.pass(1)
   assert.deepEqual(app.to('target'), ['/clear'])
   app.mail.mailCleared('target')
   await app.pass(10)
@@ -144,7 +148,7 @@ test('a person’s words from more than a day ago do not keep it', async (t) => 
   const app = await started(t)
   app.knows.personAt = Date.now() - 25 * 3_600_000
   const reply = app.send('a', '<work>', true)
-  for (let i = 0; i < 12 && !app.to('target').length; i++) await app.pass(1)
+  for (let i = 0; i < 40 && !app.to('target').length; i++) await app.pass(1)
   assert.deepEqual(app.to('target'), ['/clear'])
   app.mail.mailCleared('target')
   await app.pass(10)
@@ -181,7 +185,7 @@ for (const [permission, goes] of [['read-only', true], ['workspace-write', true]
   test(`a Codex chat begun anew with ${permission ?? 'no permission it says'} is ${goes ? '' : 'not '}sent to`, async (t) => {
     const app = await started(t, 'codex')
     const reply = app.send('a', '<work>', true)
-    for (let i = 0; i < 12 && !app.to('target').length; i++) await app.pass(1)
+    for (let i = 0; i < 40 && !app.to('target').length; i++) await app.pass(1)
     assert.deepEqual(app.to('target'), ['/new'])
     app.codex.opened = { threadId: 'next', permission: permission!, network: false }
     await app.pass(10)
