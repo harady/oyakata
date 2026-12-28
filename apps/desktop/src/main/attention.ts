@@ -468,13 +468,14 @@ export function notifyHostStopped(ids: readonly string[]): void {
     const delivery = notificationDelivery(settings, 'finished')
     const heard = ids.flatMap((id) => {
       const session = sessions.get(id)
-      return session && !session.archived && !session.draft && !projectMuted(settings, session, process.platform, knownPlace) ? [{ id, title: session.title }] : []
+      return session && !session.archived && !session.draft && !projectMuted(settings, session, process.platform, knownPlace) ? [{ id, title: session.title, vendor: session.vendor }] : []
     })
     if (delivery === 'unread' || !heard.length) return
     const ja = hooks.language() === 'ja'
     const names = heard.map(({ title }) => title).join(ja ? '、' : ', ')
     const note = {
-      sessionId: heard[0]!.id,
+      // Opened from it, on a phone too: one that can be written to there.
+      sessionId: (heard.find(({ vendor }) => vendor !== 'shell') ?? heard[0]!).id,
       title: ja ? `${heard.length} 件のセッションが止まりました` : heard.length === 1 ? '1 session stopped' : `${heard.length} sessions stopped`,
       body: names.length > HOST_NOTE_NAMES ? `${names.slice(0, HOST_NOTE_NAMES)}…` : names,
     }

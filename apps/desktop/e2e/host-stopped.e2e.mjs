@@ -20,7 +20,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 const appDir = resolve(here, '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const data = tempFolder()
-for (const dir of ['work', 'claude-home', 'codex-home']) mkdirSync(join(data, dir))
+for (const dir of ['work', 'claude-home', 'codex-home', 'claude-second', 'codex-second']) mkdirSync(join(data, dir))
+const second = (vendor) => ({ name: 'Second', folder: join(data, `${vendor}-second`) })
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -56,6 +57,7 @@ const settings = (() => {
   }
 })()
 const id = value('--session-id') ?? value('--resume') ?? 'stand-in'
+appendFileSync(at('opened'), JSON.stringify({ home: process.env.CLAUDE_CONFIG_DIR, model: value('--model'), effort: value('--effort'), permission: value('--permission-mode') }) + '\\n')
 const hook = async (name, extra = {}) => {
   const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
   if (!url) return ''
@@ -129,6 +131,7 @@ if (args.includes('app-server')) {
       if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
       else if (m.method === 'thread/start' || m.method === 'thread/resume') {
         appendFileSync(at('starts'), process.pid + '\\n')
+        appendFileSync(at('opened'), JSON.stringify({ home: process.env.CODEX_HOME, model: m.params.model, sandbox: m.params.sandbox, approval: m.params.approvalPolicy }) + '\\n')
         out({ id: m.id, result: { thread: { id: thread, cwd: process.cwd() }, model: 'stand-in' } })
       } else if (m.method === 'thread/read') out({ id: m.id, result: { thread: { id: thread, cwd: process.cwd(), status: turn ? { type: 'active', activeFlags: [] } : { type: 'idle' } } } })
       else if (m.method === 'turn/start') {
@@ -165,8 +168,8 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
   sessions: [
     { id: 's_shell', vendor: 'shell', title: 'Shell' },
     { id: 's_agent', vendor: 'claude', title: 'Agent' },
-    { id: 's_chat', vendor: 'claude', title: 'Chat', view: 'chat', chatOnly: true },
-    { id: 's_codex', vendor: 'codex', title: 'Codex', view: 'chat', chatOnly: true },
+    { id: 's_chat', vendor: 'claude', title: 'Chat', view: 'chat', chatOnly: true, account: second('claude'), launch: { model: 'sonnet', effort: 'high', permission: 'acceptEdits' }, chosenPermission: 'acceptEdits' },
+    { id: 's_codex', vendor: 'codex', title: 'Codex', view: 'chat', chatOnly: true, account: second('codex'), launch: { model: 'plain-model', effort: 'medium', permission: 'read-only' }, chosenPermission: 'read-only' },
     { id: 's_away', vendor: 'claude', title: 'Away', view: 'chat', chatOnly: true },
   ].map((s, i) => ({ cwd: join(data, 'work'), createdAt: i + 1, ...s })),
   workbenches: [
@@ -174,13 +177,15 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
     { id: 'wb_away', name: 'Behind', layout: pane('away', 's_away') },
   ],
   activeWorkbenchId: 'wb_main',
-  settings: { followUps: 'queue', commands: { claude: `node '${join(data, 'stand-in.mjs')}'`, codex: `node '${join(data, 'codex-stand-in.mjs')}'` } },
+  settings: { followUps: 'queue', accounts: { claude: [second('claude')], codex: [second('codex')] }, commands: { claude: `node '${join(data, 'stand-in.mjs')}'`, codex: `node '${join(data, 'codex-stand-in.mjs')}'` } },
 }))
 
 const AGENTS = ['s_agent', 's_chat', 's_codex', 's_away']
 const starts = () => Object.fromEntries(AGENTS.map((id) => [id, read(`${id}.starts`).split('\n').filter(Boolean).length]))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const got = (id) => read(`${id}.got`)
+/** What it was started with each time: its account's folder, model and permission. */
+const opened = (id) => read(`${id}.opened`).split('\n').filter(Boolean)
 const count = (text, part) => text.split(part).length - 1
 const hostPid = () => JSON.parse(read('session-host.json') || '{}').pid ?? 0
 /** The host with all it runs, by its number: as another program would end it. */
@@ -242,6 +247,10 @@ try {
   await sleep(3000)
   check('each started once, the one at rest asked nothing', same(starts(), { s_agent: 2, s_chat: 2, s_codex: 2, s_away: 2 }) && got('s_away') === '', `${JSON.stringify(starts())} ${got('s_away')}`)
 
+  const [claude, codex] = [opened('s_chat'), opened('s_codex')]
+  check('Claude Code comes back with its account, model and permission', claude.length === 2 && claude[0] === claude[1] && same(JSON.parse(claude[0]), { home: second('claude').folder, model: 'sonnet', effort: 'high', permission: 'acceptEdits' }), claude.join(' '))
+  check('and so does Codex', codex.length === 2 && codex[0] === codex[1] && codex[0].includes('plain-model') && codex[0].includes('read-only') && JSON.parse(codex[0]).home === second('codex').folder, codex.join(' '))
+
   // Gone again as they are being started: the line is there again, and those whose turn had not come wait too.
   await endHost()
   check('gone again, the line is there again', await says('5 sessions stopped.'), await line.allInnerTexts().then(String))
@@ -260,6 +269,12 @@ try {
   check('closed, the line goes', await until(async () => (await line.count()) === 0))
   await restart(2)
   check('and each can still be started by hand', await until(() => starts().s_chat === then.s_chat + 1), JSON.stringify(starts()))
+  await away(true)
+  await endHost()
+  check('one alone is told as one', await says('1 session stopped.') && await until(async () => (await notes()).length === 2) && (await notes())[1] === '1 session stopped | Chat', `${await line.allInnerTexts()} ${JSON.stringify(await notes())}`)
+  await away(false)
+  await restart(2)
+  check('started by hand, the line goes with it', await until(async () => (await line.count()) === 0))
   await sleep(1000)
   await page.evaluate(() => window.oyakata.restartSessionHost())
   await sleep(1500)
