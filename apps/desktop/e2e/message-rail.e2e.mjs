@@ -150,6 +150,10 @@ try {
     await page.mouse.move(5, 5)
   }
   await pressMark()
+  if (!(await atTop(meant))) {
+    const seen = await list.evaluate((view) => [...view.children].filter((el) => { const y = el.getBoundingClientRect().top - view.getBoundingClientRect().top; return y > -200 && y < 300 }).map((el) => el.textContent.slice(0, 40)))
+    console.log('message-rail debug', JSON.stringify({ slots, listed: listed.length, first: listed.slice(0, 3), last: listed.slice(-3), place, meant, seen }))
+  }
   assert.ok(await atTop(meant), `a mark goes to its message (${meant}) after messages were added`)
   await list.evaluate((el) => { el.scrollTop = 0 })
   await page.waitForTimeout(1500)
