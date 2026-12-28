@@ -464,9 +464,10 @@ test('the waits for files are added up until asked for, with the longest named',
   try {
     takeFileWaits()
     assert.equal(takeFileWaits(), null)
-    writeFileInPlaceSync(join(dir, 'other.json'), '{}')
-    writeFileSync(`${file}.7.tmp`, '{}')
-    renameSyncInTime(`${file}.7.tmp`, file, () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400) as unknown as void)
+    // Neither touches the disk: a busy one may hold up a real write for longer than the long wait.
+    const held = (ms: number) => () => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+    renameSyncInTime(join(dir, 'other.json.7.tmp'), join(dir, 'other.json'), held(20))
+    renameSyncInTime(`${file}.7.tmp`, file, held(400))
     const waits = takeFileWaits()!
     assert.equal(waits.longest, 'state.json')
     assert.ok(waits.longestMs >= 390 && waits.ms > waits.longestMs)
