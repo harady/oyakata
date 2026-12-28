@@ -1,7 +1,8 @@
 // End-to-end check of a session that is written to after its session host went by itself in the middle
 // of a turn (see host-stopped.e2e.mjs): the message starts it, and that is what it goes on with. Once it
 // has worked on it, nothing is left to go on with, however late it is started again. One started again by
-// hand is asked to go on, once. In a chat and in a terminal.
+// hand is asked to go on, once. In a chat and in a terminal. The app closed with one stopped still, that one
+// is asked once as the app opens again, and those that worked since are not.
 //
 //   pnpm build && node e2e/host-stopped-then-written-to.e2e.mjs
 //
@@ -139,7 +140,7 @@ const endHost = () => {
   return until(() => !alive(pid))
 }
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [...rootArgs, appDir],
   env: {
@@ -148,6 +149,7 @@ const app = await electron.launch({
     OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }),
   },
 })
+let app = await launch()
 try {
   const page = await app.firstWindow()
   const pane = (id) => page.locator(`.pane[data-pane-id="p_${id}"]`)
@@ -200,6 +202,21 @@ try {
   await until(() => toldToGoOn('s_chat') || toldToGoOn('s_term'), 65_000)
   for (const id of ['s_chat', 's_term']) check(`${id}: started again after its work is done, it is asked nothing`, toldToGoOn(id) === 0, got(id))
   check('the one asked to go on was asked once', toldToGoOn('s_hand') === 1, got('s_hand'))
+
+  // Stopped again, and the app closed with nothing started since.
+  await write(titles.s_hand, 'once more, wait for it')
+  check('one is in the middle of a turn again', await until(() => got('s_hand').includes('once more') && read('working-sessions.json') === '["s_hand"]'), read('working-sessions.json'))
+  const before = Object.fromEntries(ids.map((id) => [id, starts(id)]))
+  await endHost()
+  check('its host ended once more', await until(async () => (await page.locator('.host-stopped span').innerText()) === '3 sessions stopped.'))
+  await closeApp(app)
+  check('the app closed, that one alone is kept as cut off, once', read('working-sessions.json') === '["s_hand"]', read('working-sessions.json'))
+  app = await launch()
+  check('opened again, all start by themselves', await until(() => ids.every((id) => starts(id) === before[id] + 1), 60_000), ids.map(starts).join())
+  check('the one cut off is asked to go on', await until(() => toldToGoOn('s_hand') === 2, 60_000), got('s_hand'))
+  // Another would be asked 30 s after it.
+  await sleep(35_000)
+  check('once, and the others are not', toldToGoOn('s_hand') === 2 && toldToGoOn('s_chat') === 0 && toldToGoOn('s_term') === 0, ids.map(got).join('----'))
 } finally {
   await closeApp(app)
 }
