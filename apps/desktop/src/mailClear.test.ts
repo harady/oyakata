@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
@@ -63,9 +63,13 @@ async function started(t: TestContext, vendor = 'claude') {
     for (let more = 0; more < 8 && !answered; more++) await pass(1)
     return reply
   }
+  /** Lets what is being written to disk finish, so that nothing of this test runs after it. */
+  const written = async () => {
+    for (let i = 0; i < 20; i++) await stat(dir)
+  }
   const to = (id: string) => typed.filter((m) => m.to === id).map((m) => m.text)
   const got = (id: string, words: string) => to(id).filter((text) => text.includes(words)).length
-  return { mail, status, knows, pass, send, to, got, startedByAgent, box, codex }
+  return { mail, status, knows, pass, send, to, got, startedByAgent, box, codex, written }
 }
 
 test('a conversation a person typed in within a day is not cleared', async (t) => {
@@ -158,8 +162,8 @@ test('a session another agent starts, with a first message or none, is known as 
   app.mail.keepMailForNextStart()
 })
 
-test('nor one that asked the person, has work in the background, or holds words not sent', async (t) => {
-  for (const [what, why] of [['item', /asked the person/], ['background', /in the background/], ['draft', /not sent/]] as const) {
+for (const [what, why] of [['item', /asked the person/], ['background', /in the background/], ['draft', /not sent/]] as const) {
+  test(`nor is one cleared that is held back by: ${what}`, async (t) => {
     const app = await started(t)
     if (what === 'item') app.knows.asked = true
     if (what === 'background') app.status.set('target', 'background')
@@ -169,12 +173,12 @@ test('nor one that asked the person, has work in the background, or holds words 
     assert.match(reply.message, why)
     assert.deepEqual(app.to('target'), [], what)
     app.mail.keepMailForNextStart()
-    t.mock.timers.reset()
-  }
-})
+    await app.written()
+  })
+}
 
-test('a Codex chat is begun anew, and sent to only when it may do no more there', async (t) => {
-  for (const [permission, goes] of [['read-only', true], ['workspace-write', true], ['full-access', false], [undefined, false]] as const) {
+for (const [permission, goes] of [['read-only', true], ['workspace-write', true], ['full-access', false], [undefined, false]] as const) {
+  test(`a Codex chat begun anew with ${permission ?? 'no permission it says'} is ${goes ? '' : 'not '}sent to`, async (t) => {
     const app = await started(t, 'codex')
     const reply = app.send('a', '<work>', true)
     for (let i = 0; i < 12 && !app.to('target').length; i++) await app.pass(1)
@@ -185,12 +189,12 @@ test('a Codex chat is begun anew, and sent to only when it may do no more there'
     await reply
     if (!goes) assert.equal(app.got('a', 'no more permission than before'), 1)
     app.mail.keepMailForNextStart()
-    t.mock.timers.reset()
-  }
-})
+    await app.written()
+  })
+}
 
-test('a Codex chat with something at work, or whose permission cannot be read, is left as it is', async (t) => {
-  for (const [before, why] of [['background', /in the background/], [{ permission: 'custom', network: false }, /permission it runs with/]] as const) {
+for (const [before, why] of [['background', /in the background/], [{ permission: 'custom', network: false }, /permission it runs with/]] as const) {
+  test(`a Codex chat is left as it is where: ${typeof before === 'string' ? before : 'its permission cannot be read'}`, async (t) => {
     const app = await started(t, 'codex')
     app.codex.before = before
     const reply = await app.send('a', '<work>', true)
@@ -198,6 +202,6 @@ test('a Codex chat with something at work, or whose permission cannot be read, i
     assert.match(reply.message, why)
     assert.deepEqual(app.to('target'), [])
     app.mail.keepMailForNextStart()
-    t.mock.timers.reset()
-  }
-})
+    await app.written()
+  })
+}
