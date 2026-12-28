@@ -9,7 +9,7 @@ import { t } from './i18n'
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
 const OPEN_DELAY_MS = 350
 
-const NONE: RailList = { earlier: [], loaded: [], later: [] }
+const NONE: RailList = { own: new Int32Array(0), earlier: 0, loaded: [], later: 0 }
 
 export function MessageRail(props: {
   blocks: readonly ChatShown[]
@@ -72,7 +72,7 @@ export function MessageRail(props: {
   let active = count - 1
   if (!props.atEnd) {
     const found = items.loaded.findLastIndex((item) => item.index <= top)
-    active = found >= 0 ? items.earlier.length + found : Math.max(0, items.earlier.length - 1)
+    active = found >= 0 ? items.earlier + found : Math.max(0, items.earlier - 1)
   }
   // Opened, the list shows the message being read.
   useLayoutEffect(() => {
@@ -141,7 +141,7 @@ export function MessageRail(props: {
         </button>
         {open && (
           <div className="chat-rail-list" ref={listBox} style={{ maxHeight: size.height * 0.8 }}>
-            {items.earlier.concat(items.loaded, items.later).map((item, i) => (
+            {Array.from({ length: count }, (_, i) => railItem(items, i)).map((item, i) => (
               <button key={item.key} aria-current={i === active ? 'true' : undefined} onClick={() => pick(item)}>
                 <span>{item.text || t('Pasted image {n}', { n: 1 })}</span>
                 {item.reply && <small>{item.reply}</small>}

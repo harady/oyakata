@@ -32,8 +32,8 @@ test('a growing conversation does not make the unread list again, nor look at a 
   const before = read([asked], outline, 20, null)
   const after = read([asked, { kind: 'text', id: 'a', text: 'Done.' }], outline, 20, null)
   assert.deepEqual(Array.from({ length: railLength(after) }, (_, i) => [railItem(after, i).text, railItem(after, i).reply]), [['one', undefined], ['two', undefined], ['four', 'Done.']])
-  // The same ones, not made again.
-  assert.equal(after.earlier, before.earlier)
+  // The outline is gone through once.
+  assert.equal(after.own, before.own)
   assert.equal(looked, 1)
   // More of the file read: made again.
   assert.equal(railLength(read([asked], outline, 10, null)), 2)

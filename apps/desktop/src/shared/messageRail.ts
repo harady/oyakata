@@ -34,43 +34,59 @@ export interface RailItem {
 
 /**
  * The person's messages of a chat in three runs: of the part not read before the loaded one, of the
- * loaded one and of the part not read after it. Kept apart, so that nothing joins thousands of
- * them again with each line of a reply.
+ * loaded one and of the part not read after it. The parts not read can hold thousands, so no item is
+ * kept for each of them: only where they are in the outline, from which one is made when asked for.
  */
 export interface RailList {
-  earlier: readonly RailItem[]
+  outline?: ChatOutline
+  /** The turns of the outline with a message of the person's, in order. */
+  own: Int32Array
+  /** How many of them are before the loaded part. */
+  earlier: number
   loaded: readonly RailItem[]
-  later: readonly RailItem[]
+  /** The first of them after the loaded part; own.length when there is none. */
+  later: number
 }
 
-export const railLength = (list: RailList): number => list.earlier.length + list.loaded.length + list.later.length
+export const railLength = ({ own, earlier, loaded, later }: RailList): number => earlier + loaded.length + own.length - later
 
 /** The message at `i` of them all, `i` within railLength. */
-export function railItem({ earlier, loaded, later }: RailList, i: number): RailItem {
-  if (i < earlier.length) return earlier[i]!
-  if (i - earlier.length < loaded.length) return loaded[i - earlier.length]!
-  return later[i - earlier.length - loaded.length]!
+export function railItem({ outline, own, earlier, loaded, later }: RailList, i: number): RailItem {
+  if (i >= earlier && i - earlier < loaded.length) return loaded[i - earlier]!
+  const turn = own[i < earlier ? i : later + i - earlier - loaded.length]!
+  const at = outline!.at[turn]!
+  return { key: `at:${at}`, text: outline!.askHead[turn]!, index: -1, at }
 }
 
 /**
  * Makes the list of the person's messages of a chat, again and again as its conversation grows.
- * The parts not read can hold thousands of messages, so their runs are made again only when the
- * outline or the bounds of what is read change. Of the loaded part, only what follows the first
+ * The outline is gone through only when it changes. Of the loaded part, only what follows the first
  * block that is not the one it was is looked at.
  */
 export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutline | undefined, before: number, after: number | null) => RailList {
   const heads = new WeakMap<ChatShown, string | null>()
-  let unread: { outline: ChatOutline | undefined; before: number; after: number | null; earlier: RailItem[]; later: RailItem[] } | undefined
+  let outlined: ChatOutline | undefined
+  let own = new Int32Array(0)
   let seen: readonly ChatShown[] = []
   const loaded: RailItem[] = []
 
-  const between = (outline: ChatOutline | undefined, from: number, to: number) => {
-    const items: RailItem[] = []
-    outline?.at.forEach((at, i) => {
-      const text = outline.askHead[i]
-      if (at >= from && at < to && text !== null && text !== undefined) items.push({ key: `at:${at}`, text, index: -1, at })
+  const turnsOfTheirs = (outline: ChatOutline | undefined) => {
+    const turns: number[] = []
+    outline?.askHead.forEach((text, turn) => {
+      if (text !== null) turns.push(turn)
     })
-    return items
+    return Int32Array.from(turns)
+  }
+  /** How many of their turns start before `at`. */
+  const countBefore = (at: number) => {
+    let low = 0
+    let high = own.length
+    while (low < high) {
+      const mid = (low + high) >> 1
+      if (outlined!.at[own[mid]!]! < at) low = mid + 1
+      else high = mid
+    }
+    return low
   }
   const read = (blocks: readonly ChatShown[]) => {
     let same = 0
@@ -95,11 +111,12 @@ export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutlin
     }
   }
   return (blocks, outline, before, after) => {
-    if (!unread || unread.outline !== outline || unread.before !== before || unread.after !== after) {
-      unread = { outline, before, after, earlier: between(outline, 0, before), later: after === null ? [] : between(outline, after, Infinity) }
+    if (outlined !== outline) {
+      outlined = outline
+      own = turnsOfTheirs(outline)
     }
     read(blocks)
-    return { earlier: unread.earlier, loaded, later: unread.later }
+    return { outline, own, earlier: countBefore(before), loaded, later: after === null ? own.length : countBefore(after) }
   }
 }
 
