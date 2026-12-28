@@ -188,9 +188,18 @@ const got = (id) => read(`${id}.got`)
 const opened = (id) => read(`${id}.opened`).split('\n').filter(Boolean)
 const count = (text, part) => text.split(part).length - 1
 const hostPid = () => JSON.parse(read('session-host.json') || '{}').pid ?? 0
-/** The host with all it runs, by its number: as another program would end it. */
-const endHost = () => {
+/**
+ * The host with all it runs, by its number: as another program would end it. `consolesFirst`: on
+ * Windows its terminals' consoles go before it, and the host says their ends, which have no code.
+ */
+const endHost = async (consolesFirst = false) => {
   const pid = hostPid()
+  if (consolesFirst && process.platform === 'win32') {
+    const consoles = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | Where-Object Name -in conhost.exe, OpenConsole.exe).ProcessId`], { encoding: 'utf8', windowsHide: true }).stdout.split(/\s+/).filter(Boolean).map(Number)
+    check('the terminals have consoles to end', consoles.length > 0)
+    for (const one of consoles) process.kill(one)
+    await sleep(100)
+  }
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
   else {
     const rows = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).stdout.split('\n').map((row) => row.trim().split(/\s+/).map(Number))
@@ -280,7 +289,7 @@ try {
   check('asked for again, those that waited start', await until(() => where.every((s) => !s.waits || s.id === 's_shell' || starts()[s.id] === between[s.id] + 1), 60_000) && await until(async () => (await line.count()) === 0), `${JSON.stringify(between)} ${JSON.stringify(starts())}`)
   await sleep(3000)
   check('each once', where.every((s) => s.id === 's_shell' || starts()[s.id] === between[s.id] + (s.waits ? 1 : 0)), `${JSON.stringify(between)} ${JSON.stringify(starts())}`)
-  await endHost()
+  await endHost(true)
   check('a third time, all are on the line', await says('5 sessions stopped.'), await line.allInnerTexts().then(String))
   const then = starts()
   check('someone at the computer is not told by a notification', (await notes()).length === 1, JSON.stringify(await notes()))

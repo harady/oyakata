@@ -358,7 +358,10 @@ function foundProcess(pid: number): HostProcess {
 
 /** What ended this long before a host went is told with it (see hostLostLine). */
 const JUST_BEFORE_MS = 5_000
-/** One that failed this shortly before it ended with it: what ends the host may end what it runs first. */
+/**
+ * One that failed this shortly before it ended with it: what ends the host may end what it runs first.
+ * A terminal whose console went first (Windows) ends with no code at all.
+ */
 const WITH_IT_MS = 1_000
 
 class HostConnection {
@@ -376,7 +379,7 @@ class HostConnection {
   readonly endsAgain: boolean
   readonly takesAll: boolean
   closed = false
-  private justEnded: { at: number; code: number; id: string; asked: boolean }[] = []
+  private justEnded: { at: number; code: number | undefined; id: string; asked: boolean }[] = []
   /** Those the app asked to end: they did not end with the host. */
   private readonly askedToEnd = new Set<number>()
   private load: { usedMB: number; heapMB: number; at: number } | null = null
@@ -677,7 +680,7 @@ class HostConnection {
     // run on there too: only the connection went, and they are told so.
     if (this.machine && !this.left && !machinesLeft) machineLost?.(this.machine, this.sessions())
     // One the app ends or leaves is let go of first (see onClose where it is made): this one went by itself.
-    if (!this.machine && !this.left && connection === this) hostStoppedListener?.([...new Set([...this.sessions(), ...this.justEnded.filter((e) => e.code && !e.asked && Date.now() - e.at < WITH_IT_MS).map((e) => e.id)])])
+    if (!this.machine && !this.left && connection === this) hostStoppedListener?.([...new Set([...this.sessions(), ...this.justEnded.filter((e) => e.code !== 0 && !e.asked && Date.now() - e.at < WITH_IT_MS).map((e) => e.id)])])
     // No `exit` comes for these any more, and Windows gives their process IDs to other programs later.
     if (!this.machine) for (const terminal of this.running.values()) agentRunsListener?.(terminal.pid, false)
     if (!this.left) for (const terminal of this.running.values()) terminal.end(-1, this.machine ? MACHINE_CONNECTION_LOST : undefined)

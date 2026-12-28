@@ -53,8 +53,8 @@ test('nowhere to write it, the host ends all the same', () => {
 
 test('one that said nothing is told by what the app saw, one of an earlier version as one that cannot say', () => {
   assert.equal(
-    hostLostLine(null, { programs: 41, endedBefore: [1, 1, 1], freeMB: 15000, exit: 1, load: { usedMB: 120, heapMB: 40, secondsAgo: 31 } }),
-    'The session host stopped on its own: it left no reason (it may have been ended from outside, or have crashed); it ran 41 programs, and 3 more had ended just before (code 1); its exit code 1; it used 120 MB (heap 40 MB) 31 s before; 15000 MB free on the computer',
+    hostLostLine(null, { programs: 41, endedBefore: [1, 1, undefined], freeMB: 15000, exit: 1, load: { usedMB: 120, heapMB: 40, secondsAgo: 31 } }),
+    'The session host stopped on its own: it left no reason (it may have been ended from outside, or have crashed); it ran 41 programs, and 3 more had ended just before (code 1, none); its exit code 1; it used 120 MB (heap 40 MB) 31 s before; 15000 MB free on the computer',
   )
   assert.equal(
     hostLostLine(null, { programs: 0, endedBefore: [], freeMB: 1, exit: 'runs' }),
