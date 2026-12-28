@@ -248,8 +248,9 @@ try {
   check('the one cut off in a turn is asked to go on', await until(() => count(got('s_chat'), 'was restarted while you were working') === 1, 60_000), got('s_chat'))
   check('so is the one in Codex', await until(() => count(got('s_codex'), 'was restarted while you were working') === 1, 60_000), got('s_codex'))
   check('what was typed is still there', (await box(2).inputValue()) === 'typed, not sent', await box(2).inputValue())
-  check('what was queued waits for the person still', await until(async () => (await queued.count()) === 1) && !got('s_codex').includes('Codex, afterwards'), `${await queued.count()} ${got('s_codex')}`)
+  check('what was queued goes once, after that turn', await until(() => count(got('s_codex'), 'Codex, afterwards') === 1) && got('s_codex').indexOf('Codex, afterwards') > got('s_codex').indexOf('was restarted while you were working') && await until(async () => (await queued.count()) === 0), `${await queued.count()} ${got('s_codex')}`)
   await sleep(3000)
+  check('and not again', count(got('s_codex'), 'Codex, afterwards') === 1 && count(got('s_codex'), 'was restarted while you were working') === 1, got('s_codex'))
   check('each started once, the one at rest asked nothing', same(starts(), { s_agent: 2, s_chat: 2, s_codex: 2, s_away: 2 }) && got('s_away') === '', `${JSON.stringify(starts())} ${got('s_away')}`)
 
   const [claude, codex] = [opened('s_chat'), opened('s_codex')]
@@ -263,11 +264,25 @@ try {
   await line.getByRole('button', { name: 'Resume all' }).click()
   await until(() => hostPid() > 0 && hostPid() !== before && alive(hostPid()))
   await endHost()
-  check('so it is when the host goes as they start', await says('5 sessions stopped.'), await line.allInnerTexts().then(String))
+  check('so it is when the host goes as they start', await until(async () => (await line.count()) === 1))
   await sleep(2000)
-  const then = starts()
+  const between = starts()
+  // One that had not reached the host yet may run on a new one: every other is on the line.
+  const where = await page.evaluate(async (ids) => {
+    const waits = await window.oyakata.hostStopped()
+    return Promise.all(ids.map(async (id) => ({ id, waits: waits.includes(id), runs: await window.oyakata.adoptable(id) })))
+  }, ['s_shell', ...AGENTS])
+  const waiting = where.filter((s) => s.waits).length
+  check('each waits on the line, or runs', where.every((s) => s.waits !== s.runs) && await says(waiting === 1 ? '1 session stopped.' : `${waiting} sessions stopped.`), `${JSON.stringify(where)} ${await line.allInnerTexts()}`)
   await sleep(4000)
-  check('and no more of them start', same(starts(), then), `${JSON.stringify(then)} ${JSON.stringify(starts())}`)
+  check('and no more of them start', same(starts(), between), `${JSON.stringify(between)} ${JSON.stringify(starts())}`)
+  await line.getByRole('button', { name: 'Resume all' }).click()
+  check('asked for again, those that waited start', await until(() => where.every((s) => !s.waits || s.id === 's_shell' || starts()[s.id] === between[s.id] + 1), 60_000) && await until(async () => (await line.count()) === 0), `${JSON.stringify(between)} ${JSON.stringify(starts())}`)
+  await sleep(3000)
+  check('each once', where.every((s) => s.id === 's_shell' || starts()[s.id] === between[s.id] + (s.waits ? 1 : 0)), `${JSON.stringify(between)} ${JSON.stringify(starts())}`)
+  await endHost()
+  check('a third time, all are on the line', await says('5 sessions stopped.'), await line.allInnerTexts().then(String))
+  const then = starts()
   check('someone at the computer is not told by a notification', (await notes()).length === 1, JSON.stringify(await notes()))
 
   await line.getByRole('button', { name: 'Dismiss' }).click()

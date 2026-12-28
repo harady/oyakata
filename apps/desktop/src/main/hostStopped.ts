@@ -3,7 +3,7 @@
 // again as when the app opens (one after another, their conversations continued; one cut off
 // mid-turn is asked to go on). Not for a host the app ends (quitting, updating, restarting it).
 // One started by hand leaves the list; should the host go again, the line is there again.
-import type { AppState } from '@oyakata/core'
+import { isHere, type AppState } from '@oyakata/core'
 import { appState, backgroundNow, workingNow } from './appState'
 import { dropHostNote, notifyHostStopped } from './attention'
 import { sendToOwners, startAgainInWindows, tellRestarting } from './hostRestart'
@@ -35,12 +35,16 @@ function changed(): void {
   send('host:stopped-list', now)
 }
 
-/** `ids`: what it ran, told just before each is said to have ended. */
+/**
+ * `ids`: what it ran, told just before each is said to have ended. One being started counts too: it
+ * fails with the host it was asked of, or leaves the list as it runs on a new one.
+ */
 function hostStopped(ids: readonly string[]): void {
   if (quitState.agreed) return
   const sessions = (appState() as AppState | null)?.sessions ?? []
   const listed = new Set(sessions.filter((s) => !s.archived && !s.draft).map((s) => s.id))
-  for (const id of [...stopped, ...ids]) {
+  const cutShort = sessions.filter((s) => starting.has(s.id) && isHere(s.cwd)).map((s) => s.id)
+  for (const id of [...stopped, ...ids, ...cutShort]) {
     if (listed.has(id)) stopped.add(id)
     else stopped.delete(id)
   }
@@ -61,7 +65,7 @@ export function watchHostStopped(): void {
   onHostStopped(hostStopped)
 }
 
-/** One is being started, by hand or in its turn. */
+/** One is being started, by hand or in its turn, or runs now. */
 export function noteStartedAgain(id: string): void {
   if (stopped.delete(id)) changed()
 }
