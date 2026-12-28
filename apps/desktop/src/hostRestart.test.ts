@@ -4,7 +4,7 @@ import { loadAsBuilt } from './mainImports.ts'
 import { HOST_NOT_KNOWN } from './shared/api.ts'
 
 loadAsBuilt({
-  './appState': "export const workingNow = new Set(['first']), backgroundNow = new Set(['second'])",
+  './appState': "export const workingNow = new Set(['first']), backgroundNow = new Set(['second']), cutOff = [], noteCutOffWithHost = (...ids) => cutOff.push(ids)",
   './mainContext': `
     export const sent = []
     export const openWindows = () => [1, 2].map(pageId => ({
@@ -26,6 +26,8 @@ test('when the new host cannot be reached, each window still gets the sessions i
   const { restartHostFromApp } = await import('./main/hostRestart.ts')
   const context = './mainContext'
   const { sent } = await import(context)
+  const state = './appState'
+  const { cutOff } = await import(state)
   assert.deepEqual(await restartHostFromApp(), { ok: false, error: HOST_NOT_KNOWN })
   assert.deepEqual(sent, [
     [1, 'host:restarting', ['first', 'untaken']],
@@ -33,4 +35,6 @@ test('when the new host cannot be reached, each window still gets the sessions i
     [1, 'host:restarted', ['first', 'untaken'], ['first'], []],
     [2, 'host:restarted', ['second'], [], ['second']],
   ])
+  // Kept in the main process too, for whichever window starts them.
+  assert.deepEqual(cutOff, [[['first'], ['second']]])
 })

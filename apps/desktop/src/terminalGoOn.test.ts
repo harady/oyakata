@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
-/** Those cut off as the app went away and not asked to go on yet, as the main process has them. */
+/** Those cut off and not asked to go on yet, as the main process has them. */
 const cutOff = new Map<string, boolean>()
 Object.assign(globalThis, {
   window: { oyakata: { workingAtStart: async () => [...cutOff].map(([sessionId, background]) => ({ sessionId, background })) } },
@@ -24,10 +24,19 @@ test('one cut off is asked as it is started; one that got to work by itself is n
   assert.equal(await wasInterrupted('resumed'), null, 'each is asked once')
 })
 
-test('one whose start came to nothing, or cut off with the session host, is asked whatever the list says', async () => {
+test('one whose start came to nothing is asked whatever the list says', async () => {
   interruptedStill('resumed', 'app')
-  noteInterrupted(['with-host'], ['its-work'])
+  interruptedStill('resumed-there', 'host')
   assert.equal(await wasInterrupted('resumed'), 'app')
+  assert.equal(await wasInterrupted('resumed-there'), 'host')
+})
+
+test('one cut off with the session host is asked, unless it got to work since', async () => {
+  for (const id of ['with-host', 'written-to']) cutOff.set(id, false)
+  cutOff.set('its-work', true)
+  noteInterrupted(['with-host', 'written-to'], ['its-work'])
   assert.equal(await wasInterrupted('with-host'), 'host')
   assert.equal(await wasInterrupted('its-work'), 'host-background')
+  cutOff.delete('written-to')
+  assert.equal(await wasInterrupted('written-to'), null)
 })

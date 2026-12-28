@@ -29,7 +29,7 @@ loadAsBuilt({
   './startOnMachine': besides('./startOnMachine', { createStartsOnMachine: '() => ({})' }),
   './startParts': besides('./startParts', { stopsFromNow: '() => ({ ends: () => false })' }),
 })
-const { noteWorking, waitsToGoOn, workingNow, workingWriteOnItsWay } = await import('./main/appState.ts')
+const { cutOffNow, noteCutOffWithHost, noteRanOn, noteWorking, waitsToGoOn, workingNow, workingWriteOnItsWay } = await import('./main/appState.ts')
 const { createSessionRuntime, endSession } = await import('./main/sessionRuntime.ts')
 const { statuses } = await import('./main/mainContext.ts')
 
@@ -46,6 +46,24 @@ test('only work interrupted by quitting is kept after stopping sessions in the R
   await workingWriteOnItsWay()
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), ['other'])
   assert.equal(waitsToGoOn('pending'), null)
+})
+
+test('one cut off with its session host is to go on till it gets to work, also after its end and its new start are told', () => {
+  for (const id of ['chat', 'tasks-too']) noteWorking(id, 'working')
+  noteWorking('tasks-too', 'background')
+  noteCutOffWithHost(['chat'], ['tasks-too'])
+  // What is said of each then: that it ended with the host, and that it waits in the new one.
+  for (const status of ['exited', 'running', 'waiting'] as const) {
+    for (const id of ['chat', 'tasks-too']) {
+      noteWorking(id, status)
+      noteRanOn(id)
+    }
+  }
+  assert.deepEqual(cutOffNow().filter((s) => s.host), [{ sessionId: 'chat', background: false, host: true }, { sessionId: 'tasks-too', background: true, host: true }])
+  // A message of the person's, say.
+  noteWorking('chat', 'working')
+  noteWorking('chat', 'waiting')
+  assert.deepEqual(cutOffNow().filter((s) => s.host).map((s) => s.sessionId), ['tasks-too'])
 })
 
 test('a late working status after Stop and before exit cannot put the session back', async (t) => {
