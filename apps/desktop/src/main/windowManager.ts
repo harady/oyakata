@@ -21,7 +21,7 @@ import { macMenuBar } from './macMenuBar'
 import { openLocalPath, openUrl } from './outsideApp'
 import { writePageStorageNow } from './pageStorage'
 import { followNotification, noteAnswer } from './notificationDelivery'
-import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, leaveSessionsOnClose, quitNow, quitState, writeAsSessionEnds } from './quit'
+import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, leaveSessionsOnClose, noteSystemEnds, quitNow, quitState, writeAsSessionEnds } from './quit'
 import { quitHeld } from './quitHold'
 import { tellFromTray, type TrayWords } from './tray'
 import { chatsShownChanged, dropViewer, readOnReturn, readTerminalWindow, readWorkbench } from './viewers'
@@ -350,6 +350,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     if (closesToTray) closeToTray(w)
     else if (!leaveSessionsOnClose(() => !w.isDestroyed() && !quitState.agreed && w.close())) askToQuit()
   })
+  // Asked about first, when it can still be called off.
+  w.on('query-session-end', noteSystemEnds)
   // Windows is shutting down or signing out: it is not held up with a question.
   // (Set when it is certain: a shutdown can still be called off after it is asked about.)
   // The app is ended then without being told it quits (no before-quit): what is not written yet is written here.

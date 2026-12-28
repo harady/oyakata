@@ -449,40 +449,62 @@ function tellEndedMidway(): void {
 }
 
 let hostTimer: ReturnType<typeof setTimeout> | undefined
+/**
+ * How long after the host went that is told. A computer that shuts down or signs out may end the host
+ * first, and the app some seconds later without a word (folded to its icon, it has no window to be
+ * told by): it is gone by then. Tests give another time.
+ */
+const HOST_NOTE_MS = Number(process.env.OYAKATA_TEST_HOST_NOTE_MS) || 30_000
+/** How often it is looked at whether the person came back to the app till then. */
+const HOST_NOTE_LOOK_MS = 1000
 /** How much of the sessions' names the note about a host that stopped holds. */
 const HOST_NOTE_NAMES = 200
 
 /**
- * The session host went by itself, and these sessions with it: said in one note, and not of each.
- * After a while, as a computer that shuts down has ended the app by then; not to someone who looks
- * at the app, where a line says it (see hostStopped.ts).
+ * The session host went by itself, and sessions with it: said in one note, and not of each. After a
+ * while (see HOST_NOTE_MS), of those that wait still; not to someone who looked at the app meanwhile,
+ * where a line says it (see hostStopped.ts). While the system is about to end it waits on: that can
+ * be called off. `waiting`: those that have not been started since.
  */
-export function notifyHostStopped(ids: readonly string[]): void {
-  for (const id of ids) {
+export function notifyHostStopped(waiting: () => readonly string[]): void {
+  for (const id of waiting()) {
     endedNow.delete(id)
     endedRuns.delete(id)
   }
   clearTimeout(hostTimer)
-  hostTimer = setTimeout(() => {
-    if (!hooks || hooks.leaving?.() || hooks.inApp?.()) return
-    const delivery = notificationDelivery(settings, 'finished')
-    const heard = ids.flatMap((id) => {
-      const session = sessions.get(id)
-      return session && !session.archived && !session.draft && !projectMuted(settings, session, process.platform, knownPlace) ? [{ id, title: session.title, vendor: session.vendor }] : []
-    })
-    if (delivery === 'unread' || !heard.length) return
-    const ja = hooks.language() === 'ja'
-    const names = heard.map(({ title }) => title).join(ja ? '、' : ', ')
-    const note = {
-      // Opened from it, on a phone too: one that can be written to there.
-      sessionId: (heard.find(({ vendor }) => vendor !== 'shell') ?? heard[0]!).id,
-      title: ja ? `${heard.length} 件のセッションが止まりました` : heard.length === 1 ? '1 session stopped' : `${heard.length} sessions stopped`,
-      body: names.length > HOST_NOTE_NAMES ? `${names.slice(0, HOST_NOTE_NAMES)}…` : names,
+  let left = HOST_NOTE_MS
+  const look = (): void => {
+    if (!hooks || hooks.inApp?.()) return
+    if (left <= 0) {
+      if (!hooks.leaving?.()) return tellHostStopped(waiting())
+      left = HOST_NOTE_MS
     }
-    hooks.push?.(note)
-    if (delivery === 'sound') hooks.sound()
-    else hooks.notify(note)
-  }, ENDED_TOGETHER_MS)
+    const ms = Math.min(left, HOST_NOTE_LOOK_MS)
+    left -= ms
+    hostTimer = setTimeout(look, ms)
+  }
+  look()
+}
+
+function tellHostStopped(ids: readonly string[]): void {
+  if (!hooks) return
+  const delivery = notificationDelivery(settings, 'finished')
+  const heard = ids.flatMap((id) => {
+    const session = sessions.get(id)
+    return session && !session.archived && !session.draft && !projectMuted(settings, session, process.platform, knownPlace) ? [{ id, title: session.title, vendor: session.vendor }] : []
+  })
+  if (delivery === 'unread' || !heard.length) return
+  const ja = hooks.language() === 'ja'
+  const names = heard.map(({ title }) => title).join(ja ? '、' : ', ')
+  const note = {
+    // Opened from it, on a phone too: one that can be written to there.
+    sessionId: (heard.find(({ vendor }) => vendor !== 'shell') ?? heard[0]!).id,
+    title: ja ? `${heard.length} 件のセッションが止まりました` : heard.length === 1 ? '1 session stopped' : `${heard.length} sessions stopped`,
+    body: names.length > HOST_NOTE_NAMES ? `${names.slice(0, HOST_NOTE_NAMES)}…` : names,
+  }
+  hooks.push?.(note)
+  if (delivery === 'sound') hooks.sound()
+  else hooks.notify(note)
 }
 
 /** They run again, or the person closed the line: nothing is left to say. */

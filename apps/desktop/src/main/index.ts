@@ -108,7 +108,7 @@ import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { hostRestarting } from './hostRestart'
 import { stoppedWithHost } from './hostStopped'
-import { quitState, registerQuitCleanup } from './quit'
+import { goingAway, quitState, registerQuitCleanup } from './quit'
 import { noteHookMoved, noteMoved, startQuiet } from './quietSessions'
 import { folderForLink, LINK_PROBLEMS, openedLink } from './sessionLinks'
 import {
@@ -766,7 +766,7 @@ app.whenReady().then(async () => {
     },
     changed: attentionChanged,
     language: () => ui.language,
-    leaving: (id) => quitState.agreed || hostRestarting() || (id !== undefined && stoppedWithHost(id)),
+    leaving: (id) => goingAway() || hostRestarting() || (id !== undefined && stoppedWithHost(id)),
     inApp: appLookedAt,
   })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))

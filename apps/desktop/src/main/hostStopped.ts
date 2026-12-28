@@ -58,7 +58,7 @@ function hostStopped(ids: readonly string[]): void {
   sendToOwners('host:stopped', all, workingNow, backgroundNow)
   setTimeout(mailHostRestarted, ENDS_SAID_MS)
   changed()
-  notifyHostStopped(all)
+  notifyHostStopped(hostStoppedNow)
 }
 
 export function watchHostStopped(): void {

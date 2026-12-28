@@ -213,7 +213,7 @@ const endHost = async (consolesFirst = false) => {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [...rootArgs, appDir],
-  env: { ...process.env, OYAKATA_E2E_DIR: data, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0', CLAUDE_CONFIG_DIR: join(data, 'claude-home'), CODEX_HOME: join(data, 'codex-home') },
+  env: { ...process.env, OYAKATA_E2E_DIR: data, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0', OYAKATA_TEST_HOST_NOTE_MS: '3000', CLAUDE_CONFIG_DIR: join(data, 'claude-home'), CODEX_HOME: join(data, 'codex-home') },
 })
 try {
   const page = await app.firstWindow()

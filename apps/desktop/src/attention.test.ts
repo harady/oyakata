@@ -596,12 +596,17 @@ test('a scheduled run that waits for its machine is told of by that machine, and
 
 test('sessions that end with their host are said once, to someone away from the app, and not one by one', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
+  // A second at a time: each look sets the next one.
+  const pass = (seconds: number) => {
+    for (let i = 0; i < seconds; i++) mock.timers.tick(1000)
+  }
   const told: string[] = []
   let inApp = false
+  let going = false
   let language: 'en' | 'ja' = 'en'
   const withHost = new Set<string>()
   const say = (where: string) => (note: { sessionId: string; title: string; body: string }) => told.push(`${where} ${note.sessionId}: ${note.title} | ${note.body}`)
-  startAttention({ looking: () => false, notify: say('pc'), push: say('phone'), sound: () => told.push('sound'), changed: () => {}, language: () => language, leaving: (id) => id !== undefined && withHost.has(id), inApp: () => inApp })
+  startAttention({ looking: () => false, notify: say('pc'), push: say('phone'), sound: () => told.push('sound'), changed: () => {}, language: () => language, leaving: (id) => going || (id !== undefined && withHost.has(id)), inApp: () => inApp })
   const ids = ['first', 'a', 'b', 'quiet']
   noteState({
     sessions: ids.map((id) => ({ id: `with-${id}`, title: id.toUpperCase(), vendor: 'claude', cwd: id === 'quiet' ? '/code/quiet' : '/code/shop' })),
@@ -609,7 +614,7 @@ test('sessions that end with their host are said once, to someone away from the 
   })
   const go = (...gone: string[]) => {
     for (const id of gone) withHost.add(`with-${id}`)
-    notifyHostStopped([...withHost])
+    notifyHostStopped(() => [...withHost])
     for (const id of gone) noteStatus(`with-${id}`, 'working', 'exited')
   }
 
@@ -617,23 +622,53 @@ test('sessions that end with their host are said once, to someone away from the 
   notePrompt('with-first', 'composer')
   noteStatus('with-first', 'working', 'exited')
   go('first', 'a', 'b', 'quiet')
-  assert.deepEqual(told, [], 'not at once: the computer may be shutting down')
-  mock.timers.tick(3000)
+  pass(29)
+  assert.deepEqual(told, [], 'not yet: the computer may be shutting down')
+  pass(1)
   assert.deepEqual(told.splice(0), ['phone with-first: 3 sessions stopped | FIRST, A, B', 'pc with-first: 3 sessions stopped | FIRST, A, B'])
-  mock.timers.tick(5000)
+  pass(50)
   assert.deepEqual(told, [])
 
   language = 'ja'
   go('a')
-  mock.timers.tick(3000)
+  pass(30)
   assert.equal(told.splice(0)[0], 'phone with-first: 3 件のセッションが止まりました | FIRST、A、B')
 
   // Started again by then, or someone looks at the app, which says it.
   go('a')
   dropHostNote()
-  mock.timers.tick(3000)
+  pass(30)
   inApp = true
   go('a')
-  mock.timers.tick(3000)
+  pass(30)
+  // Looked at for a moment only: they have seen the line.
+  inApp = false
+  go('a')
+  pass(10)
+  inApp = true
+  pass(1)
+  inApp = false
+  pass(30)
+  assert.deepEqual(told, [])
+
+  // Some were started again meanwhile: the rest are told.
+  language = 'en'
+  go('a')
+  pass(10)
+  withHost.delete('with-first')
+  pass(20)
+  assert.deepEqual(told.splice(0), ['phone with-a: 2 sessions stopped | A, B', 'pc with-a: 2 sessions stopped | A, B'])
+
+  // The app goes, or the system with it, as is said only after the host went: neither here nor on a
+  // phone. Called off, it is told after all, once.
+  go('a')
+  pass(10)
+  going = true
+  pass(45)
+  assert.deepEqual(told, [])
+  going = false
+  pass(30)
+  assert.deepEqual(told.splice(0), ['phone with-a: 2 sessions stopped | A, B', 'pc with-a: 2 sessions stopped | A, B'])
+  pass(90)
   assert.deepEqual(told, [])
 })
