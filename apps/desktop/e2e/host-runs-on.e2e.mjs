@@ -342,6 +342,33 @@ const panes = (...ids) => ({ kind: 'split', id: 'sp', direction: 'row', sizes: i
   for (const pid of [oldHost, oldShell, newShell]) endPid(pid)
 }
 
+// --- That host ended from outside: the log tells what the app saw, though such a host says nothing of itself
+{
+  const data = newData([{ id: 's_shell', vendor: 'shell', title: 'Shell' }], { kind: 'pane', id: 'p_0', sessionId: 's_shell' })
+  const lost = () => read(data, 'logs', 'main.log').split('\n').filter((line) => line.includes('The session host stopped on its own'))
+  let host = 0
+  const before = await launch(data, { OYAKATA_HOST_SCRIPT: oldScript, OYAKATA_HOST_FINGERPRINT: mark })
+  try {
+    await until(async () => /\S/.test(await shellText(before.page)))
+    host = hostOf(data)
+  } finally {
+    await quit(before)
+  }
+  const after = await launch(data, { OYAKATA_HOST_AS_INSTALLED: '1', OYAKATA_KEEP_SESSIONS: '' })
+  try {
+    check('the app goes on with the earlier host again', (await until(() => / info A session host of an earlier version runs on, with 1 terminals/.test(read(data, 'logs', 'main.log')))) && host > 0 && hostOf(data) === host, `${hostOf(data)}, was ${host}`)
+    await until(async () => /\S/.test(await shellText(after.page)))
+    if (host) process.kill(host, 'SIGKILL')
+    check('the log says that it went', await until(() => lost().length === 1), lost().join('\n'))
+    const line = lost()[0] ?? ''
+    check('that such a host does not say why, and what it ran', line.includes('why is not known (a host of an earlier version does not say); it ran 1 programs'), line)
+    check('and nothing the app cannot know of it', !!line && !/exit code|it used|runs on|undefined|NaN/.test(line), line)
+  } finally {
+    await quit(after)
+  }
+  endPid(host)
+}
+
 // --- A message to a chat still at its turn that no window has taken up ----------------------------
 {
   const data = newData([{ id: 's_agent', vendor: 'claude', title: 'Agent' }, { id: 's_chat', vendor: 'claude', title: 'Chat', view: 'chat', chatOnly: true }], panes('s_agent', 's_chat'))

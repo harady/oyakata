@@ -39,6 +39,7 @@ import {
 import type { AgentEvent } from '../shared/api'
 import { startHookServer, type HookKeys } from './hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
+import { hostLoad, writeHostEnd, type HostEndWhy } from '../shared/hostEnd'
 import { HOST_RENEWAL } from '../shared/hostRenewal'
 import { StatusTracker } from '../shared/statusTracker'
 import { askWhetherTaskkillIsRefused, killSessionMembersSync, killTreesSync } from '../shared/childEnd'
@@ -78,6 +79,8 @@ const HELLO_MS = 5_000
 const PIPE_ERROR_CHARS = 4096
 /** How long a session's `oyakata` command waits for the app's answer (its own wait is shorter). */
 const CLI_ANSWER_MS = 170_000
+/** How often the app is told what the host uses, after once as it comes. */
+const LOAD_MS = 60_000
 
 /** What the host needs of a session's process, a terminal or a pipe. */
 interface Proc {
@@ -326,9 +329,11 @@ function send(message: FromHost): void {
 
 /**
  * Stops every terminal with all it started, removes the info file if it is still this host's and
- * the socket it listens on (on Windows a pipe, which goes by itself), and ends.
+ * the socket it listens on (on Windows a pipe, which goes by itself), and ends. `why`: said first,
+ * for the app's log, unless the app asked for it.
  */
-function end(code: number): void {
+function end(code: number, why?: HostEndWhy, err?: unknown): void {
+  if (why) writeHostEnd(dataDir, why, terminals.size + ending.size, err)
   killTreesSync([...terminals.values(), ...[...ending.values()].map(({ r }) => r)].map((r) => r.p.pid))
   terminals.clear()
   try {
@@ -343,7 +348,7 @@ function end(code: number): void {
 
 /** With no client, the host stays only while it was asked to and something runs, if only what has not ended as asked. */
 function endIfAlone(): void {
-  if (!client && (!keep || terminals.size + ending.size === 0)) end(0)
+  if (!client && (!keep || terminals.size + ending.size === 0)) end(0, keep ? undefined : 'left')
 }
 
 function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
@@ -588,6 +593,7 @@ function handle(socket: Socket, raw: unknown): void {
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
     send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, renewal, execPath: process.execPath, keepsStatus, shellAfter: true, reads: true, ending: [...ending].map(([pid, { id, r, title }]) => ({ id, pid, ...(r.cwd ? { cwd: r.cwd } : {}), ...(title ? { title } : {}) })), ...(hooks ? { hooks: { ...hooks, byHeader: true } } : {}) })
+    send({ t: 'load', ...hostLoad() })
     return
   }
   switch (m.t) {
@@ -706,16 +712,17 @@ const server = createServer((socket) => {
     client = null
     letGo()
     // The app went. Unless it asked the host to stay, so does everything it ran here.
-    if (keep?.forMs) keepTimer = setTimeout(() => end(0), keep.forMs)
+    if (keep?.forMs) keepTimer = setTimeout(() => end(0, 'waited'), keep.forMs)
     endIfAlone()
   })
 })
 
-const firstClient = setTimeout(() => end(0), FIRST_CLIENT_MS)
+const firstClient = setTimeout(() => end(0, 'unmet'), FIRST_CLIENT_MS)
 // A host that went wrong does not stay on, holding terminals no one can reach.
-process.on('uncaughtException', () => end(1))
+process.on('uncaughtException', (err) => end(1, 'error', err))
 
-server.on('error', () => end(1))
+server.on('error', (err) => end(1, 'pipe', err))
+setInterval(() => send({ t: 'load', ...hostLoad() }), LOAD_MS).unref()
 // The hooks' endpoint first: the app learns its address from the hello.
 void startHooks().then(() =>
   server.listen(pipe, () => {
