@@ -6,6 +6,7 @@
 //   pnpm build && node e2e/session-clear.e2e.mjs
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
+import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -67,6 +68,8 @@ const take = async (text) => {
   await post('UserPromptSubmit', { prompt: text })
   record('user', text)
   record('assistant', [{ type: 'text', text: 'Got it' }])
+  // A turn takes a moment: the app has the new conversation's ID by the time it ends.
+  if (text.includes('waited for')) await new Promise((r) => setTimeout(r, 3000))
   tell({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
   await post('Stop', { session_crons: [] })
   box()
@@ -221,6 +224,13 @@ try {
   check('nor one that planned to wake up', !planned.ok && /wake up later/.test(planned.message), JSON.stringify(planned))
   check('nothing was typed into any of those', !heard('s_person').some((t) => t === '/clear' || t.includes('not this')) && !heard('s_unknown').length && !heard('s_asked').length && !heard('s_draft').length && !heard('s_plan').some((t) => t === '/clear' || t.includes('not this')))
 
+  // The command itself, which gives --clear beside its arguments when it waits (see CLI_SCRIPT).
+  const env = { ...process.env, OYAKATA_CLI_URL: read('s_lead', 'url').trim(), OYAKATA_SESSION_ID: 's_lead', OYAKATA_CLI_PORT_FILE: '' }
+  const command = [join(userData, 'cli', 'oyakata-cli.js'), 'session', 'send', '--to', 'Terminal worker', '--clear', '--wait', '--timeout', '60', '--message', 'work waited for']
+  const waited = await new Promise((done) => execFile(process.execPath, command, { cwd: work, env, windowsHide: true }, (e, out, err) => done({ code: e?.code ?? 0, out, err })))
+  check('a send that waits clears too, and prints the answer', waited.code === 0 && /Got it/.test(waited.out) && heard('s_term').filter((t) => t === '/clear').length === 2, JSON.stringify(waited))
+
+  await advanceMainTime(app, 61_000)
   const fresh = await send('Fresh', 'a first task', '--clear')
   check('an empty conversation takes it as it is', fresh.ok && await until(() => got('s_fresh', 'a first task') === 1) && !heard('s_fresh').includes('/clear'), `${JSON.stringify(fresh)} ${read('s_fresh', 'heard')}`)
 

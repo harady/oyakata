@@ -1035,6 +1035,22 @@ if (process.env.${CODEX_SHARED_VAR}) fail('oyakata: cannot tell which session th
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
 const args = process.argv.slice(2)
 const waitSend = args[0] === 'session' && args[1] === 'send' && args.includes('--wait')
+// The session host reads the command too, to know how long to wait for the answer. One left running
+// by an earlier version does not know --clear, and would give up on a long --wait while the message
+// still waits to go. So a waiting send gives --clear beside its arguments, and the app puts it back.
+let sent = args
+let clear = false
+if (waitSend) {
+  const found = []
+  for (let i = 2; i < args.length && args[i] !== '--'; i++) {
+    if (args[i] === '--clear') found.push(i)
+    else if (['--to', '--message', '--file', '--timeout'].includes(args[i])) i++
+  }
+  if (found.length === 1) {
+    clear = true
+    sent = args.filter((_, i) => i !== found[0])
+  }
+}
 // The same address at the port the app is on now, when it moved (see ${CLI_PORT_FILE_VAR}); still on this computer.
 const movedUrl = (tried) => {
   if (!portFile) return null
@@ -1077,10 +1093,10 @@ const post = (body, to, again, done) => {
 // The port the app is on now is read first; the one it started with only when nothing says another.
 const call = (args, done) => {
   const moved = movedUrl(url)
-  post(JSON.stringify({ session, args, cwd: process.cwd() }), moved ?? url, !moved, done)
+  post(JSON.stringify({ session, args, clear: clear || undefined, cwd: process.cwd() }), moved ?? url, !moved, done)
 }
 if (args[0] !== 'mcp') {
-  call(args, (ok, message, exitCode) => {
+  call(sent, (ok, message, exitCode) => {
     if (!ok) fail(message, exitCode)
     process.stdout.write(message + '\\n')
   })
