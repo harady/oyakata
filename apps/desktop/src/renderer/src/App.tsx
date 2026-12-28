@@ -1502,7 +1502,7 @@ export function App() {
     onOpenPrevious: (session: Session) => {
       const by = session.clearedBy
       if (!by) return
-      void resumeConversation({ vendor: 'claude', id: by.previous, cwd: session.cwd, title: t('{title} (previous)', { title: session.title }), accountFolder: session.account?.folder } as PastConversation)
+      void resumeConversation({ vendor: session.vendor, id: by.previous, cwd: session.cwd, title: t('{title} (previous)', { title: session.title }), accountFolder: session.account?.folder } as PastConversation)
     },
     // Back to the conversation `/clear` left: its agent is started again, resuming it.
     onUndoClear: (session: Session) => {

@@ -60,7 +60,7 @@ import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
 import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
-import { NO_SENDER, SenderOpener } from './chatMessage'
+import { NO_SENDER, SenderOpener, ClearedLine } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
@@ -390,6 +390,8 @@ export function ChatView(props: {
     }
   }, [items, session.vendor])
   const showEmpty = ((items.length === 0 && blocks.length === 0) || !loaded) && !streamingText.length && !begun.length
+  // A Codex chat's new conversation records no /clear to put the line at: it heads the conversation.
+  const clearedAnew = session.vendor === 'codex' && !!session.clearedBy
   // Only the agent itself has a chat run over ACP: one that ended before giving it has nothing on its way.
   const willLoad = !(status === 'exited' && usesAcp(session))
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
@@ -564,6 +566,7 @@ export function ChatView(props: {
         ) : (
           <>
             {(start > 0 || unreadAbove > 0) && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceAbove, unreadAbove) }} />}
+            {clearedAnew && start === 0 && unreadAbove === 0 && <ClearedLine />}
             {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} language={currentLanguage()} />)}
             {(end < blocks.length || unreadBelow > 0) && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceBelow, unreadBelow) }} />}
           </>

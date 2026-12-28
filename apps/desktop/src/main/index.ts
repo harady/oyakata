@@ -99,6 +99,8 @@ import {
   codexServerSteer,
   codexServerTurnUnderWay,
   isCodexServerSession,
+  codexClearable,
+  codexOpenedNow,
 } from './codexAppServerSessions'
 import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust, mobilePort } from './mainContext'
 import { inFront, sessionLookedAt, turnInFront } from './viewers'
@@ -556,6 +558,9 @@ app.whenReady().then(async () => {
       askedPerson: (id) => itemAsks(allItems()).some((item) => item.ask.by === id),
       personAt: personSpokeAt,
       personCleared: noteCleared,
+      codexClearable,
+      codexOpenedNow,
+      newConversation: (id) => phoneAct(id, { kind: 'new-conversation' }),
       startedByAgent: noteStartedByAgent,
       personTyped: notePersonSpoke,
       nothingSaid: (s) => (isHere(s.cwd) ? conversationGone(s.vendor, s.vendorSessionId, vendorCommand(savedSettings(), s.vendor)) : Promise.resolve(false)),

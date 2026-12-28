@@ -37,6 +37,22 @@ export interface KeptMail {
   clear?: true
   /** The conversation was cleared for it: lost now, its sender is told so. */
   cleared?: true
+  /** A Codex chat was asked to begin anew for it: what it left, when, and what it could do there, to compare. */
+  before?: CodexBegun
+}
+
+export interface CodexBegun {
+  previous: string
+  at: number
+  permission?: string
+  network?: boolean
+}
+
+const codexBegunOf = (b: unknown): CodexBegun | null => {
+  if (!b || typeof b !== 'object') return null
+  const { previous, at, permission, network } = b as Record<string, unknown>
+  if (typeof previous !== 'string' || !previous || typeof at !== 'number' || !Number.isFinite(at)) return null
+  return { previous, at, ...(typeof permission === 'string' ? { permission } : {}), ...(typeof network === 'boolean' ? { network } : {}) }
 }
 
 /**
@@ -143,7 +159,8 @@ export function readKeptFiles(files: readonly unknown[], now: number, startedAt 
 
 function keptMailOf(m: unknown): KeptMail | null {
   if (!m || typeof m !== 'object') return null
-  const { to, from, text, at, id, unsure, task, overLimit, clear, cleared } = m as Record<string, unknown>
+  const { to, from, text, at, id, unsure, task, overLimit, clear, cleared, before } = m as Record<string, unknown>
+  const begun = codexBegunOf(before)
   if (typeof to !== 'string' || !to || typeof text !== 'string' || !text || text.length > KEPT_TEXT_MAX) return null
   if (typeof at !== 'number' || !Number.isFinite(at)) return null
   const sender = from && typeof from === 'object' ? (from as Record<string, unknown>) : null
@@ -151,7 +168,7 @@ function keptMailOf(m: unknown): KeptMail | null {
   const name = typeof id === 'string' && id && id.length <= 64 ? id : undefined
   const of = task && typeof task === 'object' ? (task as Record<string, unknown>) : null
   const ofTask = typeof of?.id === 'string' && typeof of.name === 'string' ? { task: { id: of.id, name: of.name } } : {}
-  return { to, ...ofTask, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}), ...(overLimit === true && sender ? { overLimit: true as const } : {}), ...(clear === true && sender ? { clear: true as const } : {}), ...(cleared === true && sender ? { cleared: true as const } : {}) }
+  return { to, ...ofTask, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}), ...(overLimit === true && sender ? { overLimit: true as const } : {}), ...(clear === true && sender ? { clear: true as const } : {}), ...(cleared === true && sender ? { cleared: true as const } : {}), ...(begun && sender ? { before: begun } : {}) }
 }
 
 /** The most typed in at once (two messages at their longest): what waits beyond it goes next. */

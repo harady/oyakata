@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react'
-import { canHandOffNow, isOverSsh, mobileStartAccount, runsChatOnly, takeOutOfArchive, setClearedBy, setSessionNote, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
+import { canHandOffNow, isOverSsh, mobileStartAccount, runsChatOnly, takeOutOfArchive, setClearedBy, setSessionNote, setVendorSessionId, usesCodexAppServer, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { conversationFor } from '../chatConversation'
 import { phoneSent } from '../sentCards'
@@ -101,6 +101,17 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
     // Before its conversation is cleared: words or files waiting unsent in the chat hold it.
     if (act.kind === 'mail' && act.clearing && (draftText(sessionId).trim() || draftFiles(sessionId).files.length || isDraftQueueing(sessionId))) return false
     if (!(await takeUp(session))) return false
+    // A Codex chat begun anew for another session's message, as its New conversation does.
+    if (act.kind === 'new-conversation') {
+      if (!usesCodexAppServer(session)) return false
+      // Looked at again here, where it is stopped: a turn or words of the person's may have come since.
+      if (!['running', 'waiting', 'quiet'].includes(terminals.statusOf(sessionId)) || terminals.mailNotNow(sessionId, session.vendor)) return false
+      if (draftText(sessionId).trim() || draftFiles(sessionId).files.length || isDraftQueueing(sessionId)) return false
+      put.update((s) => setVendorSessionId(s, sessionId, null))
+      const { vendorSessionId: _left, forkOf: _source, ...fresh } = session
+      void terminals.continueInChat(fresh)
+      return true
+    }
     if (act.kind === 'escape') {
       terminals.sendEscape(sessionId)
       return true

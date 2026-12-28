@@ -176,6 +176,8 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
     // What was carried is of the conversation it goes on from (see Session.carried).
     if (s.vendorSessionId !== vendorSessionId) delete next.carried
     if (s.vendor === 'codex') delete next.forkAt
+    // Who it was cleared for is of the conversation it now leaves.
+    if (s.vendor === 'codex' && s.vendorSessionId && s.vendorSessionId !== vendorSessionId) delete next.clearedBy
     // The conversation it leaves is remembered: another one may have been launched from it.
     if (isValidVendorSessionId(s.vendorSessionId) && s.vendorSessionId !== vendorSessionId) {
       // The one its limit stopped is not the one it has now.
