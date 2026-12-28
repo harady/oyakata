@@ -64,7 +64,7 @@ Sends a message to another session's agent. Claude Code, and a Codex chat, take 
 | `--message <text>` | The message (or give it as the last words). |
 | `--file <path>` | Read the message from a UTF-8 file. Use it for long messages or text a shell would mangle. |
 | `--compact` | For work unlike what the session was doing: if its conversation is large, compact it first and type the message once that is over. |
-| `--clear` | For work unrelated to what the session was doing: once it is at rest, clear its conversation and type the message into the new one (Claude Code only). See [clearing for new work](#clearing-for-new-work). |
+| `--clear` | For work unrelated to what the session was doing: once it is at rest, clear its conversation and type the message into the new one (Claude Code and Codex chats). See [clearing for new work](#clearing-for-new-work). |
 | `--wait` | Wait for the turn that receives the message and print its final answer to standard output. |
 | `--timeout <seconds>` | With `--wait`, set the time allowed, including time in the delivery queue. The default is 1800 seconds (30 minutes). |
 
