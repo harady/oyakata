@@ -239,3 +239,10 @@ test('a sender of one too old is told why, and to send it again', () => {
     '[Oyakata: your message to the session "Lead" was not delivered: Oyakata restarted while it waited, and an hour passed before the session could take it. Send it again if it is still wanted.]',
   )
 })
+
+test('a message sent with --clear is read back as one, and as cleared once it was', () => {
+  const from = { id: 's_a', title: 'Lead' }
+  const held = [{ to: 's_b', from, text: 'a', at: NOW, id: '1', clear: true as const }, { to: 's_c', from, text: 'b', at: NOW, id: '2', cleared: true as const }]
+  const { kept } = readKeptFiles([JSON.parse(keptMailFile(held, NOW))], NOW)
+  assert.deepEqual(kept.map((m) => [m.clear, m.cleared]), [[true, undefined], [undefined, true]])
+})

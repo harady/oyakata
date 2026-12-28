@@ -13,7 +13,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { allowsSkippingPermissions, applyStatePatch, checksSpelling, createInitialState, resolvedLanguage, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
+import { allowsSkippingPermissions, applyStatePatch, checksSpelling, createInitialState, resolvedLanguage, itemAsks, vendorCommand, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -34,7 +34,8 @@ import { machineReplaced } from './machineReplaced'
 import { onMachineKnown } from './machineReady'
 import { startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
-import { runPlanned } from './finishedRuns'
+import { runPlanned, runPlans } from './finishedRuns'
+import { conversationGone } from './conversationGone'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { startFarDownloads } from './farDownload'
@@ -53,7 +54,7 @@ import { proxyFromEnv } from './proxyFromEnv'
 import { setResolveProxy } from './netRoute'
 import { startKeepAwake } from './keepAwake'
 import { setSpellCheck } from './spellCheck'
-import { delegated, endAsKept, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
+import { delegated, endAsKept, personSpokeAt, noteCleared, notePersonSpoke, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepAgentPace } from './keepAgentPace'
 import { inventoryCommand } from './cliInventory'
@@ -63,7 +64,7 @@ import { farSessionFolder } from './farSessionFolder'
 import { askedOfMachine } from './farSessionParts'
 import { farTaskParts } from './farTasks'
 import { terminalReadCommand } from './terminalRead'
-import { agentWaits, dropTaskPrompts, heldTaskPrompts, holdTaskPrompt, sendAppWord, taskPromptHeld, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { agentWaits, dropTaskPrompts, heldTaskPrompts, holdTaskPrompt, sendAppWord, taskPromptHeld, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail, mailCleared } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
@@ -475,6 +476,9 @@ app.whenReady().then(async () => {
         watchedSubagents.delete(event.sessionId)
         forgetApprovalAgent(event.sessionId)
       }
+      // A /clear typed for another session's message is done (see mailCleared). After the page has
+      // heard of it, so that what is recorded of who cleared it stays.
+      if (event.sessionId && !event.agentId && event.name === 'SessionEnd' && event.reason === 'clear') mailCleared(event.sessionId)
       // The record named is on the machine the session runs on.
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath && !machine && !runsElsewhere(event.sessionId)) {
         noteSubagentStarted(event.sessionId, event.agentId, event.transcriptPath)
@@ -547,6 +551,14 @@ app.whenReady().then(async () => {
         return codexServerStartMail(id, text, beforeSend, later)
       },
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
+      clearable: (id) => phoneAct(id, { kind: 'mail', text: '', checkOnly: true, clearing: true }),
+      plansLater: runPlans,
+      askedPerson: (id) => itemAsks(allItems()).some((item) => item.ask.by === id),
+      personAt: personSpokeAt,
+      personCleared: noteCleared,
+      personTyped: notePersonSpoke,
+      nothingSaid: (s) => (isHere(s.cwd) ? conversationGone(s.vendor, s.vendorSessionId, vendorCommand(savedSettings(), s.vendor)) : Promise.resolve(false)),
+      cleared: (id, by, previous) => void phoneAct(id, { kind: 'cleared', by, previous }),
       context: contextOf,
       compactsIdle: () => compactsIdleClaude(savedSettings()),
       subagentsRunning: (id) => (watchedSubagents.get(id)?.running.size ?? 0) > 0,

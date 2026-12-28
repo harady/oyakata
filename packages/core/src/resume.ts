@@ -140,7 +140,7 @@ export function markCleared(state: AppState, sessionId: string, at: number): App
   return { ...state, sessions: state.sessions.map((s) => {
     if (s.id !== sessionId) return s
     // Nothing is left there to go on with.
-    const { limitWait: _wait, ...rest } = s
+    const { limitWait: _wait, clearedBy: _by, ...rest } = s
     return { ...rest, clearedAt: at }
   }) }
 }

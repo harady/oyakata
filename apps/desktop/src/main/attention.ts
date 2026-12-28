@@ -82,6 +82,15 @@ const pendingAnnouncements = new Map<string, SessionAnnouncement['reason']>()
 let announcementTimer: ReturnType<typeof setTimeout> | undefined
 /** Sessions at work for another agent (see sessionMail.ts, which says so). */
 export const delegated = new DelegatedTurns()
+/**
+ * For each session, when a person last typed or answered in its conversation (0: not since it was
+ * cleared), and which conversation that is of (see Session.personAt). `left` is the one just cleared,
+ * until the new one is heard of.
+ */
+const person = new Map<string, { at: number; in?: string; left?: string }>()
+/** Those whose conversation is one just cleared, to be taken back perhaps (see undoClear): by its ID. */
+const cleared = new Map<string, unknown>()
+const PERSONS = new Set<unknown>(['composer', 'terminal', 'phone', 'answer'])
 /** Whether the state has been read once: until then, the marks it holds are taken as they are. */
 let known = false
 
@@ -126,6 +135,15 @@ export function noteState(state: unknown): void {
     const wasArchived = sessions.get(id)?.archived === true
     const arrived = !sessions.has(id)
     const vendor = (typeof x.vendor === 'string' ? x.vendor : 'shell') as VendorId
+    if (typeof x.clearedAt === 'number') cleared.set(id, x.vendorSessionId)
+    else if (cleared.has(id)) {
+      // Undone, the same conversation is the session's again; a new one has another ID.
+      if (cleared.get(id) === x.vendorSessionId) {
+        person.set(id, { at: Date.now(), in: x.vendorSessionId as string })
+        changed = true
+      }
+      cleared.delete(id)
+    }
     sessions.set(id, {
       title: typeof x.title === 'string' ? x.title : '',
       vendor,
@@ -139,6 +157,21 @@ export function noteState(state: unknown): void {
     if (!known || (arrived && (x.personPending === true || x.askedByAgent === true || typeof x.lastActiveAt === 'number'))) {
       delegated.restore(id, x.personPending === true && !x.archived, x.askedByAgent === true)
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
+    }
+    // Every session, open or not: a conversation seen for the first time (also one from before this
+    // was kept) counts as one a person typed in just then.
+    const conversation = typeof x.vendorSessionId === 'string' ? x.vendorSessionId : undefined
+    let spoke = person.get(id)
+    if (!spoke) {
+      const saved = typeof x.personAt === 'number' && Number.isFinite(x.personAt) && x.personAt >= 0 ? x.personAt : undefined
+      spoke = saved === undefined ? { at: Date.now(), in: conversation } : { at: saved, ...(typeof x.personIn === 'string' ? { in: x.personIn } : {}) }
+      person.set(id, spoke)
+      if (saved === undefined) changed = true
+    }
+    if (conversation && conversation !== spoke.in && conversation !== spoke.left) {
+      // The first a session gets, and the one a clear begins, go on with what is kept; another does not.
+      person.set(id, { at: spoke.in === undefined ? spoke.at : Date.now(), in: conversation })
+      changed = true
     }
     if (!known && x.limitEnded === true) limitEnded.add(id)
     if (x.archived === true) limitEnded.delete(id)
@@ -175,6 +208,8 @@ export function noteState(state: unknown): void {
     lastActive.delete(id)
     limitEnded.delete(id)
     delegated.forget(id)
+    person.delete(id)
+    cleared.delete(id)
     replies.delete(id)
     endedMidway.delete(id)
     endedRuns.delete(id)
@@ -195,7 +230,7 @@ export function withAttention<T>(state: T): T {
 export function attentionMarks(): AttentionMarks {
   return {
     unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id) && !unknownRecipient.has(id)),
-    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], askedByAgent: delegated.kept(),
+    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], askedByAgent: delegated.kept(), personAt: Object.fromEntries([...person].map(([id, p]) => [id, p.at])), personIn: Object.fromEntries([...person].flatMap(([id, p]) => (p.in ? [[id, p.in]] : []))),
     lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
   }
 }
@@ -223,9 +258,26 @@ export function goalChanged(sessionId: string, change: CodexGoalChange): void {
   if (change.kind !== 'pause' && change.kind !== 'clear') notePrompt(sessionId, 'composer')
 }
 
+/** A person typed or answered in its conversation: for what may be cleared alone, not for their turn. */
+export function notePersonSpoke(id: string): void {
+  person.set(id, { ...person.get(id), at: Date.now() })
+  hooks?.changed()
+}
+
+/** Its conversation was cleared by the /clear typed at `typedAt`: what a person typed since then stands. */
+export function noteCleared(id: string, typedAt: number, previous: string): void {
+  const at = person.get(id)?.at ?? 0
+  person.set(id, { at: at >= typedAt ? at : 0, left: previous })
+  hooks?.changed()
+}
+
+export const personSpokeAt = (id: string): number | undefined => person.get(id)?.at
+
 /** Called on submission, never inferred from the words a vendor reports back. */
 export function notePrompt(id: string, source: unknown): (() => void) | undefined {
   messagesFrom.submitted(id, source as TurnSource | undefined)
+  // Even if the agent then refuses it: taken as a person's words either way.
+  if (PERSONS.has(source)) notePersonSpoke(id)
   const undo = delegated.submitted(id, source)
   if (!undo) return
   hooks?.changed()
@@ -267,6 +319,8 @@ function queueAnnouncement(id: string, reason: SessionAnnouncement['reason']): v
 export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust', end?: TurnEnd, stopped = false): void {
   if (!hooks || (after === 'exited' && UNDER_WAY.includes(before) && hooks.leaving?.())) return
   if (before !== after) pendingAnnouncements.delete(sessionId)
+  // A question or a permission it asked was answered: a person was in its conversation.
+  if (before === 'needs-approval' && after !== before && after !== 'exited') notePersonSpoke(sessionId)
   let changed = false
   const persons = delegated.pendingIds().includes(sessionId)
   if (after !== 'exited') {

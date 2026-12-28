@@ -4,6 +4,9 @@ import {
   applyCliRequest,
   atRest,
   CLI_HELP,
+  parseSessionSend,
+  sessionClearRefusal,
+  sessionClearedLostText,
   cleanNote,
   parseState,
   findSession,
@@ -377,6 +380,17 @@ test('help asked of any command prints the help and does nothing else', () => {
   // Among other words it is one of them: a name given after --name, a message after --.
   assert.deepEqual(parseCliArgs(['session', 'rename', '--name', '-h']), { kind: 'session-rename', name: '-h' })
   assert.deepEqual(parseCliArgs(['session', 'send', '--to', 'Docs', '--', '--help']), { kind: 'session-send', to: 'Docs', message: '--help' })
+})
+
+test('--clear is read, not beside --compact, and what keeps a conversation is said', () => {
+  assert.deepEqual(parseSessionSend(['--to', 'Docs', '--clear', 'go']), { kind: 'session-send', to: 'Docs', message: 'go', clear: true })
+  const both = parseSessionSend(['--to', 'Docs', '--clear', '--compact', 'go'])
+  assert.equal('ok' in both && /not both/.test(both.message), true)
+  assert.equal(
+    sessionClearRefusal({ title: 'Docs' }, 'planned'),
+    'oyakata: "Docs" was not cleared and nothing was sent: it has planned to wake up later, and that would run in the new conversation. Without --clear the message goes into the conversation it has',
+  )
+  assert.match(sessionClearedLostText({ title: 'Docs' }, 'x'.repeat(600)), /was cleared, but your message was not delivered[\s\S]*x{500}…/)
 })
 
 test('a message waits while the agent works or asks, and goes once it is at rest', () => {

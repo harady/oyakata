@@ -185,6 +185,10 @@ type PaneProps = {
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
   onUndoClear: (session: Session) => void
+
+  /** Opens the conversation a session was cleared out of for another's message. */
+
+  onOpenPrevious: (session: Session) => void
   openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
@@ -334,6 +338,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onSignInContinue={props.onSignInContinue}
           onRewind={props.onRewind}
           onUndoClear={props.onUndoClear}
+
+          onOpenPrevious={props.onOpenPrevious}
           openSessionNamed={props.openSessionNamed}
           onSetupRetry={props.onSetupRetry}
           onSetupSkip={props.onSetupSkip}
@@ -539,6 +545,10 @@ export function Pane(props: {
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
   onUndoClear: (session: Session) => void
+
+  /** Opens the conversation a session was cleared out of for another's message. */
+
+  onOpenPrevious: (session: Session) => void
   /** Opens the session a message came from, by its name, or null when there is none. */
   openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
@@ -1325,6 +1335,8 @@ export function Pane(props: {
                 onShowTerminal={() => props.onSetView(session, 'terminal')}
                 onRewind={(req) => props.onRewind(session, req)}
                 onUndoClear={() => props.onUndoClear(session)}
+
+                onOpenPrevious={() => props.onOpenPrevious(session)}
                 onNewConversation={() => props.onStartFresh(session)}
                 openSessionNamed={props.openSessionNamed}
               />}

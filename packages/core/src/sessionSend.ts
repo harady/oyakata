@@ -41,6 +41,11 @@ export interface SessionSendRequest {
    * large, is compacted first and the message typed in once that is over (see compactsBeforeMail).
    */
   compact?: true
+  /**
+   * `--clear`: the next work has nothing to do with what the other session did, so its conversation
+   * is cleared (/clear) once it is at rest, and the message typed into the new one.
+   */
+  clear?: true
 }
 
 /**
@@ -61,6 +66,8 @@ export interface SessionMailAct {
   midTurn?: true
   /** The prompt of a scheduled task that goes on in this session: sent as one. */
   scheduled?: true
+  /** Asked before its conversation is cleared: words waiting in its input box, typed or not, hold it. */
+  clearing?: true
 }
 
 /** The longest message `oyakata session send` takes. */
@@ -123,6 +130,9 @@ export const SESSION_SEND_HELP = [
   '      --timeout <seconds>   With --wait: default 1800. Exit 0 on completion, 1 on failure, 2 on timeout',
   '      --compact             For work unlike what it did: if its conversation is large,',
   '                            compact it first, and type the message in once that is over',
+  '      --clear               For work unrelated to what it did: once at rest, clear its',
+  '                            conversation (/clear), then type the message into the new one.',
+  '                            Claude Code only; refused while anything there would be lost',
   '  session read <name> [--last <n>]',
   '                            Print the latest turns of a session\'s conversation (Claude Code,',
   '                            Codex, Grok Build, Antigravity): what it was asked and answered',
@@ -235,7 +245,7 @@ export function sessionReadText(session: Pick<Session, 'title' | 'vendor'>, stat
 export function parseSessionSend(rest: readonly string[]): SessionSendRequest | { ok: false; message: string } {
   const usage = 'as in: oyakata session send --to "Docs" "The tests pass now"'
   // After --, everything is the message (one that starts with -- itself).
-  const read = readFlags(rest, { valued: ['to', 'message', 'file', 'timeout'], bare: ['wait', 'compact'] }, {
+  const read = readFlags(rest, { valued: ['to', 'message', 'file', 'timeout'], bare: ['wait', 'compact', 'clear'] }, {
     unknown: (flag) => `oyakata: unknown option "--${flag}" for session send; ${usage}`,
     noValue: (flag) => `oyakata: --${flag} needs a value, ${usage}`,
     twice: (flag) => `oyakata: give --${flag} once`,
@@ -245,12 +255,14 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
   const given = firstValues(read.values)
   const wait = read.flags.has('wait')
   const compact = read.flags.has('compact')
+  const clear = read.flags.has('clear')
+  if (compact && clear) return { ok: false, message: 'oyakata: give --clear or --compact, not both' }
   if (!wait && given.timeout !== undefined) return { ok: false, message: 'oyakata: --timeout requires --wait' }
   const seconds = given.timeout === undefined ? DEFAULT_SEND_WAIT_SECONDS : Number(given.timeout)
   if (given.timeout !== undefined && (!/^\d+$/.test(given.timeout) || seconds < 1 || seconds > MAX_SEND_WAIT_SECONDS)) {
     return { ok: false, message: `oyakata: --timeout must be a whole number of seconds from 1 to ${MAX_SEND_WAIT_SECONDS}` }
   }
-  const options = { ...(wait ? { waitSeconds: seconds } : {}), ...(compact ? { compact: true as const } : {}) }
+  const options = { ...(wait ? { waitSeconds: seconds } : {}), ...(compact ? { compact: true as const } : {}), ...(clear ? { clear: true as const } : {}) }
   const to = given.to?.trim()
   if (!to) return { ok: false, message: `oyakata: give the session to send to with --to (its name; see oyakata session list), ${usage}` }
   if ([given.message !== undefined, given.file !== undefined, words.length > 0].filter(Boolean).length > 1) {
@@ -405,6 +417,49 @@ export function parseSessionMail(text: string): SessionMailParts | null {
 export function sessionMailLostText(to: Pick<Session, 'title'>): string {
   return `[Oyakata: your message to the session ${JSON.stringify(to.title)} was not delivered: it stopped before it could take it.]`
 }
+
+/**
+ * What keeps a session's conversation from being cleared for a message (`session send --clear`):
+ * something that would be lost, or a way of clearing it the app cannot make sure of.
+ */
+export type SessionClearHold = 'bot' | 'vendor' | 'asking' | 'item' | 'background' | 'planned' | 'unseen' | 'held' | 'person' | 'draft'
+
+const CLEAR_HOLDS: Record<SessionClearHold, string> = {
+  bot: 'it is a bot\'s conversation',
+  vendor: 'only a Claude Code conversation can be cleared from here',
+  asking: 'it waits for an answer to a question',
+  item: 'it asked the person something that is not answered yet',
+  background: 'work it started still runs in the background',
+  planned: 'it has planned to wake up later, and that would run in the new conversation',
+  unseen: 'it has not said, since Oyakata started, whether it planned to wake up later; it does when its next turn ends',
+  held: 'something else is on its way to it, meant for the conversation it has',
+  person: 'a person typed or answered in its conversation in the last 24 hours, or may have',
+  draft: 'someone has words or files in its input box that are not sent',
+}
+
+export function sessionClearRefusal(to: Pick<Session, 'title'>, hold: SessionClearHold): string {
+  return `oyakata: "${to.title}" was not cleared and nothing was sent: ${CLEAR_HOLDS[hold]}. Without --clear the message goes into the conversation it has`
+}
+
+/** How long after a person typed or answered in a conversation it is not cleared for another's message. */
+export const SESSION_CLEAR_PERSON_MS = 24 * 60 * 60_000
+
+/** What the sender is told when its --clear, held a while, is given up: nothing was cleared. */
+export function sessionClearCancelledText(to: Pick<Session, 'title'>, hold: SessionClearHold, text: string): string {
+  return `[Oyakata: the session ${JSON.stringify(to.title)} was not cleared and your message was not delivered: ${CLEAR_HOLDS[hold]}. The message: ${excerpt(text)}]`
+}
+
+/** What the sender is told when the conversation was cleared and its message then did not get in. */
+export function sessionClearedLostText(to: Pick<Session, 'title'>, text: string): string {
+  return `[Oyakata: the conversation of the session ${JSON.stringify(to.title)} was cleared, but your message was not delivered: it stopped before it could take it. Send it again without --clear. The message: ${excerpt(text)}]`
+}
+
+/** What the sender is told when the app could not see whether the conversation was cleared: the message is not typed in. */
+export function sessionClearUnsureText(to: Pick<Session, 'title'>, text: string): string {
+  return `[Oyakata: it could not be seen whether the conversation of the session ${JSON.stringify(to.title)} was cleared, so your message was not typed in. Look at it before sending again. The message: ${excerpt(text)}]`
+}
+
+const excerpt = (text: string) => JSON.stringify(text.length > 500 ? `${text.slice(0, 500)}…` : text)
 
 /** The longest part of an answer a report carries; the rest is left to `oyakata session read`. */
 export const SESSION_REPORT_ANSWER_CHARS = 1500

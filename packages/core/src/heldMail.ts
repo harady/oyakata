@@ -33,6 +33,10 @@ export interface KeptMail {
   unsure?: true
   /** Over the minute's number of messages when it was sent (see SESSION_SEND_LIMITS): it waits for its turn after a restart too. */
   overLimit?: true
+  /** Sent with --clear, and the conversation not cleared for it yet. */
+  clear?: true
+  /** The conversation was cleared for it: lost now, its sender is told so. */
+  cleared?: true
 }
 
 /**
@@ -139,7 +143,7 @@ export function readKeptFiles(files: readonly unknown[], now: number, startedAt 
 
 function keptMailOf(m: unknown): KeptMail | null {
   if (!m || typeof m !== 'object') return null
-  const { to, from, text, at, id, unsure, task, overLimit } = m as Record<string, unknown>
+  const { to, from, text, at, id, unsure, task, overLimit, clear, cleared } = m as Record<string, unknown>
   if (typeof to !== 'string' || !to || typeof text !== 'string' || !text || text.length > KEPT_TEXT_MAX) return null
   if (typeof at !== 'number' || !Number.isFinite(at)) return null
   const sender = from && typeof from === 'object' ? (from as Record<string, unknown>) : null
@@ -147,7 +151,7 @@ function keptMailOf(m: unknown): KeptMail | null {
   const name = typeof id === 'string' && id && id.length <= 64 ? id : undefined
   const of = task && typeof task === 'object' ? (task as Record<string, unknown>) : null
   const ofTask = typeof of?.id === 'string' && typeof of.name === 'string' ? { task: { id: of.id, name: of.name } } : {}
-  return { to, ...ofTask, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}), ...(overLimit === true && sender ? { overLimit: true as const } : {}) }
+  return { to, ...ofTask, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}), ...(overLimit === true && sender ? { overLimit: true as const } : {}), ...(clear === true && sender ? { clear: true as const } : {}), ...(cleared === true && sender ? { cleared: true as const } : {}) }
 }
 
 /** The most typed in at once (two messages at their longest): what waits beyond it goes next. */

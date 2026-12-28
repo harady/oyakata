@@ -70,6 +70,11 @@ export interface Session {
    * next message gives the session its new one. Started again meanwhile, it does not resume it.
    */
   clearedAt?: number
+  /**
+   * The conversation was last cleared for another session's message (`session send --clear`): whose,
+   * and the conversation it left, to open again.
+   */
+  clearedBy?: { title: string; previous: string }
   /** Where a conversation's requests were flagged by its model's safety measures, kept to show again. */
   modelNotes?: ModelNote[]
   /** Folders added to the session after it started; its agent works in them too (see projectFolders.ts). */
@@ -152,6 +157,13 @@ export interface Session {
   yourTurnAt?: number
   /** The last to speak to it was another agent, not a person (see delegatedTurns.ts). */
   askedByAgent?: true
+  /**
+   * When a person last typed or answered in its conversation (ms since 1970), for `session send
+   * --clear`; 0 while nothing of a person's is in it.
+   */
+  personAt?: number
+  /** The conversation (`vendorSessionId`) that `personAt` is of. */
+  personIn?: string
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
   archived?: true
   /** When it was archived (ms since 1970), used to find older worktrees for cleanup. */
@@ -1120,6 +1132,11 @@ export function setSessionGithubLink(state: AppState, id: string, url: string | 
   }
 }
 
+/** Records whose message a session's conversation was cleared for, and the conversation it left. */
+export function setClearedBy(state: AppState, id: string, clearedBy: NonNullable<Session['clearedBy']>): AppState {
+  return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, clearedBy } : s)) }
+}
+
 export function setSessionNote(state: AppState, id: string, note: string): AppState {
   const clean = cleanNote(note)
   return {
@@ -1378,7 +1395,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, modelNotes, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, clearedBy, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, personAt, personIn, modelNotes, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1396,6 +1413,10 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (cleanTree) out.worktree = cleanTree
     // Flags are kept only as they are written: true.
     if (askedByAgent === true) out.askedByAgent = true
+    if (typeof personAt === 'number' && Number.isFinite(personAt) && personAt >= 0) {
+      out.personAt = personAt
+      if (typeof personIn === 'string' && personIn) out.personIn = personIn
+    }
     if (archived === true) {
       out.archived = true
       if (typeof archivedAt === 'number' && Number.isFinite(archivedAt) && archivedAt > 0) out.archivedAt = archivedAt
@@ -1443,6 +1464,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     const notes = out.vendor === 'claude' ? cleanModelNotes(modelNotes) : undefined
     if (notes) out.modelNotes = notes
     if (out.vendor === 'claude' && out.vendorSessionId && typeof clearedAt === 'number' && Number.isFinite(clearedAt) && clearedAt > 0) out.clearedAt = clearedAt
+    const by = clearedBy as Session['clearedBy']
+    if (out.vendor === 'claude' && typeof by?.title === 'string' && by.title.length <= 200 && typeof by.previous === 'string' && isSessionConversationId(out.vendor, by.previous)) out.clearedBy = { title: by.title, previous: by.previous }
     const cleanedAccount = hasAccounts(out.vendor) && isHere(out.cwd) ? cleanAccount(account) : undefined
     if (cleanedAccount) out.account = cleanedAccount
     const cleanLaunch = cleanLaunchOptions(launch)

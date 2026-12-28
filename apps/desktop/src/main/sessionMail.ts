@@ -56,6 +56,12 @@ import {
   sessionCompactStartedText,
   sessionMailTooOldText,
   sessionMailUnsureText,
+  sessionClearRefusal,
+  sessionClearedLostText,
+  sessionClearUnsureText,
+  sessionClearCancelledText,
+  SESSION_CLEAR_PERSON_MS,
+  type SessionClearHold,
   sessionReadRefusal,
   usesCodexAppServer,
   sessionReportOf,
@@ -153,6 +159,21 @@ export interface MailParts {
   command?(sessionId: string, text: string): Promise<boolean>
   /** How full the session's context window is, as its agent last said; undefined when it has not said. */
   context?(sessionId: string): ContextUsage | undefined
+  /** Whether nothing waits unsent in its input box, so that its conversation may be cleared (`session send --clear`). */
+  clearable?(sessionId: string): Promise<boolean>
+  /** Whether its agent has planned to wake up later by itself; undefined while it has not said. */
+  plansLater?(sessionId: string): boolean | undefined
+  /** Whether it has asked the person something that is not answered yet. */
+  askedPerson?(sessionId: string): boolean
+  /** When a person last typed or answered in its conversation (0: never); undefined while not known. */
+  personAt?(sessionId: string): number | undefined
+  /** Its conversation was cleared by the /clear typed at `typedAt`, leaving `previous`. */
+  personCleared?(sessionId: string, typedAt: number, previous: string): void
+  personTyped?(sessionId: string): void
+  /** Whether its conversation has nothing in it yet: there is no record of it to clear. */
+  nothingSaid?(session: Session): Promise<boolean>
+  /** Records that its conversation was cleared for a message of `by`, and takes the note of its old work away. */
+  cleared?(sessionId: string, by: string, previous: string): void
   /** Whether a large Claude Code conversation resting long is compacted (the setting). */
   compactsIdle?(): boolean
   /** Whether a subagent of the session is working now (a subagent's work in the background is not a break). */
@@ -198,6 +219,134 @@ interface Held {
   overLimit?: true
   /** Asked with --compact: looked at when its turn comes (see compactsFirst). */
   compact?: true
+  /** Sent with --clear, and the conversation not cleared for it yet (see clearFirst). */
+  clear?: true
+  /** The conversation was cleared for it. */
+  cleared?: true
+  /** Its sender was told what keeps the conversation from being cleared. */
+  toldHeldBack?: true
+}
+
+/** How long Claude Code has to say it cleared its conversation before the app gives up on knowing. */
+const CLEAR_SEEN_MS = 20_000
+/** The sessions whose /clear was typed in and not seen done yet. */
+const clearing = new Map<string, { mail: Held; previous: string; typedAt: number; timer: ReturnType<typeof setTimeout> }>()
+
+/** Whether there is a conversation to clear: one never spoken in, or just cleared, takes the message as it is. */
+const hasConversation = async (s: Session): Promise<boolean> =>
+  !(s.vendor === 'claude' || s.vendor === 'codex') || (!!s.vendorSessionId && !s.clearedAt && !(await parts?.nothingSaid?.(s)))
+
+/** What keeps a session's conversation from being cleared now, apart from words in its input box; null when nothing does. */
+function clearHold(target: Session, mail: Held | null): SessionClearHold | null {
+  const p = parts
+  if (!p) return 'held'
+  if (target.vendor !== 'claude') return 'vendor'
+  const status = p.status(target.id)
+  if (status === 'needs-approval') return 'asking'
+  if (p.askedPerson?.(target.id)) return 'item'
+  if (status === 'background' || p.subagentsRunning?.(target.id)) return 'background'
+  // Counted as of now: asked for long ago, or typed in since, is seen as it is when /clear would go.
+  const person = p.personAt?.(target.id)
+  if (person === undefined || Date.now() - person < SESSION_CLEAR_PERSON_MS) return 'person'
+  // What is held for it goes first, and then the clear is given up (see overtaken); asked for, it is refused.
+  if ((!mail && held.has(target.id)) || compactions.has(target.id) || compactingNow.has(target.id) || unanswered.has(target.id)) return 'held'
+  const plans = p.plansLater?.(target.id)
+  // At work, it says so as its turn ends: looked at again then.
+  return plans ? 'planned' : plans === undefined && atRest(status) ? 'unseen' : null
+}
+
+/**
+ * The first of what is held was sent with --clear, its session at rest: its conversation is cleared
+ * once nothing there would be lost, and the message typed in once Claude Code says it was (see
+ * mailCleared). Whether anything was typed in.
+ */
+async function clearFirst(sessionId: string, mail: Held): Promise<boolean> {
+  const p = parts
+  const target = p?.state()?.sessions.find((s) => s.id === sessionId)
+  if (!p?.command || !target || clearing.has(sessionId)) return false
+  if (!(await hasConversation(target))) {
+    delete mail.clear
+    keep()
+    later(sessionId, 0)
+    return false
+  }
+  let hold = clearHold(target, mail)
+  const typedThere = !hold && !!p.clearable && !(await p.clearable(sessionId))
+  // Looked at again right before /clear: much may have happened while the window was asked.
+  if (!hold) hold = clearHold(target, mail)
+  if (hold === 'person') {
+    cancelClear(sessionId, mail, hold)
+    return false
+  }
+  if (hold || typedThere) {
+    if (mail.from && mail.toldHeld && !mail.toldHeldBack && Date.now() - mail.at >= STILL_HELD_MS) {
+      mail.toldHeldBack = true
+      tell(mail.from.id, `[Oyakata: still holding your message to the session ${JSON.stringify(target.title)}: its conversation is not cleared yet. ${sessionClearRefusal(target, hold ?? 'draft')}]`)
+    }
+    later(sessionId, hold ? LOOK_AGAIN_MS : AGAIN_MS)
+    return false
+  }
+  if (clearing.has(sessionId) || typing.has(sessionId) || going || !held.get(sessionId)?.includes(mail) || withTurn(sessionId).some((m) => !m.clear) || !atRest(p.status(sessionId))) {
+    later(sessionId, AGAIN_MS)
+    return false
+  }
+  // Waited for from before the command goes: Claude Code may say it cleared before the window answers.
+  const wait = { mail, previous: target.vendorSessionId!, typedAt: Date.now(), timer: setTimeout(() => clearUnseen(sessionId), CLEAR_SEEN_MS) }
+  clearing.set(sessionId, wait)
+  typing.add(sessionId)
+  const done = await p.command(sessionId, '/clear').catch(() => false)
+  typing.delete(sessionId)
+  if (!done && clearing.get(sessionId) === wait) {
+    clearTimeout(wait.timer)
+    clearing.delete(sessionId)
+    later(sessionId, AGAIN_MS)
+  }
+  return false
+}
+
+/** A --clear held is given up: the conversation is left as it is, and its sender has the message back. */
+function cancelClear(sessionId: string, mail: Held, hold: SessionClearHold): void {
+  takeOut(sessionId, [mail])
+  sendWaits.failed(mail.id)
+  const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
+  if (mail.from) tell(mail.from.id, sessionClearCancelledText(target, hold, mail.text))
+  later(sessionId, 0)
+}
+
+/**
+ * Messages of sessions reached one before the --clear held for it was done: clearing now would
+ * clear them away, so it is given up.
+ */
+function overtaken(sessionId: string, batch: readonly Held[]): void {
+  if (!batch.some((m) => m.from && m.from.id !== sessionId)) return
+  for (const m of held.get(sessionId) ?? []) if (m.clear && !batch.includes(m) && clearing.get(sessionId)?.mail !== m) cancelClear(sessionId, m, 'held')
+}
+
+/** Claude Code cleared a session's conversation (its SessionEnd hook, reason `clear`). */
+export function mailCleared(sessionId: string): void {
+  const wait = clearing.get(sessionId)
+  if (!wait) return
+  clearTimeout(wait.timer)
+  clearing.delete(sessionId)
+  delete wait.mail.clear
+  wait.mail.cleared = true
+  keep()
+  parts?.personCleared?.(sessionId, wait.typedAt, wait.previous)
+  if (wait.mail.from) parts?.cleared?.(sessionId, wait.mail.from.title, wait.previous)
+  // A moment for its screen to be drawn anew.
+  later(sessionId, 1000)
+}
+
+/** Claude Code has not said it cleared: the message is not typed into a conversation that may not be the new one. */
+function clearUnseen(sessionId: string): void {
+  const wait = clearing.get(sessionId)
+  if (!wait || going) return
+  clearing.delete(sessionId)
+  takeOut(sessionId, [wait.mail])
+  sendWaits.failed(wait.mail.id)
+  const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
+  if (wait.mail.from) tell(wait.mail.from.id, sessionClearUnsureText(target, wait.mail.text))
+  later(sessionId, AGAIN_MS)
 }
 
 /** The order of the messages held since the app started; those read back come before them all. */
@@ -733,6 +882,14 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   if (refusal) return { ok: false, message: refusal }
   // A bot is given what comes in later, together: there is no answer of its to wait for now.
   if (toBot && request.waitSeconds) return { ok: false, message: `oyakata: "${target.title}" is a bot's conversation, given messages together later; send without --wait, and it answers when it wakes` }
+  // A bot keeps what is sent to it: nothing of its conversation is cleared for it.
+  if (toBot && request.clear) return { ok: false, message: sessionClearRefusal(target, 'bot') }
+  // With --clear, refused at once where something would be lost; one at work is looked at again once at rest.
+  const clear = !toBot && !!request.clear && (await hasConversation(target))
+  if (clear) {
+    const hold = clearHold(target, null) ?? (p.clearable && atRest(p.status(target.id)) && !(await p.clearable(target.id)) ? 'draft' : null)
+    if (hold) return { ok: false, message: sessionClearRefusal(target, hold) }
+  }
   // What a bot is sent is kept in a file of its own, as it comes.
   if (going && !toBot) return GOING
   const at = Date.now()
@@ -744,12 +901,14 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   const own = waitingForTurn(at).filter((w) => w.mail.from!.id === callerId)
   const tooMany = sessionSendQueueRefusal(own.length, (own[0]?.at ?? at) - at)
   if (tooMany) return { ok: false, message: tooMany }
+  // Two asking at once: the first alone is held for it.
+  if (clear && (held.has(target.id) || compactions.has(target.id))) return { ok: false, message: sessionClearRefusal(target, 'held') }
   const queue = held.get(target.id) ?? []
   const ahead = withTurn(target.id).length
   let typed: 'at rest' | 'mid-turn' | null = null
   let answer: () => void = () => {}
   const typedSoon = new Promise<void>((resolve) => (answer = resolve))
-  const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, order: heldOrder++, overLimit: true, ...(request.compact ? { compact: true as const } : {}), typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
+  const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, order: heldOrder++, overLimit: true, ...(request.compact ? { compact: true as const } : {}), ...(clear ? { clear: true as const } : {}), typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
   const completion = request.waitSeconds ? sendWaits.open(mail.id, target.id, callerId, request.waitSeconds) : undefined
   queue.push(mail)
   held.set(target.id, queue)
@@ -778,7 +937,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   if (ahead === 0 && atRest(status) && !waitsForTurn(target.id)) await Promise.race([typedSoon, wait])
   else if (ahead === 0 && status === 'working' && p.midTurn?.(target.id)) await Promise.race([typedSoon, tried, wait])
   if (typed === 'mid-turn') return { ok: true, message: `Sent to "${target.title}", into the turn it is working on` }
-  if (typed) return { ok: true, message: `Sent to "${target.title}"` }
+  if (typed) return { ok: true, message: mail.cleared ? `Cleared the conversation of "${target.title}" and sent` : `Sent to "${target.title}"` }
   // Told it is held: an agent is told again once it goes in (a shell is not: it would run as a command).
   mail.toldHeld = true
   const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), waitsForTurn(target.id), notNow.get(target.id)?.why, steerLater.has(target.id) || typing.has(target.id))
@@ -827,6 +986,8 @@ async function deliver(sessionId: string): Promise<boolean> {
   // Nothing held, or a compaction asked to go first (`session send --compact`): it may go now; what
   // is held waits for the turn it starts to end.
   if (!all?.length || compactions.get(sessionId)?.first) return compactNow(sessionId)
+  // A /clear on its way: nothing goes in till it is seen done, or given up.
+  if (clearing.has(sessionId)) return false
   // Not before what was held when the app last went has been read back: that goes first.
   if (!p || typing.has(sessionId) || going || !ready) return false
   const status = p.status(sessionId)
@@ -855,12 +1016,15 @@ async function deliver(sessionId: string): Promise<boolean> {
   }
   machineWaits.delete(sessionId)
   // Those whose turn in the minute's number has not come stay behind (see giveTurns).
-  const queue = withTurn(sessionId)
+  const mine = withTurn(sessionId)
+  // One sent with --clear does not keep the others waiting: they go first, and it is given up.
+  const others = mine.filter((m) => !m.clear)
+  const queue = others.length ? others : mine
   if (!queue.length) return false
   // Mid-turn only while it works: never on a question it asks (needs-approval), as at rest.
   // Never into a compaction asked here: what goes in while it runs is lost.
   // Nor a scheduled task's prompt: it starts a turn of its own.
-  const midTurn = !queue[0]!.task && status === 'working' && !noSteer.has(sessionId) && !compactingStill(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
+  const midTurn = !queue[0]!.task && !queue[0]!.clear && status === 'working' && !noSteer.has(sessionId) && !compactingStill(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
   if (!atRest(status) && !midTurn) {
     // Its status changing brings it here again; and in a while, should a change be missed.
     heldLong(sessionId, queue, status)
@@ -878,13 +1042,15 @@ async function deliver(sessionId: string): Promise<boolean> {
     }
     started.delete(sessionId)
   }
+  if (queue[0]!.clear) return clearFirst(sessionId, queue[0]!)
   typing.add(sessionId)
   const receiver = p.state()?.sessions.find((s) => s.id === sessionId)
   const task = queue[0]!.task
   const startCodex = !task && !midTurn && receiver && usesCodexAppServer(receiver) ? p.startCodex : undefined
   const terminalCodex = receiver?.vendor === 'codex' && !usesCodexAppServer(receiver)
   // A scheduled task's prompt goes alone, and what comes before it does not take it along.
-  const together = task ? 1 : queue.findIndex((m) => m.task) === -1 ? queue.length : queue.findIndex((m) => m.task)
+  const stop = queue.findIndex((m) => m.task)
+  const together = task ? 1 : stop === -1 ? queue.length : stop
   const batch = queue.slice(0, terminalCodex ? 1 : sessionMailBatch(queue.slice(0, together).map((m) => m.text)))
   const text = task ? batch[0]!.text : sessionMailBundleText(batch.map((m) => m.text))
   // It may go in before its answer comes: kept in the file as not known meanwhile,
@@ -952,6 +1118,7 @@ async function deliver(sessionId: string): Promise<boolean> {
     // nothing till it is known.
     unanswered.set(sessionId, [...(unanswered.get(sessionId) ?? []), ...batch])
     takeOut(sessionId, batch)
+    overtaken(sessionId, batch)
   } else if (result === 'later') {
     // Its input box not free just now: given into the turn a while later, or once it is over.
     heldLong(sessionId, held.get(sessionId) ?? [], status)
@@ -962,6 +1129,7 @@ async function deliver(sessionId: string): Promise<boolean> {
     if (!midTurn) started.set(sessionId, typedNow(sessionId))
     takeOut(sessionId, batch)
     tellUnsure(sessionId, batch, 'left')
+    overtaken(sessionId, batch)
   } else if (midTurn) {
     // Not taken mid-turn (the turn ended meanwhile, or its agent before Enter): it goes once the
     // turn is over (or, its agent gone, its sender is told it was not delivered).
@@ -1022,6 +1190,9 @@ function takeOut(sessionId: string, batch: readonly Held[]): void {
  */
 function settle(sessionId: string, batch: readonly Held[], midTurn: boolean): void {
   takeOut(sessionId, batch)
+  // A message sent from a shell is a person typing.
+  if (batch.some((m) => parts?.state()?.sessions.find((s) => s.id === m.from?.id)?.vendor === 'shell')) parts?.personTyped?.(sessionId)
+  overtaken(sessionId, batch)
   for (const m of batch) m.typed?.(midTurn)
   tellWentIn(sessionId, batch)
 }
@@ -1347,6 +1518,11 @@ function lost(sessionId: string): void {
   const queue = held.get(sessionId) ?? []
   held.delete(sessionId)
   machineWaits.delete(sessionId)
+  const wait = clearing.get(sessionId)
+  if (wait) {
+    clearTimeout(wait.timer)
+    clearing.delete(sessionId)
+  }
   keep()
   clearTimeout(timers.get(sessionId))
   timers.delete(sessionId)
@@ -1365,7 +1541,7 @@ function notDelivered(sessionId: string, queue: readonly Held[]): void {
     const from = message.from
     if (!from || told.has(from.id) || from.id === sessionId) continue
     told.add(from.id)
-    tell(from.id, sessionMailLostText(target))
+    tell(from.id, message.cleared ? sessionClearedLostText(target, message.text) : sessionMailLostText(target))
   }
 }
 
@@ -1381,7 +1557,7 @@ function keptNow(): KeptMail[] {
   // Given mid-turn and not answered for yet, or not said to be taken in time: marked not known.
   const kept = (of: Map<string, Held[]>, unsure: boolean): KeptMail[] =>
     [...of].flatMap(([to, queue]) =>
-      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}), ...(m.overLimit ? { overLimit: true as const } : {}) })),
+      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}), ...(m.overLimit ? { overLimit: true as const } : {}), ...(m.clear ? { clear: true as const } : {}), ...(m.cleared ? { cleared: true as const } : {}) })),
     )
   return [...kept(held, false), ...kept(unanswered, true)]
 }
@@ -1657,7 +1833,7 @@ function takeBack(files: unknown[], sides: string[]): void {
   // One given mid-turn and never said to be taken before the app went is never given again: its
   // sender is told it may not have gone in, however long ago (it may have, all the same).
   for (const m of [...kept, ...tooOld].filter((k) => k.unsure)) tellUnsure(m.to, [m], 'restarted')
-  for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, order: readBackOrder++, ...(m.overLimit ? { overLimit: true as const } : {}) }])
+  for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, order: readBackOrder++, ...(m.overLimit ? { overLimit: true as const } : {}), ...(m.clear ? { clear: true as const } : {}), ...(m.cleared ? { cleared: true as const } : {}) }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
     // Ahead of any sent since the app started (held, not typed, until now).
