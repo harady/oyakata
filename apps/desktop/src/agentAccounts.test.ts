@@ -50,7 +50,6 @@ const USUAL: Record<string, { uses: number; why: string }> = {
 /** Functions that make a session and give it no account, and why. */
 const WITHOUT: Record<string, string> = {
   'index.ts addSession': 'what the tests make sessions with',
-  'index.ts shellBeside': 'a shell',
   'botState.ts withBotHomeSession': 'a bot has no account of its own',
 }
 

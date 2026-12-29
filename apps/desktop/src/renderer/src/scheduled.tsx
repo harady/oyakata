@@ -35,8 +35,9 @@ import { LaunchOptionFields, useAgentCheck } from './agents'
 import { dateLocale, t } from './i18n'
 import { runDetail } from './ownWords'
 import { DAY_NAMES, pad, scheduleWords } from './scheduleWords'
-import { PlusIcon } from './badges'
-import { useBots } from './bots'
+import { PlusIcon, StatusBadge } from './badges'
+import * as terminals from './terminalPool'
+import { useBots, useBotWakes } from './bots'
 import { machineOf } from './moveSends'
 
 type Kind = Schedule['kind']
@@ -72,8 +73,11 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   failed: 'Failed',
 }
 
+/** A run that was handed to a bot, and nothing went wrong since: recorded as completed, though the bot's work is its own. */
+const wasGiven = (run: ScheduledRun): boolean => run.status === 'completed' && !run.sessionId && !!run.detail?.startsWith('Given to the bot')
+
 function lastRunWords(run: ScheduledRun): string {
-  const status = t(run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : run.status === 'limited' ? 'Limit reached' : 'Skipped')
+  const status = t(wasGiven(run) ? 'Given to the bot' : run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : run.status === 'limited' ? 'Limit reached' : 'Skipped')
   return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString(dateLocale()) })
 }
 
@@ -107,6 +111,20 @@ function withOwn(accounts: readonly VendorAccount[], own: VendorAccount | undefi
   return own && !accounts.some((a) => a.folder === own.folder) ? [...accounts, own] : accounts
 }
 
+/** What the session a run is in is doing now; nothing for one that says nothing of the run: not taken up, or gone. */
+function RunState({ sessionId }: { sessionId: string }) {
+  const read = () => (terminals.needsFolderTrust(sessionId) ? 'needs-approval' : terminals.statusOf(sessionId))
+  const [status, setStatus] = useState(read)
+  useEffect(() => {
+    setStatus(read())
+    return terminals.onStatus((id) => { if (id === sessionId) setStatus(read()) })
+  }, [sessionId])
+  return status === 'not-started' || status === 'running' || status === 'exited' ? null : <StatusBadge status={status} session={sessionId} short />
+}
+
+/** Chosen on the page as this and a bot's id: a new task for that bot. */
+export const NEW_FOR_BOT = 'new:'
+
 /** A new task's starting values: this folder, the first agent, every weekday at 9:00. */
 function blankTask(cwd: string): ScheduledTask {
   return { id: newId('t'), name: '', enabled: true, schedule: { kind: 'weekdays', hour: 9, minute: 0 }, vendor: 'claude', cwd, prompt: '', createdAt: Date.now() }
@@ -118,6 +136,25 @@ function TaskLaunchFields(props: { vendor: VendorId; command: string; cwd: strin
   // What the agent on another machine is set to is not known here: this computer's own is not it.
   const known = check && !isHere(props.cwd) ? { ...check, defaults: {} } : check
   return <LaunchOptionFields vendor={props.vendor} check={known} startsIn={props.startsIn} value={props.value} onChange={props.onChange} />
+}
+
+/** The sessions a task's prompt waits for. */
+function useWaitingSessions(): string[] {
+  const [sessions, setSessions] = useState<string[]>([])
+  useEffect(() => {
+    let asked = 0
+    const read = () => {
+      const n = ++asked
+      void window.oyakata.waitingTaskPrompts().then((list) => { if (n === asked) setSessions(list.map((p) => p.sessionId)) }, () => {})
+    }
+    read()
+    const stop = window.oyakata.onWaitingTaskPromptsChanged(read)
+    return () => {
+      asked = -1
+      stop()
+    }
+  }, [])
+  return sessions
 }
 
 function useScheduledList() {
@@ -180,6 +217,8 @@ export function ScheduledPage(props: {
 }) {
   const list = useScheduledList() ?? EMPTY_TASKS
   const bots = useBots()
+  const botWakes = useBotWakes()
+  const waiting = useWaitingSessions()
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
   /** The folder asked about before the draft is saved, and the draft it was asked for. */
@@ -197,13 +236,25 @@ export function ScheduledPage(props: {
   const agent = useMissingAgent(saved && isHere(saved.cwd) ? saved.vendor : undefined, saved ? props.commandFor(saved.vendor) : '')
   const [picksFar, setPicksFar] = useState<WslFolder | boolean>(false)
   useEffect(() => {
-    if (props.chosen === 'new') setDraft((d) => (d && !list.tasks.some((x) => x.id === d.id) ? d : withAccount(blankTask(props.folders[0] ?? ''))))
-    else setDraft(saved)
+    // "new:<id>" starts one for that bot. A plain new one begun in a bot's folder is for that bot too:
+    // the folder alone would not say whose it is, and would run without the bot's role.
+    const forBot = !!props.chosen?.startsWith(NEW_FOR_BOT)
+    if (props.chosen === 'new' || forBot) {
+      const bot = forBot ? bots.find((b) => `${NEW_FOR_BOT}${b.id}` === props.chosen) : bots.find((b) => b.folder === props.folders[0])
+      setDraft((d) => {
+        const unsaved = d && !list.tasks.some((x) => x.id === d.id) ? d : null
+        // One with something written is kept, as New task keeps it. An untouched one is kept too, unless
+        // another bot is asked for, or the bots, read after the page is shown, now say whose folder it is in.
+        if (unsaved && (unsaved.name || unsaved.prompt || (forBot ? unsaved.botId === bot?.id : !bot || unsaved.botId))) return unsaved
+        if (bot) return { ...blankTask(bot.folder), botId: bot.id, vendor: bot.vendor }
+        return forBot ? d : withAccount(blankTask(props.folders[0] ?? ''))
+      })
+    } else setDraft(saved)
     setProblem('')
     setPicksFar(false)
     // Not again when the saved list changes under an edit in progress.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.chosen, saved?.id])
+  }, [props.chosen, saved?.id, saved ? 0 : bots.length])
   // Whether the folder is in a git repository: a new worktree per run is only offered there.
   const [checkouts, setCheckouts] = useState<{ folder: string; list: WorktreeList | null }>()
   const draftFolder = draft?.cwd ?? ''
@@ -233,6 +284,11 @@ export function ScheduledPage(props: {
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
   const botWork = draft?.botId ? bots.find((b) => b.id === draft.botId)?.workSessionId : undefined
   const lastGiven = botWork && props.hasSession(botWork) ? lastRunGivenToBot(runs) : undefined
+  // While a run has yet to reach its agent (a bot gathers what comes in for a while, a session's prompt
+  // waits for what is typed there), what the session shows is of the work before.
+  const botKept = !!botWakes[draft?.botId ?? '']?.kept
+  // The work conversation shows what was given to it last: by this task, unless another of the bot's gave it since.
+  const givenSince = !!lastGiven && list.tasks.some((x) => x.id !== draft!.id && x.botId === draft!.botId && (lastRunGivenToBot((list.runs[x.id] ?? []).slice().reverse())?.at ?? 0) > lastGiven.at)
   const runLimit = history && history.taskId === draft?.id ? history.limit : RUNS_PER_PAGE
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
   const query = search.trim().toLocaleLowerCase()
@@ -430,7 +486,12 @@ export function ScheduledPage(props: {
                 const bot = e.target.value.startsWith('bot:') ? bots.find((b) => `bot:${b.id}` === e.target.value) : undefined
                 // A bot runs on its own agent and in its own folder, as a conversation it already has.
                 if (bot) change({ botId: bot.id, vendor: bot.vendor, cwd: bot.folder, launch: undefined, worktree: undefined, reuseSession: undefined })
-                else change({ botId: undefined, vendor: e.target.value as VendorId, launch: undefined })
+                else {
+                  // Away from a bot, its folder goes too: the next one that is not a bot's.
+                  const leaves = bots.find((b) => b.id === draft.botId && b.folder === draft.cwd)
+                  const plain = leaves && props.folders.find((f) => !bots.some((b) => b.folder === f))
+                  change({ botId: undefined, vendor: e.target.value as VendorId, launch: undefined, ...(plain !== undefined ? { cwd: plain } : {}) })
+                }
               }}>
                 {AGENTS.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -635,9 +696,14 @@ export function ScheduledPage(props: {
                     <span className="sr-when">{new Date(r.dueAt).toLocaleString(dateLocale())}</span>
                     <span className="sr-what">
                       {/* One a later version kept, of a kind it added, is shown as skipped. */}
-                      {t(RUN_WORDS[r.status] ?? 'Skipped', { machine: r.detail ?? '' })}
-                      {r.detail && r.status !== 'skipped-check' && r.status !== 'skipped-apart' ? ` (${runDetail(r.detail, t)})` : ''}
+                      {wasGiven(r) ? runDetail(r.detail!, t) : <>
+                        {t(RUN_WORDS[r.status] ?? 'Skipped', { machine: r.detail ?? '' })}
+                        {r.detail && r.status !== 'skipped-check' && r.status !== 'skipped-apart' ? ` (${runDetail(r.detail, t)})` : ''}
+                      </>}
                     </span>
+                    {/* On the newest run of a session alone: an earlier one in it is over. */}
+                    {r.sessionId && props.hasSession(r.sessionId) && runs.find((x) => x.sessionId === r.sessionId) === r && !waiting.includes(r.sessionId) && <RunState sessionId={r.sessionId} />}
+                    {botWork && r === lastGiven && !givenSince && !botKept && <RunState sessionId={botWork} />}
                     {r.sessionId && (
                       <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>
                         {t('Open session')}

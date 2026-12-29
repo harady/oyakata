@@ -699,6 +699,8 @@ export function ChipMenu(props: {
   children: (close: () => void, byKeys: boolean) => ReactNode
   /** The menu opens below the chip (one near the top of the window), not above it. */
   below?: boolean
+  /** Opened from its chip, it gives the keyboard back to the chip when one of its items is chosen. */
+  returns?: boolean
   /** If set, flip the menu above the chip when there is less than this much room below. */
   minRoomBelow?: number
   /** A long list: the menu keeps inside the window and scrolls within itself. Not for menus with submenus (they would be clipped). */
@@ -715,11 +717,11 @@ export function ChipMenu(props: {
   /** `giveBack`: return the keyboard to where it was (not when a click elsewhere closed the menu). */
   const close = useCallback((giveBack = true) => {
     setAt(null)
-    const el = back.current
+    const el = props.returns && menu.current?.contains(document.activeElement) ? button.current : back.current
     back.current = null
     // A second menu can open on the next key press. It must remember the restored focus.
     if (giveBack && el?.isConnected) el.focus()
-  }, [])
+  }, [props.returns])
   const open = (byKeys: boolean) => {
     const r = button.current?.getBoundingClientRect()
     if (!r) return

@@ -174,7 +174,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Drag tabs to reorder them or choose **Pin tab** to keep one on the left. Pinned tabs stay open when you close the other tabs.
 - Press Ctrl+Shift+T to reopen the last closed tab. Repeat to go back through earlier tabs.
-- Press Ctrl+J to jump to a session by its title, branch or pull request (number or title), with those waiting for you first, or to a workbench by its name. Ctrl+/ lists [keyboard shortcuts](keyboard-shortcuts.md) and lets you change many of them.
+- Press Ctrl+J to jump to a session by its title, branch or pull request (number or title), with those waiting for you first, or to a workbench by its name. When nothing matches, **Search past conversations** takes the words to the History tab, which looks in all conversations, their text too. Ctrl+/ lists [keyboard shortcuts](keyboard-shortcuts.md) and lets you change many of them.
 - **View → Agent activity…** in the **☰** menu lists the sessions that are at work, wait for you or have something unread. Type to filter them.
 - Press Ctrl+Alt with an arrow key (Cmd+Option on a Mac) to go to the pane on that side and write there at once.
 - Press F6 (Shift+F6 to go back) to move the keyboard between the sidebar, the conversation, its message box and the side panel, as in a browser. A dialog keeps the keyboard, and so does a full-screen program in a shell.
@@ -213,7 +213,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Files and history
 
-- Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file, and Ctrl+Shift+F searches project text, by case, whole word or regular expression too, and keeps the last results.
+- Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file, and Ctrl+Shift+F (or the magnifier beside the folder on the Files tab) searches project text when you press Enter, by case, whole word or regular expression too, and keeps the last results.
 - A folder whose only content is another folder shows on one row, such as `src/main/java`, and splits again when something else comes into it.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
 - A file or page opened while a session is in use goes beside it: into a pane that already holds files or pages, or else a pane split off once. With no room to split, it opens in the same pane, never over another session.
@@ -231,7 +231,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Turn **Spell check** off in Settings to write without underlined words, in Oyakata and in the built-in browser.
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
 - Go to where a name is defined, or see where it is used, in TypeScript, JavaScript, Python, Go, Rust, C# and Java files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
-- Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
+- Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending, also in a session shown as a terminal.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
 - An agent can run `oyakata search "<words>"` to find how something was decided in an earlier conversation of the project. See the [command guide](cli.md#oyakata-search-words-options).
@@ -265,7 +265,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Branches and worktrees
 
 - Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy. A worktree is checked out on every core of the machine, which makes it much faster on a large repository (a hundred thousand files took about 15 seconds instead of 26 on a hosted Windows machine); if you set `checkout.workers` in your Git configuration, your value is used.
-- Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in a new or existing worktree, back in the repository's own folder, or [in another project](chat.md#move-a-chat-to-another-project). A new worktree can start with a copy of your uncommitted changes; see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree).
+- Right-click a Claude Code or Codex chat's tab or its row in the sidebar and choose **Change working location…** to continue the same conversation in a new or existing worktree, back in the repository's own folder, or [in another project](chat.md#move-a-chat-to-another-project). A new worktree can start with a copy of your uncommitted changes; see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree).
 - Move a Claude Code or Codex chat from this computer to one over SSH, or to WSL (beta): the conversation goes on there in a new worktree, with the commits and changes that were only here. What is sent is shown first; see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 - Move a chat you moved there back to this computer (beta), always into a new worktree, with the commits and changes made there. The folders it was in stay as they are; see [Move it back to this computer](another-machine.md#move-it-back-to-this-computer).
 - Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository, side by side when they are in one folder. See [Other folders of a project](settings.md#other-folders-of-a-project).
@@ -273,7 +273,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Define a setup command for new worktrees in the project settings. Oyakata asks before running one supplied by a repository's `oyakata.yaml`.
 - Define an archive command that runs before a worktree is deleted, for example to stop its containers. If it fails, the worktree is kept and you decide.
 - Click the branch name to copy it or open it on GitHub. Choosing another branch drafts a switch request for the agent, which you can review and send.
-- Removing a session can remove the worktree created for it, with a prompt about uncommitted changes, and about commits and stashes in its submodules that are on no remote. Files Git ignores are deleted with the worktree; the prompt names those that the repository's own folder does not have, or has with other content. Packages, build output, caches and logs (`node_modules`, `dist`, `*.log` and the like) are deleted without being named. Removing a session in an ordinary folder leaves the folder and branch alone.
+- Removing a session can remove the worktree created for it, which the session menu says beforehand, with a prompt about uncommitted changes, and about commits and stashes in its submodules that are on no remote. Files Git ignores are deleted with the worktree; the prompt names those that the repository's own folder does not have, or has with other content. Packages, build output, caches and logs (`node_modules`, `dist`, `*.log` and the like) are deleted without being named. Removing a session in an ordinary folder leaves the folder and branch alone.
 - **Clean up archived worktrees** lists old, clean, fully pushed worktrees, on this computer and [over SSH or in WSL](another-machine.md), for you to select. Cleanup also deletes the local branch if GitHub confirms a merge at that exact commit.
 
 ### Review and publish changes
@@ -294,6 +294,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Resolve a conflict yourself with **Compare and resolve** in Changes: choose a side, or both, at each place in the editor. See [Resolve a merge conflict](chat.md#resolve-a-merge-conflict).
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message. A file that still has conflict markers is asked about before it is staged or committed.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes, as a draft if you like. The main button suggests the next step.
+- **Create pull request…** pressed before the push, or on the default branch, offers **Push…** or **Create a branch…** there.
 - In a folder you have not trusted yet, commit, push, pull, merge, continuing a merge or rebase, and switching or creating a branch ask you first, once. Trust the folder and what you pressed goes on by itself.
 - Under **Unstaged changes**, **Stage hunk** and **Discard hunk…** act on one place of a file. Discarding asks first, and leaves the rest of the file and what is staged as they are.
 - **Stage all**, **Unstage all** and **Discard all…** act on every file listed, except those that still conflict. Discarding asks first and moves new files to the trash; **Undo** brings the other changes back for 7 days (on another machine nothing can be brought back).
@@ -342,6 +343,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - For a pull request there that no session works on, **Start session** opens the New session page set to a worktree on its branch, with a first message to look over. One from a fork asks whether you trust it at the commit it names, before anything on its branch is there for an agent to run, and starts from that commit or asks again.
 - An agent can run `oyakata pr list` to see the open pull requests of all sessions, whatever repositories they are in, sorted by what each waits for: work, a merge, its agent, or checks and reviewers. See the [command guide](cli.md#files-and-checkouts).
 - A bot's conversation can run `oyakata pr watch <number>` to be woken when the pull request's checks fail, someone reviews or comments, or it is merged or closed. A watch lasts 2 hours unless `--for` says otherwise (up to 7 days), and ends if someone else pushes to the branch.
+- A scheduled task's **Runs** say what the session of its newest run is doing now, such as **Working**, **Needs you** or **Done**, beside **Open session**.
 - Ask an agent to change a scheduled task ("make it 10 instead of 9"): `oyakata schedule edit` changes only what you name, and the task's history stays.
 - Ask an agent in a chat to go on there at set times ("look at the new reviews here every morning"). A card in the chat shows when, what is sent and until when, and nothing is made until you choose **Create schedule**. Each time the message is sent in that chat, once the agent is free and nothing unsent is in the box. It stops after 30 days, when you archive or remove the chat, when the chat moves to another machine, or when you let the chat do more than when you confirmed.
 - An agent can add `--on-pr <number>` to `oyakata schedule add` (with `--manual` to run only then) so a task also runs when that pull request's checks fail, someone reviews or comments, or it is merged or closed; what came is added to its prompt as written by others, and the wait ends with the pull request (or after 7 days).
@@ -365,7 +367,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Track work
 
-- Choose **Add item** in **Items** to note work of your own, with **Comes after** for the item it waits its turn behind. Nothing starts by itself, and **Mark as done** closes an item.
+- Choose **Add item** in **Items** to note work of your own, with **Comes after** for the item it waits its turn behind. Nothing starts by itself, and **Mark as done** closes an item. **Edit…** on an open item changes its title and details.
 - When the item before it ends, **Your turn** asks about the next one: **Start now** opens the New session page for it, **Later** leaves it in **Planned** as ready to start. A merged pull request asks whether its item is done.
 - **Cancel item** takes an item out of the line: those after it come after the one before it, or after none. **Open again** on a closed item brings it back.
 - An agent can use `oyakata item` to record a goal and track its progress. Open **Items** in the sidebar to see questions, linked sessions and a log for each item.

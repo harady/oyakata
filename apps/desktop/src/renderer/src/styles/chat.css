@@ -62,6 +62,8 @@
 .chat-mail-from.link:hover { text-decoration-color: currentColor; }
 .chat-mail-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-mail-about { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
+.chat-mail-entry + .chat-mail-entry { margin-top: 8px; }
+.chat-mail-source { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .chat-mail-more { align-self: flex-start; }
 .chat-mail-row .chat-images { justify-content: flex-start; margin-top: 6px; }
 /* Rewind to here: under a message the user typed, shown while the pointer is on it (or its menu is open). */

@@ -126,8 +126,8 @@ try {
   const next = sidebar.locator('[data-publish-next]')
   await next.getByText('Commit', { exact: true }).waitFor()
   check('uncommitted changes make Commit the one main button, and Push stays', await next.count() === 1 &&
-    await sidebar.getByRole('button', { name: 'Push…', exact: true }).isVisible())
-  check('no pull request is offered where origin is not on GitHub', await sidebar.getByRole('button', { name: 'Create pull request…', exact: true }).count() === 0)
+    await sidebar.getByRole('button', { name: /^Push…?$/ }).isVisible())
+  check('no pull request is offered where origin is not on GitHub', await sidebar.getByRole('button', { name: /^Create pull request…?$/ }).count() === 0)
   const commit = sidebar.locator('[data-publish-next="commit"], [data-publish-action="commit"]')
   const publish = sidebar.getByRole('button', { name: 'Publish to GitHub…', exact: true })
   check('an origin keeps Push in its usual place', await publish.count() === 0)
@@ -206,6 +206,7 @@ try {
   await message.fill('Commit the staged version\n\nFrom the changes panel.')
   await commitDialog.getByRole('button', { name: 'Commit', exact: true }).click()
   await sidebar.getByText('Commit created.', { exact: true }).waitFor()
+  await until('the keys on a step of the panel after a commit', () => page.evaluate(() => !!document.activeElement?.closest('.changes-publish-actions')))
   const committed = commits(repo)
   check('the commit includes only the staged file and staged version', committed !== old &&
     git(repo, ['show', 'HEAD:picked.txt']) === 'chosen' && git(repo, ['show', 'HEAD:private.txt']) === 'base' &&
@@ -236,7 +237,7 @@ try {
   git(origin, ['config', 'core.hooksPath', dirname(preReceive)])
   writeFileSync(preReceive, '#!/bin/sh\necho "Fixture refused the branch" >&2\nexit 1\n')
   chmodSync(preReceive, 0o755)
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await push.getByRole('alert').getByText(/Fixture refused the branch/).waitFor()
   check('a refused push shows the reason Git gave under the explanation', !git(origin, ['for-each-ref', '--format=%(refname)']) &&
@@ -258,7 +259,7 @@ try {
   const prePush = join(hooks, 'pre-push')
   writeFileSync(prePush, '#!/bin/sh\necho "Fixture check failed on stdout"\nexit 1\n')
   chmodSync(prePush, 0o755)
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await push.getByRole('alert').getByText(/Fixture check failed on stdout/).waitFor()
   check('a local hook that writes its reason to standard output is shown too', !git(origin, ['for-each-ref', '--format=%(refname)']))
@@ -271,7 +272,7 @@ try {
   const hookScript = join(userData, 'hook-script.sh')
   writeFileSync(prePush, `#!/bin/sh\nsh -e "${slash(hookScript)}"\nexit $?\n`)
   writeFileSync(hookScript, `echo started > "${slash(hookStarted)}"\necho "Fixture tests still running"\nwhile [ ! -f "${slash(hookGoOn)}" ]; do sleep 1; done\necho ended > "${slash(hookEnded)}"\nexit 0\n`)
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await until('a push whose hook runs long can be stopped from its button', async () => existsSync(hookStarted) && await push.getByRole('button', { name: 'Stop push' }).isEnabled())
   await until('a push that takes a while says for how long, and what its hook last wrote', async () =>
@@ -286,7 +287,7 @@ try {
   check('the push can be started again', await push.getByRole('button', { name: 'Push to origin' }).isEnabled())
   await push.getByRole('button', { name: 'Cancel' }).click()
   writeFileSync(prePush, '#!/bin/sh\nexit 0\n')
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await sidebar.getByText('Branch pushed to origin.', { exact: true }).waitFor()
   check('only the chosen branch was pushed to the temporary origin', git(origin, ['for-each-ref', '--format=%(refname)']) === headRef &&
@@ -299,7 +300,7 @@ try {
   git(other, ['commit', '--allow-empty', '-qm', 'Advance the remote'])
   git(other, ['push', '-q', 'origin', branch])
   const remoteHead = commits(other)
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await push.getByRole('alert').getByText(/Origin has different commits/).waitFor()
   await push.getByRole('button', { name: 'Merge from origin' }).waitFor()
@@ -310,7 +311,7 @@ try {
   // In an agent's session, it can be asked to bring in what origin has.
   await page.locator('.pane .tab-title', { hasText: /^Agent chat$/ }).click()
   const beforeAsking = commits(repo)
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await push.getByRole('alert').getByText(/Origin has different commits/).waitFor()
   const checkBoth = async (parent, action) => {
@@ -341,12 +342,33 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await sidebar.locator('[data-publish-next="pr"]').waitFor()
   check('a pushed branch with no pull request makes Create pull request the one main button', await next.count() === 1)
-  const createPull = sidebar.getByRole('button', { name: 'Create pull request…', exact: true })
+  const createPull = sidebar.getByRole('button', { name: /^Create pull request…?$/ })
   const pr = page.getByRole('dialog', { name: 'Create pull request' })
   await createPull.click()
   await pr.getByRole('alert').getByText(/Push this branch/).waitFor()
   check('pull request creation requires the checked commit to be published', reads().length === 0)
-  await pr.getByRole('button', { name: 'Cancel' }).click()
+  const createIt = pr.getByRole('button', { name: 'Create pull request', exact: true })
+  const toPush = pr.getByRole('button', { name: 'Push…', exact: true })
+  check('where it is not pushed, the push takes the place of creating it', await toPush.isVisible() && await createIt.count() === 0)
+  await toPush.click()
+  const pushInstead = page.getByRole('dialog', { name: 'Push branch to origin' })
+  await pushInstead.getByText(/Push feature\/publish-example to origin/).waitFor()
+  check('and it opens the push', reads().length === 0)
+  await pushInstead.getByRole('button', { name: 'Cancel' }).click()
+  // On the default branch there is nothing to make one from: a branch is offered.
+  git(repo, ['switch', '-q', 'main'])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await until('the panel on main', async () => (await sidebar.locator('.changes-branch-name .loc-name').innerText()) === 'main')
+  await createPull.click()
+  await pr.getByRole('button', { name: 'Create a branch…', exact: true }).click()
+  const branchName = page.getByRole('textbox', { name: 'Search or create a branch…' })
+  await until('the list of branches, ready for a name', () => branchName.evaluate((input) => input === document.activeElement))
+  check('on the default branch, its window leads to the list of branches', await pr.count() === 0 && reads().length === 0)
+  await page.keyboard.press('Escape')
+  await branchName.waitFor({ state: 'detached' })
+  git(repo, ['switch', '-q', branch])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await sidebar.locator('[data-publish-next="pr"]').waitFor()
   published(committed)
   // The template of the base branch, as origin has it.
   const store = (args, input) => {
@@ -382,19 +404,23 @@ try {
   await capture('draft')
   const rowMark = page.locator('.sidebar .session', { hasText: 'Work checkout' }).locator('.s-pr')
   const unmarked = (await rowMark.count()) === 0
-  // What GitHub lists once it is made.
-  writeFileSync(pulls, JSON.stringify([{ number: 42, title: 'Publish selected changes', url: 'https://github.com/example/test-app/pull/42', state: 'OPEN', isDraft: true, headRefName: branch, headRepositoryOwner: { login: 'example' }, updatedAt: '2026-12-01T00:00:00Z' }]))
+  // GitHub can leave the one just made out of its list for a moment: the look that follows the
+  // making reads a list without it.
+  writeFileSync(pulls, '[]')
   await pr.getByRole('button', { name: 'Create draft pull request' }).click()
   await pr.waitFor({ state: 'hidden', timeout: 10_000 }).catch(async (error) => {
     throw new Error(`The pull request form stayed open: ${await pr.getByRole('alert').allTextContents()}`, { cause: error })
   })
   await sidebar.getByRole('status').filter({ hasText: 'Pull request created.' }).waitFor()
+  await until('the keys on the button that opens the pull request just made', () => page.evaluate(() => document.activeElement?.textContent === 'Open the pull request' && !!document.activeElement.closest('.changes-publish-actions')))
   check('the approved title and description reach the stand-in for the exact repo and account', reads().length === 1 &&
     reads()[0].login === 'fixture-author' && reads()[0].repo === 'example/test-app' && reads()[0].head === branch &&
     reads()[0].title === 'Publish selected changes' && reads()[0].draft === true && reads()[0].body.includes('\n\nThe second paragraph.'))
   await until('the pull request just made on its row', async () => (await rowMark.count()) === 1 && (await rowMark.textContent()).includes('#42'))
   check('its session shows it at once, with no wait for the next look at GitHub', unmarked)
-  writeFileSync(pulls, '[]')
+  // Time for that look to answer.
+  await new Promise((done) => setTimeout(done, 2000))
+  check('the list read after making it does not take it away', (await rowMark.count()) === 1 && (await rowMark.textContent()).includes('#42'))
   const madeView = page.getByRole('dialog', { name: /^Pull request #\d+$/ })
   await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
   await madeView.waitFor()
@@ -413,8 +439,16 @@ try {
       return (await createPull.count()) === (state === 'OPEN' ? 0 : 1)
     })
   }
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Cancel' }).click()
+  // The list has the one made now, closed since: from here the list alone says.
+  writeFileSync(pulls, JSON.stringify([{ number: 42, title: 'Publish selected changes', url: 'https://github.com/example/test-app/pull/42', state: 'CLOSED', isDraft: false,
+    headRefName: branch, headRepositoryOwner: { login: 'example' }, updatedAt: '2026-12-01T00:00:00Z' }]))
+  await until('the panel to follow the list that has the one made', async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await new Promise((done) => setTimeout(done, 500))
+    return (await createPull.count()) === 1
+  })
   await listed('OPEN')
   await capture('pull-request-open')
   await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
@@ -481,7 +515,7 @@ try {
   }
   git(other, ['push', '-q', 'origin', branch])
   const theirs = commits(other)
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   const mergeButton = push.getByRole('button', { name: 'Merge from origin' })
   await mergeButton.waitFor()
@@ -703,13 +737,13 @@ try {
   await sidebar.getByRole('alert').getByText(/rewritten locally/).waitFor()
   check('a refused pull after rewriting does not offer to merge the old tip', await sidebar.getByRole('button', { name: 'Merge from origin' }).count() === 0)
   const openLease = async () => {
-    await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+    await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
     await push.getByRole('button', { name: 'Force push with lease…' }).click()
   }
   const lease = page.getByRole('dialog', { name: 'Force push with lease?' })
   const force = lease.getByRole('button', { name: 'Force push with lease', exact: true })
   const cancelLease = lease.getByRole('button', { name: 'Cancel' })
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   const leaseOption = push.getByRole('button', { name: 'Force push with lease…' })
   await leaseOption.waitFor()
   await capture('push-options')
@@ -835,7 +869,7 @@ try {
   const name = create.getByRole('textbox', { name: 'Repository name' })
   const visibility = create.getByRole('combobox', { name: 'Visibility' })
   const submit = create.getByRole('button', { name: 'Create and push' })
-  const pushButton = sidebar.getByRole('button', { name: 'Push…', exact: true })
+  const pushButton = sidebar.getByRole('button', { name: /^Push…?$/ })
   await publish.waitFor()
   check('Publish replaces Push when there are no remotes', !await pushButton.count())
   for (const [error, guide] of [['missing-cli', /cli.github.com/], ['authentication', /gh auth login/]]) {

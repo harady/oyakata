@@ -89,6 +89,7 @@ import {
   shortcutKeysNow,
   isClosed,
   vendorCommand,
+  worktreeToDelete,
 } from '@oyakata/core'
 import { useComputersWaiting } from './browser'
 import { ComputerSessions } from './computerSessions'
@@ -109,7 +110,7 @@ import { GitHubIssuesDialog } from './githubIssues'
 import { LinkPullRequestDialog } from './linkPullRequest'
 import { MERGE_PULL_REQUEST_EVENT, PULL_REQUEST_CHANGED_EVENT, SHOW_PULL_REQUEST_EVENT, useDetachedWorktreePaths, type MergePullRequestAsk, type ShowPullRequestAsk } from './gitHead'
 import { knownPlace, useSameProjects } from './sameProjects'
-import { ScheduledTaskLinks } from './scheduled'
+import { NEW_FOR_BOT, ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
@@ -122,7 +123,7 @@ import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
 import { useTabHold } from './tabHold'
 import { machineOf, placeName } from './moveSends'
-import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
+import { canChangeLocation, ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadItem, loadJson, saveJson } from './storage'
 
 /** The agent and, when known, its model: two sessions of one vendor tell apart by it. */
@@ -246,6 +247,7 @@ function SidebarLists(props: {
   focusedSessionId: string | null
   onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
+  onChangeLocation: (session: Session) => void
   /** Removes several sessions (a selection), each asking about its own worktree. */
   onRemoveMany: (ids: readonly string[]) => void
   onRemoveWorkbench: (id: string) => void
@@ -917,6 +919,9 @@ function SidebarLists(props: {
     return event.clientY >= box.top + box.height / 2
   }
 
+  /** What a row's hover says of a session in a worktree: the branch checked out there. */
+  const worktreeLine = (s: Session) => (s.worktree ? `\n${t('Worktree: {branch}', { branch: props.branchOf(s)?.branch ?? s.worktree.branch })}` : '')
+
   /** A workbench's sessions, listed under its row (or a bot's). */
   /** `onShow`: what a click on a session does, instead of showing it in this workbench. */
   const workbenchSessionList = (inIt: readonly Session[], w: Workbench, onShow?: (id: string) => void) => (
@@ -927,7 +932,7 @@ function SidebarLists(props: {
               className={`session ${s.unread ? 'unread' : ''}`}
               data-session-id={s.id}
               data-vendor={s.vendor}
-              title={`${s.title}\n${t('Click to show it in this workbench')}`}
+              title={`${s.title}${worktreeLine(s)}\n${t('Click to show it in this workbench')}`}
               aria-keyshortcuts="Shift+F10 ContextMenu"
               {...fileDrop(s, w.id)}
               onClick={() => (onShow ? onShow(s.id) : props.onGoTo(s.id, w.id))}
@@ -1594,7 +1599,7 @@ function SidebarLists(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                               }}
-                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${agentOf(s)} · ${machine ? placeName(s.cwd) : folderName(s.cwd)}${props.branchOf(s) ? ` · ${props.branchOf(s)!.branch}` : ''} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
+                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${agentOf(s)} · ${machine ? placeName(s.cwd) : folderName(s.cwd)}${props.branchOf(s) && !s.worktree ? ` · ${props.branchOf(s)!.branch}` : ''} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${worktreeLine(s)}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -1824,6 +1829,7 @@ function SidebarLists(props: {
             // What it did by itself (given by a schedule or another session) was said there, not in the conversation with the person.
             ...(props.state.sessions.some((s) => s.id === menuBot.workSessionId && !s.archived) ? [{ label: t('Open its work conversation'), run: () => props.onOpenBot(menuBot.id, menuBot.workSessionId) }] : []),
             { label: t('New conversation'), run: () => props.onNewBotConversation(menuBot.id) },
+            { label: t('New task'), run: () => props.onScheduled(`${NEW_FOR_BOT}${menuBot.id}`) },
             { label: t('Bot settings…'), run: () => props.onBotSettings(menuBot.id) },
             // Past its wakes for today: ten more, for today only.
             ...(botWakes[menuBot.id]?.stop?.kind === 'limit' ? [{ label: t('Allow 10 more wakes today'), run: () => void window.oyakata.allowMoreWakes(menuBot.id) }] : []),
@@ -1910,6 +1916,8 @@ function SidebarLists(props: {
             if (!confirm(t('Put this worktree to sleep? Its running sessions stop. Select a session to start it again.'))) return
             void window.oyakata.sleepWorktree(menuSession.id, menuWorktreePath).catch(() => {})
           } : undefined}
+          onChangeLocation={!menuSession.archived && canChangeLocation(menuSession) ? () => props.onChangeLocation(menuSession) : undefined}
+          worktreeGoes={!!worktreeToDelete(props.state.sessions, menuSession)}
           onArchive={() => (menuSession.archived ? props.onUnarchive([menuSession.id]) : props.onArchive([menuSession.id]))}
           onRemove={() => {
             void askToRemove(props.state, menuSession).then((yes) => { if (yes) props.onRemove(menuSession.id) })

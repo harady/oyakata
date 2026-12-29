@@ -38,6 +38,11 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
     const result = changeSavedItem(0, { kind: 'add', title, goal, ...(after !== null ? { after } : {}) }, 'person')
     return result.ok ? { ok: true, n: result.item.n } : refused(result.error)
   })
+  ipcMain.handle('items:edit', (_e, n: unknown, title: unknown, goal: unknown) => {
+    if (typeof n !== 'number' || typeof title !== 'string' || typeof goal !== 'string') return { ok: false, error: NOT_SAVED }
+    const result = changeSavedItem(n, { kind: 'edit', title, goal }, 'person')
+    return result.ok ? { ok: true } : refused(result.error)
+  })
   ipcMain.handle('items:after', (_e, n: unknown, after: unknown) => {
     if (typeof n !== 'number' || (after !== null && typeof after !== 'number')) return { ok: false, error: NOT_SAVED }
     const result = changeSavedItem(n, { kind: 'after', after }, 'person')

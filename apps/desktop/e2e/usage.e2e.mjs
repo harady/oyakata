@@ -32,8 +32,9 @@ const claude = {
   state: 'ok',
   // Not on the minute, where a moment's difference would say another one.
   readAt: -3 * MIN - 5_000,
+  // Not on the minute either: the window's clock reading a moment behind the one that dated these would say a minute more.
   windows: [
-    { label: '5h', usedPercent: 34, resetsAt: 130 * MIN },
+    { label: '5h', usedPercent: 34, resetsAt: 130 * MIN - 5_000 },
     { label: 'Week', usedPercent: 85, resetsAt: (2 * 1440 + 4 * 60) * MIN },
   ],
 }

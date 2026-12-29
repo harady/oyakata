@@ -1,4 +1,4 @@
-import { isHere, parsePlace, placePlatform, chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
+import { isHere, parsePlace, placePlatform, chatInput, chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, inputBoxOpen, claudeInputTyped, claudeInputHolds, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
 import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
@@ -38,6 +38,24 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
   d.term.paste(text)
   d.term.focus()
   return true
+}
+
+/**
+ * Puts text the app made (lines of a file, notes on changes, failing checks) in a session's
+ * terminal, as one paste and never with Enter, with control characters removed. Only where the
+ * program takes a paste as one, it is asking nothing, and Claude Code and Codex show their input
+ * box. 'held' when not now, 'gone' when its terminal is not running here.
+ */
+export function pasteDraft(sessionId: string, text: string): 'pasted' | 'held' | 'gone' {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  if (!e || !d?.opened || replaying(d) || e.stream || e.status === 'not-started' || e.status === 'exited') return 'gone'
+  const clean = chatInput(text)
+  if (!clean || !d.term.modes.bracketedPasteMode || e.status === 'needs-approval' ||
+    !inputBoxOpen(e.vendor, screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }), screenLines(sessionId, 40, { currentScreen: true }))) return 'held'
+  d.term.paste(clean)
+  d.term.focus()
+  return 'pasted'
 }
 
 /** The name of the other machine a session runs on, which cannot read this computer's files; null on this computer. */

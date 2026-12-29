@@ -80,7 +80,7 @@ writeFileSync(
 const plain = join(userData, 'plain')
 mkdirSync(plain)
 // A Claude Code session in a worktree made for it, with a conversation to hand off; stand-ins
-// for the agents, which only wait.
+// for the agents, which show an input box and what is put in it, and otherwise only wait.
 const handed = join(repo, '.claude', 'worktrees', 'handed')
 git(repo, 'worktree', 'add', '-q', '-b', 'worktree-handed', handed, 'main')
 const ID = '6f1e2d3c-4b5a-4987-8765-0123456789ab'
@@ -91,8 +91,15 @@ const standIn = join(userData, 'stand-in.mjs')
 const crashAgent = join(userData, 'crash-agent')
 writeFileSync(standIn, [
   "import { existsSync, unlinkSync } from 'node:fs'",
-  "process.stdout.write('stand-in ready\\r\\n> ')",
-  'process.stdin.resume()',
+  "const rule = '─'.repeat(40)",
+  // It takes a paste as one, as the agents do, and its cursor stands in the box.
+  "process.stdout.write('\\x1b[?2004hstand-in ready\\r\\n' + rule + '\\r\\n❯ \\r\\n' + rule + '\\x1b[A\\r\\x1b[2C')",
+  'process.stdin.setRawMode?.(true)',
+  "process.stdin.setEncoding('utf8')",
+  "process.stdin.on('data', (d) => {",
+  "  if (d === '\\x03') process.exit(0)",
+  "  process.stdout.write(d.replace(/\\x1b\\[20[01]~/g, ''))",
+  '})',
   'if (process.env.OYAKATA_SESSION_ID === "s_claude") setInterval(() => {',
   '  const cue = ' + JSON.stringify(crashAgent),
   '  if (!existsSync(cue)) return',
@@ -215,7 +222,7 @@ try {
   check('and the mark of its review is no larger than the row’s text', markBox.height <= 20 && markBox.width <= 20, `${markBox.width} x ${markBox.height}`)
   // Two sessions of one vendor tell apart on hover: the branch, and the model when one was chosen.
   const handedHover = await handedRow.getAttribute('title')
-  check('the row says its agent and branch on hover', handedHover.includes('\nClaude · ') && handedHover.includes(' · worktree-handed · '), handedHover)
+  check('the row says its agent and branch on hover', handedHover.includes('\nClaude · ') && handedHover.includes('\nWorktree: worktree-handed\n'), handedHover)
   const localHover = await page.locator('.sidebar .session', { hasText: 'Local agent' }).getAttribute('title')
   check('and its model, when one was chosen', localHover.includes('\nClaude (Opus 9) · '), localHover)
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)

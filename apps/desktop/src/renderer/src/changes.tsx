@@ -1326,13 +1326,24 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
 /** Under a line of the diff: its notes, and the box while one is being written on it. */
 function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing: DiffLine | null; onDone: () => void; all: ChangesNotes; folder: string; group: ChangeGroup; file: string }) {
   const { line } = props
+  const box = useRef<HTMLSpanElement>(null)
+  // The box goes with its buttons: the keys go back to the + of its line.
+  const done = () => {
+    const file = box.current?.closest('li')
+    props.onDone()
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return
+      const label = t('Add a note on line {n}', { n: line.newNo! })
+      Array.from(file?.querySelectorAll<HTMLButtonElement>('button.diff-note-add') ?? []).find((button) => button.getAttribute('aria-label') === label)?.focus()
+    })
+  }
   if (line.newNo === undefined) return null
   const here = props.notes.filter((n) => n.line === line.newNo)
   // By its number: the diff read again brings the same line anew.
   const open = props.writing !== null && props.writing.newNo === line.newNo
   if (!here.length && !open) return null
   return (
-    <span className="diff-notes">
+    <span className="diff-notes" ref={box}>
       {here.map((n) => (
         <NoteCard key={n.id} note={n} onResolve={(resolved) => props.all.resolve(n.id, resolved)} onEdit={(body) => props.all.edit(n.id, body)} onRemove={() => props.all.remove([n.id])} />
       ))}
@@ -1342,9 +1353,9 @@ function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing:
           saveLabel={t('Add note')}
           onSave={(body) => {
             props.all.add({ group: props.group, file: props.file, line: line.newNo!, text: line.text, body })
-            props.onDone()
+            done()
           }}
-          onCancel={props.onDone}
+          onCancel={done}
         />
       )}
     </span>

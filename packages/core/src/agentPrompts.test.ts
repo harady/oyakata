@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswerKeys, claudeAsksAfterBox, claudeBoxRows, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
+import { askAnswerKeys, inputBoxOpen, claudeAsksAfterBox, claudeBoxRows, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -367,4 +367,25 @@ test('a prompt Claude Code holds back until the box is sent or cleared says so a
   assert.equal(claudeAsksAfterBox([' Do you want to create note.txt?', ' ❯ 1. Yes', '   2. No', ' Esc to cancel']), false)
   assert.equal(claudeAsksAfterBox(['Send or clear your message to answer', 'one', 'two', 'three', rule, '❯ hello', rule]), false)
   assert.equal(claudeAsksAfterBox(['', rule, '❯ Send or clear your message to answer', rule]), false)
+})
+
+test('where text is pasted into a terminal', () => {
+  const rule = '─'.repeat(40)
+  const open = (vendor: string, screen: string[]) => inputBoxOpen(vendor, screen, screen)
+  // Claude Code's box, also while it works and with a draft taller than the screen.
+  assert.equal(open('claude', ['Done.', rule, '❯ ', rule, '  ? for shortcuts']), true)
+  assert.equal(open('claude', ['✻ Working… (esc to interrupt)', rule, '❯ fix the login', '  and the tests', rule]), true)
+  assert.equal(open('claude', ['─── ↑ 12 more lines', '  the end of a long draft', rule]), true)
+  // Codex's box, empty or with a draft of several lines.
+  assert.equal(open('codex', ['• Done.', '', '› ', '', '  100% context left']), true)
+  assert.equal(open('codex', ['• Done.', '', '› fix the login', '  and the tests', '', '  100% context left']), true)
+  for (const vendor of ['claude', 'codex']) {
+    // Codex asking to run a command, a list of choices with no hint, a screen with nothing yet.
+    assert.equal(open(vendor, ['› run the tests', '', '  Would you like to run the following command?', '  $ npm test', '› 1. Yes, proceed (y)', '  2. No (esc)']), false)
+    assert.equal(open(vendor, [rule, '❯ 1. Default', '  2. Opus', rule]), false)
+    assert.equal(open(vendor, []), false)
+  }
+  // Another agent: unless it shows something to pick from.
+  assert.equal(open('gemini', ['> ']), true)
+  assert.equal(open('gemini', ['  1. Yes', '  2. No', 'Enter to select · Esc to cancel']), false)
 })

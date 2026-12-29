@@ -6,8 +6,8 @@
 
 1. Choose **History** in the right sidebar. If the sidebar is hidden, press **Ctrl+Shift+L** (**Cmd+Shift+L** on macOS) to open it.
 2. Type in **Search conversations**. Each result shows the conversation's title (or the name you gave its session; both are found), its folder and branch, the account it was had with when that is not the default one, and the words around the match.
-3. Above the results, choose **Workbench**, **Project** or **All** to widen or narrow where it looks.
-4. Click a title to see its details, then choose **Resume**. For a conversation marked **In the app**, choose **Show** to go to its session. You can also double-click the title to open it directly.
+3. Above the results, choose **Workbench**, **Project** or **All** to widen or narrow where it looks. When nothing is found, **Search all** under the list looks in all of them once, leaving your choice as it was.
+4. Click a title to see its details, then choose **Resume**. For a conversation marked **In the app**, choose **Show** to go to its session. One marked **Archived** is held by an archived session: **Resume** brings that session back. You can also double-click the title to open it directly.
 
 For a local Claude Code or Codex conversation, select the underlined excerpt to open **Find in chat** at that message. If the transcript moved or the message is no longer there, the search opens with your words at the latest messages. Use the arrows to step through any matches.
 

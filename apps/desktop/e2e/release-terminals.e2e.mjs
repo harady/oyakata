@@ -96,6 +96,13 @@ try {
 
   // A terminal can still produce output and end after its view was released.
   command(0, 'printed while hidden')
+  // Printed before its view is asked for again: the replay is held back below, and what a shell printed
+  // after the replay was taken would reach the page ahead of it, which the app's own order never does.
+  const printDeadline = Date.now() + 10_000
+  while (Date.now() < printDeadline && existsSync(join(sessions[0].cwd, 'command'))) {
+    await new Promise((done) => setTimeout(done, 20))
+  }
+  assert.equal(existsSync(join(sessions[0].cwd, 'command')), false, 'the hidden shell took its command')
   command(1, 'exit')
   await page.locator('.sidebar .session', { hasText: 'T1' }).locator('.status[title="Exited"]').waitFor({ state: 'attached' })
   await page.evaluate(() => window.oyakata.copyText('newer clipboard contents'))

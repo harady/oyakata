@@ -255,7 +255,7 @@ export const settings: Readonly<Record<string, string>> = {
   'Account folder': 'アカウントの設定フォルダー',
   'Add account': 'アカウントを追加',
   'Use a name and a full folder path that no other account here has.': '名前と、フォルダーの完全なパスを入れてください。ほかのアカウントと同じ名前・フォルダーは使えません。',
-  'Each account has a folder of its own for its sign-in, settings and conversations. Choose one on the New session page, and sign in there with {agent} itself.': 'アカウントごとに別のフォルダーを使い、サインイン・設定・会話はそこに入ります。新しいセッションの画面でアカウントを選び、{agent} 自身でサインインしてください。',
+  'Each account has a folder of its own for its sign-in, settings and conversations.': 'アカウントごとに別のフォルダーを使い、サインイン・設定・会話はそこに入ります。',
   'Its folder and conversations stay. Sessions started with it keep it.': 'フォルダーと会話は残ります。このアカウントで始めたセッションは、そのまま使えます。',
   'Environment variables': '環境変数',
   'Environment variables for {agent}': '{agent} の環境変数',
