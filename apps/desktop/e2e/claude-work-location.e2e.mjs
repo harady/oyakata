@@ -396,6 +396,14 @@ async function toNewWorktree(page) {
   check('then starts there once, going on in the same conversation', await until(() => starts().length === before + 2) && starts().at(-1).cwd === real(current().cwd) && starts().at(-1).resumed && starts().at(-1).id === conversation, JSON.stringify(starts()))
   check('and answers there', await say('in the new worktree') && starts().length === before + 2, await page.locator('.pane').innerText())
 
+  const hovers = () => page.locator('.sidebar .session', { hasText: 'Claude chat' }).evaluateAll((rows) => rows.map((row) => row.getAttribute('title')))
+  await page.getByRole('button', { name: 'Show its sessions' }).first().click()
+  check('the hover of its rows, under the project and the workbench, names the worktree’s branch', await until(async () => {
+    const titles = await hovers()
+    return titles.length === 2 && titles.every((title) => title.includes('Worktree: ' + current().worktree.branch))
+  }), JSON.stringify(await hovers()))
+  await captureWindow(app, join(shotsDir, 'claude-row-hover-worktree.png'))
+
   await open()
   await dialog.getByRole('radio', { name: 'Move only the conversation' }).click()
   await until(() => move.isEnabled())
@@ -405,6 +413,16 @@ async function toNewWorktree(page) {
   const second = current().worktree
   check('without the changes, the new worktree is clean and they stay', second.path !== made.path && status(second.path) === '' && status(made.path) === changes, status(second.path))
   check('and it answers there too', await until(() => starts().length === before + 3) && await say('without the changes') && starts().at(-1).cwd === real(current().cwd), JSON.stringify(starts()))
+
+  await page.locator('.sidebar .session', { hasText: 'Claude chat' }).first().click({ button: 'right' })
+  const menu = page.locator('.session-menu')
+  await menu.waitFor()
+  check('removing is said to delete the worktree made for it', (await menu.innerText()).includes('Stops it and deletes its worktree'), await menu.innerText())
+  await captureWindow(app, join(shotsDir, 'claude-row-menu-worktree.png'))
+  await menu.getByText('Change working location…').click()
+  check('its row in the sidebar offers to move it too', await until(() => dialog.isVisible()), await page.locator('.sidebar').innerText())
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await dialog.waitFor({ state: 'hidden' })
 }
 
 let app = await launch()

@@ -259,6 +259,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Open in terminal pane': 'ターミナルペインで開く',
   'Started by {name}': '「{name}」が始めたセッション',
   'Note: {note}': 'メモ：{note}',
+  'Worktree: {branch}': 'ワークツリー：{branch}',
   'Next start: {mode}': '次の起動は {mode}',
   'It is never started looser than the mode chosen for it': '選んだ権限より緩い権限では起動しません',
   'Open a file': 'ファイルを開く',
@@ -472,6 +473,7 @@ export const sessions: Readonly<Record<string, string>> = {
   Install: 'インストール',
   Update: 'アップデート',
   'Opens a terminal with the command typed. You press Enter.': 'コマンドを入力した状態のターミナルを開きます。Enter はご自分で押してください。',
+  'Sign in to {agent} with the account {account}.': 'アカウント「{account}」で {agent} にサインインしてください。',
   'Run {command} in a terminal to sign in.': 'ターミナルで {command} を実行して、サインインしてください。',
   'Sign in to {program} in a terminal.': 'ターミナルで {program} にサインインしてください。',
   '{program} is still not found. If it is installed, enter its full path in Settings.':
@@ -537,6 +539,7 @@ export const sessions: Readonly<Record<string, string>> = {
   '{agent} has no permission mode to choose here: it asks as its own settings say.': '{agent} は、ここで権限モードを選べません。確認の出し方は、{agent} 自身の設定に従います。',
   'Press Enter to install {agent}. When it is done, go back to New session.': 'Enter を押すと、{agent} のインストールが始まります。終わったら、新しいセッションに戻ってください。',
   'Press Enter to install {agent}. If it asks to start {agent}, answer N, then go back to New session.': 'Enter を押すと、{agent} のインストールが始まります。{agent} を起動するか聞かれたら N と答えて、新しいセッションに戻ってください。',
+  'Press Enter to sign in to {agent} with the account {account}. When it is done, go back to New session.': 'Enter を押すと、アカウント「{account}」で {agent} のサインインが始まります。終わったら、新しいセッションに戻ってください。',
   'Press Enter to sign in to {agent}. When it is done, go back to New session.': 'Enter を押すと、{agent} のサインインが始まります。終わったら、新しいセッションに戻ってください。',
   'Back to New session': '新しいセッションに戻る',
   'Installing it needs Node.js.': 'インストールには Node.js が必要です。',
