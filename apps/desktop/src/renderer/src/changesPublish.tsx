@@ -169,6 +169,24 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     setAction(undefined)
     requestAnimationFrame(() => { if (button) button.focus() })
   }
+  // What was pressed may be gone once it has worked (Commit becomes Push, the dialog goes with its button):
+  // the keys then go to the next step, or to the button that stands where it was, and are not left nowhere.
+  const refocus = useRef<PublishAction>(undefined)
+  useEffect(() => {
+    const elsewhere = (event: Event) => { if (!controls.current?.contains(event.target as Node)) refocus.current = undefined }
+    window.addEventListener('focusin', elsewhere)
+    window.addEventListener('pointerdown', elsewhere, true)
+    return () => {
+      window.removeEventListener('focusin', elsewhere)
+      window.removeEventListener('pointerdown', elsewhere, true)
+    }
+  }, [])
+  useEffect(() => {
+    const done = refocus.current
+    if (!done || action || document.activeElement !== document.body) return
+    const find = (selector: string) => controls.current?.querySelector<HTMLButtonElement>(selector + ':not(:disabled)')
+    ;(find('[data-publish-next]') ?? find(`[data-publish-action="${done}"]`) ?? find('[data-publish-action]'))?.focus()
+  })
   return <>
     <div ref={controls} className={'changes-publish-actions' + (unanswered && !foretold ? ' asking' : '')}>
       {room.map((step) => <button key={'room:' + step} type="button" className={step === 'pull' ? 'mini' : 'primary mini'} style={{ visibility: 'hidden' }} aria-hidden="true" disabled>{t(NEXT_LABEL[step])}</button>)}
@@ -217,7 +235,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       if (action === 'repository') setAgain((n) => n + 1)
     }} onDone={(result, amended) => {
       setDone({ action, branch: state?.branch, url: result.url, pullRequest: result.pullRequest, amended })
-      close()
+      refocus.current = action
+      setAction(undefined)
       setAgain((n) => n + 1)
       onChanged()
       if (action === 'pr') window.dispatchEvent(new Event(PULL_REQUEST_MADE_EVENT))
