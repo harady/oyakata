@@ -1,7 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import {
-  archiveSession, canUndoTabMove, folderName, isPlaceIn, keepArchivedWorkbench, parsePlace, putSessionBack, removeSession, restoreSessionMarks, sessionBefore, unarchiveSession, undoArchivedWorkbench, undoTabMove, vendorById,
-  withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type ArchivedWorkbench, type Session, type SessionBefore, type SessionWorktree, type TabMove, type WorkbenchBefore,
+  archiveSession, canUndoTabMove, canUnstackTab, folderName, isPlaceIn, keepArchivedWorkbench, parsePlace, putSessionBack, removeSession, restoreSessionMarks, sessionBefore, unarchiveSession, undoArchivedWorkbench, undoTabMove, unstackTab, vendorById,
+  withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type ArchivedWorkbench, type Session, type SessionBefore, type SessionWorktree, type TabMove, type TabStacked, type WorkbenchBefore,
 } from '@oyakata/core'
 import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
 import { archiveHasChanges } from '../archiveWorktree'
@@ -12,8 +12,8 @@ import { placesNow } from '../sameProjects'
 
 /**
  * Sessions just archived or removed, as they were (see SessionBefore), to put back with Undo; or a tab
- * just moved to another workbench. A
- * removal that took a worktree's files with it is not among them: what went is not brought back.
+ * just moved to another workbench, or into another pane as its own closed. A removal that took a
+ * worktree's files with it is not among them: what went is not brought back.
  */
 export interface SessionUndo {
   removed?: true
@@ -25,10 +25,13 @@ export interface SessionUndo {
   archivedWorkbench?: ArchivedWorkbench
   /** The tab moved to another workbench (no session is archived or removed then). */
   moved?: TabMove
+  /** The tab added to another pane, its own closed (nor then). */
+  stacked?: TabStacked
 }
 
 /** Whether there is still something Undo would bring back. */
-export function canUndo({ removed, sessions, at, workbench, archivedWorkbench, moved }: SessionUndo, state: AppState): boolean {
+export function canUndo({ removed, sessions, at, workbench, archivedWorkbench, moved, stacked }: SessionUndo, state: AppState): boolean {
+  if (stacked) return canUnstackTab(state, stacked)
   if (moved) return canUndoTabMove(state, moved)
   const archived = (id: string) => !!state.archivedWorkbenches?.some((w) => w.id === id)
   if (workbench) return archived(workbench.id)
@@ -37,7 +40,8 @@ export function canUndo({ removed, sessions, at, workbench, archivedWorkbench, m
 }
 
 /** What was just put away, removed or moved, as the note with Undo says it. */
-export function undoNote({ removed, sessions, workbench, archivedWorkbench, moved }: SessionUndo): string {
+export function undoNote({ removed, sessions, workbench, archivedWorkbench, moved, stacked }: SessionUndo): string {
+  if (stacked) return t('Added as a tab')
   if (moved) return t(moved.already && !moved.dragged ? '"{workbench}" already shows "{title}". It is no longer here.' : 'Moved "{title}" to "{workbench}"', { title: moved.title, workbench: moved.to.name })
   if (workbench) return t('Archived "{title}". You can restore it from Archived at any time.', { title: workbench.name })
   if (archivedWorkbench) return t('Removed "{title}"', { title: archivedWorkbench.name })
@@ -47,7 +51,8 @@ export function undoNote({ removed, sessions, workbench, archivedWorkbench, move
 }
 
 /** The state with it undone. A removed session comes back to the list and where it was shown, and starts again when shown. */
-export function undone(state: AppState, { removed, sessions, at, workbench, archivedWorkbench, moved }: SessionUndo): AppState {
+export function undone(state: AppState, { removed, sessions, at, workbench, archivedWorkbench, moved, stacked }: SessionUndo): AppState {
+  if (stacked) return unstackTab(state, stacked)
   if (moved) return undoTabMove(state, moved)
   if (workbench) return undoArchivedWorkbench(state, workbench)
   if (removed) {

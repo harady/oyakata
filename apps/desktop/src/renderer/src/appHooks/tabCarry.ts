@@ -2,7 +2,7 @@
 // (see tabHold.tsx), and the tab is dropped in it as one of its own. Let go anywhere else, or with
 // Esc, the workbench it was dragged from is shown again, the tab where it was.
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { dropTabFrom, lookAtWorkbench, moveTabToWindow, newId, type AppState, type LayoutNode } from '@oyakata/core'
+import { activeWorkbench, dropTabFrom, lookAtWorkbench, moveTabToWindow, newId, tabStacked, type AppState, type LayoutNode } from '@oyakata/core'
 import type { DragSource } from '../appTypes'
 import type { SessionUndo } from './sessionRemoval'
 
@@ -74,8 +74,17 @@ export function createTabCarry(ctx: {
   /** Puts the dragged tab where `place` says in the workbench shown, and takes it out of the one it was dragged from. */
   const putDragged = (place: (layout: LayoutNode) => LayoutNode) => {
     const homeId = drag?.homeId
-    if (!homeId) return changeLayout(place)
     const now = stateRef.current
+    if (!homeId) {
+      const here = now && activeWorkbench(now)
+      if (!here || !drag) return changeLayout(place)
+      const next = place(here.layout)
+      changeLayout((l) => (l === here.layout ? next : place(l)))
+      // Meant for the other pane's place, it may have landed among its tabs, and the arrangement is gone with its own pane.
+      const stacked = tabStacked(here.id, here.layout, next, drag.sessionId)
+      if (stacked) setArchiveUndo({ stacked, sessions: [], at: Date.now() })
+      return
+    }
     const put = now && dropTabFrom(now, homeId, drag.sessionId, place)
     if (!put) return
     // The very panes the note's Undo knows, unless something else has changed meanwhile.

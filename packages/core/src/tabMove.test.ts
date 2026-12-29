@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, addWorkbenchApart, archiveSession, canUndoTabMove, closeTab, createInitialState, dropSession, dropTabFrom, gridLayout, lookAtWorkbench, moveTab, moveTabToWorkbench, pane, paneHolding, panesOf, setPaneSession, setTabPinned, setWorkbenchFolded, setWorkbenchGroup, sleepWorkbench, splitPane, tabMoveTargets, tabsOf, undoTabMove, updateLayout, type AppState, type LayoutNode } from './index.ts'
+import { addSession, addWorkbenchApart, archiveSession, canUndoTabMove, closeTab, createInitialState, dropSession, dropTabFrom, gridLayout, lookAtWorkbench, moveTab, moveTabToWorkbench, pane, paneHolding, panesOf, setPaneSession, setTabPinned, setWorkbenchFolded, setWorkbenchGroup, sleepWorkbench, splitPane, tabMoveTargets, tabsOf, tabStacked, canUnstackTab, activateTab, undoTabMove, unstackTab, updateLayout, type AppState, type LayoutNode } from './index.ts'
 
 /** Main: One and Two as tabs of a pane, Three alone in the pane beside it. Bugs: Four in its only pane. */
 function two(): { state: AppState; ids: string[]; main: string; first: string; second: string } {
@@ -157,4 +157,37 @@ test('a tab is not dropped from a workbench it has left, nor in the one it is fr
   assert.equal(dropTabFrom(lookAtWorkbench(state, 'bugs'), main, ids[1]!, (l) => l), null, 'nor when nothing puts it there')
   const asleep = sleepWorkbench(state, 'bugs')
   assert.equal(lookAtWorkbench(asleep, 'bugs'), asleep)
+})
+
+test('a tab added to another pane gets its own back, but only when that one has closed', () => {
+  const { state, ids, main, first, second } = two()
+  const before = layoutOf(state, main)
+  const drop = (id: string, target: string, side: 'center' | 'left') => tabStacked(main, before, dropSession(before, id, target, side, paneHolding(before, id)!.id), id)
+  assert.equal(drop(ids[1]!, second, 'center'), null, 'its pane is still there, with another tab')
+  assert.equal(drop(ids[2]!, first, 'left'), null, 'it has a pane to itself')
+  assert.equal(drop(ids[2]!, second, 'center'), null, 'it has not moved')
+  const wide = splitPane(before, second, 'right').layout
+  const empty = panesOf(wide)[2]!.id
+  assert.equal(tabStacked(main, wide, moveTab(wide, ids[2]!, empty, 0), ids[2]!), null, 'nor among the tabs of an empty one')
+
+  const stacked = drop(ids[2]!, first, 'center')!
+  const now = updateLayout(state, main, () => stacked.after)
+  assert.deepEqual(held(now, main), [[ids[0], ids[1], ids[2]]])
+  assert.deepEqual(unstackTab(now, stacked), state, 'all is as it was, sizes too')
+  assert.equal(canUnstackTab(state, stacked), false)
+})
+
+test('in a workbench changed since, a tab still gets a pane of its own where that was', () => {
+  const { state, ids, main, first, second } = two()
+  const before = setTabPinned({ ...(layoutOf(state, main) as LayoutNode & { kind: 'split' }), sizes: [0.7, 0.3] }, second, ids[2]!, true)
+  const stacked = tabStacked(main, before, moveTab(before, ids[2]!, first, 0), ids[2]!)!
+  const looked = updateLayout(state, main, () => activateTab(stacked.after, first, ids[0]!))
+  const back = unstackTab(looked, stacked)
+  assert.deepEqual(held(back, main), [[ids[0], ids[1]], [ids[2]]])
+  assert.deepEqual((layoutOf(back, main) as LayoutNode & { kind: 'split' }).sizes.map((s) => Math.round(s * 10)), [7, 3])
+  assert.ok(paneHolding(layoutOf(back, main), ids[2]!)!.pinnedTabs?.includes(ids[2]!))
+  const alone = updateLayout(looked, main, (l) => closeTab(closeTab(l, first, ids[0]!), first, ids[1]!))
+  assert.equal(canUnstackTab(alone, stacked), false, 'nothing to undo once the others are closed')
+  assert.equal(unstackTab(alone, stacked), alone)
+  assert.equal(canUnstackTab({ ...looked, workbenches: looked.workbenches.filter((w) => w.id !== main) }, stacked), false)
 })

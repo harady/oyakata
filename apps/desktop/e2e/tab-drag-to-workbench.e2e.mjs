@@ -1,6 +1,7 @@
 // End-to-end check of a session's tab dragged to another workbench: held over its row in the sidebar, the
 // workbench opens, and the tab goes where it is dropped. Passing over a row, letting go before it opens,
-// letting go where nothing takes it and Esc leave all as it was; so do rows that do not open.
+// letting go where nothing takes it and Esc leave all as it was; so do rows that do not open. Also a tab
+// dropped among those of another pane, its own closing: a note offers Undo then, and only then.
 //
 //   pnpm build && node e2e/tab-drag-to-workbench.e2e.mjs
 //
@@ -211,6 +212,24 @@ try {
   await page.mouse.up()
   check('dropped among the tabs, it is one of them, where it was dropped', await until(async () => (await shown()) === 'Four,Five'), await shown())
   check('the one its last tab has left stays, with an empty pane', await until(() => held('wb_bugs') === ''), held('wb_bugs'))
+
+  // In its own workbench, dropped in the middle of another pane: its own, which it was alone in, closes.
+  await row('Main').click()
+  await until(async () => (await shown()) === before)
+  await until(async () => (await note.count()) === 0)
+  await grab('Three')
+  await goTo(await middle(page.locator('.pane').first()))
+  await until(async () => (await page.locator('.zone-center').count()) === 1)
+  await page.mouse.up()
+  check('added to another pane as its own closes, a note says so', await until(async () => (await shown()) === 'Two,One,Three' && (await note.locator('[role="status"]').innerText()) === 'Added as a tab'), `${await shown()} / ${await note.innerText({ timeout: 1000 }).catch(() => 'no note')}`)
+  await shot(page, 'tab-drag-to-workbench-3-stacked.png')
+  await note.getByRole('button', { name: 'Undo' }).click()
+  check('Undo gives it its pane back, where it was and at its size', await until(() => written('wb_main') === main) && (await shown()) === before && (await note.count()) === 0, written('wb_main'))
+  await grab('One')
+  await goTo(await middle(page.locator('.pane').nth(1)))
+  await until(async () => (await page.locator('.zone-center').count()) === 1)
+  await page.mouse.up()
+  check('added while its own pane stays, there is no note', await until(async () => (await shown()) === 'Two|Three,One') && (await page.waitForTimeout(400), (await note.count()) === 0), await shown())
   check('nothing on the pages failed', errors.length === 0, errors.join(' / '))
 } finally {
   check('the app closes at the end', await closeApp(app, 'tab drag to workbench end'))
