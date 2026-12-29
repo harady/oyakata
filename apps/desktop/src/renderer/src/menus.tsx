@@ -11,6 +11,7 @@ import {
   canContinueInTerminal,
   usesClaudeStream,
   usesCodexAppServer,
+  snoozeTimes,
   runsChatOnly,
   folderName,
   DEFAULT_LIST_VIEW,
@@ -38,6 +39,7 @@ import { t } from './i18n'
 import { useTranscriptViewOptions } from './chatViewState'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { removeDetail } from './appHelpers'
+import { clockText } from './snooze'
 import { useInWindow, useMenuDismiss } from './popup'
 import type { ContinueIn, NewTabSearch, PaneMenuTarget } from './appTypes'
 
@@ -289,6 +291,21 @@ export function canChangeLocation(session: Session): boolean {
   return canContinueChat(session) && (usesCodexAppServer(session) || usesClaudeStream(session))
 }
 
+/** Putting a session behind "Show more": until something happens in it, or until a time. */
+function ShowMoreItems({ more, pick }: { more: { toggle: () => void; until: (time: number) => void; choose: () => void }; pick: (run: () => void) => () => void }) {
+  // Read once, as the menu opens: what is shown is what is picked.
+  const [times] = useState(() => snoozeTimes(Date.now()))
+  return (
+    <MenuSub label={t('Move to “Show more”')}>
+      <MenuItem label={t('Until something happens')} onPick={pick(more.toggle)} />
+      <MenuItem label={t('For 1 hour')} hint={clockText(times.hour)} onPick={pick(() => more.until(times.hour))} />
+      <MenuItem label={t('Until tomorrow morning')} hint={clockText(times.tomorrow)} onPick={pick(() => more.until(times.tomorrow))} />
+      <MenuItem label={t('Until next Monday')} hint={clockText(times.monday)} onPick={pick(() => more.until(times.monday))} />
+      <MenuItem label={t('Until a date and time…')} onPick={pick(more.choose)} />
+    </MenuSub>
+  )
+}
+
 export function SessionRowMenu(props: {
   at: { x: number; y: number }
   keyboardFrom?: HTMLButtonElement
@@ -317,7 +334,7 @@ export function SessionRowMenu(props: {
   onTakeOut?: () => void
   onTogglePin: () => void
   /** Putting it behind its project's "Show more", or back in the list. */
-  more?: { behind: boolean; toggle: () => void }
+  more?: { behind: boolean; toggle: () => void; until: (time: number) => void; choose: () => void }
   onSleepWorktree?: () => void
   /** Opens the dialog to go on with the conversation somewhere else; absent when it cannot. */
   onChangeLocation?: () => void
@@ -355,7 +372,8 @@ export function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
-        {props.more && <MenuItem label={props.more.behind ? t('Return to the list') : t('Move to “Show more”')} onPick={pick(props.more.toggle)} />}
+        {props.more?.behind && <MenuItem label={t('Return to the list')} onPick={pick(props.more.toggle)} />}
+        {props.more && !props.more.behind && <ShowMoreItems more={props.more} pick={pick} />}
         {props.onTakeOut && <MenuItem label={t('Make top-level')} onPick={pick(props.onTakeOut)} />}
         {!session.archived && <MenuItem label={t('Open in split view')} hint={keysForPlatform(t('Alt+click'))} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}

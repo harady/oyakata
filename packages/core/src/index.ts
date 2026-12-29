@@ -6,6 +6,7 @@
 // stops a session, and one session may appear in several workbenches.
 
 export { AGENT_REMOVED, VENDORS, allVendors, isCustomAgentId, isRemovedAgent, newCustomAgentId, setCustomAgents, setupUrlIn, validCustomAgents, vendorById, vendorProgram, type CustomAgent, type CustomAgentId, type Vendor, type VendorId } from './vendors.ts'
+import { cleanSnooze } from './sessionFold.ts'
 import { cleanModelNotes, type ModelNote } from './modelNotes.ts'
 import { unknownKeys } from './unknownKeys.ts'
 import { vendorById, type VendorId } from './vendors.ts'
@@ -138,6 +139,11 @@ export interface Session {
   pinned?: true
   /** When the user put it behind its project's "Show more" (ms since 1970): there until something happens in it. */
   foldedAt?: number
+  /**
+   * Behind "Show more" until a time the user chose (see sessionFold.ts). Kept apart from `foldedAt`,
+   * so that a version that does not know it shows the session in the list instead of leaving it there.
+   */
+  snooze?: { at: number; until: number }
   /** It finished or asked for the user while they were not looking: bold, and counted on the taskbar. */
   unread?: true
   /** The current turn received input from a person. Consumed when the turn ends. */
@@ -1402,7 +1408,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, clearedBy, addedFolders, account, agentAccount, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, personAt, personIn, modelNotes, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, clearedBy, addedFolders, account, agentAccount, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, snooze, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, personAt, personIn, modelNotes, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1450,6 +1456,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     }
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (typeof foldedAt === 'number' && Number.isFinite(foldedAt) && foldedAt > 0) out.foldedAt = foldedAt
+    const kept = cleanSnooze(snooze)
+    if (kept) out.snooze = kept
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (out.vendor === 'codex' && titleTracksCodex === true) out.titleTracksCodex = true
     if (titleTracksAgent === true) out.titleTracksAgent = true

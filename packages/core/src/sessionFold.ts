@@ -19,10 +19,64 @@ export function staysListed(session: Session, status: SessionStatus): boolean {
 }
 
 /**
- * Whether the user put it behind "Show more" and nothing has happened in it since.
+ * Whether the user put it behind "Show more" and nothing has happened in it since. One put there
+ * until a time stays until that time is dealt with (see returnDueSessions).
  */
 export function putBehindMore(session: Session): boolean {
-  return session.foldedAt !== undefined && (session.lastActiveAt ?? 0) <= session.foldedAt
+  const at = session.snooze?.at ?? session.foldedAt
+  return at !== undefined && (session.lastActiveAt ?? 0) <= at
+}
+
+/**
+ * Whether some session's time has come, told from the state as saved without reading all of it:
+ * this is asked every few seconds, and nearly always the answer is no.
+ */
+export function snoozeDue(saved: unknown, now: number): boolean {
+  const sessions = (saved as { sessions?: unknown } | null | undefined)?.sessions
+  return Array.isArray(sessions) && sessions.some((s) => {
+    const until = cleanSnooze((s as { snooze?: unknown } | null)?.snooze)?.until
+    return until !== undefined && until <= now
+  })
+}
+
+/** A saved `snooze`; undefined when it is not one. */
+export function cleanSnooze(value: unknown): Session['snooze'] {
+  const { at, until } = (value ?? {}) as { at?: unknown; until?: unknown }
+  return typeof at === 'number' && typeof until === 'number' && Number.isFinite(at) && Number.isFinite(until) && at > 0 && until > 0 ? { at, until } : undefined
+}
+
+/**
+ * The times offered to put a session away until. "Tomorrow" and "next Monday" are 9:00 by the
+ * computer's own clock, also across a change to or from summer time.
+ */
+export function snoozeTimes(now: number): { hour: number; tomorrow: number; monday: number } {
+  const morning = (days: number) => {
+    const day = new Date(now)
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, 9, 0, 0, 0).getTime()
+  }
+  return { hour: now + 60 * 60 * 1000, tomorrow: morning(1), monday: morning(((8 - new Date(now).getDay()) % 7) || 7) }
+}
+
+/**
+ * Takes off the times that have come. `unread`: the sessions still away because of one, to show as
+ * unread; those something happened in came back then. A time is dealt with once: it is taken off
+ * here, so a clock put back afterwards brings nothing back.
+ */
+export function returnDueSessions(state: AppState, now: number): { state: AppState; unread: string[] } {
+  const due = state.sessions.filter((s) => s.snooze && s.snooze.until <= now)
+  if (!due.length) return { state, unread: [] }
+  const ids = new Set(due.map((s) => s.id))
+  return {
+    state: {
+      ...state,
+      sessions: state.sessions.map((s) => {
+        if (!ids.has(s.id)) return s
+        const { snooze: _snooze, ...rest } = s
+        return rest
+      }),
+    },
+    unread: due.filter((s) => !s.archived && putBehindMore(s)).map((s) => s.id),
+  }
 }
 
 /**
@@ -50,15 +104,16 @@ export function sessionsBehindMore(sessions: readonly Session[], statusOf: (id: 
   return behind
 }
 
-/** Puts a session behind "Show more" as of `at`, or brings it back (null). */
-export function setSessionFolded(state: AppState, id: string, at: number | null): AppState {
-  if (!state.sessions.some((s) => s.id === id && s.foldedAt !== (at ?? undefined))) return state
+/** Puts a session behind "Show more" as of `at`, until `until` when one is given, or brings it back (null). */
+export function setSessionFolded(state: AppState, id: string, at: number | null, until?: number): AppState {
+  if (!state.sessions.some((s) => s.id === id && (s.foldedAt !== (at ?? undefined) || s.snooze !== undefined || until !== undefined))) return state
   return {
     ...state,
     sessions: state.sessions.map((s) => {
       if (s.id !== id) return s
-      const { foldedAt: _foldedAt, ...rest } = s
-      return at === null ? rest : { ...rest, foldedAt: at }
+      const { foldedAt: _foldedAt, snooze: _snooze, ...rest } = s
+      if (at === null) return rest
+      return until === undefined ? { ...rest, foldedAt: at } : { ...rest, snooze: { at, until } }
     }),
   }
 }

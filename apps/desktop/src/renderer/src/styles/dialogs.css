@@ -283,7 +283,7 @@ textarea.pr-text-field { resize: vertical; }
 .other-computer::backdrop { background: var(--backdrop); }
 .other-computer input { display: block; box-sizing: border-box; width: 100%; margin: 5px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; }
 .other-computer footer, .history-delete footer, .reset-credit-ask footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.other-computer footer button:not(.primary), .history-delete footer button:not(.primary), .reset-credit-ask footer button:not(.primary), .work-location button:not(.primary), .settings-import footer button:not(.primary) { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; }
+.other-computer footer button:not(.primary), .history-delete footer button:not(.primary), .reset-credit-ask footer button:not(.primary), .work-location button:not(.primary), .settings-import footer button:not(.primary), .snooze-dialog footer button:not(.primary) { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; }
 /* What a reset's question has chosen as it opens (Cancel) shows, opened by the mouse too: Enter would press it. */
 .reset-credit-ask footer button:focus { outline: 2px solid #4b8bf5; outline-offset: 1px; }
 .other-computers { list-style: none; margin: 0 0 14px; padding: 0; max-height: 40vh; overflow: auto; }

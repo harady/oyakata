@@ -33,6 +33,8 @@ writeFileSync(
       shell('s_unused', 'Unused'),
       shell('s_pinned', 'Pinned', { lastActiveAt: now - 9 * DAY, pinned: true }),
       shell('s_unread', 'Unread', { lastActiveAt: now - 9 * DAY, unread: true }),
+      // Put away until a time that came while the app was closed.
+      shell('s_due', 'Due', { lastActiveAt: now - 3 * DAY, snooze: { at: now - 2 * DAY, until: now - DAY } }),
       ...quiet,
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shown' } }],
@@ -73,13 +75,14 @@ const until = async (matches) => {
   return false
 }
 const savedSession = (id) => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === id)
-const inList = ['Fresh', 'Pinned', 'Shown', 'Unread', 'Unused']
+const inList = ['Due', 'Fresh', 'Pinned', 'Shown', 'Unread', 'Unused']
 const listedNow = async () => (await titles()).split(',').sort().join(',')
 
 try {
   await page.waitForSelector('.pane .xterm-rows')
   check('sessions quiet for a week are behind "Show more"; pinned, unread, recent and unused ones are not',
     await until(async () => (await listedNow()) === inList.join(',')), await listedNow())
+  check('one whose time came while the app was closed is back in the list, unread', await until(() => savedSession('s_due').unread === true && savedSession('s_due').snooze === undefined), JSON.stringify(savedSession('s_due')))
   check('the button says how many', (await button('Show more (12)').count()) === 1)
   await shot('sidebar-quiet-1-closed.png')
 
@@ -105,7 +108,14 @@ try {
 
   await row('Fresh').click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Session', exact: true })
-  await menu.getByRole('menuitemradio', { name: 'Move to “Show more”' }).click()
+  const submenu = page.getByRole('menu', { name: 'Move to “Show more”' })
+  const toShowMore = async () => {
+    await menu.getByRole('menuitem', { name: 'Move to “Show more”' }).click()
+    await submenu.waitFor()
+  }
+  await toShowMore()
+  await shot('sidebar-quiet-3-menu.png')
+  await submenu.getByRole('menuitemradio', { name: 'Until something happens' }).click()
   check('a session put there by hand leaves the list at once', await until(async () => (await row('Fresh').count()) === 0 && (await button('Show more (13)').count()) === 1), await titles())
   check('and that is saved', await until(() => typeof savedSession('s_fresh').foldedAt === 'number'))
 
@@ -115,9 +125,32 @@ try {
   await button('Show less').click()
   check('and can be brought back', await until(async () => (await listedNow()) === inList.join(',') && savedSession('s_fresh').foldedAt === undefined), await listedNow())
 
+  // Until a time of the user's own.
+  await row('Fresh').click({ button: 'right' })
+  await toShowMore()
+  await submenu.getByRole('menuitemradio', { name: 'Until a date and time…' }).click()
+  const dialog = page.locator('dialog.snooze-dialog')
+  const field = dialog.locator('input[type="datetime-local"]')
+  await field.fill('2000-01-01T09:00')
+  check('a time gone by cannot be picked', await dialog.getByRole('button', { name: 'Move to “Show more”' }).isDisabled())
+  const year = new Date().getFullYear() + 1
+  await field.fill(`${year}-03-02T09:00`)
+  await shot('sidebar-quiet-4-time.png')
+  await dialog.getByRole('button', { name: 'Move to “Show more”' }).click()
+  const until2 = new Date(year, 2, 2, 9, 0).getTime()
+  check('it is behind "Show more" until then', await until(async () => (await row('Fresh').count()) === 0 && savedSession('s_fresh').snooze?.until === until2 && savedSession('s_fresh').foldedAt === undefined), JSON.stringify(savedSession('s_fresh')))
+  await button('Show more (13)').click()
+  const hover = await row('Fresh').getAttribute('title')
+  check('its hover says when it returns', /Returns to the list .*9:00/.test(hover), hover)
+  await shot('sidebar-quiet-5-behind.png')
+  await row('Fresh').click({ button: 'right' })
+  await menu.getByRole('menuitemradio', { name: 'Return to the list' }).click()
+  await button('Show less').click()
+  check('and the list takes it back before then', await until(async () => (await listedNow()) === inList.join(',') && savedSession('s_fresh').snooze === undefined), await listedNow())
+
   await row('Pinned').click({ button: 'right' })
   await menu.waitFor()
-  check('a pinned session is not offered to be put there', (await menu.getByRole('menuitemradio', { name: 'Move to “Show more”' }).count()) === 0)
+  check('a pinned session is not offered to be put there', (await menu.getByRole('menuitem', { name: 'Move to “Show more”' }).count()) === 0)
   await page.keyboard.press('Escape')
 } finally {
   await app.close().catch(() => {})

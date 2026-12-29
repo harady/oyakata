@@ -102,6 +102,7 @@ import {
   codexClearable,
   codexOpenedNow,
 } from './codexAppServerSessions'
+import { startSnoozeClock } from './snoozeClock'
 import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust, mobilePort } from './mainContext'
 import { appLookedAt, inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
@@ -769,6 +770,7 @@ app.whenReady().then(async () => {
     leaving: (id) => goingAway() || hostRestarting() || (id !== undefined && stoppedWithHost(id)),
     inApp: appLookedAt,
   })
+  startSnoozeClock()
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   watchCodexNames((names) => send('codex:names', names))

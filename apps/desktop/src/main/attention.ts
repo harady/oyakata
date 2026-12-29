@@ -683,6 +683,14 @@ export function setUnread(sessionId: string, on: boolean, agentStart = false): v
   hooks?.changed()
 }
 
+/**
+ * A session is back from "Show more" at its time: bold, and in "Your turn", as one the person
+ * marked unread themselves, unless it is in front of them now.
+ */
+export function markReturned(sessionId: string): void {
+  if (!hooks?.looking(sessionId)) setUnread(sessionId, true)
+}
+
 /** Mark all sessions read together, without changing their statuses. */
 export function clearUnread(): void {
   if (!unread.size) return
