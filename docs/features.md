@@ -246,7 +246,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - For a running preview, choose **Open in browser**, **Stop** or, with several, **Stop all previews**. If you open a local preview before its server is listening, the tab retries a refused connection for up to ten seconds after launch. Stopping one closes its terminal and leaves other programs on the requested port alone.
 - A page with unsaved changes asks before you leave it, close its tab or quit, as in other browsers. An agent working in the tab is told instead, and the page stays as it is.
 - A site that asks for a user name and password itself (HTTP authentication) gets them from a panel that names the site. Oyakata keeps neither, and an agent working in the tab waits for you to answer.
-- A Claude Code chat can open a page in a tab of its own, read it, press and fill things. A card asks you for each site first; see [Privacy](privacy.md) for what it can and cannot do there.
+- A Claude Code chat can open a page in a tab of its own, read it and the errors it prints, press and fill things. A card asks you for each site first; see [Privacy](privacy.md) for what it can and cannot do there.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
 - Press **Adjust** on a note to try an element's text size, weight, colors and padding on the page. The values you tried go with the note, and the page is put back when it is sent or deleted.
 - Choose **Browser options → Copy visible area as image** to copy the current viewport at the selected page size, without the toolbar.
