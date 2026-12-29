@@ -99,7 +99,7 @@ export function createDraftPage(ctx: {
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
       const agent = vendorById(session.vendor).label
-      const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
+      const titles = { install: t('Install {agent}', { agent }), 'sign-in': session.account ? t('Sign in to {agent} ({account})', { agent, account: session.account.name }) : t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
       const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell

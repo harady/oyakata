@@ -16,7 +16,7 @@ type Update = (fn: (s: AppState) => AppState) => void
 
 export const AGENT_VENDORS = VENDORS.filter((v) => hasLaunchOptions(v.id))
 
-export function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
+export function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined; update: Update; onSignInAccount: SignInAccount }) {
   const followUps = followUpsOf(props.settings)
   return (
     <>
@@ -66,7 +66,7 @@ export function AgentsGroup(props: { state: AppState; settings: AppSettings | un
       </p>
       <ul className="agent-rows">
         {AGENT_VENDORS.map((v) => (
-          <AgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
+          <AgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} onSignInAccount={props.onSignInAccount} />
         ))}
         <ShellRow settings={props.settings} update={props.update} />
       </ul>
@@ -229,7 +229,10 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
  * The agent's accounts beside its usual one, each a folder where its CLI keeps the sign-in,
  * settings and conversations. The app only names the folder: the person signs in with the CLI.
  */
-function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | undefined; update: Update }) {
+/** Opens the sign-in of an account added here: the person goes on from the New session page. */
+type SignInAccount = (vendor: VendorId, account: VendorAccount) => void
+
+function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | undefined; update: Update; onSignIn: SignInAccount }) {
   const { vendor } = props
   const accounts = vendorAccounts(props.settings, vendor)
   const [name, setName] = useState('')
@@ -256,7 +259,7 @@ function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | und
       {accounts.length > 0 && (
         <ul>
           {accounts.map((a) => (
-            <AccountRow key={a.folder} vendor={vendor} account={a} settings={props.settings} onRemove={() => save(accounts.filter((x) => x !== a))} />
+            <AccountRow key={a.folder} vendor={vendor} account={a} settings={props.settings} onRemove={() => save(accounts.filter((x) => x !== a))} onSignIn={() => props.onSignIn(vendor, a)} />
           ))}
         </ul>
       )}
@@ -282,7 +285,7 @@ function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | und
   )
 }
 
-function AccountRow(props: { vendor: VendorId; account: VendorAccount; settings: AppSettings | undefined; onRemove: () => void }) {
+function AccountRow(props: { vendor: VendorId; account: VendorAccount; settings: AppSettings | undefined; onRemove: () => void; onSignIn: () => void }) {
   const { vendor, account } = props
   const { check } = useAgentCheck(vendor, vendorCommand(props.settings, vendor), undefined, true, account.folder)
   const signedIn = check?.installed === false ? undefined : check?.signIn
@@ -291,6 +294,11 @@ function AccountRow(props: { vendor: VendorId; account: VendorAccount; settings:
       <span>{account.name}</span> <code title={account.folder}>{account.folder}</code>
       {signedIn === 'signed-in' && <span className="hint">{t('Signed in')}</span>}
       {signedIn === 'signed-out' && <span className="hint">{t('Not signed in')}</span>}
+      {signedIn === 'signed-out' && (
+        <button type="button" className="mini" aria-label={`${t('Sign in')}: ${account.name}`} title={t('Opens a terminal with the command typed. You press Enter.')} onClick={props.onSignIn}>
+          {t('Sign in')}
+        </button>
+      )}
       <button type="button" className="mini" aria-label={t('Remove {name}', { name: account.name })} title={t('Its folder and conversations stay. Sessions started with it keep it.')} onClick={props.onRemove}>
         {t('Remove')}
       </button>
@@ -490,7 +498,7 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
   )
 }
 
-function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update; onSignInAccount: SignInAccount }) {
   const { vendor } = props
   const command = vendorCommand(props.settings, vendor)
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
@@ -511,7 +519,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
           )}
           <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
           <AgentSessionView vendor={vendor} settings={props.settings} update={props.update} />
-          {hasAccounts(vendor) && <AccountRows vendor={vendor} settings={props.settings} update={props.update} />}
+          {hasAccounts(vendor) && <AccountRows vendor={vendor} settings={props.settings} update={props.update} onSignIn={props.onSignInAccount} />}
           <EnvField vendor={vendor} settings={props.settings} update={props.update} />
         </>}>
         <div className="update-row">
