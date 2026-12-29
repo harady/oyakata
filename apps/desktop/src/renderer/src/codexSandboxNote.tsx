@@ -40,6 +40,12 @@ function setClosed(on: boolean): void {
   tell()
 }
 
+/** Whether the chat reads only for want of the sandbox, the line above its message box closed or not. */
+export function useCodexSandboxWaits(sessionId: string): boolean {
+  const need = useSyncExternalStore(subscribe, () => needs[sessionId])
+  return !!need && need.phase !== 'done'
+}
+
 export function CodexSandboxNote({ sessionId }: { sessionId: string }) {
   const need = useSyncExternalStore(subscribe, () => needs[sessionId])
   const offerClosed = useSyncExternalStore(subscribe, isClosed)

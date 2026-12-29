@@ -52,7 +52,7 @@ import {
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
 import { OPEN_CHIP_EVENT } from './chatTerminal'
-import { offerCodexSandbox } from './codexSandboxNote'
+import { offerCodexSandbox, useCodexSandboxWaits } from './codexSandboxNote'
 import { firstScreen } from './firstScreen'
 import { sentences, t } from './i18n'
 import * as terminals from './terminalPool'
@@ -382,6 +382,7 @@ export function SessionOptionsChips(props: {
     }
     return () => { current = false }
   }, [serverRunning, session.id, session.vendorSessionId])
+  const sandboxWaits = useCodexSandboxWaits(session.id)
   const active = info?.codexActivePermission ?? snapshot?.codexActivePermission ?? info?.permission ?? snapshot?.permission
   const activeMode = permissionChoices(session.vendor).find((p) => p.id === active)
   // A workspace whose commands reach the network, as Codex says its turns run.
@@ -471,6 +472,7 @@ export function SessionOptionsChips(props: {
                   checked={permission?.id === p.id}
                   label={t(p.label)}
                   detail={t(p.detail)}
+                  note={sandboxWaits && p.id === 'workspace-write' ? t('Reads only until the sandbox is set up') : undefined}
                   onPick={() => {
                     // Chosen by hand, a workspace that only reads offers the set-up it waits for again.
                     if (session.vendor === 'codex' && p.id === 'workspace-write') offerCodexSandbox()
@@ -844,6 +846,8 @@ export function MenuList(props: { children: ReactNode }) {
 export function MenuItem(props: {
   label: string
   detail?: string
+  /** A line of its own under the detail: why the item does not do all it says just now. */
+  note?: string
   checked?: boolean
   hint?: string
   /** Picked by this number key (1 to 9) while the menu has the keyboard; shown as its hint. */
@@ -876,6 +880,7 @@ export function MenuItem(props: {
       <span className="mi-text">
         <span className="mi-label">{props.label}</span>
         {props.detail && <span className="mi-detail">{props.detail}</span>}
+        {props.note && <span className="mi-detail mi-note">{props.note}</span>}
       </span>
       {/* A number is a key to press, not part of the name. */}
       {hint && (

@@ -70,6 +70,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Next turn: {mode}': '次のターン：{mode}',
   'To use it now, stop this turn.': '今すぐ使うには、このターンを停止してください。',
   'Used from its next turn.': '次のターンから使います。',
+  'Reads only until the sandbox is set up': 'サンドボックスをセットアップするまでは読み取りのみ',
   'Permission mode': '権限モード',
   'As configured for {agent}': '{agent} の設定どおり',
   'Chosen by {agent}': '{agent} が選びます',
