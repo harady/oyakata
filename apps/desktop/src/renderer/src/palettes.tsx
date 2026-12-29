@@ -667,9 +667,13 @@ export function JumpPalette(props: {
   const firstTab = firstAfter + recentTrees.length + past.length
   const firstExisting = firstTab + openTabs.length
   // Only titles and the first and last words asked are looked at here: the rest is in History.
-  const searchPast = searchWorktrees && conversations?.more === false && !items.length && !workbenches.length && !past.length && !openTabs.length && !existing.length
-  const searchPastAt = firstExisting + existing.length
-  const count = searchPastAt + Number(searchPast) + Number(!!create)
+  // It stays under every other row, so Enter does what it did where there is one, and waits for the
+  // worktrees to be read so as not to be chosen before the row that creates one is there.
+  const searchPast = searchWorktrees && conversations?.more === false && !items.length && !workbenches.length && !past.length && !openTabs.length && !existing.length &&
+    (!props.currentFolder || (trees?.folder === props.currentFolder && worktreeResultsReady))
+  const createAt = firstExisting + existing.length
+  const searchPastAt = createAt + Number(!!create)
+  const count = searchPastAt + Number(searchPast)
   const at = Math.min(index, Math.max(0, count - 1))
   useEffect(() => setIndex(0), [query])
   useEffect(() => {
@@ -714,7 +718,7 @@ export function JumpPalette(props: {
     } else if (checkout) {
       props.onClose()
       props.onOpenWorktree(checkout.path)
-    } else if (create && i === count - 1) {
+    } else if (create && i === createAt) {
       props.onClose()
       props.onCreateWorktree(create.root, create.name)
     }
@@ -840,12 +844,6 @@ export function JumpPalette(props: {
         ))}
         {!workbenchesFirst && workbenchRows}
         {(count === 0 || searchPast) && <li className="palette-empty">{t(activity ? 'No matching agent activity' : 'No sessions found')}</li>}
-        {searchPast && (
-          <li role="option" aria-selected={searchPastAt === at} className={searchPastAt === at ? 'on' : ''}
-            onMouseMove={onPointerMoved(() => setIndex(searchPastAt))} onMouseDown={(e) => { e.preventDefault(); choose(searchPastAt) }}>
-            <span className="palette-title">{t('Search past conversations')}</span>
-          </li>
-        )}
         {recentTrees.length > 0 && <li className="palette-section" role="presentation">{t('Recent worktrees')}</li>}
         {recentTrees.map((item, j) => {
           const i = items.length + j
@@ -909,14 +907,20 @@ export function JumpPalette(props: {
         {create && (
           <li
             role="option"
-            aria-selected={at === count - 1}
-            className={at === count - 1 ? 'on' : ''}
-            onMouseMove={onPointerMoved(() => setIndex(count - 1))}
-            onMouseDown={(e) => { e.preventDefault(); choose(count - 1) }}
+            aria-selected={at === createAt}
+            className={at === createAt ? 'on' : ''}
+            onMouseMove={onPointerMoved(() => setIndex(createAt))}
+            onMouseDown={(e) => { e.preventDefault(); choose(createAt) }}
           >
             <span className="palette-mark" aria-hidden><PlusIcon /></span>
             <span className="palette-title">{t('Create worktree {name}', { name: create.name })}</span>
             <span className="palette-meta">{folderName(create.root)}</span>
+          </li>
+        )}
+        {searchPast && (
+          <li role="option" aria-selected={searchPastAt === at} className={searchPastAt === at ? 'on' : ''}
+            onMouseMove={onPointerMoved(() => setIndex(searchPastAt))} onMouseDown={(e) => { e.preventDefault(); choose(searchPastAt) }}>
+            <span className="palette-title">{t('Search past conversations')}</span>
           </li>
         )}
       </ul>

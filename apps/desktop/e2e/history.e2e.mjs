@@ -272,6 +272,18 @@ try {
   check('and goes by the name its session was given, not by what it was begun with', !shown.includes('Held by a session already'), shown.join(' | '))
   check('one a session of the app holds says so', (await rows.filter({ hasText: 'Held already' }).locator('.history-in-app').count()) === 1)
 
+  // In a repository, a name that can be a worktree’s is offered as one first: Enter does that still.
+  await promisify(execFile)('git', ['init', '-q', app])
+  await page.keyboard.press('Control+j')
+  const inRepo = page.getByRole('dialog', { name: 'Jump to a session' })
+  await inRepo.getByRole('textbox', { name: 'Jump to a session' }).fill('join on orders')
+  const create = inRepo.getByRole('option', { name: /Create worktree join-on-orders/ })
+  check('with a worktree to create, that row stays chosen and the search of past conversations is under it', await until(page, async () =>
+    (await inRepo.getByRole('option').count()) === 2 && (await create.getAttribute('aria-selected')) === 'true' &&
+    (await inRepo.getByRole('option').last().innerText()) === 'Search past conversations'), await inRepo.innerText())
+  await page.keyboard.press('Escape')
+  rmSync(join(app, '.git'), { recursive: true, force: true })
+
   // Jump finds by titles and first and last words only: what was said inside is offered to History.
   const chosen = await page.evaluate(() => localStorage.getItem('oyakata.historyScope'))
   await side.getByRole('tab', { name: 'Files' }).click()
