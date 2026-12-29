@@ -1097,6 +1097,12 @@ export function App() {
   }
   const linkedAgent = (recentAgents.get(wb.id) ?? []).map((id) => sessionsById.get(id)).find((s) =>
     s && !s.archived && !folderGone(s) && paneHolding(wb.layout, s.id))
+  // Nothing goes into a terminal that is asking something: the text is copied, and why is returned.
+  const copiedWhileAsked = (sessionId: string, text: string): string | null => {
+    if (!terminals.needsFolderTrust(sessionId) && !terminals.asksSomething(sessionId)) return null
+    window.oyakata.copyText(text)
+    return t('Its agent is asking something: the message was copied, to paste once you have answered.')
+  }
   const referenceFile = (path: string) => {
     const agent = linkedAgent ?? linkedChat
     if (!agent) return undefined
@@ -1110,6 +1116,11 @@ export function App() {
         const text = quote === undefined ? `@${shown}${range} ` : formatFileQuote(shown, first, last, quote)
         if (!text) return
         goTo(agent.id, wb.id)
+        const asked = copiedWhileAsked(agent.id, text)
+        if (asked) {
+          window.alert(asked)
+          return void setTimeout(() => focusView(agent.id), 0)
+        }
         // The file and lines alone, as the quote says them (it leaves out blank lines at its ends).
         const line = quote === undefined ? text : `${text.slice(2, text.indexOf('\n'))} `
         // After the editor's menu has closed, which takes the keyboard back to where it was.
@@ -1747,6 +1758,11 @@ export function App() {
     if (showsChat(s)) {
       addToChatDraft(s.id, message)
       return null
+    }
+    const asked = copiedWhileAsked(s.id, message)
+    if (asked) {
+      setTimeout(() => focusView(s.id), 0)
+      return asked
     }
     if (terminals.pasteWithoutSending(s.id, message)) return null
     window.oyakata.copyText(message)

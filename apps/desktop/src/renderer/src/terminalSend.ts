@@ -40,6 +40,11 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
   return true
 }
 
+/** Whether the program in a session's terminal is asking something, where what is pasted could answer it. */
+export function asksSomething(sessionId: string): boolean {
+  return entries.get(sessionId)?.status === 'needs-approval' || selectorOpen(screenLines(sessionId))
+}
+
 /**
  * As pasteWithoutSending, for lines of a file: only a program that takes a paste as one gets
  * `text` (to any other, each line break is Enter), and the rest get `line`, which has none.
