@@ -39,7 +39,7 @@ export function lateness(worstMs: number, lastBeatNs: bigint, nowNs: bigint): nu
 export function watchFromAnotherThread(): { takeLate: () => number | null; stop: () => Promise<unknown> } {
   const shared = new BigInt64Array(new SharedArrayBuffer(16))
   let running = true
-  const worker = new Worker(SLEEPER, { eval: true, workerData: { shared: shared.buffer, sleep: SLEEP_MS } })
+  const worker = new Worker(SLEEPER, { eval: true, workerData: { shared: shared.buffer, sleep: SLEEP_MS }, resourceLimits: { maxYoungGenerationSizeMb: 1, maxOldGenerationSizeMb: 8 } })
   worker.on('error', () => { running = false })
   worker.on('exit', () => { running = false })
   worker.unref()
