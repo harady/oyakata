@@ -111,7 +111,7 @@ for (const language of ['en', 'ja']) {
     const [label, reason] = texts[language]
     fetch(started.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: started.session, args: ['secret', 'request', '--label=' + label, '--reason=' + reason, '--url=https://example.com/keys'], cwd: work }) }).catch(() => {})
     check('card ' + language, await until(async () => page.locator('.secret-card').isVisible(), 20000))
-    for (const [size, width, height] of [['wide', 1200, 800], ['narrow', 390, 760]]) {
+    for (const [size, width, height] of [['wide', 1200, 800], ['narrow', 640, 760]]) {
       await app.evaluate(({ BrowserWindow }, [w, h]) => { const win = BrowserWindow.getAllWindows()[0]; win.setMinimumSize(0, 0); win.setContentSize(w, h) }, [width, height])
       const shot = await app.evaluate(async ({ BrowserWindow }) => {
         const contents = BrowserWindow.getAllWindows()[0].webContents
