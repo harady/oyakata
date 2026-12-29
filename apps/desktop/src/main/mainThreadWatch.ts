@@ -102,9 +102,13 @@ export async function withRoom(line: string, read: () => Promise<SystemRoom | nu
   return room ? `${line}; the computer just after: ${room.freeMB} of ${room.totalMB} MB free, processors ${Math.round(room.busy * 100)}% busy` : line
 }
 
-/** Starts looking; returns how to stop. */
-export function watchMainThread(tell: (line: string) => void = (line) => console.warn(line)): () => void {
-  const watch = new MainThreadWatch((line, held) => (held ? void withRoom(line).then(tell) : tell(line)))
+/** Who was at the computer: a hold with the screen off or locked is one nobody waited through. */
+export const lastInput = (state: string, idleSeconds: number): string =>
+  `; no input for ${Math.round(idleSeconds)} s${state === 'locked' ? ', the screen locked' : ''}`
+
+/** Starts looking; returns how to stop. `person` says who was at the computer, asked at a hold. */
+export function watchMainThread(person: () => string = () => '', tell: (line: string) => void = (line) => console.warn(line)): () => void {
+  const watch = new MainThreadWatch((line, held) => (held ? void withRoom(line + person()).then(tell) : tell(line)))
   let at = performance.now()
   let cpu = process.threadCpuUsage()
   const timer = setInterval(() => {

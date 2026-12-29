@@ -85,8 +85,8 @@ export function programPath(file: string, env: NodeJS.ProcessEnv = process.env, 
 
 export type HiddenSpawnOptions = Omit<SpawnOptions, 'stdio' | 'windowsHide' | 'shell'> & { stdio?: Stdio }
 
-/** Starting a program holds the thread until the system has started it: timed, by the program's name. */
-const starting = <T>(file: string, start: () => T): T => timed(`starting ${basename(file)}`, start)
+/** Starting a program holds the thread until the system has started it (waiting for it, until it has ended): timed, by the program's name. */
+const starting = <T>(file: string, start: () => T, doing = 'starting'): T => timed(`${doing} ${basename(file)}`, start)
 
 /** spawn, hidden, its standard streams piped (or ignored). */
 export function spawnHidden(file: string, args: readonly string[], options: HiddenSpawnOptions = {}): ChildProcess {
@@ -97,7 +97,7 @@ export type HiddenSpawnSyncOptions = Omit<SpawnSyncOptions, 'stdio' | 'windowsHi
 
 /** spawnSync, hidden, its standard streams piped (or ignored). */
 export function spawnSyncHidden(file: string, args: readonly string[], options: HiddenSpawnSyncOptions = {}): SpawnSyncReturns<Buffer | string> {
-  return starting(file, () => spawnSync(programPath(file, options.env), args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true }))
+  return starting(file, () => spawnSync(programPath(file, options.env), args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true }), 'running')
 }
 
 export type HiddenExecFileOptions = Omit<ExecFileOptions, 'windowsHide' | 'shell'> & { encoding?: 'utf8' | 'base64' }
