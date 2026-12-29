@@ -261,6 +261,8 @@ export interface CliReply {
   started?: string
   /** The session a command named, once the app has checked it may be acted on (not printed). */
   target?: string
+  /** The request a command waiting for a secret asks about again (see CLI_SCRIPT). */
+  pending?: string
   /** The archive action checked by the app, for the window only. */
   archive?: ArchiveStartedRequest
   /** What `workbench new` and `workbench add` ask the window to do, once the app has checked it may (not printed). */
@@ -1066,7 +1068,7 @@ const movedUrl = (tried) => {
   return next.port === port ? next.href : null
 }
 // Tried again only when the request surely did not reach the app: nothing listens at the old port.
-// done(ok, message, exitCode) is told once, as the app answered or as it could not be reached.
+// done(ok, message, exitCode, pending) is told once, as the app answered or as it could not be reached.
 const post = (body, to, again, done) => {
   const req = http.request(to, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: waitSend ? 2147483647 : 1900000 }, (res) => {
     let text = ''
@@ -1079,7 +1081,7 @@ const post = (body, to, again, done) => {
       } catch {
         return done(false, 'oyakata: unexpected reply from the app (HTTP ' + res.statusCode + ')')
       }
-      done(Boolean(reply.ok), String(reply.message), reply.exitCode === 2 ? 2 : 1)
+      done(Boolean(reply.ok), String(reply.message), reply.exitCode === 2 ? 2 : 1, typeof reply.pending === 'string' ? reply.pending : undefined)
     })
   })
   req.on('timeout', () => req.destroy(new Error('timed out')))
@@ -1091,9 +1093,19 @@ const post = (body, to, again, done) => {
   req.end(body)
 }
 // The port the app is on now is read first; the one it started with only when nothing says another.
-const call = (args, done) => {
-  const moved = movedUrl(url)
-  post(JSON.stringify({ session, args, clear: clear || undefined, cwd: process.cwd() }), moved ?? url, !moved, done)
+// A request for a secret waits longer than the session host holds one command: the app answers in
+// between that the card is still open (pending), and it is asked again, until stopped() says nobody
+// wants the answer any more. The app then takes the card down.
+const call = (args, done, stopped) => {
+  const secret = args[0] === 'secret' && args[1] === 'request'
+  const ask = (words) => {
+    const moved = movedUrl(url)
+    post(JSON.stringify({ session, args: words, clear: clear || undefined, polls: secret || undefined, cwd: process.cwd() }), moved ?? url, !moved, (ok, message, exitCode, pending) => {
+      if (!secret || !pending) return done(ok, message, exitCode)
+      if (!stopped || !stopped()) ask(['secret', 'wait', '--id=' + pending])
+    })
+  }
+  ask(args)
 }
 if (args[0] !== 'mcp') {
   call(sent, (ok, message, exitCode) => {
@@ -1145,8 +1157,11 @@ if (args[0] !== 'mcp') {
     { name: 'browser_screenshot', description: 'Take a picture of the page in the tab. The result names a PNG file to look at.', inputSchema: { type: 'object', properties: {} }, _meta: meta },
   ]
   const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
+  // Calls the client gave up (the turn was interrupted).
+  const gone = new Set()
   const handle = (msg) => {
     if (!msg || typeof msg !== 'object' || msg.method === undefined) return
+    if (msg.method === 'notifications/cancelled' && msg.params) gone.add(msg.params.requestId)
     const id = msg.id
     if (id === undefined) return
     if (msg.method === 'initialize') {
@@ -1172,7 +1187,7 @@ if (args[0] !== 'mcp') {
     const args = ['secret', 'request', '--label=' + String(a.label || '')]
     if (typeof a.reason === 'string' && a.reason) args.push('--reason=' + a.reason)
     if (typeof a.url === 'string' && a.url) args.push('--url=' + a.url)
-    call(args, (ok, message) => send({ id, result: { content: [{ type: 'text', text: message }], isError: !ok } }))
+    call(args, (ok, message) => send({ id, result: { content: [{ type: 'text', text: message }], isError: !ok } }), () => gone.has(id))
   }
   let pending = ''
   process.stdin.setEncoding('utf8')
