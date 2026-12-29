@@ -4,6 +4,16 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-30
+
+### Added
+- When the session host goes by itself, one line says how many sessions stopped, with **Resume all** to start each again with its conversation. Those cut off mid-turn are asked to go on. If you are not looking at the app, one note tells you half a minute later, on the computer and on your phones, as your settings for finished sessions say.
+
+### Fixed
+- `oyakata session send --clear --wait` waits as long as asked while a session host of an earlier version runs.
+- The MCP servers in **Settings → Agents** are those of the account chosen alone. A sign-in waited for is still shown after you look at another account.
+- A Codex chat comes back from another machine when its account's folder here is gone, and Codex asks for a sign-in there.
+
 ## [0.4.3] - 2026-12-29
 
 ### Added
