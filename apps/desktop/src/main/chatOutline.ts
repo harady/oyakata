@@ -7,6 +7,7 @@
 // only what was written since is read the next time.
 
 import { textWidth, type ChatOutline } from '../shared/chatOutline.ts'
+import { ownMessage } from '../shared/messageRail.ts'
 import { conversationFile, entriesOfLine, openConversation, type ChatVendor } from './chatRead.ts'
 import type { ConversationParts } from './conversationParts.ts'
 
@@ -53,15 +54,16 @@ const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 function fresh(): Outlining {
   return {
-    outline: { size: 0, at: [], ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [], replyAt: [] },
+    outline: { size: 0, at: [], askHead: [], ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [], replyAt: [] },
     replies: [],
     reading: null,
   }
 }
 
-function startTurn(o: Outlining, at: number, ask: number, askBreaks: number, pictures: number): void {
+function startTurn(o: Outlining, at: number, ask: number, askBreaks: number, pictures: number, head: string | null): void {
   const t = o.outline
   t.at.push(at)
+  t.askHead.push(head)
   t.ask.push(ask)
   t.askBreaks.push(askBreaks)
   t.pictures.push(pictures)
@@ -74,7 +76,7 @@ function startTurn(o: Outlining, at: number, ask: number, askBreaks: number, pic
 
 /** The turn things are added to: one for what comes before the first question, at the start. */
 function lastTurn(o: Outlining): number {
-  if (!o.outline.at.length) startTurn(o, 0, -1, 0, 0)
+  if (!o.outline.at.length) startTurn(o, 0, -1, 0, 0, null)
   return o.outline.at.length - 1
 }
 
@@ -95,7 +97,7 @@ function noteReply(o: Outlining, text: string, at: number): void {
 
 /** A line too long to parse (see PARSED_MAX), by its start: a question with a picture, or the result of a call that gave one. */
 function noteLong(o: Outlining, vendor: ChatVendor, head: Buffer, at: number): void {
-  if (QUESTION_HEAD[vendor](head)) startTurn(o, at, 0, 0, 1)
+  if (QUESTION_HEAD[vendor](head)) startTurn(o, at, 0, 0, 1, '')
   else noteOther(o)
 }
 
@@ -116,7 +118,7 @@ function outlineLines(o: Outlining, vendor: ChatVendor, data: Buffer, base: numb
     for (const e of entriesOfLine(vendor, data.subarray(start, end).toString('utf8'), base + start)) {
       if (e.kind === 'user') {
         const { width, breaks } = textWidth(e.text)
-        startTurn(o, base + start, width, breaks, e.images.length)
+        startTurn(o, base + start, width, breaks, e.images.length, ownMessage(e.text))
       } else if (e.kind === 'text' && !e.update) noteReply(o, e.text, base + start)
       else if (e.kind === 'text' || e.kind === 'tool' || e.kind === 'tool-result') noteOther(o)
     }
