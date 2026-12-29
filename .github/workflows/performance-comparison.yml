@@ -51,11 +51,13 @@ jobs:
           pnpm.cmd perf:compare --previous "refs/tags/$env:PREVIOUS" --candidate $candidate --runs 5 2>&1 | ForEach-Object {
             $line = "$_"
             if ($line -match '^(Preparing |(?:Previous|Candidate) [1-5]/5: )(refs/tags/|[0-9a-f]{40})') { Write-Output $line }
+            if ($line -match '^(Previous|Candidate) [1-5]/5: a start hung: ') { Write-Output $line }
             if ($line.StartsWith('| Metric |')) { $metrics = $true }
             if ($line.StartsWith('| Run |')) { $metrics = $false }
             if ($metrics -and $line.StartsWith('|')) {
               Write-Output $line
               $line | Add-Content $summary
+              if ($line.Contains('**More in the candidate**')) { Write-Output '::warning::More starts of the candidate hung than of the previous release.' }
             }
             if ($line -match '^\| (Previous|Candidate) ([1-5]/5) \|.*\| (Yes|No, measured again|No, kept|Not recorded) \|$') {
               Write-Output "$($Matches[1]) $($Matches[2]) reliable: $($Matches[3])"

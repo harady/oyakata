@@ -9,6 +9,12 @@ function summarize(samples, key) {
   return { min: values[0], median, max: values.at(-1) }
 }
 
+/** How many starts of each build hung and were made again: a row of the same table. */
+export function hungStartsRow(previous, candidate) {
+  const more = candidate - previous
+  return `| Starts that hung, made again | ${previous} | ${candidate} | ${more > 0 ? '+' : ''}${more} | ${more > 0 ? '**More in the candidate**' : ''} |`
+}
+
 /** Compare the two builds in this run, without consulting the saved baselines. */
 export function comparisonRow([key, label, unit], previous, candidate) {
   const from = summarize(previous, key)
