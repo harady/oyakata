@@ -369,7 +369,7 @@ test('a prompt Claude Code holds back until the box is sent or cleared says so a
   assert.equal(claudeAsksAfterBox(['', rule, '❯ Send or clear your message to answer', rule]), false)
 })
 
-test('text is pasted only where it cannot answer anything', () => {
+test('where text is pasted into a terminal', () => {
   const rule = '─'.repeat(40)
   const open = (vendor: string, screen: string[]) => inputBoxOpen(vendor, screen, screen)
   // Claude Code's box, also while it works and with a draft taller than the screen.

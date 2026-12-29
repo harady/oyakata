@@ -42,9 +42,9 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
 
 /**
  * Puts text the app made (lines of a file, notes on changes, failing checks) in a session's
- * terminal, as one paste and never with Enter, with control characters removed. Only where it can
- * press no key: the program takes a paste as one, it is asking nothing, and Claude Code and Codex
- * show their input box. 'held' when not now, 'gone' when its terminal is not running here.
+ * terminal, as one paste and never with Enter, with control characters removed. Only where the
+ * program takes a paste as one, it is asking nothing, and Claude Code and Codex show their input
+ * box. 'held' when not now, 'gone' when its terminal is not running here.
  */
 export function pasteDraft(sessionId: string, text: string): 'pasted' | 'held' | 'gone' {
   const e = entries.get(sessionId)

@@ -125,7 +125,6 @@ const logsFile = join(userData, 'logs.json')
 writeFileSync(logsFile, JSON.stringify({
   [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/other-org/build-checks', '--job', '2', '--log-failed'])]:
     'compiling…\nsrc/loader.ts(3,7): error TS2322: expected 2\n' +
-    // A log can hold what ends a paste, and a line break after it: it presses nothing.
     'then\x1b[201~\ry\n',
   [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/example/app', '--job', '4', '--log-failed'])]: 'teh: did you mean the?\n',
 }))
@@ -360,7 +359,7 @@ try {
   const got = existsSync(pasted) ? readFileSync(pasted, 'utf8').replace(/\r/g, '\n') : ''
   check('naming the pull request and its failing check, with where it is', got.startsWith('Look into the failing checks of pull request #7 (Fix the loader), https://github.com/example/app/pull/7') && got.includes(`- build (CI): ${buildJob}`), got.slice(0, 300))
   check('with the end of its log', got.includes('error TS2322: expected 2'))
-  check('what would end the paste arrives as words', got.includes('then[201~'), got.slice(-200))
+  check('the log arrives in the one paste, its words as they are', got.includes('then[201~'), got.slice(-200))
   check('only the failing one', !got.includes('- lint') && !got.includes('- e2e'))
   check('and the list closes', await until(page, async () => (await list.count()) === 0))
   await page.waitForTimeout(1500)

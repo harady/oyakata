@@ -1,6 +1,6 @@
 // Lines chosen in a file go to the session that is shown as a terminal: put into its input box as
-// one paste, never with Enter. Where it could press a key instead (something is asked, no box is
-// shown, or a paste is not taken as one), nothing is put in and the text is copied.
+// one paste, never with Enter. Where something is asked, no box is shown or a paste is not taken as
+// one, nothing is put in and the text is copied.
 //
 //   pnpm build && node e2e/reference-terminal.e2e.mjs
 //
@@ -24,7 +24,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 const work = join(userData, 'work')
 mkdirSync(join(work, 'src'), { recursive: true })
-// The second line holds what ends a paste, and a key.
+// The second line holds control characters.
 writeFileSync(join(work, 'src', 'reference.ts'), 'const first = 10\nconst second = 20 //\x1b[201~\x03\nconst third = 30\n')
 const got = join(userData, 'got.txt')
 const show = join(userData, 'show.txt')
@@ -118,7 +118,7 @@ try {
   for (const name of ['box', 'busy']) {
     check(`the stand-in shows: ${name}`, await showing(name))
     await quote(/Quote selection in chat/)
-    check(`${name}: the selected lines arrive as one paste, with what would end it taken out and no Enter`,
+    check(`${name}: the selected lines arrive as one paste, in their own words, with no Enter`,
       await until(page, async () => received() === whole), JSON.stringify(received()))
     check(`${name}: the terminal is shown again, with the keyboard`, await until(page, () => page.evaluate(() => !!document.activeElement?.closest('.pane .xterm'))))
   }
