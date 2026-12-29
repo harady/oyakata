@@ -264,6 +264,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Open a file': 'ファイルを開く',
   'Enter text to find in {folder}': '{folder} 内で検索する文字を入力',
   'Searching files…': 'ファイルを検索中…',
+  'Press Enter to search': 'Enter で検索',
   'No matching lines': '一致する行がありません',
   'The regular expression is not valid.': '正規表現が正しくありません。',
   'This result could not be located in the unsaved edits.': '未保存の編集内容では、この検索結果の位置を特定できません。',

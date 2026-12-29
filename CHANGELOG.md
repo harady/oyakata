@@ -7,6 +7,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Changed
 - Where a pull request cannot be made yet, its window offers **Push…** or **Create a branch…** instead of only saying why.
 - The Changes panel no longer shows a second button for what its main button already does.
+- Searching project text says **Press Enter to search** once words are typed, and the Files tab of the right sidebar has a button that opens the search.
 
 ### Fixed
 - In the Changes panel the keyboard stays in place after a note is added or sent, a commit is made or a pull request is created, instead of being left nowhere.
