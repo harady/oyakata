@@ -135,6 +135,12 @@ try {
   check('a card shows in the chat', await until(async () => card.isVisible(), 20000))
   const text = await card.innerText()
   check('it names what is asked and why', text.includes('Deploy key') && text.includes('To deploy the app') && text.includes('https://example.com/keys'), text)
+  check('the words in the empty field can be read to their end', await card.locator('input').evaluate((el) => {
+    const style = getComputedStyle(el)
+    const pen = document.createElement('canvas').getContext('2d')
+    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+    return pen.measureText(el.placeholder).width <= el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  }))
   check('the field hides what is typed', (await card.locator('input').getAttribute('type')) === 'password')
   check('the session is marked as waiting for the person', await until(async () => (await page.locator('.st-needs-approval').count()) > 0, 10000))
   mkdirSync(join(appDir, '..', '..', '.scratch', 'e2e'), { recursive: true })
