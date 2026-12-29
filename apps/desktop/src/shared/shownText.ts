@@ -6,14 +6,29 @@ export function shownText(text: string, code = (letter: string) => `<U+${letter.
   return text.replace(UNSEEN, (letter) => code(letter))
 }
 
-/** A whole emoji; built here, as the type check's target has no `v` flag. */
-const EMOJI = new RegExp('(\\p{RGI_Emoji})', 'v')
+/**
+ * A whole emoji, built when first asked for: the phone page loads this file too, and a browser
+ * without the `v` flag (before Safari 17 or Chrome 112) would stop at it while loading.
+ */
+let emoji: RegExp | null | undefined
+function wholeEmoji(): RegExp | null {
+  if (emoji === undefined) {
+    try {
+      emoji = new RegExp('(\\p{RGI_Emoji})', 'v')
+    } catch {
+      emoji = null
+    }
+  }
+  return emoji
+}
 
 /**
  * `shownText` for words written to be read: an emoji stays whole with the letters that join it, and
  * a wide or unbreakable space stays a space.
  */
 export function shownWords(text: string): string {
+  const whole = wholeEmoji()
+  if (!whole) return shownText(text)
   // Split at whole emoji, which land at the odd places.
-  return text.split(EMOJI).map((part, i) => (i % 2 ? part : shownText(part, (letter) => (letter === '\u3000' || letter === '\u00a0' ? letter : shownText(letter))))).join('')
+  return text.split(whole).map((part, i) => (i % 2 ? part : shownText(part, (letter) => (letter === '\u3000' || letter === '\u00a0' ? letter : shownText(letter))))).join('')
 }
