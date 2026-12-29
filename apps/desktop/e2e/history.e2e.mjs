@@ -290,7 +290,7 @@ try {
 
   // In a repository, a name that can be a worktree’s is offered as one first: Enter does that still.
   await promisify(execFile)('git', ['init', '-q', app])
-  await page.keyboard.press('Control+j')
+  await page.keyboard.press(command('Control+j'))
   const inRepo = page.getByRole('dialog', { name: 'Jump to a session' })
   await inRepo.getByRole('textbox', { name: 'Jump to a session' }).fill('join on orders')
   const create = inRepo.getByRole('option', { name: /Create worktree join-on-orders/ })
@@ -303,7 +303,7 @@ try {
   // Jump finds by titles and first and last words only: what was said inside is offered to History.
   const chosen = await page.evaluate(() => localStorage.getItem('oyakata.historyScope'))
   await side.getByRole('tab', { name: 'Files' }).click()
-  await page.keyboard.press('Control+j')
+  await page.keyboard.press(command('Control+j'))
   const jump = page.getByRole('dialog', { name: 'Jump to a session' })
   await jump.getByRole('textbox', { name: 'Jump to a session' }).fill('join on orders')
   const offer = jump.getByRole('option', { name: 'Search past conversations' })
