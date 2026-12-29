@@ -7,6 +7,7 @@ import { readdirSync, readFileSync, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { claudeNames, type ClaudeNames } from '@oyakata/core'
 import { watchUntilGone } from './folderWatch.ts'
+import { timed } from '../shared/slowCalls.ts'
 import { claudeHomes, onAccountHomes } from './vendorHome.ts'
 
 const SETTLE_MS = 400
@@ -52,7 +53,7 @@ export function currentClaudeNames(): ClaudeNames {
 export function watchClaudeNames(onChange: (names: ClaudeNames) => void): void {
   const refresh = () => {
     timer = null
-    const names = readNames()
+    const names = timed("reading the names of Claude Code's sessions", readNames)
     const key = JSON.stringify(names)
     if (key === lastKey) return
     last = names
