@@ -132,7 +132,7 @@ export type RepositoryDraftResult = { ok: true; draft: RepositoryDraft } | { ok:
 /** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
 export type ChangesTextDraftResult = { ok: true; message?: string; title?: string; body?: string } | { ok: false; error: string }
 
-export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
+export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string; why?: PullRequestNotMade['why'] }
 
 /** A page to show (closed with closeHtmlPreview), null where the file does not exist, or 'unavailable'. */
 export type ChangePreviewSide = { token: string; url: string } | null | 'unavailable'
@@ -164,7 +164,7 @@ export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest 
 export type PushResult = PublishResult & { why?: 'diverged' | 'stopped'; canMerge?: true }
 
 /** Why a pull request was not made, where more is known than the sentence says. `open`: the branch has this one already, as GitHub gave it. `unknown`: it may have been made. */
-export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }
+export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown' | 'unpushed' | 'default-branch'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }
 export type PullRequestMade = PublishResult & PullRequestNotMade
 
 /** What came of staging or discarding many files: how many were done, and the paths left as they were (`filtered`: for their Git filter). */

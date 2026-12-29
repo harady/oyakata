@@ -76,7 +76,7 @@ try {
   await page.locator('.sidebar').waitFor()
   await page.keyboard.press(command('Control+Shift+D'))
   const sidebar = page.getByRole('complementary', { name: 'Files, changes and history' })
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   const push = page.getByRole('dialog', { name: 'Push branch to origin' })
   await push.getByRole('button', { name: 'Push to origin' }).click()
   check('the push waits for its long hook', await until(async () => existsSync(started) && await push.getByRole('button', { name: 'Stop push' }).isVisible()))

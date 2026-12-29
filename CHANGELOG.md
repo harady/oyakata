@@ -4,6 +4,10 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+- Where a pull request cannot be made yet, its window offers **Push…** or **Create a branch…** instead of only saying why.
+- The Changes panel no longer shows a second button for what its main button already does.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

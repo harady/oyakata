@@ -67,7 +67,7 @@ export async function checkChangesThere(page, check, until, git, { shot = async 
   check('it is committed there', await until(committed, 30_000), await said())
   check('and only what was staged', await until(async () => (await row('a.txt').count()) === 0 && (await row('new.txt').count()) === 1, 30_000), (await text()).slice(0, 800))
   if (pushes) {
-    await side.locator('[data-publish-action="push"]').click()
+    await side.locator('[data-publish-next="push"], [data-publish-action="push"]').click()
     await dialog.getByRole('button', { name: 'Push to origin' }).click()
     check('the branch is pushed from there', await until(() => git('ls-remote', 'origin', 'refs/heads/main').startsWith(git('rev-parse', 'HEAD').trim()), 30_000), await said())
   }

@@ -603,7 +603,7 @@ export async function githubCredential(root: string): Promise<string | null> {
   return auth.failed ? null : auth.out.trim() || null
 }
 
-type PullRequestTargetResult = { ok: true; login: string; base: string } | { ok: false; error: string }
+type PullRequestTargetResult = { ok: true; login: string; base: string } | { ok: false; error: string; why?: PullRequestNotMade['why'] }
 const publishProblem = (error: string, more?: PullRequestNotMade) => ({ ok: false as const, error, ...more })
 
 // Only the signed-in user's namespace. Never send a credential to the renderer or put it in a URL.
@@ -704,8 +704,8 @@ async function pullRequestTarget(root: string, repo: string, branch: string, hea
     published = remote.failed ? undefined : remote.out.trim()
   }
   if (!/^[\w-]{1,100}$/.test(login) || !base || /[\s\0]/.test(base)) return publishProblem(GITHUB_READ_MESSAGES.failed)
-  if (base === branch) return publishProblem('Choose a branch other than the default branch for a pull request.')
-  if (published !== head) return publishProblem('Push this branch to origin before creating its pull request.')
+  if (base === branch) return publishProblem('Choose a branch other than the default branch for a pull request.', { why: 'default-branch' })
+  if (published !== head) return publishProblem('Push this branch to origin before creating its pull request.', { why: 'unpushed' })
   return { ok: true, login, base }
 }
 
