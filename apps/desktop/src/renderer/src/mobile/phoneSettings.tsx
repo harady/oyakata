@@ -13,50 +13,71 @@ import { inAppTab, notesSayWhat, pushState, setNotesSayWhat, turnPushOff, turnPu
 function usePush() {
   const [state, setState] = useState<PushState | null>(null)
   const [busy, setBusy] = useState(false)
+  // Asked to turn notes on, and they are not on for a reason other than the browser blocking them.
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     void pushState().then(setState)
   }, [])
   const change = async (on: boolean) => {
     const token = loadItem(TOKEN_KEY)
-    if (!token) return
+    if (!token) return null
     setBusy(true)
+    setFailed(false)
+    let now: PushState
     try {
-      setState(on ? await turnPushOn(token) : await turnPushOff(token))
+      now = on ? await turnPushOn(token) : await turnPushOff(token)
     } catch {
-      setState(await pushState())
-    } finally {
-      setBusy(false)
+      now = await pushState()
     }
+    setState(now)
+    setFailed(on && now !== 'on' && now !== 'blocked')
+    setBusy(false)
+    return now
   }
-  return { state, busy, change }
+  return { state, busy, failed, change }
 }
 
-/** Asked once, at the top of the list: the settings are where it is changed afterwards. */
+/** Why notes are not on after the person asked for them, and what to do. */
+function PushProblem(props: { state: PushState | null; failed: boolean }) {
+  if (props.state === 'blocked') return <p className="warn" role="alert">{t('Notifications are blocked for this page. Allow them in the browser’s settings for this site.')}</p>
+  return props.failed ? <p className="warn" role="alert">{t('Notifications could not be turned on. Try again.')}</p> : null
+}
+
+/** Offered at the top of the list until notes are on or it is put away: the settings are where it is changed afterwards. */
 export function PushOffer(props: { onShown: (shown: boolean) => void }) {
-  const { state, busy, change } = usePush()
+  const { state, busy, failed, change } = usePush()
   const [done, setDone] = useState(() => loadItem(PUSH_OFFERED_KEY) === '1')
-  const shown = !done && state === 'off'
+  // Whether the person has tried here: what stopped it is then said in the offer's place.
+  const [tried, setTried] = useState(false)
+  const blocked = state === 'blocked'
+  const shown = !done && (state === 'off' || (tried && (failed || blocked)))
   // Until it is known whether notes can come here, nothing else is offered either.
   const unknown = !done && state === null
   useEffect(() => props.onShown(shown || unknown), [shown, unknown])
   if (!shown) return null
-  const answer = (on: boolean) => {
+  const putAway = () => {
     saveItem(PUSH_OFFERED_KEY, '1')
-    // The browser's own question comes from this tap.
-    if (on) void change(true).finally(() => setDone(true))
-    else setDone(true)
+    setDone(true)
+  }
+  // The browser's own question comes from this tap.
+  const turnOn = () => {
+    setTried(true)
+    void change(true).then((now) => {
+      if (now === 'on') putAway()
+    })
   }
   return (
     <aside className="phone-offer phone-push-offer">
-      <p>{t('Get a notification when an agent waits for your answer.')}</p>
-      <button type="button" className="phone-offer-yes" disabled={busy} onClick={() => answer(true)}>{t('Turn on')}</button>
-      <button type="button" className="phone-offer-no" disabled={busy} onClick={() => answer(false)}>{t('Not now')}</button>
+      <p>{t('Get a notification when an agent finishes or needs you.')}</p>
+      <PushProblem state={state} failed={failed} />
+      {!blocked && <button type="button" className="phone-offer-yes" disabled={busy} onClick={turnOn}>{t('Turn on')}</button>}
+      <button type="button" className="phone-offer-no" disabled={busy} onClick={putAway}>{blocked ? t('Close') : t('Not now')}</button>
     </aside>
   )
 }
 
 export function PhoneSettings(props: { computer?: { name: string; version: string }; /** It does not do all this page can. */ older: boolean; onBack: () => void; onUnpair: () => Promise<void> }) {
-  const { state, busy, change } = usePush()
+  const { state, busy, failed, change } = usePush()
   const [, setSeen] = useState(0)
   const [leaving, setLeaving] = useState(false)
   const [sayWhat, setSayWhat] = useState(notesSayWhat)
@@ -99,7 +120,7 @@ export function PhoneSettings(props: { computer?: { name: string; version: strin
             {t('Show what it is about')}
           </label>
         )}
-        {state === 'blocked' && <p className="warn">{t('Notifications are blocked for this page. Allow them in the browser’s settings for this site.')}</p>}
+        <PushProblem state={state} failed={failed} />
       </section>
       <section className="phone-setting phone-install">
         <h2>{t('App')}</h2>
