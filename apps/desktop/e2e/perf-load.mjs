@@ -7,9 +7,10 @@
 // items, that is a pass over all of them several times a second, for each chat shown.
 //
 // With `--one-chat`, a single conversation has the whole width: what a chat shows only where there is
-// room for it is in the work of that one (for a comparison: see perf-growing.mjs).
+// room for it is in the work of that one (for a comparison: see perf-growing.mjs). With `--scene
+// working`, each grows by an answer a second, and by a message of the person's once a minute.
 //
-//   pnpm build && node e2e/perf-load.mjs [--save] [--seconds <number>] [--sample --one-chat]
+//   pnpm build && node e2e/perf-load.mjs [--save] [--seconds <number>] [--sample --one-chat --scene working]
 
 import { _electron as electron } from 'playwright-core'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -27,6 +28,14 @@ if (sample && save) throw new Error('A comparison sample cannot save a baseline.
 const SECONDS = process.argv.includes('--seconds') ? Number(process.argv[process.argv.indexOf('--seconds') + 1]) : 15
 if (!(SECONDS > 0)) throw new Error('--seconds must be a number above zero.')
 if (save && SECONDS !== 15) throw new Error('A baseline is measured over 15 seconds.')
+/**
+ * How the conversations grow: `busy`, by a whole turn a second, a message of the person's in each;
+ * `working`, by an answer a second, with a message of the person's once a minute, as an agent at
+ * work grows (see perf-growing.mjs). The baseline is of `busy`.
+ */
+const SCENE = process.argv.includes('--scene') ? process.argv[process.argv.indexOf('--scene') + 1] : 'busy'
+if (!['busy', 'working'].includes(SCENE)) throw new Error('--scene must be busy or working.')
+if (save && SCENE !== 'busy') throw new Error('A baseline is measured with a turn a second.')
 const MB = 40
 const CHATS = process.argv.includes('--one-chat') ? 1 : 4
 if (CHATS === 1 && !sample) throw new Error('One chat is measured for a comparison only: the baseline is of four.')
@@ -58,6 +67,8 @@ const turn = (t, tag) => [
   { type: 'assistant', uuid: `${tag}a${t}`, message: { content: [{ type: 'text', text: `Step ${t} done. I moved the helper into **its own file** and kept the names.\n\n\`\`\`ts\nexport function helper${t}(a: number, b: number) {\n  return a + b\n}\n\`\`\`` }] } },
 ]
 const lines = (t, tag) => turn(t, tag).map((l) => JSON.stringify(l)).join('\n') + '\n'
+/** The same turn without the person's message: the agent goes on. */
+const goesOn = (t, tag) => turn(t, tag).slice(1).map((l) => JSON.stringify(l)).join('\n') + '\n'
 const files = []
 for (let i = 0; i < CHATS; i++) {
   const file = join(project, `${id(i)}.jsonl`)
@@ -90,7 +101,10 @@ try {
   let t = 1_000_000
   writer = setInterval(() => {
     t++
-    for (let i = 0; i < CHATS; i++) appendFileSync(files[i], lines(t, `s${i}g`))
+    // Working, the person's message comes 30 seconds in and each minute after: once in a reading of 75
+    // seconds, which starts 3 seconds in.
+    const asks = SCENE === 'busy' || (t - 1_000_000) % 60 === 30
+    for (let i = 0; i < CHATS; i++) appendFileSync(files[i], asks ? lines(t, `s${i}g`) : goesOn(t, `s${i}g`))
   }, 1000)
   await page.waitForTimeout(3000)
   const browser = await page.context().newCDPSession(page)
