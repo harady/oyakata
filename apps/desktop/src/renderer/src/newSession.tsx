@@ -46,7 +46,7 @@ import { ApiKeyNote } from './apiKeyNote'
 import { WorktreeChoice, type WorktreeChoiceValue } from './worktreeChoice'
 // What other parts of the app take from here, as before the worktree's branch had a file of its own.
 export type { WorktreeChoiceValue } from './worktreeChoice'
-import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
+import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, menuKeys, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { openFile } from './files'
 import { machineOf } from './moveSends'
@@ -984,7 +984,7 @@ function DefaultAgentMenu(props: { anchor: HTMLButtonElement; onClose: () => voi
       }}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) props.onClose() }}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape') return
+        if (e.key !== 'Escape') return menuKeys(e.nativeEvent)
         e.preventDefault()
         e.stopPropagation()
         closeWithFocus()

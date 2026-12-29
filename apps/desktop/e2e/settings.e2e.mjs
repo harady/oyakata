@@ -678,6 +678,10 @@ try {
   await shellChoice.press('Shift+F10')
   const agentMenu = form.getByRole('menu', { name: 'Agent options' })
   check('the agent menu opens from the keyboard', await agentMenu.isVisible())
+  // The arrows go round its items, as in every other menu, and leave the agent row as it was.
+  await page.keyboard.press('ArrowDown')
+  check('ArrowDown stays on the agent menu’s item', await agentMenu.getByRole('menuitem', { name: 'Set as default' }).evaluate((el) => document.activeElement === el))
+  check('and picks no other agent', (await form.getByRole('radio', { name: /^Claude/ }).getAttribute('aria-checked')) === 'true')
   await page.keyboard.press('Escape')
   check('Escape returns the focus to the agent row', !await agentMenu.isVisible() && await shellChoice.evaluate((el) => document.activeElement === el))
   await shellChoice.click({ button: 'right' })
