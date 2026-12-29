@@ -37,7 +37,7 @@ import { runDetail } from './ownWords'
 import { DAY_NAMES, pad, scheduleWords } from './scheduleWords'
 import { PlusIcon, StatusBadge } from './badges'
 import * as terminals from './terminalPool'
-import { useBots } from './bots'
+import { useBots, useBotWakes } from './bots'
 import { machineOf } from './moveSends'
 
 type Kind = Schedule['kind']
@@ -73,8 +73,11 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   failed: 'Failed',
 }
 
+/** A run that was handed to a bot, and nothing went wrong since: recorded as completed, though the bot's work is its own. */
+const wasGiven = (run: ScheduledRun): boolean => run.status === 'completed' && !run.sessionId && !!run.detail?.startsWith('Given to the bot')
+
 function lastRunWords(run: ScheduledRun): string {
-  const status = t(run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : run.status === 'limited' ? 'Limit reached' : 'Skipped')
+  const status = t(wasGiven(run) ? 'Given to the bot' : run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : run.status === 'limited' ? 'Limit reached' : 'Skipped')
   return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString(dateLocale()) })
 }
 
@@ -133,6 +136,25 @@ function TaskLaunchFields(props: { vendor: VendorId; command: string; cwd: strin
   // What the agent on another machine is set to is not known here: this computer's own is not it.
   const known = check && !isHere(props.cwd) ? { ...check, defaults: {} } : check
   return <LaunchOptionFields vendor={props.vendor} check={known} startsIn={props.startsIn} value={props.value} onChange={props.onChange} />
+}
+
+/** The sessions a task's prompt waits for. */
+function useWaitingSessions(): string[] {
+  const [sessions, setSessions] = useState<string[]>([])
+  useEffect(() => {
+    let asked = 0
+    const read = () => {
+      const n = ++asked
+      void window.oyakata.waitingTaskPrompts().then((list) => { if (n === asked) setSessions(list.map((p) => p.sessionId)) }, () => {})
+    }
+    read()
+    const stop = window.oyakata.onWaitingTaskPromptsChanged(read)
+    return () => {
+      asked = -1
+      stop()
+    }
+  }, [])
+  return sessions
 }
 
 function useScheduledList() {
@@ -195,6 +217,8 @@ export function ScheduledPage(props: {
 }) {
   const list = useScheduledList() ?? EMPTY_TASKS
   const bots = useBots()
+  const botWakes = useBotWakes()
+  const waiting = useWaitingSessions()
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
   /** The folder asked about before the draft is saved, and the draft it was asked for. */
@@ -260,6 +284,9 @@ export function ScheduledPage(props: {
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
   const botWork = draft?.botId ? bots.find((b) => b.id === draft.botId)?.workSessionId : undefined
   const lastGiven = botWork && props.hasSession(botWork) ? lastRunGivenToBot(runs) : undefined
+  // While a run has yet to reach its agent (a bot gathers what comes in for a while, a session's prompt
+  // waits for what is typed there), what the session shows is of the work before.
+  const botKept = !!botWakes[draft?.botId ?? '']?.kept
   // The work conversation shows what was given to it last: by this task, unless another of the bot's gave it since.
   const givenSince = !!lastGiven && list.tasks.some((x) => x.id !== draft!.id && x.botId === draft!.botId && (lastRunGivenToBot((list.runs[x.id] ?? []).slice().reverse())?.at ?? 0) > lastGiven.at)
   const runLimit = history && history.taskId === draft?.id ? history.limit : RUNS_PER_PAGE
@@ -669,12 +696,14 @@ export function ScheduledPage(props: {
                     <span className="sr-when">{new Date(r.dueAt).toLocaleString(dateLocale())}</span>
                     <span className="sr-what">
                       {/* One a later version kept, of a kind it added, is shown as skipped. */}
-                      {t(RUN_WORDS[r.status] ?? 'Skipped', { machine: r.detail ?? '' })}
-                      {r.detail && r.status !== 'skipped-check' && r.status !== 'skipped-apart' ? ` (${runDetail(r.detail, t)})` : ''}
+                      {wasGiven(r) ? runDetail(r.detail!, t) : <>
+                        {t(RUN_WORDS[r.status] ?? 'Skipped', { machine: r.detail ?? '' })}
+                        {r.detail && r.status !== 'skipped-check' && r.status !== 'skipped-apart' ? ` (${runDetail(r.detail, t)})` : ''}
+                      </>}
                     </span>
                     {/* On the newest run of a session alone: an earlier one in it is over. */}
-                    {r.sessionId && props.hasSession(r.sessionId) && runs.find((x) => x.sessionId === r.sessionId) === r && <RunState sessionId={r.sessionId} />}
-                    {botWork && r === lastGiven && !givenSince && <RunState sessionId={botWork} />}
+                    {r.sessionId && props.hasSession(r.sessionId) && runs.find((x) => x.sessionId === r.sessionId) === r && !waiting.includes(r.sessionId) && <RunState sessionId={r.sessionId} />}
+                    {botWork && r === lastGiven && !givenSince && !botKept && <RunState sessionId={botWork} />}
                     {r.sessionId && (
                       <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>
                         {t('Open session')}
