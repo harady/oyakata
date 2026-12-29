@@ -273,6 +273,7 @@ export const app: Readonly<Record<string, string>> = {
   'New browser tab (in the browser)': '新しいブラウザータブ（ブラウザー内）',
   'There is no pull request.': 'プルリクエストがありません。',
   'Its agent is not running: the message was copied, to paste once it runs.': 'エージェントが動いていないので、文をコピーしました。動いてから貼ってください。',
+  'It cannot be put in the input box now, so the message was copied. Paste it once you can type there.': 'いまは入力欄に入れられないので、文をコピーしました。入力できるようになったら貼ってください。',
   'Dev': '開発版',
   'Your computer is running out of memory and may stop responding. Stop a session you do not need now, or close another program.': 'コンピューターのメモリが残りわずかです。このままだと、反応しなくなることがあります。今使わないセッションを停止するか、ほかのアプリを閉じてください。',
   'The disk is full, so changes are not being saved. Free up some space and they are saved.': 'ディスクの空き容量が足りないため、変更を保存できていません。空き容量を増やすと保存されます。',

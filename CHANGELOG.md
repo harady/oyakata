@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+- Lines chosen in a file can be given to a session shown as a terminal: they are put in its input, not sent.
+
 ## [0.5.1] - 2026-12-30
 
 ### Added
