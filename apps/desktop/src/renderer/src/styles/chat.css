@@ -293,6 +293,11 @@
 .approval-summary { color: var(--muted); overflow-wrap: anywhere; }
 .browser-site-title { min-width: 0; overflow-wrap: anywhere; }
 .approval-summary.browser-site-own { color: var(--warn); }
+/* Its lines as the agent wrote them; long steps scroll, so that the field stays in view. */
+.approval-summary.secret-reason { white-space: pre-wrap; max-height: 30vh; overflow: auto; }
+.composer > .approval > .secret-reason { flex-shrink: 1; min-height: 3em; }
+.secret-reason::-webkit-scrollbar { width: 8px; }
+.secret-reason::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
 .schedule-here-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
 .schedule-here-card dt { color: var(--muted); }
 .schedule-here-card dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -305,6 +310,8 @@
 .composer > .approval > .approval-review { flex-shrink: 1; min-height: 3em; max-height: 30vh; overflow: auto; margin: 0; padding-inline-start: 2em; }
 .approval-review li + li { margin-top: 6px; }
 .approval-actions .primary { padding: 4px 16px; }
+/* The field takes the room left in its row, and a row of its own where the words in it would be cut. */
+.secret-actions input { flex: 1 1 24em; min-width: 0; }
 /* A rule to remember can be long: its button wraps inside a narrow card. */
 .approval-actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .approval-actions > button[data-prefix] { white-space: pre-wrap; }
