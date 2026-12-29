@@ -149,7 +149,9 @@ try {
   await until(() => !!other())
   const second = other()
   await page.locator(`.sidebar .session[data-session-id="${second}"]`).click({ button: 'right' })
-  await page.locator('.session-menu .menu-item', { hasText: 'Remove…' }).click()
+  const removeItem = page.locator('.session-menu .menu-item', { hasText: 'Remove…' })
+  check('its menu does not say a worktree goes while another session works in it', !/worktree/.test(await removeItem.innerText()), await removeItem.innerText())
+  await removeItem.click()
   check('removing it leaves the worktrees to the first', await until(() => !!second && !saved().sessions.some((s) => s.id === second)) && !!session() && [web, api].every((root) => existsSync(tree(root))))
 
   const row = page.locator(`.sidebar .session[data-session-id="${session().id}"]`)

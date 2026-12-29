@@ -89,6 +89,7 @@ import {
   shortcutKeysNow,
   isClosed,
   vendorCommand,
+  worktreeToDelete,
 } from '@oyakata/core'
 import { useComputersWaiting } from './browser'
 import { ComputerSessions } from './computerSessions'
@@ -122,7 +123,7 @@ import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
 import { useTabHold } from './tabHold'
 import { machineOf, placeName } from './moveSends'
-import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
+import { canChangeLocation, ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadItem, loadJson, saveJson } from './storage'
 
 /** The agent and, when known, its model: two sessions of one vendor tell apart by it. */
@@ -246,6 +247,7 @@ function SidebarLists(props: {
   focusedSessionId: string | null
   onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
+  onChangeLocation: (session: Session) => void
   /** Removes several sessions (a selection), each asking about its own worktree. */
   onRemoveMany: (ids: readonly string[]) => void
   onRemoveWorkbench: (id: string) => void
@@ -1911,6 +1913,8 @@ function SidebarLists(props: {
             if (!confirm(t('Put this worktree to sleep? Its running sessions stop. Select a session to start it again.'))) return
             void window.oyakata.sleepWorktree(menuSession.id, menuWorktreePath).catch(() => {})
           } : undefined}
+          onChangeLocation={!menuSession.archived && canChangeLocation(menuSession) ? () => props.onChangeLocation(menuSession) : undefined}
+          worktreeGoes={!!worktreeToDelete(props.state.sessions, menuSession)}
           onArchive={() => (menuSession.archived ? props.onUnarchive([menuSession.id]) : props.onArchive([menuSession.id]))}
           onRemove={() => {
             void askToRemove(props.state, menuSession).then((yes) => { if (yes) props.onRemove(menuSession.id) })

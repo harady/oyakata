@@ -405,6 +405,16 @@ async function toNewWorktree(page) {
   const second = current().worktree
   check('without the changes, the new worktree is clean and they stay', second.path !== made.path && status(second.path) === '' && status(made.path) === changes, status(second.path))
   check('and it answers there too', await until(() => starts().length === before + 3) && await say('without the changes') && starts().at(-1).cwd === real(current().cwd), JSON.stringify(starts()))
+
+  await page.locator('.sidebar .session', { hasText: 'Claude chat' }).first().click({ button: 'right' })
+  const menu = page.locator('.session-menu')
+  await menu.waitFor()
+  check('removing is said to delete the worktree made for it', (await menu.innerText()).includes('Stops it and deletes its worktree'), await menu.innerText())
+  await captureWindow(app, join(shotsDir, 'claude-row-menu-worktree.png'))
+  await menu.getByText('Change working location…').click()
+  check('its row in the sidebar offers to move it too', await until(() => dialog.isVisible()), await page.locator('.sidebar').innerText())
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await dialog.waitFor({ state: 'hidden' })
 }
 
 let app = await launch()
