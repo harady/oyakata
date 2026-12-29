@@ -10,6 +10,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - The Changes panel no longer shows a second button for what its main button already does.
 
 ### Fixed
+- In the Changes panel the keyboard stays in place after a note is added or sent, a commit is made or a pull request is created, instead of being left nowhere.
 - A secret given more than three minutes after an agent asked for it now reaches the agent: it was told the request had failed, and never learned where the value was.
 - The card that asks for a secret keeps the lines of what it is for, so that steps read one under another.
 

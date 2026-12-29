@@ -206,6 +206,7 @@ try {
   await message.fill('Commit the staged version\n\nFrom the changes panel.')
   await commitDialog.getByRole('button', { name: 'Commit', exact: true }).click()
   await sidebar.getByText('Commit created.', { exact: true }).waitFor()
+  await until('the keys on a step of the panel after a commit', () => page.evaluate(() => !!document.activeElement?.closest('.changes-publish-actions')))
   const committed = commits(repo)
   check('the commit includes only the staged file and staged version', committed !== old &&
     git(repo, ['show', 'HEAD:picked.txt']) === 'chosen' && git(repo, ['show', 'HEAD:private.txt']) === 'base' &&
@@ -410,6 +411,7 @@ try {
     throw new Error(`The pull request form stayed open: ${await pr.getByRole('alert').allTextContents()}`, { cause: error })
   })
   await sidebar.getByRole('status').filter({ hasText: 'Pull request created.' }).waitFor()
+  await until('the keys on the button that opens the pull request just made', () => page.evaluate(() => document.activeElement?.textContent === 'Open the pull request' && !!document.activeElement.closest('.changes-publish-actions')))
   check('the approved title and description reach the stand-in for the exact repo and account', reads().length === 1 &&
     reads()[0].login === 'fixture-author' && reads()[0].repo === 'example/test-app' && reads()[0].head === branch &&
     reads()[0].title === 'Publish selected changes' && reads()[0].draft === true && reads()[0].body.includes('\n\nThe second paragraph.'))
