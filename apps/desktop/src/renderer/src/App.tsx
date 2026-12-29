@@ -5,6 +5,8 @@ import {
   leaveTabWindow,
   moveTabBack,
   moveTabToWindow,
+  moveTabToWorkbench,
+  tabMoveTargets,
   shellBeside,
   signInCommand,
   windowsTerminalLine,
@@ -1421,6 +1423,21 @@ export function App() {
       const id = newId('wb')
       update((s) => moveTabToWindow(s, sessionId, id))
       window.oyakata.openWindow(id, at)
+    },
+    moveTargetsFor: (sessionId: string) => tabMoveTargets(state, sessionId, botWorkbenchIds(bots)),
+    // This window goes on showing the workbench it shows; the note says where the tab went, with Undo.
+    onMoveToWorkbench: (sessionId: string, workbenchId: string | null) => {
+      const target = workbenchId ? { id: workbenchId } : { id: newId('wb'), name: t('Workbench {n}', { n: state.workbenches.length + 1 }) }
+      const room = document.querySelector('.layout-root')?.getBoundingClientRect()
+      const now = stateRef.current ?? state
+      const moved = moveTabToWorkbench(now, sessionId, target, room)
+      if (!moved) return
+      const { move } = moved
+      // The very panes the note's Undo knows, unless something else has changed meanwhile.
+      update((s) => (s === now ? moved.state : moveTabToWorkbench(s, sessionId, target, room)?.state ?? s))
+      // Its pane there would be behind the maximized one: shown whole again, as when a session is opened in it.
+      setMaximized((was) => (was.has(move.to.id) ? new Map([...was].filter(([id]) => id !== move.to.id)) : was))
+      setArchiveUndo({ moved: move, sessions: [], at: Date.now() })
     },
     onMoveBack: wb.from && state.workbenches.length > 1 ? (sessionId: string) => update((s) => moveTabBack(s, wb.id, sessionId)) : undefined,
     onPinTab: (paneId: string, id: string, pinned: boolean) => {

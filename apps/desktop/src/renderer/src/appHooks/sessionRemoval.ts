@@ -1,7 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import {
-  archiveSession, folderName, isPlaceIn, keepArchivedWorkbench, parsePlace, putSessionBack, removeSession, restoreSessionMarks, sessionBefore, unarchiveSession, undoArchivedWorkbench, vendorById,
-  withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type ArchivedWorkbench, type Session, type SessionBefore, type SessionWorktree, type WorkbenchBefore,
+  archiveSession, canUndoTabMove, folderName, isPlaceIn, keepArchivedWorkbench, parsePlace, putSessionBack, removeSession, restoreSessionMarks, sessionBefore, unarchiveSession, undoArchivedWorkbench, undoTabMove, vendorById,
+  withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type ArchivedWorkbench, type Session, type SessionBefore, type SessionWorktree, type TabMove, type WorkbenchBefore,
 } from '@oyakata/core'
 import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
 import { archiveHasChanges } from '../archiveWorktree'
@@ -11,7 +11,8 @@ import { fileList, linksNote, sayStayed } from '../appHelpers'
 import { placesNow } from '../sameProjects'
 
 /**
- * Sessions just archived or removed, as they were (see SessionBefore), to put back with Undo. A
+ * Sessions just archived or removed, as they were (see SessionBefore), to put back with Undo; or a tab
+ * just moved to another workbench. A
  * removal that took a worktree's files with it is not among them: what went is not brought back.
  */
 export interface SessionUndo {
@@ -22,18 +23,22 @@ export interface SessionUndo {
   workbench?: WorkbenchBefore
   /** The workbench deleted from the archive with these sessions. */
   archivedWorkbench?: ArchivedWorkbench
+  /** The tab moved to another workbench (no session is archived or removed then). */
+  moved?: TabMove
 }
 
 /** Whether there is still something Undo would bring back. */
-export function canUndo({ removed, sessions, at, workbench, archivedWorkbench }: SessionUndo, state: AppState): boolean {
+export function canUndo({ removed, sessions, at, workbench, archivedWorkbench, moved }: SessionUndo, state: AppState): boolean {
+  if (moved) return canUndoTabMove(state, moved)
   const archived = (id: string) => !!state.archivedWorkbenches?.some((w) => w.id === id)
   if (workbench) return archived(workbench.id)
   if (removed) return sessions.some(({ session }) => !state.sessions.some((s) => s.id === session.id)) || (!!archivedWorkbench && !archived(archivedWorkbench.id))
   return state.sessions.some((session) => session.archived && session.archivedAt === at && sessions.some((before) => before.session.id === session.id))
 }
 
-/** What was just put away or removed, as the note with Undo says it. */
-export function undoNote({ removed, sessions, workbench, archivedWorkbench }: SessionUndo): string {
+/** What was just put away, removed or moved, as the note with Undo says it. */
+export function undoNote({ removed, sessions, workbench, archivedWorkbench, moved }: SessionUndo): string {
+  if (moved) return t(moved.already ? '"{workbench}" already shows "{title}". It is no longer here.' : 'Moved "{title}" to "{workbench}"', { title: moved.title, workbench: moved.to.name })
   if (workbench) return t('Archived "{title}". You can restore it from Archived at any time.', { title: workbench.name })
   if (archivedWorkbench) return t('Removed "{title}"', { title: archivedWorkbench.name })
   const one = sessions.length === 1 ? sessions[0]!.session.title : null
@@ -42,7 +47,8 @@ export function undoNote({ removed, sessions, workbench, archivedWorkbench }: Se
 }
 
 /** The state with it undone. A removed session comes back to the list and where it was shown, and starts again when shown. */
-export function undone(state: AppState, { removed, sessions, at, workbench, archivedWorkbench }: SessionUndo): AppState {
+export function undone(state: AppState, { removed, sessions, at, workbench, archivedWorkbench, moved }: SessionUndo): AppState {
+  if (moved) return undoTabMove(state, moved)
   if (workbench) return undoArchivedWorkbench(state, workbench)
   if (removed) {
     const back = sessions.reduce(putSessionBack, state)

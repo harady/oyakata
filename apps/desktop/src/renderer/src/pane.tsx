@@ -43,6 +43,7 @@ import {
   type Session,
   type SessionStatus,
   type VendorId,
+  type TabMoveTarget,
   type AgentReadiness,
   type SetupStep,
   type VendorAccount,
@@ -219,6 +220,9 @@ type PaneProps = {
   /** Moves a session's tab to a window of its own; in such a window, back to where it was. */
   onMoveToWindow: (sessionId: string, at?: { x: number; y: number }) => void
   onMoveBack?: (sessionId: string) => void
+  /** The workbenches a session's tab can be moved to, and moving it to one, or to a new one (null). */
+  moveTargetsFor: (sessionId: string) => TabMoveTarget[]
+  onMoveToWorkbench: (sessionId: string, workbenchId: string | null) => void
   onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
   search: { sessionId: string; n: number; history?: HistoryFind & { request: number } } | null
@@ -310,6 +314,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
           onMoveToWindow={props.onMoveToWindow}
           onMoveBack={props.onMoveBack}
+          moveTargetsFor={props.moveTargetsFor}
+          onMoveToWorkbench={props.onMoveToWorkbench}
           onOpenShell={(sessionId, side, windowsShell) => props.onOpenShell(node.id, sessionId, side, windowsShell)}
           searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
           historyFind={session && props.search?.sessionId === session.id ? props.search.history : undefined}
@@ -512,6 +518,8 @@ export function Pane(props: {
   onCloseTab: (sessionId: string) => void
   onMoveToWindow: (sessionId: string, at?: { x: number; y: number }) => void
   onMoveBack?: (sessionId: string) => void
+  moveTargetsFor: (sessionId: string) => TabMoveTarget[]
+  onMoveToWorkbench: (sessionId: string, workbenchId: string | null) => void
   onOpenShell: (sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
   searchRequest: number
@@ -1099,6 +1107,8 @@ export function Pane(props: {
           onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
           onOpenTerminalWindow={menuSession.id === shownId && terminals.canOpenTerminalWindow(menuSession.id) ? () => terminals.openTerminalWindow(menuSession) : undefined}
           onMoveToWindow={mayMoveOut(menuSession) ? () => props.onMoveToWindow(menuSession.id) : undefined}
+          moveTargets={mayMoveOut(menuSession) ? props.moveTargetsFor(menuSession.id) : undefined}
+          onMoveToWorkbench={(id) => props.onMoveToWorkbench(menuSession.id, id)}
           onMoveBack={props.onMoveBack && !terminals.terminalInWindow(menuSession.id) ? () => props.onMoveBack?.(menuSession.id) : undefined}
           onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}
           pinned={props.pinnedTabs.includes(menuSession.id)}
