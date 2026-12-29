@@ -191,6 +191,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Mark as done': '完了にする',
   'Cancel item': '案件をキャンセル',
   'Open again': 'もう一度開く',
+  'Changed the goal': '目標を変更',
   'A session linked to this item is at work now, and is not stopped. Cancel the item anyway?': 'この案件にリンクしたセッションが作業中です。セッションは止まりません。それでも案件をキャンセルしますか？',
   'Ready to start': '始められます',
   'What comes next': '次の案件',
