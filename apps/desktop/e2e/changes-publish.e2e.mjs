@@ -349,7 +349,7 @@ try {
   check('pull request creation requires the checked commit to be published', reads().length === 0)
   const createIt = pr.getByRole('button', { name: 'Create pull request', exact: true })
   const toPush = pr.getByRole('button', { name: 'Push…', exact: true })
-  check('where it is not pushed, the push takes the place of creating it', await toPush.isVisible() && await submit.count() === 0)
+  check('where it is not pushed, the push takes the place of creating it', await toPush.isVisible() && await createIt.count() === 0)
   await toPush.click()
   const pushInstead = page.getByRole('dialog', { name: 'Push branch to origin' })
   await pushInstead.getByText(/Push feature\/publish-example to origin/).waitFor()
