@@ -11,6 +11,7 @@ import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from
 import { join } from 'node:path'
 import { parseCodexSessionMeta, pickCodexSession, type CodexSessionMeta } from '@oyakata/core'
 import { codexHome } from './vendorHome.ts'
+import { timed } from '../shared/slowCalls.ts'
 
 const POLL_MS = 3000
 const MAX_FIRST_LINE = 4 * 1024 * 1024
@@ -99,7 +100,7 @@ export function watchCodexSession(
       let match: CodexSessionMeta | null = null
       try {
         const taken = new Set([...watch.taken, ...claimed])
-        match = pickCodexSession(candidates(watch.home, watch.startedAt), watch, taken, process.platform)
+        match = timed("looking for a Codex session's conversation", () => pickCodexSession(candidates(watch.home, watch.startedAt), watch, taken, process.platform))
       } catch {
         return
       }

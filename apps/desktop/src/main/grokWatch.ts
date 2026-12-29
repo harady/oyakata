@@ -10,6 +10,7 @@ import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { GROK_EVENTS_FILE, grokEventHook, type AgentHookEvent } from '@oyakata/core'
 import { grokHome } from './vendorHome.ts'
+import { timed } from '../shared/slowCalls.ts'
 
 /** How often the record is looked at. */
 const EVERY_MS = 1000
@@ -93,7 +94,7 @@ export function watchGrokConversation(sessionId: string, conversationId: string,
     }
   }
   look()
-  const timer = setInterval(look, EVERY_MS)
+  const timer = setInterval(() => timed('reading what Grok did', look), EVERY_MS)
   watches.set(sessionId, () => clearInterval(timer))
 }
 
