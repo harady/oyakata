@@ -93,7 +93,7 @@ export function watchGrokConversation(sessionId: string, conversationId: string,
       if (event) onEvent(event)
     }
   }
-  look()
+  timed('reading what Grok did', look)
   const timer = setInterval(() => timed('reading what Grok did', look), EVERY_MS)
   watches.set(sessionId, () => clearInterval(timer))
 }
