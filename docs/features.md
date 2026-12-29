@@ -231,7 +231,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Turn **Spell check** off in Settings to write without underlined words, in Oyakata and in the built-in browser.
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
 - Go to where a name is defined, or see where it is used, in TypeScript, JavaScript, Python, Go, Rust, C# and Java files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
-- Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
+- Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending, also in a session shown as a terminal.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
 - An agent can run `oyakata search "<words>"` to find how something was decided in an earlier conversation of the project. See the [command guide](cli.md#oyakata-search-words-options).
