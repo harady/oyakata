@@ -216,7 +216,7 @@ import { paneOfKeyboard, panesOnScreen, paneToward, writtenIn, type PaneSide } f
 import { isPaneMove } from '../../shared/api/browser'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import type { HistoryFind } from '../../shared/api'
-import type { HistoryDestination } from './history'
+import { askHistoryFor, type HistoryDestination } from './history'
 import { OpenElsewhereDialog } from './openElsewhere'
 import { machinesToMoveTo, projectsToMoveTo, WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
@@ -258,7 +258,7 @@ import { noteClosed } from './closedSince'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { ALL_FOLDERS, RightSidebar, toggleSide, toggleSideTab, useSide, useSideWidth, type SideFolder } from './rightSidebar'
+import { ALL_FOLDERS, RightSidebar, showSideTab, toggleSide, toggleSideTab, useSide, useSideWidth, type SideFolder } from './rightSidebar'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits } from './editorDocument'
 import { EditorJumpContext, type EditorJump } from './fileEditor'
@@ -2491,6 +2491,7 @@ export function App() {
           inApp={historyProps.inApp}
           names={historyProps.names}
           onResume={historyProps.onResume}
+          onSearchPast={(query) => { askHistoryFor(query); showSideTab('history') }}
           onClose={closePalette}
         />
       )}
