@@ -30,7 +30,8 @@ const fixture = join(userData, 'usage-fixture.json')
 const claude = {
   vendor: 'claude',
   state: 'ok',
-  readAt: -3 * MIN,
+  // Not on the minute, where a moment's difference would say another one.
+  readAt: -3 * MIN - 5_000,
   windows: [
     { label: '5h', usedPercent: 34, resetsAt: 130 * MIN },
     { label: 'Week', usedPercent: 85, resetsAt: (2 * 1440 + 4 * 60) * MIN },
@@ -376,6 +377,16 @@ try {
 
   app = await launch('')
   const signedOut = await app.firstWindow()
+  // Each answer arrives after the change that follows it, as can happen: the bar keeps the newer.
+  await app.evaluate(({ ipcMain }) => {
+    const read = ipcMain._invokeHandlers.get('usage:read')
+    globalThis.readUsageAtOnce = read
+    ipcMain._invokeHandlers.set('usage:read', async (...args) => {
+      const answer = await read(...args)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      return answer
+    })
+  })
   await signedOut.evaluate(() => localStorage.removeItem('oyakata.usageHidden.antigravity'))
   await signedOut.reload()
   const agyUnavailable = signedOut.locator('.usage-vendor[data-vendor="antigravity"]')
@@ -388,6 +399,10 @@ try {
     try { saved = JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8')).map((r) => `${r.vendor}:${r.state}`) } catch {}
     check('the signed-out Antigravity shows on the bar within 15 s', false, JSON.stringify({ win, shown, saved }))
   }
+  // Past the time the answers were held.
+  await signedOut.waitForTimeout(1500)
+  check('an answer that arrives after a newer change does not take its place', (await agyUnavailable.count()) === 1)
+  await app.evaluate(({ ipcMain }) => ipcMain._invokeHandlers.set('usage:read', globalThis.readUsageAtOnce))
   check('no CLI starts when the account is signed out', (await text(agyUnavailable)).includes('Not signed in') && !existsSync(agyRan))
   const codexSaved = () => {
     try { return JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8')).find((r) => r.vendor === 'codex') } catch { return undefined }
