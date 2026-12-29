@@ -242,7 +242,9 @@ async function main() {
       for (const target of measurements) {
         const name = `${target.side} ${round}/${runs}`
         console.log(`\n${name}: ${target.label}`)
-        target.samples.push(await measureQuietly(target, name, monitor, budget, loads))
+        const sample = await measureQuietly(target, name, monitor, budget, loads)
+        target.samples.push(sample)
+        console.log(`Reading ${name}: ${METRICS.map(([key]) => `${key}=${sample[key]}`).join(' ')}`)
       }
     }
   } finally {
