@@ -923,11 +923,11 @@ function SidebarLists(props: {
     return event.clientY >= box.top + box.height / 2
   }
 
-  /** What a row's hover says of a session in a worktree: the branch checked out there. */
   /** When a session put away until a time comes back. */
   const returnLine = (s: Session) => (s.snooze && putBehindMore(s) ? `\n${t('Returns to the list {time}', { time: snoozeTimeText(s.snooze.until) })}` : '')
   const snoozingSession = snoozing ? props.state.sessions.find((s) => s.id === snoozing && !s.archived) : undefined
 
+  /** What a row's hover says of a session in a worktree: the branch checked out there. */
   const worktreeLine = (s: Session) => (s.worktree ? `\n${t('Worktree: {branch}', { branch: props.branchOf(s)?.branch ?? s.worktree.branch })}` : '')
 
   /** A workbench's sessions, listed under its row (or a bot's). */
