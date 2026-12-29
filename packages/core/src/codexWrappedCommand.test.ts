@@ -9,6 +9,9 @@ test('the one command of a shell call is read, however the program is quoted', (
   assert.equal(wrappedCommand('/bin/zsh -lc "npm test -- \\"one two\\""'), 'npm test -- "one two"')
   assert.equal(wrappedCommand(`bash -lc 'ls -la'`), 'ls -la')
   assert.equal(wrappedCommand(['bash', '-lc', 'npm test']), 'npm test')
+  for (const program of ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'C:/Program Files/Git/usr/bin/bash.exe', '/bin/sh', '/usr/bin/bash', '/usr/local/bin/zsh', '/opt/homebrew/bin/bash']) {
+    assert.equal(wrappedCommand([program, '-c', 'ls']), 'ls', program)
+  }
 })
 
 test('a call that may be more than one command, or is not known, is left as it came', () => {
@@ -28,5 +31,11 @@ test('a call that may be more than one command, or is not known, is left as it c
     `./pwsh -Command 'ls'`,
     `tools/bash -c 'ls'`,
     `evilpwsh -Command 'ls'`,
+    `/home/someone/project/bash -c 'ls'`,
+    `/usr/bin/x/bash -c 'ls'`,
+    `/tmp/bin/sh -c 'ls'`,
+    `'C:\\work\\app\\bash.exe' -c 'ls'`,
+    `'C:\\Program Files\\..\\work\\bash.exe' -c 'ls'`,
+    `'D:\\Program Files\\PowerShell\\7\\pwsh.exe' -Command 'ls'`,
   ]) assert.equal(wrappedCommand(call), null, call)
 })
