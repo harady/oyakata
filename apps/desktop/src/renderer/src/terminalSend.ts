@@ -1,4 +1,4 @@
-import { isHere, parsePlace, placePlatform, chatInput, chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
+import { isHere, parsePlace, placePlatform, chatInput, chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, inputBoxOpen, claudeInputTyped, claudeInputHolds, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
 import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
@@ -40,19 +40,22 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
   return true
 }
 
-/** Whether the program in a session's terminal is asking something, where what is pasted could answer it. */
-export function asksSomething(sessionId: string): boolean {
-  return entries.get(sessionId)?.status === 'needs-approval' || selectorOpen(screenLines(sessionId))
-}
-
 /**
- * As pasteWithoutSending, for lines of a file: only a program that takes a paste as one gets
- * `text` (to any other, each line break is Enter), and the rest get `line`, which has none.
- * Control characters are removed, so it can neither press keys nor end the paste early.
+ * Puts text the app made (lines of a file, notes on changes, failing checks) in a session's
+ * terminal, as one paste and never with Enter, with control characters removed. Only where it can
+ * press no key: the program takes a paste as one, it is asking nothing, and Claude Code and Codex
+ * show their input box. 'held' when not now, 'gone' when its terminal is not running here.
  */
-export function pasteReference(sessionId: string, text: string, line: string): boolean {
-  const whole = entries.get(sessionId)?.drawing?.term.modes.bracketedPasteMode
-  return pasteWithoutSending(sessionId, chatInput(whole ? text : line.replace(/[\r\n]/g, '')) ?? '')
+export function pasteDraft(sessionId: string, text: string): 'pasted' | 'held' | 'gone' {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  if (!e || !d?.opened || replaying(d) || e.stream || e.status === 'not-started' || e.status === 'exited') return 'gone'
+  const clean = chatInput(text)
+  if (!clean || !d.term.modes.bracketedPasteMode || e.status === 'needs-approval' ||
+    !inputBoxOpen(e.vendor, screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }), screenLines(sessionId, 40, { currentScreen: true }))) return 'held'
+  d.term.paste(clean)
+  d.term.focus()
+  return 'pasted'
 }
 
 /** The name of the other machine a session runs on, which cannot read this computer's files; null on this computer. */

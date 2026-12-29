@@ -1097,11 +1097,13 @@ export function App() {
   }
   const linkedAgent = (recentAgents.get(wb.id) ?? []).map((id) => sessionsById.get(id)).find((s) =>
     s && !s.archived && !folderGone(s) && paneHolding(wb.layout, s.id))
-  // Nothing goes into a terminal that is asking something: the text is copied, and why is returned.
-  const copiedWhileAsked = (sessionId: string, text: string): string | null => {
-    if (!terminals.needsFolderTrust(sessionId) && !terminals.asksSomething(sessionId)) return null
+  // Into an agent's terminal, to be read over and sent there; where it cannot go now, copied, and why is returned.
+  const intoTerminal = (sessionId: string, text: string): string | null => {
+    const put = terminals.needsFolderTrust(sessionId) ? 'held' : terminals.pasteDraft(sessionId, text)
+    if (put === 'pasted') return null
     window.oyakata.copyText(text)
-    return t('Its agent is asking something: the message was copied, to paste once you have answered.')
+    return put === 'gone' ? t('Its agent is not running: the message was copied, to paste once it runs.')
+      : t('It cannot be put in the input box now, so the message was copied. Paste it once you can type there.')
   }
   const referenceFile = (path: string) => {
     const agent = linkedAgent ?? linkedChat
@@ -1116,18 +1118,10 @@ export function App() {
         const text = quote === undefined ? `@${shown}${range} ` : formatFileQuote(shown, first, last, quote)
         if (!text) return
         goTo(agent.id, wb.id)
-        const asked = copiedWhileAsked(agent.id, text)
-        if (asked) {
-          window.alert(asked)
-          return void setTimeout(() => focusView(agent.id), 0)
-        }
-        // The file and lines alone, as the quote says them (it leaves out blank lines at its ends).
-        const line = quote === undefined ? text : `${text.slice(2, text.indexOf('\n'))} `
+        const why = intoTerminal(agent.id, text)
+        if (why) window.alert(why)
         // After the editor's menu has closed, which takes the keyboard back to where it was.
-        if (terminals.pasteReference(agent.id, text, line)) return void setTimeout(() => focusView(agent.id), 0)
-        window.oyakata.copyText(text)
-        window.alert(t('Its agent is not running: the message was copied, to paste once it runs.'))
-        return
+        return void setTimeout(() => focusView(agent.id), 0)
       }
       if (quote !== undefined) {
         // The selected text itself, to be read over and sent from the box (as a quote in a reply is).
@@ -1759,14 +1753,7 @@ export function App() {
       addToChatDraft(s.id, message)
       return null
     }
-    const asked = copiedWhileAsked(s.id, message)
-    if (asked) {
-      setTimeout(() => focusView(s.id), 0)
-      return asked
-    }
-    if (terminals.pasteWithoutSending(s.id, message)) return null
-    window.oyakata.copyText(message)
-    return t('Its agent is not running: the message was copied, to paste once it runs.')
+    return intoTerminal(s.id, message)
   }
   const fixChecks = async (s: Session, of?: RepositoryPullRequest): Promise<string | null> => {
     const pr = of ? of.pr : pullRequestOf(s)
