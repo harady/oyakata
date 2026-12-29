@@ -4,12 +4,24 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Added
+- Move a session's tab to another workbench: right-click it and choose **Move to workbench**, or drag it over a workbench in the sidebar and hold it there; the workbench opens and you drop the tab where you want it. The session runs on, and a note offers **Undo**.
+- When a tab alone in its pane is added to another pane's tabs and its own pane closes, a note offers **Undo**.
+
 ### Changed
+- A pane with one tab can be moved by the space beside the **+** in its header too. Over the middle of another pane, the drop says **Swap places** or **Add as a tab** before you let go.
+- A tab that comes back from a window of its own opens where its pane was, at its size.
+- The arrow keys move in a tab's menu, the menu of a link in a terminal and **Agent options**.
 - The card that asks for a secret shows letters that cannot be seen as their codes.
+- When the app is held up for a moment, its log also says how long nobody had touched the computer, and names more of what it may have been waiting on.
 
 ### Fixed
-- A secret given more than three minutes after an agent asked for it now reaches the agent: it was told the request had failed, and never learned where the value was.
+- A secret given more than three minutes after an agent asked for it now reaches the agent.
 - The card that asks for a secret keeps the lines of what it is for, so that steps read one under another.
+- After **Resume all**, sessions cut off mid-turn are asked to go on though the session host stops again while they wait.
+- The usage bar keeps the newest reading.
 
 ## [0.4.4] - 2026-12-30
 
