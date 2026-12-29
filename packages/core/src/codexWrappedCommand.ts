@@ -15,7 +15,7 @@ function words(line: string): string[] | null {
 }
 
 /** Where a computer keeps its shells: a program of the same name elsewhere is not taken for one. */
-const USUAL_FOLDERS = /^(?:c:[\\/](?:Program Files(?: \(x86\))?|Windows[\\/]System32)[\\/](?:[^\\/]+[\\/])*|(?:\/usr|\/usr\/local|\/opt\/homebrew)?\/bin\/)$/i
+const USUAL_FOLDERS = /^(?:c:[\\/]Program Files(?: \(x86\))?[\\/](?:[^\\/]+[\\/])*|c:[\\/]Windows[\\/]System32[\\/](?:WindowsPowerShell[\\/]v1\.0[\\/])?|(?:\/usr|\/usr\/local|\/opt\/homebrew)?\/bin\/)$/i
 
 /** A shell's program name and the switch that hands it the command. */
 const SHELLS: readonly [RegExp, RegExp][] = [
@@ -26,7 +26,7 @@ const SHELLS: readonly [RegExp, RegExp][] = [
 /** The shell a call names, by its name alone or in one of the usual folders. */
 function shellOf(program: string): (typeof SHELLS)[number] | undefined {
   const folder = program.slice(0, Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1)
-  if (folder && (!USUAL_FOLDERS.test(folder) || /(?:^|[\\/])\.\.?[\\/]/.test(folder))) return undefined
+  if (folder && (!USUAL_FOLDERS.test(folder) || /(?:^|[\\/])\.\.?[\\/]|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(folder))) return undefined
   const name = program.slice(folder.length)
   return SHELLS.find(([names]) => names.test(name))
 }
@@ -47,6 +47,7 @@ export function wrappedCommand(call: string | readonly string[]): string | null 
   if (!shell) return null
   if (/^-noprofile$/i.test(rest[0] ?? '')) rest.shift()
   const [flag = '', script = '', ...more] = rest
-  if (!shell[1].test(flag) || more.length || !script.trim() || NOT_ONE.test(script)) return null
+  // A lone "-" has the shell read the command from its input: there is none to say.
+  if (!shell[1].test(flag) || more.length || !script.trim() || script.trim() === '-' || NOT_ONE.test(script)) return null
   return script.trim()
 }

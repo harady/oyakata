@@ -15,7 +15,7 @@ test('the one command of a shell call is read, however the program is quoted', (
 })
 
 test('a call that may be more than one command, or is not known, is left as it came', () => {
-  for (const script of ['a; b', 'a && b', 'a || b', 'a | b', 'a & b', 'a\nb', 'a\rb', 'echo $(rm x)', 'echo (rm x)', 'echo `rm x`', 'x | % { rm $_ }', 'echo a‮b', '', '  ']) {
+  for (const script of ['-', ' - ', 'a; b', 'a && b', 'a || b', 'a | b', 'a & b', 'a\nb', 'a\rb', 'echo $(rm x)', 'echo (rm x)', 'echo `rm x`', 'x | % { rm $_ }', 'echo a‮b', '', '  ']) {
     assert.equal(wrappedCommand(['pwsh', '-Command', script]), null, JSON.stringify(script))
   }
   for (const call of [
@@ -32,6 +32,9 @@ test('a call that may be more than one command, or is not known, is left as it c
     `tools/bash -c 'ls'`,
     `evilpwsh -Command 'ls'`,
     `/home/someone/project/bash -c 'ls'`,
+    `'C:\\Windows\\System32\\spool\\drivers\\color\\bash.exe' -c 'ls'`,
+    `'C:\\Windows\\System32\\Tasks\\bash.exe' -c 'ls'`,
+    `'C:\\Program Files\\a\nb\\pwsh.exe' -Command 'ls'`,
     `/usr/bin/x/bash -c 'ls'`,
     `/tmp/bin/sh -c 'ls'`,
     `'C:\\work\\app\\bash.exe' -c 'ls'`,
