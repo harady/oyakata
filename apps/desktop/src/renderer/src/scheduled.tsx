@@ -107,6 +107,9 @@ function withOwn(accounts: readonly VendorAccount[], own: VendorAccount | undefi
   return own && !accounts.some((a) => a.folder === own.folder) ? [...accounts, own] : accounts
 }
 
+/** Chosen on the page as this and a bot's id: a new task for that bot. */
+export const NEW_FOR_BOT = 'new:'
+
 /** A new task's starting values: this folder, the first agent, every weekday at 9:00. */
 function blankTask(cwd: string): ScheduledTask {
   return { id: newId('t'), name: '', enabled: true, schedule: { kind: 'weekdays', hour: 9, minute: 0 }, vendor: 'claude', cwd, prompt: '', createdAt: Date.now() }
@@ -197,13 +200,25 @@ export function ScheduledPage(props: {
   const agent = useMissingAgent(saved && isHere(saved.cwd) ? saved.vendor : undefined, saved ? props.commandFor(saved.vendor) : '')
   const [picksFar, setPicksFar] = useState<WslFolder | boolean>(false)
   useEffect(() => {
-    if (props.chosen === 'new') setDraft((d) => (d && !list.tasks.some((x) => x.id === d.id) ? d : withAccount(blankTask(props.folders[0] ?? ''))))
-    else setDraft(saved)
+    // "new:<id>" starts one for that bot. A plain new one begun in a bot's folder is for that bot too:
+    // the folder alone would not say whose it is, and would run without the bot's role.
+    const forBot = !!props.chosen?.startsWith(NEW_FOR_BOT)
+    if (props.chosen === 'new' || forBot) {
+      const bot = forBot ? bots.find((b) => `${NEW_FOR_BOT}${b.id}` === props.chosen) : bots.find((b) => b.folder === props.folders[0])
+      setDraft((d) => {
+        const unsaved = d && !list.tasks.some((x) => x.id === d.id) ? d : null
+        // One with something written is kept, as New task keeps it. An untouched one is kept too, unless
+        // another bot is asked for, or the bots, read after the page is shown, now say whose folder it is in.
+        if (unsaved && (unsaved.name || unsaved.prompt || (forBot ? unsaved.botId === bot?.id : !bot || unsaved.botId))) return unsaved
+        if (bot) return { ...blankTask(bot.folder), botId: bot.id, vendor: bot.vendor }
+        return forBot ? d : withAccount(blankTask(props.folders[0] ?? ''))
+      })
+    } else setDraft(saved)
     setProblem('')
     setPicksFar(false)
     // Not again when the saved list changes under an edit in progress.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.chosen, saved?.id])
+  }, [props.chosen, saved?.id, saved ? 0 : bots.length])
   // Whether the folder is in a git repository: a new worktree per run is only offered there.
   const [checkouts, setCheckouts] = useState<{ folder: string; list: WorktreeList | null }>()
   const draftFolder = draft?.cwd ?? ''
@@ -430,7 +445,12 @@ export function ScheduledPage(props: {
                 const bot = e.target.value.startsWith('bot:') ? bots.find((b) => `bot:${b.id}` === e.target.value) : undefined
                 // A bot runs on its own agent and in its own folder, as a conversation it already has.
                 if (bot) change({ botId: bot.id, vendor: bot.vendor, cwd: bot.folder, launch: undefined, worktree: undefined, reuseSession: undefined })
-                else change({ botId: undefined, vendor: e.target.value as VendorId, launch: undefined })
+                else {
+                  // Away from a bot, its folder goes too: the next one that is not a bot's.
+                  const leaves = bots.find((b) => b.id === draft.botId && b.folder === draft.cwd)
+                  const plain = leaves && props.folders.find((f) => !bots.some((b) => b.folder === f))
+                  change({ botId: undefined, vendor: e.target.value as VendorId, launch: undefined, ...(plain !== undefined ? { cwd: plain } : {}) })
+                }
               }}>
                 {AGENTS.map((v) => (
                   <option key={v.id} value={v.id}>
