@@ -28,6 +28,7 @@ import {
   type Session,
   type Workbench,
   type VendorId,
+  type TabMoveTarget,
 } from '@oyakata/core'
 import { MenuItem, MenuList, menuKeys } from './agents'
 import { MenuSub } from './menuSub'
@@ -646,6 +647,21 @@ function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
   )
 }
 
+/** A workbench in a list to choose one from, with its color, as the sidebar shows it. */
+function WorkbenchItem(props: { workbench: TabMoveTarget; onPick: () => void }) {
+  const { name, color, here, holds } = props.workbench
+  return (
+    <button type="button" className="menu-item" role="menuitemradio" aria-checked={here} title={name} onClick={props.onPick}>
+      <span className="wb-dot" data-color={color} aria-hidden="true" />
+      <span className="mi-text">
+        <span className="mi-label">{name}</span>
+        {holds && !here && <span className="mi-detail">{t('Already shows it')}</span>}
+      </span>
+      {here && <span className="mi-check" aria-hidden="true">✓</span>}
+    </button>
+  )
+}
+
 /**
  * A tab's right-click menu: whether the session is shown as a chat
  * or as its terminal (two views of the same running agent), and closing the tab.
@@ -664,6 +680,9 @@ export function TabMenu(props: {
   /** Moves the tab to a window of its own, or from one back to where it was. */
   onMoveToWindow?: () => void
   onMoveBack?: () => void
+  /** The workbenches it can be moved to, the one it is in among them, and moving it to one, or to a new one (null). Unset where it cannot be moved. */
+  moveTargets?: readonly TabMoveTarget[]
+  onMoveToWorkbench?: (id: string | null) => void
   onOpenShell?: (side?: 'right' | 'bottom') => void
   pinned: boolean
   onTogglePin: () => void
@@ -829,6 +848,13 @@ export function TabMenu(props: {
         {props.handOffTargets && props.handOffTargets.length > 0 && (
           <MenuSub label={t('Hand off to')}>
             {props.handOffTargets.map((v) => <MenuItem key={v.id} label={v.label} detail={v.account} onPick={pick(() => props.onHandOff?.(v.id))} />)}
+          </MenuSub>
+        )}
+        {props.moveTargets && (
+          <MenuSub label={t('Move to workbench')}>
+            {props.moveTargets.map((w) => <WorkbenchItem key={w.id} workbench={w} onPick={pick(() => !w.here && props.onMoveToWorkbench?.(w.id))} />)}
+            <hr />
+            <MenuItem label={t('New workbench')} onPick={pick(() => props.onMoveToWorkbench?.(null))} />
           </MenuSub>
         )}
         {props.onMoveToWindow && <MenuItem label={t('Move to new window')} onPick={pick(props.onMoveToWindow)} />}

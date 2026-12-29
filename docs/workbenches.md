@@ -76,6 +76,16 @@ Double-click a workbench to rename it, or right-click it and choose **Rename…*
 
 For a job like one you did before, right-click its workbench and choose **New one in the same shape**. The new workbench comes right below it, in the same group, and has the same panes at the same sizes, with a New session page for each session: its folder, agent and account are chosen, so you can start with the first message. A session that had a worktree of its own gets a new one. Pages you have not used yet are there again after Oyakata restarts; close the ones you do not need. The conversations are not copied, nor the files and web pages that were open beside them.
 
+## Move a tab to another workbench
+
+To pass a session on to another job, right-click its tab, choose **Move to workbench**, and pick one from the list, or **New workbench**. The session runs on as it is, and you stay on the workbench you are looking at.
+
+- There, the session takes an empty pane, or a new pane beside the largest one. In a window too small for that, it becomes a tab of the pane last used there.
+- **Undo** in the note that follows puts the tab back in its pane, at its place.
+- A workbench that already has the session says **Already shows it**. Choosing it only takes the tab out of this one.
+- A workbench whose last tab you move stays, with an empty pane.
+- Sleeping workbenches are not in the list. Tabs of files and web pages cannot be moved this way.
+
 ## Open in its own window
 
 Right-click a workbench that is not on screen in any window and choose **Open in new window** to see two workbenches side by side, for example on two monitors. If the workbench is already open in another window, the menu offers **Go to its window**. Clicking its name also goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.

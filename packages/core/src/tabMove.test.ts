@@ -1,0 +1,119 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { addSession, addWorkbenchApart, archiveSession, canUndoTabMove, closeTab, createInitialState, gridLayout, moveTabToWorkbench, pane, paneHolding, panesOf, setPaneSession, setTabPinned, setWorkbenchFolded, setWorkbenchGroup, sleepWorkbench, splitPane, tabMoveTargets, tabsOf, undoTabMove, updateLayout, type AppState, type LayoutNode } from './index.ts'
+
+/** Main: One and Two as tabs of a pane, Three alone in the pane beside it. Bugs: Four in its only pane. */
+function two(): { state: AppState; ids: string[]; main: string; first: string; second: string } {
+  let state = createInitialState()
+  const main = state.activeWorkbenchId
+  const ids: string[] = []
+  for (const title of ['One', 'Two', 'Three', 'Four']) {
+    const added = addSession(state, { vendor: 'claude', cwd: '/work', title })
+    state = added.state
+    ids.push(added.session.id)
+  }
+  let layout: LayoutNode = gridLayout(2, 1)
+  const [first, second] = panesOf(layout).map((p) => p.id) as [string, string]
+  layout = setPaneSession(setPaneSession(setPaneSession(layout, first, ids[0]!), first, ids[1]!), second, ids[2]!)
+  state = updateLayout(addWorkbenchApart(state, 'Bugs', 'bugs'), main, () => layout)
+  return { state: updateLayout(state, 'bugs', () => pane(ids[3]!)), ids, main, first, second }
+}
+const layoutOf = (state: AppState, id: string) => state.workbenches.find((w) => w.id === id)!.layout
+const held = (state: AppState, id: string) => panesOf(layoutOf(state, id)).map((p) => tabsOf(p))
+
+test('a tab moves to a pane beside the largest one of the other workbench, and the one shown stays', () => {
+  const { state, ids, main } = two()
+  const { state: moved, move } = moveTabToWorkbench(state, ids[1]!, { id: 'bugs' })!
+  assert.equal(moved.activeWorkbenchId, main)
+  assert.deepEqual(held(moved, main), [[ids[0]], [ids[2]]])
+  assert.deepEqual(held(moved, 'bugs'), [[ids[3]], [ids[1]]])
+  assert.equal(move.to.name, 'Bugs')
+  assert.equal(moved.sessions, state.sessions)
+  const back = undoTabMove(moved, move)
+  assert.deepEqual(back, state, 'undone, all is as it was')
+  assert.equal(canUndoTabMove(back, move), false)
+})
+
+test('it takes an empty pane there, which is there again after Undo', () => {
+  const { state, ids } = two()
+  const empty = updateLayout(state, 'bugs', (l) => splitPane(l, panesOf(l)[0]!.id, 'right').layout)
+  const { state: moved, move } = moveTabToWorkbench(empty, ids[1]!, { id: 'bugs' })!
+  assert.deepEqual(held(moved, 'bugs'), [[ids[3]], [ids[1]]])
+  assert.deepEqual(undoTabMove(moved, move), empty)
+})
+
+test('with no room for another pane it is a tab of the pane last used there', () => {
+  const { state, ids } = two()
+  let wide = updateLayout(state, 'bugs', (l) => splitPane(l, panesOf(l)[0]!.id, 'right', ids[0]!).layout)
+  const last = panesOf(layoutOf(wide, 'bugs'))[1]!.id
+  wide = { ...wide, workbenches: wide.workbenches.map((w) => (w.id === 'bugs' ? { ...w, focusedPaneId: last } : w)) }
+  const small = moveTabToWorkbench(wide, ids[1]!, { id: 'bugs' }, { width: 500, height: 270 })!
+  assert.deepEqual(held(small.state, 'bugs'), [[ids[3]], [ids[0], ids[1]]])
+  assert.deepEqual(undoTabMove(small.state, small.move), wide)
+  assert.equal(held(moveTabToWorkbench(wide, ids[1]!, { id: 'bugs' }, { width: 1400, height: 900 })!.state, 'bugs').length, 3)
+})
+
+test('one that is there already only leaves the workbench shown', () => {
+  const { state, ids, main } = two()
+  const both = updateLayout(state, 'bugs', (l) => splitPane(l, panesOf(l)[0]!.id, 'right', ids[1]!).layout)
+  const { state: moved, move } = moveTabToWorkbench(both, ids[1]!, { id: 'bugs' })!
+  assert.equal(move.already, true)
+  assert.equal(layoutOf(moved, 'bugs'), layoutOf(both, 'bugs'))
+  assert.deepEqual(held(moved, main), [[ids[0]], [ids[2]]])
+  assert.deepEqual(undoTabMove(moved, move), both)
+})
+
+test('the last tab leaves an empty pane, and a new workbench holds only the tab', () => {
+  const { state, ids, main } = two()
+  const single = updateLayout(state, main, () => pane(ids[1]!))
+  const { state: moved, move } = moveTabToWorkbench(single, ids[1]!, { name: 'Workbench 3', id: 'new' })!
+  assert.deepEqual(held(moved, main), [[]])
+  assert.deepEqual(held(moved, 'new'), [[ids[1]]])
+  assert.equal(moved.activeWorkbenchId, main)
+  assert.deepEqual(undoTabMove(moved, move), single, 'the new one goes away')
+  const looked = undoTabMove({ ...moved, activeWorkbenchId: 'new' }, move)
+  assert.equal(looked.activeWorkbenchId, main, 'also when it is the one shown by then')
+  const used = updateLayout(moved, 'new', (l) => splitPane(l, panesOf(l)[0]!.id, 'right', ids[2]!).layout)
+  assert.deepEqual(held(undoTabMove(used, move), 'new'), [[ids[2]]], 'unless something else is in it')
+})
+
+test('Undo takes only the tab back when the workbenches have changed since', () => {
+  const { state, ids, main, first, second } = two()
+  const alone = moveTabToWorkbench(updateLayout(state, main, (l) => setTabPinned(l, second, ids[2]!, true)), ids[2]!, { id: 'bugs' })!
+  assert.ok(paneHolding(layoutOf(alone.state, 'bugs'), ids[2]!)!.pinnedTabs?.includes(ids[2]!), 'it stays pinned')
+  let changed = updateLayout(alone.state, main, (l) => closeTab(l, first, ids[0]!))
+  changed = updateLayout(changed, 'bugs', (l) => setPaneSession(l, panesOf(l)[0]!.id, ids[0]!))
+  const back = undoTabMove(changed, alone.move)
+  assert.deepEqual(held(back, main), [[ids[1]], [ids[2]]], 'in a pane of its own again, where that was')
+  assert.ok(paneHolding(layoutOf(back, main), ids[2]!)!.pinnedTabs?.includes(ids[2]!))
+  assert.deepEqual(held(back, 'bugs'), [[ids[3], ids[0]]])
+})
+
+test('nothing to undo once the session is archived, or its workbench is gone or asleep', () => {
+  const { state, ids, main } = two()
+  const { state: moved, move } = moveTabToWorkbench(state, ids[1]!, { id: 'bugs' })!
+  assert.equal(canUndoTabMove(moved, move), true)
+  assert.equal(canUndoTabMove(archiveSession(moved, ids[1]!, 1), move), false)
+  assert.equal(canUndoTabMove({ ...moved, workbenches: moved.workbenches.filter((w) => w.id !== main) }, move), false)
+  const asleep = sleepWorkbench(moved, main)
+  assert.equal(canUndoTabMove(asleep, move), false)
+  assert.equal(undoTabMove(asleep, move), asleep)
+})
+
+test('it does not move to where it is, to a sleeping workbench or to one that is gone', () => {
+  const { state, ids, main } = two()
+  assert.equal(moveTabToWorkbench(state, ids[1]!, { id: main }), null)
+  assert.equal(moveTabToWorkbench(state, ids[1]!, { id: 'gone' }), null)
+  assert.equal(moveTabToWorkbench(sleepWorkbench(state, 'bugs'), ids[1]!, { id: 'bugs' }), null)
+  assert.equal(moveTabToWorkbench(state, ids[3]!, { id: 'bugs' }), null, 'nor one that is not shown here')
+})
+
+test('the list has the order of the sidebar, without those asleep and those left out', () => {
+  let { state, ids, main } = two()
+  for (const id of ['docs', 'nap', 'bot', 'quiet']) state = addWorkbenchApart(state, id, id)
+  state = setWorkbenchFolded(sleepWorkbench(setWorkbenchGroup(state, 'bugs', 'Later'), 'nap'), 'quiet', 1)
+  const list = tabMoveTargets(state, ids[3]!, new Set(['bot']))
+  assert.deepEqual(list.map((w) => w.id), [main, 'docs', 'bugs', 'quiet'])
+  assert.deepEqual(list.map((w) => w.here), [true, false, false, false])
+  assert.deepEqual(list.map((w) => w.holds), [false, false, true, false])
+})

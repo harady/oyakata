@@ -667,6 +667,20 @@ export function placeSession(node: LayoutNode, sessionId: string): LayoutNode {
   return splitPane(node, target.id, splitSideFor(shape.w, shape.h), sessionId).layout
 }
 
+/**
+ * Shows a session in a layout that is not on screen, as `placeSession` does; but where the pane it would
+ * split has no room for it (`area`: the room for all the panes, in pixels), it is a tab of the pane
+ * last used there (`usedPaneId`), else of that largest one.
+ */
+export function placeSessionWithin(node: LayoutNode, sessionId: string, area?: { width: number; height: number }, usedPaneId?: string): LayoutNode {
+  if (!area || paneHolding(node, sessionId) || panesOf(node).some((p) => tabsOf(p).length === 0)) return placeSession(node, sessionId)
+  const target = largestPane(node)
+  const shape = paneShape(node, target.id) ?? { w: 16, h: 9 }
+  const room = paneShape(node, target.id, area.width, area.height)
+  if (!room || canSplit(room.w, room.h, splitSideFor(shape.w, shape.h))) return placeSession(node, sessionId)
+  return setPaneSession(node, (findPane(node, usedPaneId ?? '') ?? target).id, sessionId)
+}
+
 /** Checks a layout loaded from disk. Returns null when it is not a usable tree. */
 export function parseLayout(raw: unknown, depth = 0): LayoutNode | null {
   if (!raw || typeof raw !== 'object' || depth > 32) return null
