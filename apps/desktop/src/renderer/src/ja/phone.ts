@@ -120,6 +120,7 @@ export const phone: Readonly<Record<string, string>> = {
   'Unpair this phone': 'このスマートフォンのペアリングを解除',
   'The computer did not hear that this phone left. Remove it there too: Settings, Phone.': '解除がコンピューターに届きませんでした。コンピューターの「設定」→「スマートフォン」でも削除してください。',
   'Unpair this phone? To use it again, scan a new pairing code on the computer.': 'このスマートフォンのペアリングを解除しますか？ もう一度使うには、コンピューターの新しいペアリング QR コードを読み取ってください。',
+  'How to set it up': '設定のしかた',
   'Notify this phone when an agent finishes or needs you': 'エージェントが終わったときや返事を待つときに、このスマートフォンに通知する',
   'Notifications are blocked for this page. Allow them in the browser’s settings for this site.': 'このページの通知はブロックされています。ブラウザーのこのサイトの設定で許可してください。',
   'First message': '最初のメッセージ',

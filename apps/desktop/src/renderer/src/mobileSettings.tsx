@@ -9,6 +9,7 @@ import qrcode from 'qrcode-generator'
 import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
 import { dateLocale, sentences, t } from './i18n'
 import { useForAWhile } from './forAWhile'
+import { KeepAwakeSetting } from './keepAwake'
 import { phonePageProblem } from './ownWords'
 import { SettingRow, SwitchRow } from './settingRow'
 
@@ -37,6 +38,12 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
     void window.oyakata.tailscaleState().then(setTailscale)
     void window.oyakata.mobileDevices().then(setDevices)
     void window.oyakata.relayStatus().then(setRelay)
+  }, [])
+  // Back at the window, perhaps from installing Tailscale or signing in to it: look at it again.
+  useEffect(() => {
+    const again = () => void window.oyakata.tailscaleState().then(setTailscale)
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
   }, [])
   useEffect(() => {
     look()
@@ -147,6 +154,8 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
               </ul>
             ) : undefined} />
           {devices.length > 0 && <p className="hint setting-note">{t('Each browser that pairs is listed on its own.')}</p>}
+          {/* A computer asleep cannot be reached from the phone: the same setting as under General. */}
+          <KeepAwakeSetting settings={props.settings} update={props.update} />
         </>
       )}
     </>
@@ -191,7 +200,7 @@ function TailscaleRow(props: { tailscale: TailscaleState | null; busy: boolean; 
           : ts.url ? <>{t('Served in your tailnet at')} <code className="mobile-url">{ts.url}</code></>
             : t('Only the devices in your tailnet reach it, never the internet.')
   return (
-    <SettingRow name={t('Tailscale')} note={note}
+    <SettingRow name={t('Tailscale')} note={ts && !ready ? <>{note} <a href="https://github.com/harady/oyakata/blob/main/docs/phone.md#what-you-need" target="_blank" rel="noreferrer">{t('How to set it up')}</a></> : note}
       state={props.error && <p className="hint setting-note warn" role="alert">{t(props.error)}</p>}>
       {ready && (
         <button disabled={props.busy} onClick={() => props.onServe(!ts.url)}>

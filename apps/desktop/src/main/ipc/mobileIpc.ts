@@ -1,6 +1,7 @@
 import type { IpcMain } from 'electron'
 import { savedSettings } from '../appState'
 import { mobileDevices, mobileStatus, newPairing, removeMobileDevice, renameMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState, unserveMobile } from '../mobile'
+import { readPathAgain } from './agentCheckIpc'
 import { relayNetworkBack, relayStatus, setRelay } from '../relay'
 
 /** `mobilePort` gives the port the phone's page is served on (see index.ts). */
@@ -20,7 +21,13 @@ export function registerMobileIpc(ipcMain: IpcMain, mobilePort: () => number): v
     return status
   })
   ipcMain.handle('mobile:status', () => mobileStatus())
-  ipcMain.handle('mobile:tailscale', () => tailscaleState())
+  // Not found: perhaps installed since the app started, in a folder the PATH read then did not have.
+  ipcMain.handle('mobile:tailscale', async () => {
+    const state = await tailscaleState()
+    if (state.installed) return state
+    await readPathAgain()
+    return tailscaleState()
+  })
   ipcMain.handle('mobile:serve', (_e, on: unknown) => tailscaleServe(on === true))
   ipcMain.handle('mobile:pair', () => newPairing())
   ipcMain.handle('mobile:devices', () => mobileDevices())
