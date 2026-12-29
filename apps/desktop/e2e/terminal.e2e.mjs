@@ -274,6 +274,11 @@ try {
   const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
   const expectedFileItems = ['Open file', ...editorActions, revealFile, 'Copy', 'Copy path', 'Copy relative path', 'Copy file name', 'Quick commands…']
   check('right-click offers the file actions and quick commands', fileItems.join(',') === expectedFileItems.join(','), fileItems.join(','))
+  // The arrows move in it as in every other menu.
+  await linkMenu.locator('.menu-item').first().focus()
+  await page.keyboard.press('ArrowDown')
+  const arrowedTo = await page.evaluate(() => document.activeElement?.closest('.link-menu .menu-item')?.querySelector('.mi-label')?.textContent ?? '')
+  check('ArrowDown moves to the next item of the link menu', arrowedTo === expectedFileItems[1], arrowedTo)
   await linkMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   check('Copy path copies its full path', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join(repo, 'apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
   // Back over the link (the menu took the pointer), then its menu again.

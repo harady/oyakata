@@ -166,6 +166,21 @@ try {
   check('and the keyboard goes back to the tab', await until(() => tab.evaluate((el) => el === document.activeElement)), await focused())
   await page.keyboard.press('Shift+F10')
   await tabMenu.waitFor()
+  // The arrows move in it as in every other menu, into the workbench list and back.
+  const onItem = () => page.evaluate(() => document.activeElement?.closest('.menu-item')?.textContent?.trim() ?? '')
+  const firstItem = await onItem()
+  await page.keyboard.press('ArrowDown')
+  const nextItem = await onItem()
+  check('ArrowDown moves to the next item of the tab menu', nextItem !== '' && nextItem !== firstItem, `${firstItem} -> ${nextItem}`)
+  await page.keyboard.press('ArrowUp')
+  check('and ArrowUp back', (await onItem()) === firstItem, await onItem())
+  const moveTo = tabMenu.locator('.menu-item', { hasText: /^Move to workbench/ }).first()
+  await moveTo.focus()
+  await page.keyboard.press('ArrowRight')
+  const workbenchList = tabMenu.getByRole('menu', { name: 'Move to workbench' })
+  check('ArrowRight opens Move to workbench with the keyboard inside it', await until(() => workbenchList.evaluate((el) => el.contains(document.activeElement)).catch(() => false)), await focused())
+  await page.keyboard.press('ArrowLeft')
+  check('and ArrowLeft goes back to it', await until(() => moveTo.evaluate((el) => el === document.activeElement)), await focused())
   // The Terminal group holds it; Enter opens that group, as a click does.
   const terminalGroup = tabMenu.locator('.menu-item', { hasText: /^Terminal/ }).first()
   if ((await terminalGroup.count()) > 0) {

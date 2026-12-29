@@ -2,7 +2,7 @@
 // in a terminal opens (open it, or copy it).
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { MenuItem, MenuList } from './agents'
+import { MenuItem, MenuList, menuKeys } from './agents'
 import { NOT_FOUND_THERE, openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { openInBrowser } from './browserOpen'
@@ -180,6 +180,7 @@ export function TerminalLinkMenu(props: {
       ref={ref}
       style={at}
       onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
         <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={(isUrl && farLinkText(link.target, link.sessionId)) || link.target} onPick={pick(() => terminals.openTerminalLink(link))} />

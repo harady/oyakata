@@ -749,6 +749,7 @@ export function TabMenu(props: {
       aria-label={t('Tab')}
       style={place}
       onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
         {!props.session.draft && hasChatView(props.session.vendor) && !runsChatOnly(props.session) && (
