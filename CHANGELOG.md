@@ -5,12 +5,26 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Changed
+- Lines chosen in a file can be given to a session shown as a terminal: they are put in its input, not sent.
+
+## [0.5.1] - 2026-12-30
+
+### Added
+- **Edit…** on an open item changes its title and details. Its number, links and order stay.
+- **New task** in a bot's menu and in its settings opens a scheduled task for that bot.
+- In a scheduled task's **Runs**, the newest run of a session shows what that session is doing now.
+
+### Changed
 - Where a pull request cannot be made yet, its window offers **Push…** or **Create a branch…** instead of only saying why.
 - The Changes panel no longer shows a second button for what its main button already does.
-- Lines chosen in a file can be given to a session shown as a terminal: they are put in its input, not sent.
+- **Settings → Phone** links to the setup guide while Tailscale is not ready, looks again when you come back to the window, and has **Keep computer awake**.
+- On the phone, the offer to turn on notifications stays until they are on or you put it away, and says why when they could not be turned on.
 
 ### Fixed
 - In the Changes panel the keyboard stays in place after a note is added or sent, a commit is made or a pull request is created, instead of being left nowhere.
+- With **No project**, Enter pressed while the session's folder is being made starts the session.
+- On a first run, installing or signing in to an agent no longer opens an empty pane beside it.
+- A scheduled run handed to a bot says **Given to the bot**, not that it is completed.
 
 ## [0.5.0] - 2026-12-30
 

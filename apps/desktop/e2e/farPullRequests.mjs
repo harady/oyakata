@@ -176,7 +176,9 @@ export async function checkPullRequestMadeFromThere(page, check, until, { bin, g
   // Merged since: the panel asks again when the window is come back to, and offers another.
   writeFileSync(join(bin, 'state.txt'), 'MERGED')
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  check('once that one is merged, another can be made', await says('Create pull request'), await open.innerText())
+  // On the main button when that is the next step here, else on the smaller one, whose words end in dots.
+  const another = async () => /^Create pull request…?$/.test((await open.innerText({ timeout: 1000 }).catch(() => '')).trim())
+  check('once that one is merged, another can be made', await until(another, 30_000), await side.locator('.changes-publish-actions').innerText())
   const dialog = page.locator('.changes-publish-dialog')
   const title = dialog.getByRole('textbox', { name: 'Pull request title' })
   const start = async () => {
