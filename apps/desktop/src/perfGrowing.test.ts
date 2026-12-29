@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error The checks' scripts are plain JavaScript.
-import { completeRounds, difference, judge, LAYOUTS, ORDERS, partLines, perComputer, report, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
+import { completeRounds, difference, judge, LAYOUTS, ORDERS, partLines, perComputer, report, reportFiles, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
 
 type Round = Record<'previous' | 'again' | 'candidate' | 'fixed', number> & { computer: number }
 /** Rounds of computers, four each, that swing by a few percent around `level`, evenly to both sides. */
@@ -83,7 +83,7 @@ test('one chat with the whole width is judged apart from four side by side, and 
   const versions = { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }
   // Heavier only where there is the whole width.
   const both = LAYOUTS.flatMap((chats: number) => readings(8).map((r) => ({ ...r, chats, cpu: chats === 1 && r.name === 'candidate' ? 5 : 4 })))
-  const [four, one] = report(both, 8, versions).split('## CPU while one conversation grows')
+  const [four, one] = report(both, 8, versions).split('## As agents work: CPU while one conversation grows')
   assert.match(four!, /No growth found/)
   assert.match(one!, /Stop and look/)
   assert.throws(() => report(both.filter(({ chats }: { chats: number }) => chats === 4), 8, versions), /Expected 32/)
@@ -96,4 +96,35 @@ test('only the readings settled beforehand are judged: none missing, none added'
   assert.throws(() => completeRounds(readings(8).slice(1), 8), /Expected 32/)
   assert.throws(() => completeRounds([...readings(8), readings(1)[0]], 8), /two readings/)
   assert.throws(() => completeRounds(readings(1).map((r) => ({ ...r, cpu: 0 })), 1), /says nothing/)
+})
+
+test('with a message a second, only growth well over that since the previous version stops a release', () => {
+  // 0.4.1, heavier by a third there, is stopped; growth that only adds up since the fixed version is not.
+  assert.equal(judge(rounds({ candidate: 5.36 }), 'busy').verdict, 'look')
+  assert.equal(judge(rounds({ candidate: 4.32 }), 'busy').verdict, 'grew')
+  assert.equal(judge(rounds({ candidate: 4.32 })).verdict, 'look')
+  const addedUp = rounds({ previous: 5, again: 5, candidate: 5.2 })
+  assert.equal(judge(addedUp).verdict, 'look')
+  assert.equal(judge(addedUp, 'busy').verdict, 'grew')
+  const versions = { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }
+  assert.match(reportLines(rounds({ candidate: 5.36 }), versions, 1, 'busy').join('\n'), /^## A message a second: CPU while one conversation grows[^]*Stop and look\.\*\* Even the low end of the range since the previous version is above \+10%[^]*v1\.0\.0 to v1\.2\.0 \(not judged here\)/)
+})
+
+test('each scene is reported on its own, under its name, and none is left out', () => {
+  const versions = { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }
+  const files = ['working', 'busy'].flatMap((scene) => Array.from({ length: 8 }, (_, computer) => ({
+    versions, scene,
+    readings: LAYOUTS.flatMap((chats: number) => ORDERS.flatMap((order: string[], round: number) => order.map((name) => ({ computer, scene, chats, round, name, cpu: scene === 'busy' && name === 'candidate' ? 4.2 : 4 })))),
+  })))
+  const said = reportFiles(files, 8)
+  assert.deepEqual(said.match(/^## .*/gm), [
+    '## As agents work: CPU while four conversations grow side by side',
+    '## As agents work: CPU while one conversation grows, with the whole width',
+    '## A message a second: CPU while four conversations grow side by side',
+    '## A message a second: CPU while one conversation grows, with the whole width',
+  ])
+  assert.match(said.split('## A message a second')[0]!, /No growth found/)
+  assert.match(said.split('## A message a second')[1]!, /Grew a little[^]*not above \+10%\. This does not hold up a release\./)
+  assert.throws(() => reportFiles(files.filter(({ scene }) => scene === 'working'), 8), /No readings of the scene "busy"/)
+  assert.throws(() => reportFiles(files.slice(1), 8), /Expected 32/)
 })

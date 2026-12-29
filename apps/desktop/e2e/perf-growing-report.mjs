@@ -21,8 +21,16 @@ export const ORDERS = [
   ['candidate', 'fixed', 'again', 'previous'],
   ['fixed', 'previous', 'candidate', 'again'],
 ]
-/** Growth in percent that even the low end of the range must exceed to be looked into. */
-export const LOOK_AT = 3
+/**
+ * How the conversations grow (see perf-load.mjs), each judged on its own. `stop` is the growth in percent that
+ * even the low end of a range must exceed to stop a release; `sinceFixed` says if growth since the version
+ * that stays the same counts too. A turn a second is far more than anyone sends: it is not what a release is
+ * judged by, but stops one far heavier there, which would otherwise go unseen.
+ */
+export const SCENES = {
+  working: { title: 'As agents work', says: "Each conversation grows by an answer a second, and by a message of the person's once a minute.", stop: 3, sinceFixed: true },
+  busy: { title: 'A message a second', says: "Each conversation grows by a whole turn a second, a message of the person's in each.", stop: 10, sinceFixed: false },
+}
 
 /** Student's t for a range of 95%, from its usual expansion (within 1% from 4 degrees up). */
 function t95(degrees) {
@@ -70,21 +78,26 @@ export function perComputer(rounds) {
   })
 }
 
-export function judge(rounds) {
+export function judge(rounds, scene = 'working') {
   const computers = perComputer(rounds)
   const same = difference(computers, ['previous'], ['again'])
   const sincePrevious = difference(computers, ['previous', 'again'], ['candidate'])
   const sinceFixed = difference(computers, ['fixed'], ['candidate'])
-  const low = Math.max(sincePrevious.low, sinceFixed.low)
-  const verdict = same.low > 0 || same.high < 0 ? 'measure-again' : low > LOOK_AT ? 'look' : low > 0 ? 'grew' : 'fine'
+  const low = SCENES[scene].sinceFixed ? Math.max(sincePrevious.low, sinceFixed.low) : sincePrevious.low
+  const verdict = same.low > 0 || same.high < 0 ? 'measure-again' : low > SCENES[scene].stop ? 'look' : low > 0 ? 'grew' : 'fine'
   return { same, sincePrevious, sinceFixed, verdict }
 }
 
-const WORDS = {
-  'measure-again': '**Measure again.** The same version measured twice differs by more than chance, so the other lines say nothing. Measure all of it again from the start; do not add to it.',
-  look: `**Stop and look.** Even the low end of a range is above +${LOOK_AT}%.`,
-  grew: `**Grew a little.** The low end of a range is above 0, but of none above +${LOOK_AT}%. This does not hold up a release; look for the cause after.`,
-  fine: '**No growth found.** The low end of neither range is above 0.',
+/** What the verdict says, in the words of the scene: of one range, or of two. */
+function words(verdict, scene) {
+  const { stop, sinceFixed } = SCENES[scene]
+  const [a, none] = sinceFixed ? ['a range', 'neither range'] : ['the range since the previous version', 'that range']
+  return {
+    'measure-again': '**Measure again.** The same version measured twice differs by more than chance, so the other lines say nothing. Measure all of it again from the start; do not add to it.',
+    look: `**Stop and look.** Even the low end of ${a} is above +${stop}%.`,
+    grew: `**Grew a little.** The low end of ${a} is above 0, but not above +${stop}%. This does not hold up a release${sinceFixed ? '; look for the cause after' : ''}.`,
+    fine: `**No growth found.** The low end of ${none} is not above 0.`,
+  }[verdict]
 }
 
 /** What the page spends its time on, in milliseconds a second (see perf-load.mjs). */
@@ -114,38 +127,46 @@ export function partLines(readings, computers, versions) {
 const short = (ref) => ref.replace(/^([0-9a-f]{7})[0-9a-f]{33}$/, '$1')
 const signed = (value) => `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
 
-export function reportLines(rounds, versions, chats = 4) {
-  const { same, sincePrevious, sinceFixed, verdict } = judge(rounds)
+export function reportLines(rounds, versions, chats = 4, scene = 'working') {
+  const { same, sincePrevious, sinceFixed, verdict } = judge(rounds, scene)
   const [previous, candidate, fixed] = [versions.previous, versions.candidate, versions.fixed].map(short)
   const row = (label, { change, low, high }) => `| ${label} | ${signed(change)} | ${signed(low)} to ${signed(high)} |`
   return [
-    chats === 1 ? '## CPU while one conversation grows, with the whole width' : '## CPU while four conversations grow side by side',
+    `## ${SCENES[scene].title}: ${chats === 1 ? 'CPU while one conversation grows, with the whole width' : 'CPU while four conversations grow side by side'}`,
     '',
-    WORDS[verdict],
+    words(verdict, scene),
     '',
     '| Compared | Change | 95% range |',
     '| --- | ---: | ---: |',
     row(`${previous} with itself`, same),
     row(`${previous} to ${candidate}`, sincePrevious),
-    row(`${fixed} to ${candidate}`, sinceFixed),
+    row(`${fixed} to ${candidate}${SCENES[scene].sinceFixed ? '' : ' (not judged here)'}`, sinceFixed),
     '',
-    `${perComputer(rounds).length} computers, each with ${ROUNDS} rounds of ${SECONDS} seconds for each version. The ranges come from the average of each computer.`,
+    `${SCENES[scene].says} ${perComputer(rounds).length} computers, each with ${ROUNDS} rounds of ${SECONDS} seconds for each version. The ranges come from the average of each computer.`,
   ]
 }
 
-/** The whole report: each layout on its own, and none of them missing. */
-export function report(readings, computers, versions) {
+/** The whole report of a scene: each layout on its own, and none of them missing. */
+export function report(readings, computers, versions, scene = 'working') {
   return LAYOUTS.map((chats) => {
     const own = readings.filter((reading) => reading.chats === chats)
-    return [...reportLines(completeRounds(own, computers), versions, chats), ...partLines(own, computers, versions)].join('\n')
+    return [...reportLines(completeRounds(own, computers), versions, chats, scene), ...partLines(own, computers, versions)].join('\n')
+  }).join('\n\n')
+}
+
+/** The report of all scenes from the files of all computers, `computers` to each scene; none may be missing. */
+export function reportFiles(files, computers) {
+  if (!files.length) throw new Error('No readings.')
+  if (new Set(files.map(({ versions }) => JSON.stringify(versions))).size > 1) throw new Error('The computers measured different versions.')
+  return Object.keys(SCENES).map((scene) => {
+    const own = files.filter((file) => file.scene === scene)
+    if (!own.length) throw new Error(`No readings of the scene "${scene}". Measure all of it again.`)
+    return report(own.flatMap((file) => file.readings), computers, files[0].versions, scene)
   }).join('\n\n')
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [folder, computers] = process.argv.slice(2)
   const files = readdirSync(folder, { recursive: true }).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(folder, name), 'utf8')))
-  if (!files.length) throw new Error(`No readings in ${folder}.`)
-  if (new Set(files.map(({ versions }) => JSON.stringify(versions))).size > 1) throw new Error('The computers measured different versions.')
-  const readings = files.flatMap((file) => file.readings)
-  console.log(report(readings, Number(computers), files[0].versions))
+  console.log(reportFiles(files, Number(computers)))
 }
