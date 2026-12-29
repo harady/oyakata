@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 // @ts-expect-error a script, with no types of its own
-import { changedTogether, checksFor } from '../e2e/which-checks.mjs'
+import { changedTogether, checksFor, textsIn } from '../e2e/which-checks.mjs'
 
 const root = join(import.meta.dirname, '..', '..', '..')
 const code = (name: string) => `apps/desktop/src/${name}`
@@ -23,6 +23,23 @@ test('a check that changed is run, and those that use a helper that did', () => 
   assert.ok(names(['apps/desktop/e2e/standInRelay.mjs']).includes('mobile-relay'))
   // Used by nearly all of them: it says nothing about which.
   assert.deepEqual(names(['apps/desktop/e2e/testData.mjs']), [])
+})
+
+test('words, classes and data- marks on the lines taken out are what a check may look for', () => {
+  const found = [...(textsIn([
+    "  <li className={`palette-title${on ? ' on' : ''}`} data-row-kind=\"a\">{t('Started by {name}', { name })}</li>",
+    "  // t('Only said in a comment')",
+    "  'Worktree': 'ワークツリー',",
+  ]) as Map<string, RegExp>).keys()]
+  assert.deepEqual(found.sort(), ['.palette-title', 'Started by', 'data-row-kind', 'ワークツリー'].sort())
+})
+
+test('a check that looks for them is run, unless many do', () => {
+  const file = code('renderer/src/sidebar.tsx')
+  assert.ok(!names([file]).includes('worktree'))
+  assert.ok((checksFor(root, [file], [], ["t('Started by {name}', { name })"]) as Map<string, string>).has('worktree'))
+  // Words that many of them say tell nothing about which.
+  assert.deepEqual([...(checksFor(root, [file], [], ["t('New session')"]) as Map<string, string>).keys()], names([file]))
 })
 
 test('those changed with the same files before come first, whatever else changes often', () => {
