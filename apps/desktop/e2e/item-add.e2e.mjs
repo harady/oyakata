@@ -187,7 +187,7 @@ try {
   await shot('item-edit.png')
   await editor.getByRole('button', { name: 'Save' }).click()
   check('the title and details are changed, under the same number', await until(() => item(2).title === 'Rewrite the guide' && item(2).goal === 'With newer pictures' && item(2).after === 1), JSON.stringify(item(2)))
-  check('and its log says so', item(2).log.slice(-2).map((l) => l.what).join('|') === 'Renamed|Changed the details')
+  check('and its log says so', item(2).log.slice(-2).map((l) => l.what).join('|') === 'Renamed|Changed the goal')
   await shot('item-edited.png')
 
   await (await openRow('Rewrite the guide')).getByRole('button', { name: 'Mark as done' }).click()

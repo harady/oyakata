@@ -515,7 +515,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       const { goal: _goal, ...rest } = was
       let item: Item = { ...rest, title, ...(goal ? { goal } : {}) }
       if (title !== was.title) item = logged(item, actor, 'Renamed', now)
-      if (goal !== (was.goal ?? '')) item = logged(item, actor, 'Changed the details', now)
+      if (goal !== (was.goal ?? '')) item = logged(item, actor, 'Changed the goal', now)
       return put(title === was.title && goal === (was.goal ?? '') ? was : item, `Changed item ${n}`)
     }
     case 'link': {
