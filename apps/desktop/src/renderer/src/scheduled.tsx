@@ -35,7 +35,8 @@ import { LaunchOptionFields, useAgentCheck } from './agents'
 import { dateLocale, t } from './i18n'
 import { runDetail } from './ownWords'
 import { DAY_NAMES, pad, scheduleWords } from './scheduleWords'
-import { PlusIcon } from './badges'
+import { PlusIcon, StatusBadge } from './badges'
+import * as terminals from './terminalPool'
 import { useBots } from './bots'
 import { machineOf } from './moveSends'
 
@@ -105,6 +106,17 @@ function ApartNote({ cwd, dueAt }: { cwd: string; dueAt: number }) {
 /** The accounts to choose from, with the one a task has when it is no longer in the settings. */
 function withOwn(accounts: readonly VendorAccount[], own: VendorAccount | undefined): readonly VendorAccount[] {
   return own && !accounts.some((a) => a.folder === own.folder) ? [...accounts, own] : accounts
+}
+
+/** What the session a run is in is doing now; nothing for one that says nothing of the run: not taken up, or gone. */
+function RunState({ sessionId }: { sessionId: string }) {
+  const read = () => (terminals.needsFolderTrust(sessionId) ? 'needs-approval' : terminals.statusOf(sessionId))
+  const [status, setStatus] = useState(read)
+  useEffect(() => {
+    setStatus(read())
+    return terminals.onStatus((id) => { if (id === sessionId) setStatus(read()) })
+  }, [sessionId])
+  return status === 'not-started' || status === 'running' || status === 'exited' ? null : <StatusBadge status={status} session={sessionId} short />
 }
 
 /** A new task's starting values: this folder, the first agent, every weekday at 9:00. */
@@ -233,6 +245,8 @@ export function ScheduledPage(props: {
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
   const botWork = draft?.botId ? bots.find((b) => b.id === draft.botId)?.workSessionId : undefined
   const lastGiven = botWork && props.hasSession(botWork) ? lastRunGivenToBot(runs) : undefined
+  // The work conversation shows what was given to it last: by this task, unless another of the bot's gave it since.
+  const givenSince = !!lastGiven && list.tasks.some((x) => x.id !== draft!.id && x.botId === draft!.botId && (lastRunGivenToBot((list.runs[x.id] ?? []).slice().reverse())?.at ?? 0) > lastGiven.at)
   const runLimit = history && history.taskId === draft?.id ? history.limit : RUNS_PER_PAGE
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
   const query = search.trim().toLocaleLowerCase()
@@ -638,6 +652,9 @@ export function ScheduledPage(props: {
                       {t(RUN_WORDS[r.status] ?? 'Skipped', { machine: r.detail ?? '' })}
                       {r.detail && r.status !== 'skipped-check' && r.status !== 'skipped-apart' ? ` (${runDetail(r.detail, t)})` : ''}
                     </span>
+                    {/* On the newest run of a session alone: an earlier one in it is over. */}
+                    {r.sessionId && props.hasSession(r.sessionId) && runs.find((x) => x.sessionId === r.sessionId) === r && <RunState sessionId={r.sessionId} />}
+                    {botWork && r === lastGiven && !givenSince && <RunState sessionId={botWork} />}
                     {r.sessionId && (
                       <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>
                         {t('Open session')}

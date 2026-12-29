@@ -360,6 +360,11 @@ try {
   await until(() => reuseRuns().at(-1)?.manual === true, 20_000)
   await new Promise((r) => setTimeout(r, 1500))
   check('and the next run goes on in that session, starting no other', reuseRuns().at(-1)?.sessionId === firstSession && sessions().length === reuseSessions, `${reuseSessions} ${sessions().length} ${JSON.stringify(reuseRuns().slice(-2))}`)
+  await page.locator('.sidebar .side-nav', { hasText: 'Scheduled' }).click()
+  await page.locator('.scheduled-item', { hasText: 'Same session' }).click()
+  const states = page.locator('.scheduled-runs li .status')
+  check('its history says the run is done', await until(async () => (await states.allInnerTexts()).join().includes('Done')), (await states.allInnerTexts()).join('|'))
+  check('on the newest run of the session alone', (await states.count()) === 1 && (await page.locator('.scheduled-runs li').first().locator('.status').count()) === 1, String(await states.count()))
 
   // Two whose time passed too long ago: one notification for both, once, which opens the scheduled tasks.
   const missedNotes = () => app.evaluate(() => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.sessionId === 'scheduled:missed').map((n) => n.title))
