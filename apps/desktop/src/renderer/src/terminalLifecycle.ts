@@ -665,19 +665,6 @@ async function withoutUnsaidConversation(session: Session, command: string): Pro
 }
 
 /**
- * Hears whether a session waiting for its turn to be asked to go on gets to work before that
- * (someone wrote to it, in its terminal too, or its agent went on by itself): then it is not asked,
- * as the main process has it (see noteWorking in main/appState.ts).
- */
-function untilAtWork(session: Session, then: () => void): void {
-  const stop = onStatus((id, status) => {
-    if (id !== session.id || (status !== 'working' && status !== 'exited')) return
-    stop()
-    if (status === 'working') then()
-  })
-}
-
-/**
  * A first message a page now gone had not sent yet. Its agent ran on, waiting (for the folder to be
  * trusted, say): it goes as it would have. Started again since (`anew`), it is given back to the
  * person to send: in the chat's message box, or in the agent's own.
@@ -696,27 +683,52 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'away' 
   sendWhenReady(id, m.text, undefined, { vendor: m.vendor, attachments, source: 'composer' }, undefined, Infinity, anew ? 'box' : 'send')
 }
 
-/** Asks a session in a terminal to go on once its agent is ready and its turn to be asked has come. */
+/**
+ * Asks a session in a terminal to go on once its agent is ready and its turn to be asked has come.
+ * One that gets to work before that (someone wrote to it, in its terminal too, or its agent went on
+ * by itself) is not asked, as the main process has it (see noteWorking in main/appState.ts).
+ */
 function goOnWhenReady(session: Session, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
   sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
-  untilAtWork(session, () => dropGoOnWaiting(session.id))
+  // Heard for as long as it waits: started again meanwhile, it may wait on (see messageComes).
+  const waiting = firstMessages.get(session.id)
+  const stop = onStatus((id, status) => {
+    const over = firstMessages.get(session.id) !== waiting
+    if (!over && (id !== session.id || status !== 'working')) return
+    stop()
+    if (!over) dropGoOnWaiting(session.id)
+  })
 }
 
-/** Asks a chat to go on once its turn to be asked has come, while it runs. */
+/** Ends a chat's wait for its turn to be asked to go on, by session. */
+const goOnWaits = new Map<string, () => void>()
+
+/**
+ * Asks a chat to go on once its turn to be asked has come, unless it gets to work before that, as
+ * above. The wait ends with the process it is for: started again, the chat waits anew (see
+ * wasInterrupted), so two waits never ask it twice.
+ */
 function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
+  goOnWaits.get(session.id)?.()
   goOnSince.set(session.id, Date.now())
-  let atWork = false
-  untilAtWork(session, () => (atWork = true))
   const timer = setInterval(() => {
-    const now = entries.get(session.id)
-    if (now === e && now.status !== 'exited' && !atWork) {
-      const turn = goOnNow(session.id, () => clearInterval(timer))
+    if (entries.get(session.id) === e && e.status !== 'exited') {
+      const turn = goOnNow(session.id, stop)
       if (!turn) return
       if (turn === true) sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
     }
-    clearInterval(timer)
+    stop()
   }, GO_ON_LOOK_MS)
+  const unwatch = onStatus((id, status) => {
+    if (id === session.id && (status === 'working' || status === 'exited')) stop()
+  })
+  const stop = (): void => {
+    clearInterval(timer)
+    unwatch()
+    if (goOnWaits.get(session.id) === stop) goOnWaits.delete(session.id)
+  }
+  goOnWaits.set(session.id, stop)
 }
 
 /**
@@ -724,6 +736,8 @@ function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
+  // Restarted by hand, the end of the process before is not told: its wait ends here.
+  goOnWaits.get(session.id)?.()
   const toSend = messageComes(session.id)
   const kept = await withoutUnsaidConversation(session, vendorStart(settingsSource(), session).command)
   if (entries.get(session.id) !== e) return
