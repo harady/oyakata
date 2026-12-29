@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, session, shell, webContents } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 import { APP_HOST, APP_SCHEME } from './ipcSender'
@@ -16,7 +16,7 @@ import { isAbsolute, join } from 'node:path'
 import { allowsSkippingPermissions, applyStatePatch, checksSpelling, createInitialState, resolvedLanguage, itemAsks, vendorCommand, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
-import { watchMainThread } from './mainThreadWatch'
+import { lastInput, watchMainThread } from './mainThreadWatch'
 import { timeRequests } from '../shared/slowCalls'
 import type { AgentEvent } from '../shared/api'
 import { cleanAttachments } from './attachments'
@@ -185,7 +185,7 @@ if (!isFirstInstance) {
 } else if (!uninstalling) {
   startLog(app.getVersion())
   timeRequests(ipcMain)
-  watchMainThread()
+  watchMainThread(() => (app.isReady() ? lastInput(powerMonitor.getSystemIdleState(60), powerMonitor.getSystemIdleTime()) : ''))
 }
 
 // A test run asked to (OYAKATA_NO_GPU=1, set by the gate while a person is at the computer) draws in

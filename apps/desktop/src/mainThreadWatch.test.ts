@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MainThreadWatch, withRoom } from './main/mainThreadWatch.ts'
+import { MainThreadWatch, withRoom, lastInput } from './main/mainThreadWatch.ts'
 
 /** Looks every 2 s from `from`, each with the given share of a core and how late it came. */
 function looks(watch: MainThreadWatch, from: number, shares: number[], late = 0): number {
@@ -8,6 +8,11 @@ function looks(watch: MainThreadWatch, from: number, shares: number[], late = 0)
   for (const share of shares) watch.look((now += 2000), late, share)
   return now
 }
+
+test('a hold says how long nobody has touched the computer, and that it is locked', () => {
+  assert.equal(lastInput('active', 3), '; no input for 3 s')
+  assert.equal(lastInput('locked', 912.4), '; no input for 912 s, the screen locked')
+})
 
 test('busy for 10 s is told once, again only after a while, and when it ends', () => {
   const told: string[] = []
