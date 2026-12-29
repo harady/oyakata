@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host gains a note it leaves in the data folder when it ends by itself, a word on the memory it uses, sent as the app connects and then at most once a minute along with a change of a session's status, and the timing around the programs it starts, which nothing reads there. A host of an earlier version works as before with this app: it only says less in the log, and the app's line says so. It does not know --clear of session send. The app reads that itself, so it works; only with --wait does such a host stop waiting after 170 seconds. So running sessions stay in the hosts they are in.",
-  "script": "1c4dc85eb5e7aa8f",
+  "why": "The host loads the file with the script of the oyakata command, and reads only session send from it, which is the same. What changed there is how a secret is asked for: the lines of its reason, and asking again about one still waited for. The app answers that before an earlier host gives a command up, and the host passes the reply on whole. The timing of a program waited for says running instead of starting, which nothing reads in the host. So running sessions stay in the hosts they are in.",
+  "script": "0a84f7b4972ce696",
   "terminalLibrary": "1.1.0, patch 1ff2283527047958, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
