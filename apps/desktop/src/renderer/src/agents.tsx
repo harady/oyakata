@@ -717,7 +717,7 @@ export function ChipMenu(props: {
   /** `giveBack`: return the keyboard to where it was (not when a click elsewhere closed the menu). */
   const close = useCallback((giveBack = true) => {
     setAt(null)
-    const el = back.current ?? (props.returns && menu.current?.contains(document.activeElement) ? button.current : null)
+    const el = props.returns && menu.current?.contains(document.activeElement) ? button.current : back.current
     back.current = null
     // A second menu can open on the next key press. It must remember the restored focus.
     if (giveBack && el?.isConnected) el.focus()
