@@ -202,10 +202,14 @@ if (hiddenWindow && process.platform === 'darwin') {
   })
 }
 // Developer tools open in a window of their own, which would be on the screen of the person at the
-// computer: a test run opens none.
+// computer: a test run opens none, and only keeps that they were asked for, for the checks to read.
 if (hiddenWindow)
   app.on('web-contents-created', (_event, contents) => {
-    contents.openDevTools = contents.toggleDevTools = () => {}
+    let open = false
+    contents.openDevTools = () => { open = true }
+    contents.closeDevTools = () => { open = false }
+    contents.toggleDevTools = () => { open = !open }
+    contents.isDevToolsOpened = () => open
   })
 // A test run never shows the system's error box for an error nothing caught (it would be on the
 // screen of the person at the computer, and wait for them): it is written to the log, and to the

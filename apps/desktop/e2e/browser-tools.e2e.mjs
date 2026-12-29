@@ -248,7 +248,8 @@ try {
   // Developer tools are a window of their own: a test run opens none, from the page's bar either.
   await page.locator('.web-bar').getByRole('button', { name: 'Developer tools' }).click()
   await new Promise((r) => setTimeout(r, 1500))
-  check('a hidden run opens no developer tools', await app.evaluate(({ webContents }) => webContents.getAllWebContents().every((w) => !w.isDevToolsOpened())))
+  const tools = await app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getType() === 'webview').map((w) => [w.isDevToolsOpened(), !!w.devToolsWebContents]))
+  check('a hidden run keeps that developer tools were asked for, and opens no window of them', tools.length === 1 && tools[0][0] === true && tools[0][1] === false, JSON.stringify(tools))
   // The person touches the page the agent's click went to.
   const touch = (events) =>
     app.evaluate(({ webContents }, sent) => {
