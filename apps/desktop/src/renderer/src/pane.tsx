@@ -86,6 +86,7 @@ import { readsReconnecting } from './reconnecting'
 import { matchAppShortcut } from './shortcutChoices'
 import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
+import { UnreachedBar } from './unreachedBar'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { KeysNotSentBar } from './keysNotSentBar'
 import { WaitingTaskBar } from './waitingTaskBar'
@@ -1266,6 +1267,7 @@ export function Pane(props: {
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => props.onSignInContinue(session)} />
           )}
+          {!isDraft && !gone && <UnreachedBar key={`unreached:${session.id}`} session={session} status={props.status} onContinue={() => terminals.sendMessage(session.id, t('Please continue from where you left off.'), session.vendor)} />}
           {!isDraft && !gone && session.vendor === 'claude' && (
             <LoginEndingBar key={`login-ending:${session.id}`} session={session} command={props.commandFor('claude')} onSignIn={() => props.onSignIn(session)} />
           )}

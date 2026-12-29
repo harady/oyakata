@@ -347,6 +347,13 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'commandExecution', id: 'exec-net', processId: 'p-net', source: 'agent', command: 'node --version', commandActions: [{ type: 'unknown', command: 'node --version' }], status: 'inProgress', cwd: process.cwd(), aggregatedOutput: null, exitCode: null, durationMs: null } } })
         await waitForSignal(${JSON.stringify(commandGo)})
         await reply('Back online.')
+      } else if (text === 'the network is gone') {
+        // As Codex ends a turn once it has stopped trying to reconnect.
+        const error = { message: 'stream disconnected before completion', codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: null } }, additionalDetails: null }
+        const done = turn
+        turn = null
+        recordEvent({ type: 'task_complete', turn_id: done })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'failed', error } } })
       } else if (text === 'nobody signed in') {
         // As codex-cli 0.177.3 ends a turn when nobody signed in to it.
         const error = { message: 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: example', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, additionalDetails: null }
@@ -1100,6 +1107,15 @@ try {
   check('a turn refused because nobody is signed in offers the sign-in', await until(async () => (await signInBar.innerText().catch(() => '')).includes('Codex is not signed in.')) && await signInBar.getByRole('button', { name: 'Sign in', exact: true }).isVisible())
   await page.locator('.composer .stop').waitFor({ state: 'hidden' })
   await settled(page)
+
+  // A turn that got no reply: the pane says so, and goes on only when asked.
+  const unreached = page.locator('.sign-in-bar.unreached')
+  await box.fill('the network is gone')
+  await box.press('Enter')
+  check('a turn that got no reply offers to go on', await until(async () => (await unreached.innerText().catch(() => '')).includes('Could not get a reply from Codex.')), await unreached.innerText().catch(() => 'no bar'))
+  await unreached.getByRole('button', { name: 'Continue', exact: true }).click()
+  check('and Continue asks Codex to go on', await until(async () => (await unreached.count()) === 0 && (await page.locator('.chat').last().innerText()).includes('Please continue from where you left off.')))
+  await page.locator('.composer .stop').waitFor({ state: 'hidden' })
 
   // Codex's usage limit ends a turn: the pane says which and when it resets, and goes on then if asked.
   // The page's clock is moved on from here, for the app's own wait of several seconds.

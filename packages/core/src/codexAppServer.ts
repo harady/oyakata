@@ -14,6 +14,7 @@
 // The format is Codex's own and changes between versions, so everything here is defensive: a line
 // that cannot be understood is skipped, never fatal.
 
+import { codexUnreached } from './unreached.ts'
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import { suggestionLabel, type ApprovalAnswer, type ApprovalRequest, type PermissionSuggestion, type TurnPermissions } from './approval.ts'
 import { mcpAnswerResult, mcpAsk, type McpAsk } from './mcpAsk.ts'
@@ -91,7 +92,7 @@ export type CodexServerEvent =
   | { kind: 'line-too-large' }
   | { kind: 'turn-diff'; threadId: string; turnId: string; diff: string | null }
   /** `usageLimit`: the plan's usage limit stopped it. */
-  | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; signInFailed?: true; usageLimit?: true; subagent?: true }
+  | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; signInFailed?: true; usageLimit?: true; unreached?: true; subagent?: true }
   | { kind: 'text-delta'; threadId?: string; itemId: string; text: string }
   /** Any item began, in any conversation: one after a command shows the command left running (see codexTasks.ts). */
   | { kind: 'item-start'; threadId: string; itemId: string }
@@ -252,6 +253,7 @@ export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): C
         ...(error ? { error } : {}),
         ...(signInFailed ? { signInFailed: true as const } : {}),
         ...(usageLimit ? { usageLimit: true as const } : {}),
+        ...(!signInFailed && !usageLimit && turn && isRecord(turn.error) && codexUnreached(turn.error.codexErrorInfo) ? { unreached: true as const } : {}),
         ...(subagentTurn(turn, turnId) ? { subagent: true as const } : {}),
       }]
     }

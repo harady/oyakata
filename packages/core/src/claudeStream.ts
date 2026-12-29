@@ -138,6 +138,8 @@ export type ClaudeStreamEvent =
        * (`error_during_execution`, ended `aborted_streaming`); `isError` is false for it here.
        */
       interrupted: boolean
+      /** A Codex turn that got no reply (see unreached.ts); Claude Code's say so through their hooks. */
+      unreached?: true
       /** `success`, or the kind of error (`error_max_turns`, `error_during_execution`…). */
       subtype: string
       stopReason?: string

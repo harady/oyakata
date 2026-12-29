@@ -37,6 +37,7 @@ import {
   compactionNews,
   signInCommand,
   signInNews,
+  unreachedNews,
   vendorStart,
   type Session,
   type SessionStatus,
@@ -54,6 +55,7 @@ import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, sayingReconnecting, setAwaited, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
+import { noteUnreached } from './unreachedBar'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { noteConnecting } from './heldUntilConnected'
 import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
@@ -188,6 +190,8 @@ function wireIpc(): void {
   window.oyakata.onStreamEvent((id, event) => {
     if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
+    // Codex says it as the turn ends; a turn of its own that ends otherwise leaves an earlier failure behind.
+    if (event.kind === 'turn-end' && sessionsSource().find((s) => s.id === id)?.vendor === 'codex') noteUnreached(id, !!event.unreached)
     if (event.kind === 'option-refused') noteRefused(id, event)
     if (event.kind === 'model-switched') for (const l of modelFlaggedListeners) l(id, event.from, event.to)
     if (event.kind === 'model-unanswered') for (const l of modelFlaggedListeners) l(id, event.from)
@@ -230,6 +234,8 @@ function wireIpc(): void {
     setChildren(id, childrenAfter(childrenOf(id), event))
     const compaction = compactionNews(event)
     if (compaction !== null) noteCompacting(id, compaction, event.trigger === 'auto')
+    const reply = unreachedNews(event)
+    if (reply !== null) noteUnreached(id, reply)
     const news = signInNews(event)
     if (news && session && signInCommand(session.vendor, '')) noteSignIn(session, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can

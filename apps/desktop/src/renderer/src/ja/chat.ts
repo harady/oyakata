@@ -167,6 +167,7 @@ export const chat: Readonly<Record<string, string>> = {
   Resting: '一時停止中',
   'Resting ({time})': '一時停止中（{time}）',
   'Cannot reach the service, trying again ({attempt} of {max})': 'サービスに接続できません。再試行中（{attempt}/{max}）',
+  'Could not get a reply from {agent}.': '{agent} から返事を受け取れませんでした。',
   'Cannot reach the service, trying again': 'サービスに接続できません。再試行中',
   'Add a message to the queue…': 'メッセージをキューに追加…',
   'Stops the current turn (Esc)': '今の作業を止めます（Esc）',
