@@ -200,7 +200,7 @@ function TailscaleRow(props: { tailscale: TailscaleState | null; busy: boolean; 
           : ts.url ? <>{t('Served in your tailnet at')} <code className="mobile-url">{ts.url}</code></>
             : t('Only the devices in your tailnet reach it, never the internet.')
   return (
-    <SettingRow name={t('Tailscale')} note={ts && !ready ? <>{note} <a href="https://github.com/harady/oyakata/blob/main/docs/phone.md#what-you-need" target="_blank" rel="noreferrer">{t('How to set it up')}</a></> : note}
+    <SettingRow name={t('Tailscale')} note={ts && !ready ? <>{note} <a href="https://github.com/harady/oyakata/blob/main/docs/phone.md#what-you-need" target="_blank" rel="noreferrer">{t('Setup guide')}</a></> : note}
       state={props.error && <p className="hint setting-note warn" role="alert">{t(props.error)}</p>}>
       {ready && (
         <button disabled={props.busy} onClick={() => props.onServe(!ts.url)}>

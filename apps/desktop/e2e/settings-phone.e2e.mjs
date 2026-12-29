@@ -53,7 +53,7 @@ try {
   check('while the phone page is off, keeping awake is not asked about', (await awake.count()) === 0)
   await open.check()
   check('once it is on, the setting that keeps the computer awake is there', await until(async () => (await awake.count()) === 1))
-  const guide = modal.getByRole('link', { name: 'How to set it up' })
+  const guide = modal.getByRole('link', { name: 'Setup guide' })
   check('without Tailscale, it says so', await until(async () => (await modal.innerText()).includes('Tailscale is not installed.')))
   check('with a link to the guide', (await guide.getAttribute('href')) === 'https://github.com/harady/oyakata/blob/main/docs/phone.md#what-you-need')
   const png = await app.evaluate(async ({ BrowserWindow }) => {
