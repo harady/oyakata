@@ -6,6 +6,8 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Changed
 - The card that asks for a secret shows letters that cannot be seen as their codes.
+- Where a pull request cannot be made yet, its window offers **Push…** or **Create a branch…** instead of only saying why.
+- The Changes panel no longer shows a second button for what its main button already does.
 
 ### Fixed
 - A secret given more than three minutes after an agent asked for it now reaches the agent: it was told the request had failed, and never learned where the value was.

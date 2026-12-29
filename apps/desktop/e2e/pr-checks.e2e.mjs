@@ -772,7 +772,7 @@ try {
   const updated = page.getByRole('dialog', { name: 'Update branch' })
   await updated.getByText('Merged main locally. Nothing has been pushed yet.').waitFor()
   await shot('pr-updated-local.png')
-  await updated.getByRole('button', { name: 'Push…' }).click()
+  await updated.getByRole('button', { name: /^Push…?$/ }).click()
   const confirmPush = page.getByRole('dialog', { name: 'Push branch to origin' })
   await confirmPush.getByText(/Push feature\/loader to origin/).waitFor()
   check('updating brings in the base locally without pushing', git(folder, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'HEAD') &&
@@ -800,7 +800,7 @@ try {
   git(folder, 'add', 'base.txt')
   git(folder, 'commit', '-q', '--no-edit')
   const changesSide = page.getByRole('complementary', { name: 'Files, changes and history' })
-  await changesSide.getByRole('button', { name: 'Push…', exact: true }).click()
+  await changesSide.getByRole('button', { name: /^Push…?$/ }).click()
   await page.getByRole('dialog', { name: 'Push branch to origin' }).getByRole('button', { name: 'Push to origin' }).click()
   await changesSide.getByText('Branch pushed to origin.', { exact: true }).waitFor()
   updateFixture('clean')

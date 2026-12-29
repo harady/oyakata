@@ -131,7 +131,7 @@ try {
   check('moved to another commit, its row opens to the files between the two', await inside.locator('.changes-file').count() === 2)
   await page.screenshot({ path: join(shots, 'changes-submodules-committed.png') })
   const push = page.getByRole('dialog', { name: 'Push branch to origin' })
-  await side.getByRole('button', { name: 'Push…', exact: true }).click()
+  await side.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByText('No remote is known to have the current commit of libs/ui.').waitFor()
   await page.screenshot({ path: join(shots, 'changes-submodules-push.png') })
   await push.getByRole('button', { name: 'Push anyway', exact: true }).click()
@@ -140,7 +140,7 @@ try {
   // Once the library has it, a push is as any other.
   git(join(shop, 'libs', 'ui'), 'push', '-q', 'origin', 'HEAD:refs/heads/wide')
   git(shop, 'commit', '-q', '--allow-empty', '-m', 'One more')
-  await side.getByRole('button', { name: 'Push…', exact: true }).click()
+  await side.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Push to origin', exact: true }).waitFor()
   check('and says nothing once it is on its remote', !(await push.innerText()).includes('libs/ui'))
 } finally {

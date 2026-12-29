@@ -172,7 +172,7 @@ try {
   git(['branch', '-q', '--set-upstream-to', 'origin/feature/notes'])
   writeFileSync(github, JSON.stringify({ login: 'dana', repo: 'example/web', base: 'main', published: git(['rev-parse', 'HEAD']), url: 'https://github.com/example/web/pull/12' }))
   await page.locator('.pane .tab-title', { hasText: /^Claude work$/ }).click()
-  await sidebar.getByRole('button', { name: 'Create pull request…', exact: true }).click()
+  await sidebar.getByRole('button', { name: /^Create pull request…?$/ }).click()
   const pull = page.getByRole('dialog', { name: 'Create pull request' })
   await pull.getByRole('button', { name: 'Generate with AI' }).click()
   const title = pull.getByRole('textbox', { name: 'Pull request title' })

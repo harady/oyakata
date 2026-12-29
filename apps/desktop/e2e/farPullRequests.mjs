@@ -170,13 +170,13 @@ export async function checkPullRequestMadeFromThere(page, check, until, { bin, g
     await page.waitForTimeout(1500)
     return false
   }, 30_000)
-  const open = side.locator('[data-publish-action="pr"]')
+  const open = side.locator('[data-publish-next="pr"], [data-publish-action="pr"]')
   const says = (words) => until(async () => (await open.innerText({ timeout: 1000 }).catch(() => '')).trim() === words, 30_000)
   check('while its branch has an open one, that is opened instead', await says('Open the pull request'), await open.innerText())
   // Merged since: the panel asks again when the window is come back to, and offers another.
   writeFileSync(join(bin, 'state.txt'), 'MERGED')
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  check('once that one is merged, another can be made', await says('Create pull request…'), await open.innerText())
+  check('once that one is merged, another can be made', await says('Create pull request'), await open.innerText())
   const dialog = page.locator('.changes-publish-dialog')
   const title = dialog.getByRole('textbox', { name: 'Pull request title' })
   const start = async () => {

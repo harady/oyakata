@@ -23,6 +23,8 @@ export function useMissingGitHint(check: boolean): string | undefined {
 export const HEAD_CHANGED_EVENT = 'oyakata:git-head-changed'
 /** Said when a pull request was made in the app, so that its session's row shows it at once. */
 export const PULL_REQUEST_MADE_EVENT = 'oyakata:pull-request-made'
+/** Asks the Changes panel of a folder (the event's detail) to open its list of branches. */
+export const OPEN_BRANCHES_EVENT = 'oyakata:open-branches'
 /** Asked from Changes once a push is done: the sidebar opens its merge dialog for this pull request. */
 export const MERGE_PULL_REQUEST_EVENT = 'oyakata:merge-pull-request'
 export type MergePullRequestAsk = { folder: string; branch: string; pr: PullRequest }
