@@ -118,6 +118,28 @@ try {
   await restarted.page().waitForTimeout(1500)
   check('started again, the page still has its task and its own folder', (await restarted.getByRole('textbox').first().inputValue()) === 'a short talk' &&
     (await restarted.getByRole('radio', { name: /^No project/ }).isChecked()) && readdirSync(scratchRoot).length === 3)
+
+  // Enter pressed while No project's folder is still being made: the session starts once it is there, with the text typed.
+  const later = restarted.page()
+  await later.locator('.pane').getByRole('button', { name: 'Cancel', exact: true }).click()
+  await restarted.waitFor({ state: 'detached' })
+  await later.getByRole('button', { name: 'New session', exact: true }).click()
+  await later.locator('.new-page').getByRole('radio', { name: /^Claude/ }).click()
+  const typed = 'typed while its folder is made'
+  // In one go, as fast as no one types: the folder cannot be there yet when Enter comes.
+  const early = await later.evaluate(([text, mac]) => {
+    const page = [...document.querySelectorAll('.new-page')].find((p) => p.offsetParent)
+    ;[...page.querySelectorAll('[role=radio]')].find((b) => b.textContent.startsWith('No project')).click()
+    const box = page.querySelector('textarea')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }))
+    return !page.querySelector('[aria-label="Folder"] [aria-checked="true"]')
+  }, [typed, process.platform === 'darwin'])
+  const laterTitles = later.locator('.sidebar .session .s-title')
+  check('Enter pressed while its folder is made starts the session once it is there', early && await until(async () => (await laterTitles.allTextContents()).some((t) => t.startsWith('typed while'))),
+    `${early} ${(await laterTitles.allTextContents()).join(' | ')}`)
+  check('with the text typed, in a folder of its own', readdirSync(scratchRoot).length === 4 && (await later.locator('.new-page:visible').count()) === 0)
 } finally {
   await app.close().catch(() => {})
 }

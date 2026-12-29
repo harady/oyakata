@@ -388,6 +388,8 @@ export function NewSessionPage(props: {
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
   const start = (view: SessionView, trusted?: JustTrusted) => {
+    // No project's folder still being made: it starts once the folder is there, with what is typed by then.
+    if (makingScratch && !starting && !attempt?.creating) return setQueued(view)
     if (!folderReady || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
@@ -401,7 +403,7 @@ export function NewSessionPage(props: {
     })
   }
   useEffect(() => {
-    if (queued === null || loading || checking) return
+    if (queued === null || loading || checking || makingScratch) return
     setQueued(null)
     start(queued)
   })
