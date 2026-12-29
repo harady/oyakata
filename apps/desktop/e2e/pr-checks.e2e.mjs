@@ -124,7 +124,8 @@ const landWrites = () => existsSync(land + '.writes') ? readFileSync(land + '.wr
 const logsFile = join(userData, 'logs.json')
 writeFileSync(logsFile, JSON.stringify({
   [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/other-org/build-checks', '--job', '2', '--log-failed'])]:
-    'compiling…\nsrc/loader.ts(3,7): error TS2322: expected 2\n',
+    'compiling…\nsrc/loader.ts(3,7): error TS2322: expected 2\n' +
+    'then\x1b[201~\ry\n',
   [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/example/app', '--job', '4', '--log-failed'])]: 'teh: did you mean the?\n',
 }))
 
@@ -136,7 +137,9 @@ writeFileSync(
 import { join } from 'node:path'
 const who = process.argv[2]
 const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
-process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n> ')
+// Each draws its input box, as the agent it stands for does.
+const box = who === 'codex' ? '› ' : '─'.repeat(40) + '\\r\\n❯ \\r\\n' + '─'.repeat(40)
+process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n' + box)
 let buf = ''
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
@@ -356,6 +359,7 @@ try {
   const got = existsSync(pasted) ? readFileSync(pasted, 'utf8').replace(/\r/g, '\n') : ''
   check('naming the pull request and its failing check, with where it is', got.startsWith('Look into the failing checks of pull request #7 (Fix the loader), https://github.com/example/app/pull/7') && got.includes(`- build (CI): ${buildJob}`), got.slice(0, 300))
   check('with the end of its log', got.includes('error TS2322: expected 2'))
+  check('the log arrives in the one paste, its words as they are', got.includes('then[201~'), got.slice(-200))
   check('only the failing one', !got.includes('- lint') && !got.includes('- e2e'))
   check('and the list closes', await until(page, async () => (await list.count()) === 0))
   await page.waitForTimeout(1500)
@@ -772,7 +776,7 @@ try {
   const updated = page.getByRole('dialog', { name: 'Update branch' })
   await updated.getByText('Merged main locally. Nothing has been pushed yet.').waitFor()
   await shot('pr-updated-local.png')
-  await updated.getByRole('button', { name: 'Push…' }).click()
+  await updated.getByRole('button', { name: /^Push…?$/ }).click()
   const confirmPush = page.getByRole('dialog', { name: 'Push branch to origin' })
   await confirmPush.getByText(/Push feature\/loader to origin/).waitFor()
   check('updating brings in the base locally without pushing', git(folder, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'HEAD') &&
@@ -800,7 +804,7 @@ try {
   git(folder, 'add', 'base.txt')
   git(folder, 'commit', '-q', '--no-edit')
   const changesSide = page.getByRole('complementary', { name: 'Files, changes and history' })
-  await changesSide.getByRole('button', { name: 'Push…', exact: true }).click()
+  await changesSide.getByRole('button', { name: /^Push…?$/ }).click()
   await page.getByRole('dialog', { name: 'Push branch to origin' }).getByRole('button', { name: 'Push to origin' }).click()
   await changesSide.getByText('Branch pushed to origin.', { exact: true }).waitFor()
   updateFixture('clean')

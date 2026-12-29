@@ -34,6 +34,7 @@ export const botsApi: BotsApi = {
   takeItem: (n) => ipcRenderer.invoke('items:take', n),
   linkItemSession: (n, sessionId) => ipcRenderer.invoke('items:link-session', n, sessionId),
   addItem: (title, goal, after) => ipcRenderer.invoke('items:add', title, goal, after),
+  editItem: (n, title, goal) => ipcRenderer.invoke('items:edit', n, title, goal),
   setItemAfter: (n, after) => ipcRenderer.invoke('items:after', n, after),
   cancelItem: (n, anyway) => ipcRenderer.invoke('items:cancel', n, anyway),
   reopenItem: (n) => ipcRenderer.invoke('items:reopen', n),

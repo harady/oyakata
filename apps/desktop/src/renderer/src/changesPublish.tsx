@@ -8,7 +8,7 @@ import { FollowedWrite, useFollowedWrite } from './followedWrite'
 import { inOneLine, sentences, t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
-import { MERGE_PULL_REQUEST_EVENT, PULL_REQUEST_MADE_EVENT, type MergePullRequestAsk } from './gitHead'
+import { MERGE_PULL_REQUEST_EVENT, OPEN_BRANCHES_EVENT, PULL_REQUEST_MADE_EVENT, type MergePullRequestAsk } from './gitHead'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
 
@@ -169,6 +169,24 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     setAction(undefined)
     requestAnimationFrame(() => { if (button) button.focus() })
   }
+  // What was pressed may be gone once it has worked (Commit becomes Push, the dialog goes with its button):
+  // the keys then go to the next step, or to the button that stands where it was, and are not left nowhere.
+  const refocus = useRef<PublishAction>(undefined)
+  useEffect(() => {
+    const elsewhere = (event: Event) => { if (!controls.current?.contains(event.target as Node)) refocus.current = undefined }
+    window.addEventListener('focusin', elsewhere)
+    window.addEventListener('pointerdown', elsewhere, true)
+    return () => {
+      window.removeEventListener('focusin', elsewhere)
+      window.removeEventListener('pointerdown', elsewhere, true)
+    }
+  }, [])
+  useEffect(() => {
+    const done = refocus.current
+    if (!done || action || document.activeElement !== document.body) return
+    const find = (selector: string) => controls.current?.querySelector<HTMLButtonElement>(selector + ':not(:disabled)')
+    ;(find('[data-publish-next]') ?? find(`[data-publish-action="${done}"]`) ?? find('[data-publish-action]'))?.focus()
+  })
   return <>
     <div ref={controls} className={'changes-publish-actions' + (unanswered && !foretold ? ' asking' : '')}>
       {room.map((step) => <button key={'room:' + step} type="button" className={step === 'pull' ? 'mini' : 'primary mini'} style={{ visibility: 'hidden' }} aria-hidden="true" disabled>{t(NEXT_LABEL[step])}</button>)}
@@ -182,8 +200,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
         {t(pulling ? 'Working…' : NEXT_LABEL.pull)}
       </button>}
       {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).filter((entry) => entry !== 'pr' || !notOnGitHub.has(folder))
-        // While the main button commits, a second one that opens the same window is left out.
-        .filter((entry) => entry !== 'commit' || next !== 'commit' || canMerge).map((entry) => (
+        // A second button that opens the same window as the main one is left out.
+        .filter((entry) => entry !== next || canMerge).map((entry) => (
         <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled || pulling}
           onClick={() => { if (entry === 'pr' && openPull) setViewed(openPull); else { setDone(undefined); setPullError(undefined); setAction(entry) } }}>
           {t(entry === 'pr' && openPull ? 'Open the pull request' : TEXT[entry].open)}</button>
@@ -204,7 +222,11 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       {pullError.detail && <pre>{pullError.detail}</pre>}
       {pullError.diverged && onAskAgent && <button type="button" className="mini" disabled={pulling} onClick={() => askToIntegrate(pullError.branch)}>{t(ASK_AGENT)}</button>}
     </div>}
-    {action && <PublishDialog currentBranch={branch} onMerged={(base, conflicts) => { close(); merged(base, conflicts) }} key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onUndone={() => {
+    {action && <PublishDialog currentBranch={branch} onMerged={(base, conflicts) => { close(); merged(base, conflicts) }} key={folder + ':' + action} folder={folder} onStep={(step) => {
+      // Not close(): the focus goes to what opens now.
+      setAction(step === 'push' ? 'push' : undefined)
+      if (step === 'branch') requestAnimationFrame(() => window.dispatchEvent(new CustomEvent<string>(OPEN_BRANCHES_EVENT, { detail: folder })))
+    }} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onUndone={() => {
       setAgain((n) => n + 1)
       onChanged()
     }} onClose={() => {
@@ -213,7 +235,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       if (action === 'repository') setAgain((n) => n + 1)
     }} onDone={(result, amended) => {
       setDone({ action, branch: state?.branch, url: result.url, pullRequest: result.pullRequest, amended })
-      close()
+      refocus.current = action
+      setAction(undefined)
       setAgain((n) => n + 1)
       onChanged()
       if (action === 'pr') window.dispatchEvent(new Event(PULL_REQUEST_MADE_EVENT))
@@ -233,8 +256,10 @@ const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string 
     : !state.dirty ? 'There is nothing to commit.'
       : 'Stage the files to commit under Unstaged changes in the Changes panel.'
 
-export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onUndone, onClose, onDone }: {
+export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onUndone, onClose, onDone, onStep }: {
   folder: string
+  /** Goes to what a pull request still needs: its push, or a branch of its own. */
+  onStep?: (step: 'push' | 'branch') => void
   currentBranch?: string
   expectedBranch?: string
   action: PublishAction
@@ -264,6 +289,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   const [diverged, setDiverged] = useState<'merge' | 'ask'>()
   const [busy, setBusy] = useState(false)
   const canMerge = diverged === 'merge'
+  const [needs, setNeeds] = useState<'push' | 'branch'>()
+  const needed = (why: unknown) => setNeeds(why === 'unpushed' ? 'push' : why === 'default-branch' ? 'branch' : undefined)
   // A push refusal belongs to the checkout on which it happened.
   useEffect(() => {
     if (diverged && !busy && currentBranch && currentBranch !== state?.branch) onClose()
@@ -300,7 +327,10 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           const prepared = await window.oyakata.previewChangesPullRequest(folder, current.revision)
           if (!live) return
           if (prepared.ok) setDraft(prepared.draft)
-          else setError(prepared.error)
+          else {
+            setError(prepared.error)
+            needed(prepared.why)
+          }
         } else if (action === 'push' && !current.origin) {
           setError('Set one push destination for origin first.')
         } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history && !current.undo && (current.dirty || !current.defaultUnknown)) {
@@ -556,6 +586,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           {t(write.stopping ? 'Stopping…' : pushing ? 'Stop push' : 'Stop commit')}
         </button> : confirming ? <button key="rewrite" type="button" className="mini" disabled={!canRewrite || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : action === 'commit' ? 'Amend last commit' : 'Force push with lease')}
+        </button> : needs && onStep ? <button key="step" type="button" className="primary" onClick={() => onStep(needs)}>
+          {t(needs === 'push' ? TEXT.push.open : 'Create a branch…')}
         </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : draft?.draft ? 'Create draft pull request' : action === 'push' && state?.submodulesToPush ? 'Push anyway' : TEXT[action].submit)}</button>}
       </footer>
     </form>

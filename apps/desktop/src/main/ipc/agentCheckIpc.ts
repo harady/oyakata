@@ -22,7 +22,7 @@ export function accountFolder(vendor: VendorId, folder: unknown): string | undef
 }
 
 /** Asked to look again: a program installed since may be where the PATH read before did not reach. */
-async function readPathAgain(): Promise<void> {
+export async function readPathAgain(): Promise<void> {
   if (isTestRun()) return
   if (process.platform === 'win32') await refreshWindowsPath()
   else await renewLoginShellPath()

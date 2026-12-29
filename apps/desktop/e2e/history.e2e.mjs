@@ -206,7 +206,8 @@ writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
-    sessions: [{ id: 's_held', vendor: 'claude', cwd: app, title: 'Held already', titleSince: Date.now() - 3_000_000, createdAt: Date.now() - 3_600_000, vendorSessionId: ids.held }],
+    sessions: [{ id: 's_held', vendor: 'claude', cwd: app, title: 'Held already', titleSince: Date.now() - 3_000_000, createdAt: Date.now() - 3_600_000, vendorSessionId: ids.held },
+      { id: 's_away', vendor: 'codex', cwd: app, title: 'Dark mode', titleSince: Date.now() - 3_000_000, createdAt: Date.now() - 3_600_000, vendorSessionId: ids.dark, archived: true }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_held' } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: echo, codex: echo, grok: echo, antigravity: echo, opencode: `node "${openCode}"` } },
@@ -272,11 +273,53 @@ try {
   check('and goes by the name its session was given, not by what it was begun with', !shown.includes('Held by a session already'), shown.join(' | '))
   check('one a session of the app holds says so', (await rows.filter({ hasText: 'Held already' }).locator('.history-in-app').count()) === 1)
 
+  check('one an archived session holds says so', (await rows.filter({ hasText: 'Dark mode' }).locator('.history-archived').count()) === 1)
+
+  // Nothing found in the workbench's projects: one press looks in all of them.
+  const find = side.getByRole('searchbox', { name: 'Search conversations' })
+  const kept = await page.evaluate(() => localStorage.getItem('oyakata.historyScope'))
+  await find.fill('slow query')
+  const wider = side.getByRole('button', { name: 'Search all' })
+  check('a search with nothing here offers to search all', await until(page, async () => (await rows.count()) === 0 && (await wider.count()) === 1), await side.innerText())
+  await shot('history-0-none.png')
+  await wider.click()
+  check('and then finds it, the range kept as it was chosen', await until(page, async () => (await titles()).join('|') === 'Find the slow query in the report') &&
+    (await page.evaluate(() => localStorage.getItem('oyakata.historyScope'))) === kept, await side.innerText())
+  await find.fill('')
+  await side.getByRole('radio', { name: 'Workbench' }).click()
+
+  // In a repository, a name that can be a worktree’s is offered as one first: Enter does that still.
+  await promisify(execFile)('git', ['init', '-q', app])
+  await page.keyboard.press('Control+j')
+  const inRepo = page.getByRole('dialog', { name: 'Jump to a session' })
+  await inRepo.getByRole('textbox', { name: 'Jump to a session' }).fill('join on orders')
+  const create = inRepo.getByRole('option', { name: /Create worktree join-on-orders/ })
+  check('with a worktree to create, that row stays chosen and the search of past conversations is under it', await until(page, async () =>
+    (await inRepo.getByRole('option').count()) === 2 && (await create.getAttribute('aria-selected')) === 'true' &&
+    (await inRepo.getByRole('option').last().innerText()) === 'Search past conversations'), await inRepo.innerText())
+  await page.keyboard.press('Escape')
+  rmSync(join(app, '.git'), { recursive: true, force: true })
+
+  // Jump finds by titles and first and last words only: what was said inside is offered to History.
+  const chosen = await page.evaluate(() => localStorage.getItem('oyakata.historyScope'))
+  await side.getByRole('tab', { name: 'Files' }).click()
+  await page.keyboard.press('Control+j')
+  const jump = page.getByRole('dialog', { name: 'Jump to a session' })
+  await jump.getByRole('textbox', { name: 'Jump to a session' }).fill('join on orders')
+  const offer = jump.getByRole('option', { name: 'Search past conversations' })
+  check('Jump with no match offers to search past conversations', await until(page, async () => (await offer.count()) === 1), await jump.innerText())
+  await shot('history-0-jump.png')
+  await page.keyboard.press('Enter')
+  const search = side.getByRole('searchbox', { name: 'Search conversations' })
+  check('Enter looks for the words in all conversations in the History tab', await until(page, async () => (await search.count()) === 1 && (await search.inputValue()) === 'join on orders' &&
+    (await side.getByRole('radio', { name: 'All' }).getAttribute('aria-checked')) === 'true' && (await titles()).join('|') === 'Find the slow query in the report'), await side.innerText())
+  check('the range chosen before stays the one kept', (await page.evaluate(() => localStorage.getItem('oyakata.historyScope'))) === chosen)
+  await search.fill('')
+
   // All of them, and searching.
   await side.getByRole('radio', { name: 'All' }).click()
   check('All lists those of every folder', await until(page, async () => (await titles()).includes('Find the slow query in the report')))
   check('the first page is limited and offers to read older files', (await rows.count()) === 30 && await side.getByRole('button', { name: 'Show more' }).isVisible())
-  const search = side.getByRole('searchbox', { name: 'Search conversations' })
   const options = side.getByRole('button', { name: 'History options' })
   const historyOptions = side.getByRole('menu', { name: 'History options' })
   await options.click()

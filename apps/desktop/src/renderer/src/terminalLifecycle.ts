@@ -605,7 +605,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     ...(preview?.trusted || (session.vendor !== 'shell' && saidTrusted(session.cwd)) ? { folderTrusted: true } : {}),
     worktreeSetup: setupShell?.worktree,
     setupCommand: setupShell?.command,
-    env: { ...how.env, ...setupEnv.get(session.id) },
+    // A shell opened to sign in to an account or set its agent up runs with that account's folder, also when started again.
+    env: { ...how.env, ...(session.agentAccount ? accountEnv(session.agentAccount.vendor, session.agentAccount.account.folder) : {}) },
   })
   if (!res.ok && session.vendor !== 'shell' && res.error === FOLDER_NOT_TRUSTED) return waitForTrust(session.id)
   untrusted.delete(session.id)
@@ -1128,14 +1129,6 @@ const setupShells = new Map<string, SetupShell>()
 type CommandShell = { file: string; args: string[] } | { preview: string; trusted?: true; onStarted: (url: string) => void }
 const commandShells = new Map<string, CommandShell>()
 const setupDoneListeners = new Set<(shellId: string) => void>()
-
-/** What the shells made to set an agent up start with: its account's folder, so its sign-in is for that account. */
-const setupEnv = new Map<string, Record<string, string>>()
-
-/** A shell made to sign in to an account, or set its agent up, runs with that account's folder. */
-export function startShellWithAccount(shellId: string, session: Session): void {
-  if (session.account) setupEnv.set(shellId, accountEnv(session.vendor, session.account.folder))
-}
 
 /** The new tab uses this launch once; a later restart opens an ordinary shell, unless it was a preview that did not start. */
 export function prepareCommandShell(id: string, launch: CommandShell): void {

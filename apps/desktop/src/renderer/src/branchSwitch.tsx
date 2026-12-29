@@ -7,7 +7,7 @@ import { BranchRecovery, existingCheckout, type BranchTree } from './branchRecov
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys } from './agents'
 import { trusting } from './folderTrustAsk'
-import { HEAD_CHANGED_EVENT, headDetail, headLabel, useGitHead } from './gitHead'
+import { HEAD_CHANGED_EVENT, OPEN_BRANCHES_EVENT, headDetail, headLabel, useGitHead } from './gitHead'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
 import type { CheckoutBranches, GitOperation, SwitchBranchResult, SwitchCommit } from '../../shared/api'
@@ -38,6 +38,12 @@ export function BranchSwitch(props: {
   const [notice, setNotice] = useState('')
   const close = useCallback(() => setFrom(null), [])
   useEffect(close, [folder, close])
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const open = (event: Event) => { if ((event as CustomEvent<string>).detail === folder) setFrom(button.current) }
+    window.addEventListener(OPEN_BRANCHES_EVENT, open)
+    return () => window.removeEventListener(OPEN_BRANCHES_EVENT, open)
+  }, [folder])
   if (!head) return null
 
   const pick = async (name: string, create: boolean, commit?: SwitchCommit, elsewhere?: boolean) => {
@@ -79,7 +85,7 @@ export function BranchSwitch(props: {
   return (
     <>
       <div className="changes-branch">
-        <button type="button" className="changes-branch-name" title={headDetail(head)} aria-haspopup="menu" aria-expanded={!!from} disabled={pending}
+        <button ref={button} type="button" className="changes-branch-name" title={headDetail(head)} aria-haspopup="menu" aria-expanded={!!from} disabled={pending}
           onClick={(e) => setFrom(from ? null : e.currentTarget)}>
           <BranchIcon size={11} /><span className="loc-name">{headLabel(head)}</span><span aria-hidden="true">▾</span>
         </button>

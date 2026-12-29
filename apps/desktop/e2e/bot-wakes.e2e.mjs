@@ -57,7 +57,7 @@ mkdirSync(work, { recursive: true })
 const failFlag = join(data, 'fail-in-bot-folders')
 
 /** Claude Code in its stream mode: it keeps each message it is given, one JSON line each. */
-writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 if (args[0] === 'auth' || args.includes('--version')) {
@@ -77,6 +77,14 @@ const hook = (name, more = {}) => {
 }
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+// What it was given is kept in the conversation's record, as Claude Code keeps it, for the chat to show.
+const idAt = Math.max(args.indexOf('--session-id'), args.indexOf('--resume'))
+const record = (message) => {
+  if (idAt < 0) return
+  const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'))
+  mkdirSync(folder, { recursive: true })
+  appendFileSync(join(folder, args[idAt + 1] + '.jsonl'), JSON.stringify({ type: 'user', uuid: 'u' + Date.now(), timestamp: new Date().toISOString(), sessionId: args[idAt + 1], cwd: process.cwd(), message }) + '\\n')
+}
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
@@ -86,6 +94,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (m.type !== 'user') continue
     const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
     appendFileSync(join(data, process.env.OYAKATA_SESSION_ID + '.heard'), JSON.stringify(text) + '\\n')
+    record(m.message)
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + Date.now(), model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } })
     // Told to by the check, its turns end as Claude Code's do when it is not signed in.
     if (existsSync(join(data, 'signed-out'))) {
@@ -198,7 +207,7 @@ try {
   await captureWindow(app, join(shotsDir, 'bot-wakes-limit.png'))
   await newsRow.click({ button: 'right' })
   const menu = page.locator('.options-menu.tab-menu')
-  check('its menu offers ten more wakes today', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'Show in this workbench|Open its work conversation|New conversation|Bot settings…|Allow 10 more wakes today|Remove bot…'), (await menu.locator('.menu-item').allInnerTexts()).join('|'))
+  check('its menu offers ten more wakes today', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'Show in this workbench|Open its work conversation|New conversation|New task|Bot settings…|Allow 10 more wakes today|Remove bot…'), (await menu.locator('.menu-item').allInnerTexts()).join('|'))
   await menu.getByRole('menuitem', { name: 'Allow 10 more wakes today' }).click()
   check('ten more allowed today, it is given what was kept', await until(() => heard(workId).length === 2 && heard(workId)[1].includes('Third.'), 30_000), JSON.stringify(heard(workId)))
   check('in the same work conversation', (await botNow()).workSessionId === workId)
@@ -331,6 +340,10 @@ try {
   await botRow.click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Open its work conversation' }).click()
   check('the bot’s menu opens its work conversation', await until(() => workChat.isVisible(), 15_000))
+  const wake = workChat.locator('.chat-mail', { hasText: 'Scheduled task “Morning look”' }).last()
+  check('what it was woken with is shown by where it came from', await until(async () => (await wake.locator('.chat-mail-text').innerText().catch(() => '')) === 'Look at the open items.'), await workChat.innerText())
+  await wake.getByRole('button', { name: 'Show the message' }).click()
+  check('with the whole message a click away', (await workChat.locator('.chat-mail').last().innerText()).includes('[Oyakata: for you, as a bot]'))
   check('beside the one with the person', await until(async () => await page.locator(`.pane .chat[data-session-id="${bot.homeSessionId}"]`).isVisible()))
   await captureWindow(app, join(shotsDir, 'bot-work-conversation.png'))
   check('(and it is closed again)', await closeWork())
@@ -339,9 +352,25 @@ try {
   const openRun = page.locator('.scheduled-runs').getByRole('button', { name: 'Open session' })
   await openRun.first().waitFor()
   check('the task’s last run has a way to it', (await openRun.count()) === 1)
+  const words = [await page.locator('.scheduled-runs li .sr-what').first().innerText(), await page.locator('.scheduled-item', { hasText: 'Morning look' }).locator('.si-last').innerText()]
+  check('a run handed to the bot says that, not that it is completed', words[0] === 'Given to the bot' && words[1].startsWith('Last run: Given to the bot'), words.join(' | '))
+  const runState = page.locator('.scheduled-runs li').first().locator('.status')
+  check('and says what its work conversation is doing', await until(async () => (await runState.innerText().catch(() => '')).includes('Done')), await page.locator('.scheduled-runs').innerText())
   await captureWindow(app, join(shotsDir, 'bot-task-run.png'))
   await openRun.click()
   check('which opens it too', await until(() => workChat.isVisible(), 15_000))
+  // Run again: what the conversation shows is of the run before until the bot has been given this one.
+  await page.locator('button.side-nav', { hasText: 'Scheduled' }).click()
+  await page.locator('.scheduled-item', { hasText: 'Morning look' }).click()
+  const given = () => heard(shownId).filter((t) => t.includes('Scheduled task "Morning look"')).length
+  const givenBefore = given()
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_bot'))
+  const rows = page.locator('.scheduled-runs li')
+  await until(async () => (await rows.count()) === 2)
+  const atOnce = await rows.first().locator('.status').count()
+  check('a run the bot has not taken yet says nothing of its conversation', atOnce === 0 && given() === givenBefore, `${atOnce} ${given()} ${givenBefore}`)
+  check('and once taken, says what it is doing', await until(async () => given() > givenBefore && (await runState.innerText().catch(() => '')).includes('Done'), 60_000), await page.locator('.scheduled-runs').innerText())
+  check('(and it is closed again)', (await workChat.count()) === 0 || (await closeWork()))
 
   // Its agent signed out since: each run's turn fails, the history says so, and three in a row pause the bot.
   writeFileSync(join(data, 'signed-out'), '')

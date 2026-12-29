@@ -174,6 +174,7 @@ try {
   await row.getByRole('button', { name: 'Add note' }).click()
   const bar = side.locator('.notes-bar')
   check('the bar above the changes counts the notes to send', await until(page, async () => (await bar.locator('.notes-count').innerText()) === '2 notes to send'))
+  check('the keys go back to the + of the line the note was added on', await until(page, () => add(5).evaluate((button) => button === document.activeElement)))
   check('the file’s row says it has notes', (await row.locator('.changes-tag.notes').innerText()) === '2 notes')
   // Two agents work here: Ctrl+Enter on the changes picks none for the person (the menu asks).
   await diff.focus()
@@ -203,6 +204,7 @@ try {
   const want = 'File: src/loader.ts\nLine: 2\nUser comment: "Use a named constant for the limit"\n\nFile: src/loader.ts\nLine: 5\nUser comment: "Say \\"done\\"\\nthen stop"'
   check('each with its file and line, its quotes and line breaks escaped', got === want, JSON.stringify(got))
   check('the bar says where they went', await until(page, async () => (await bar.locator('.notes-count').innerText()) === 'Sent to Second opinion'))
+  check('and the keys stay on its button', await bar.getByRole('button', { name: 'Send again' }).evaluate((button) => button === document.activeElement))
   check('and the notes are marked sent', await until(page, async () => notes().every((n) => typeof n.sentAt === 'number')) && (await row.locator('.diff-note.sent').count()) === 2)
   check('then the bar says all are sent', await until(page, async () => (await bar.locator('.notes-count').innerText()) === 'All notes sent', 8000))
   // Copied: the same message.

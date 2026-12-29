@@ -85,6 +85,7 @@ export interface BotsApi {
   /** Adds an item of the person's own; `after`: the item it comes after, or null. Its number. */
   addItem(title: string, goal: string, after: number | null): Promise<{ ok: true; n: number } | { ok: false; error: string }>
   /** Which item it comes after, or none (null). */
+  editItem(n: number, title: string, goal: string): Promise<{ ok: true } | { ok: false; error: string }>
   setItemAfter(n: number, after: number | null): Promise<{ ok: true } | { ok: false; error: string }>
   /** Its turn came, and the person leaves it for later. */
   leaveItemForLater(n: number): Promise<{ ok: true } | { ok: false; error: string }>

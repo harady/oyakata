@@ -50,6 +50,7 @@ import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, menuKeys, useAgentCh
 import { AgentMark, BranchIcon } from './agentMark'
 import { openFile } from './files'
 import { machineOf } from './moveSends'
+import { shownWords } from '../../shared/shownText'
 import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
 import { FarFolder, farFolderLabel, notInWslText, wslFolder, type WslFolder } from './farFolder'
@@ -388,6 +389,8 @@ export function NewSessionPage(props: {
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
   const start = (view: SessionView, trusted?: JustTrusted) => {
+    // No project's folder still being made: it starts once the folder is there, with what is typed by then.
+    if (makingScratch && !starting && !attempt?.creating) return setQueued(view)
     if (!folderReady || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
@@ -401,7 +404,7 @@ export function NewSessionPage(props: {
     })
   }
   useEffect(() => {
-    if (queued === null || loading || checking) return
+    if (queued === null || loading || checking || makingScratch) return
     setQueued(null)
     start(queued)
   })
@@ -490,6 +493,7 @@ export function NewSessionPage(props: {
               vendor={session.vendor}
               command={command}
               account={account}
+              accountName={session.account?.name}
               missing={missing}
               checking={checkingAgain.has(session.vendor)}
               checkedAgain={!!checkedAgain[session.vendor]}
@@ -1049,7 +1053,7 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
  * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
-function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; missing: boolean; checking: boolean; checkedAgain: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void; onAgentFound: (readiness: AgentReadiness) => void; onSettings: () => void }) {
+function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; accountName?: string; missing: boolean; checking: boolean; checkedAgain: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void; onAgentFound: (readiness: AgentReadiness) => void; onSettings: () => void }) {
   const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
@@ -1117,7 +1121,9 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
     const signInLine = setupLine(props.vendor, 'sign-in', window.oyakata.platform, v.command)
     return (
       <p className="agent-next" role="note">
-        {signInLine ? t('Run {command} in a terminal to sign in.', { command: signInLine }) : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })}{' '}
+        {signInLine
+          ? props.accountName ? t('Sign in to {agent} with the account {account}.', { agent: vendorProgram(props.vendor), account: shownWords(props.accountName) }) : t('Run {command} in a terminal to sign in.', { command: signInLine })
+          : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })}{' '}
         {signInLine && (
           <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => setUp('sign-in')}>
             {t('Sign in')}
@@ -1197,6 +1203,11 @@ function useTellFound(readiness: AgentReadiness | null | undefined, onFound: (re
 
 /** The agents whose setup was started, or which were checked again, from this page, and when each was last asked about. */
 const setupAsked = new Map<VendorId, number>()
+
+/** A sign-in opened from elsewhere for a page: the page asks the agent again when it is back in sight, as after its own button. */
+export function markSetupAsked(vendor: VendorId): void {
+  setupAsked.set(vendor, Date.now())
+}
 
 /** One agent in the list, with whether it can be started now, in words. */
 /** `elsewhere`: the folder chosen is on another machine, so what this computer has says nothing. */

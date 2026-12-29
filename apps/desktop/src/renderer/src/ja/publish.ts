@@ -10,6 +10,7 @@ export const publish: Readonly<Record<string, string>> = {
   'Commit or set aside your changes before updating the branch.': 'ブランチを更新する前に、変更をコミットするか退避してください。',
   'Git could not merge the base branch. Check Changes before trying again.': 'ベースブランチを取り込めませんでした。「変更点」を確認してからもう一度お試しください。',
   'Search or create a branch…': 'ブランチを検索または作成…',
+  'Create a branch…': 'ブランチを作成…',
   'Create and switch to "{name}"': '「{name}」を作成して切り替え',
   'Remote branch': 'リモートブランチ',
   'An agent is working in this folder. Switch the branch anyway?': 'このフォルダーでエージェントが作業中です。ブランチを切り替えますか？',

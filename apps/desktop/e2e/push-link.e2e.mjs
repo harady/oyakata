@@ -78,7 +78,7 @@ try {
   await page.keyboard.press(command('Control+Shift+D'))
   const side = page.getByRole('complementary', { name: 'Files, changes and history' })
   const push = async () => {
-    await side.getByRole('button', { name: 'Push…', exact: true }).click()
+    await side.getByRole('button', { name: /^Push…?$/ }).click()
     await page.getByRole('dialog', { name: 'Push branch to origin' }).getByRole('button', { name: 'Push to origin' }).click()
     await side.getByText('Branch pushed to origin.', { exact: true }).waitFor()
   }

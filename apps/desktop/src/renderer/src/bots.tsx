@@ -180,7 +180,7 @@ function changedLookAround(on: boolean, hours: string, weekdaysOnly: boolean, fo
   return opened && JSON.stringify(look) === JSON.stringify({ hours: opened.hours, weekdaysOnly: opened.weekdaysOnly, focus: opened.focus }) ? undefined : look
 }
 
-export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (vendor: VendorId) => string; onClose: () => void; onSaved: (bot: Bot) => void }) {
+export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (vendor: VendorId) => string; onClose: () => void; onSaved: (bot: Bot) => void; onSchedule: (bot: Bot) => void }) {
   const editing = props.bot
   const dialog = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState(editing?.name ?? '')
@@ -220,6 +220,11 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
     setError(why ?? '')
     if (!why) setProjects((list) => (list.includes(folder) ? list : [...list, folder].slice(0, BOT_PROJECTS_MAX)))
   }
+  // Something here that Save has not kept: leaving for another page would drop it.
+  const unsaved = !!editing && (name !== editing.name || role !== editing.role || paused !== !!editing.paused
+    || JSON.stringify(projects) !== JSON.stringify(editing.projects) || JSON.stringify(launch) !== JSON.stringify(editing.launch ?? {})
+    || wakesPerDay !== String(editing.limits.wakesPerDay ?? '') || usagePercent !== String(editing.limits.usagePercent ?? '')
+    || changedLookAround(looks, lookHours, lookWeekdays, lookFocus, editing.lookAround) !== undefined)
   const create = async () => {
     if (making) return
     if (!name.trim()) return setError(t('Give the bot a name.'))
@@ -294,6 +299,8 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
             <input type="checkbox" checked={paused} onChange={(e) => setPaused(e.target.checked)} />
             {t('Paused')}
           </label>
+          {/* The times it is woken at are tasks of their own. */}
+          <button type="button" className="mini" disabled={making || unsaved} title={unsaved ? t('Save your changes first.') : undefined} onClick={() => props.onSchedule(editing)}>{t('New task')}</button>
         </fieldset>
       )}
       {editing && editing.vendor === 'claude' && (

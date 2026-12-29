@@ -204,6 +204,7 @@ export function NotesBar(props: { notes: Pick<ChangesNotes, 'notes' | 'targets' 
       <ChipMenu
         className="notes-send"
         below
+        returns
         label={t(unsent.length ? 'Send notes' : open.length ? 'Send again' : 'Review notes')}
         title={t('Send notes to')}
       >

@@ -47,6 +47,24 @@ export function parsePullRequests(json: string, ownerOf?: (branch: string) => Br
   return Object.fromEntries(Object.entries(best).map(([branch, { updatedAt: _at, ...pr }]) => [branch, pr]))
 }
 
+/** How long one just noted is kept while the repository's list does not have it yet. */
+export const NOTED_KEPT_MS = 2 * 60_000
+
+/**
+ * `byBranch`, with the pull requests just noted (made or found here) that the list does not have
+ * yet: GitHub can leave one out of the list for a moment after it is made. One the list has had, or
+ * kept long enough, is taken out of `noted`, and from then the list alone says.
+ */
+export function keepNoted(byBranch: Record<string, PullRequest>, listed: Record<number, PullRequest>,
+  noted: Map<string, { pr: PullRequest; at: number }>, now: number): Record<string, PullRequest> {
+  const kept = { ...byBranch }
+  for (const [branch, { pr, at }] of noted) {
+    if (listed[pr.number] || now - at >= NOTED_KEPT_MS) noted.delete(branch)
+    else kept[branch] = pr
+  }
+  return kept
+}
+
 /** Each pull request of that output by its number, whatever its branch (the one a person tied to a session by hand). */
 export function parsePullRequestNumbers(json: string): Record<number, PullRequest> {
   return Object.fromEntries(readPullRequests(json).map(({ pr: { updatedAt: _at, ...pr } }) => [pr.number, pr]))

@@ -89,6 +89,8 @@ export const ITEM_LOG_FORMS: readonly Form[] = [
   [/^In progress: a session it links to started work$/, 'In progress: a session it links to started work'],
   [/^Planned$/, 'Planned'],
   [/^Opened again$/, 'Opened again'],
+  [/^Renamed$/, 'Renamed'],
+  [/^Changed the goal$/, 'Changed the goal'],
   [/^Waiting: (?<what>[^]+)$/, 'Waiting: {what}'],
   [/^Asked: (?<question>[^]+)$/, 'Asked: {question}'],
   [/^Answered: (?<answer>[^]+)$/, 'Answered: {answer}'],

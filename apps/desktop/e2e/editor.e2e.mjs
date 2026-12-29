@@ -417,10 +417,20 @@ try {
   const contentPath = join(work, 'src', 'content-match.txt')
   const originalContents = 'heading\n  Literal [one]. original record\nlast line\n'
   writeFileSync(contentPath, originalContents)
-  await page.keyboard.press(command('Control+Shift+F'))
   const contents = page.getByRole('dialog', { name: 'Find text in project files' })
+  if (!await side.isVisible()) await page.keyboard.press(command('Control+Shift+L'))
+  await side.getByRole('tab', { name: 'Files' }).click()
+  await side.getByRole('button', { name: 'Find text in project files' }).click()
+  check('the button beside the folder on the Files tab opens the search',
+    await contents.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  await shot('editor-search-from-files.png')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press(command('Control+Shift+F'))
   const contentQuery = contents.getByRole('textbox')
   await contentQuery.fill('literal [one].')
+  check('words typed and not yet looked for say that Enter looks for them',
+    await contents.getByRole('status').filter({ hasText: 'Press Enter to search' }).waitFor({ timeout: 3000 }).then(() => true, () => false))
+  await shot('editor-search-enter-hint.png')
   await contentQuery.press('Enter')
   const hit = contents.getByRole('option', { name: /Literal \[one\]\. original record/ })
   check('project search finds literal text in the selected folder with its line', await hit.waitFor({ timeout: 10000 }).then(() => true, () => false) &&

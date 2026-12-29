@@ -160,6 +160,7 @@ export const common: Readonly<Record<string, string>> = {
   Connect: '接続',
   New: '新規',
   Edit: '編集',
+  'Edit…': '編集…',
   Undo: '元に戻す',
   Copy: 'コピー',
   'Select all': 'すべて選択',
