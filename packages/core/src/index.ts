@@ -502,10 +502,12 @@ export function createFirstRunState(): AppState {
 /**
  * A first workbench (spreadsOnFirstSession) once a session has started in it: still one pane, it is given an
  * empty one on the right, where a next session can go side by side. With no room for it (`room`), it
- * stays one pane. Either way it is done once. Any other state is returned as it is.
+ * stays one pane. Either way it is done once. Any other state is returned as it is. A terminal for
+ * setting an agent up (installing it, signing in) is not that session: the person is still on the way
+ * to their first one, and a second entrance beside it then is what this one pane is for avoiding.
  */
 export function spreadFirstWorkbench(state: AppState, room: (paneId: string) => boolean): AppState {
-  const started = (id: string | null) => !!id && state.sessions.some((s) => s.id === id && !s.draft)
+  const started = (id: string | null) => !!id && state.sessions.some((s) => s.id === id && !s.draft && !s.setup)
   const ready = state.workbenches.filter((w) => w.spreadsOnFirstSession && panesOf(w.layout).some((p) => tabsOf(p).some(started)))
   if (!ready.length) return state
   return {
