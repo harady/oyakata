@@ -93,7 +93,7 @@ function words(verdict, scene) {
   const { stop, sinceFixed } = SCENES[scene]
   const [a, none] = sinceFixed ? ['a range', 'neither range'] : ['the range since the previous version', 'that range']
   return {
-    'measure-again': '**Measure again.** The same version measured twice differs by more than chance, so the other lines say nothing. Measure all of it again from the start; do not add to it.',
+    'measure-again': '**Measure again.** In this scene the same version measured twice differs by more than chance, so its other lines say nothing. Measure it again from the start and read this scene only; do not add to it. What the other scene says stands.',
     look: `**Stop and look.** Even the low end of ${a} is above +${stop}%.`,
     grew: `**Grew a little.** The low end of ${a} is above 0, but not above +${stop}%. This does not hold up a release${sinceFixed ? '; look for the cause after' : ''}.`,
     fine: `**No growth found.** The low end of ${none} is not above 0.`,
