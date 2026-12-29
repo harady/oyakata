@@ -88,6 +88,10 @@ const measure = (app, chats) => {
 const monitor = values['wait-for-quiet'] ? watchOtherLoad() : null
 const readings = []
 try {
+  // The first reading on a computer comes out higher than all after it, by some 8% with four chats:
+  // one is made first and thrown away, so that it is in none of the versions.
+  measure(built.get(versions.previous), LAYOUTS[0])
+  console.log(`${scene}, one reading made and not kept, as the first is higher than those after it`)
   for (let round = 0; round < ROUNDS; round++) {
     for (const chats of LAYOUTS) {
       for (const name of ORDERS[round]) {
