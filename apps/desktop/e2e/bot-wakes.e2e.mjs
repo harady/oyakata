@@ -339,6 +339,8 @@ try {
   const openRun = page.locator('.scheduled-runs').getByRole('button', { name: 'Open session' })
   await openRun.first().waitFor()
   check('the task’s last run has a way to it', (await openRun.count()) === 1)
+  const runState = page.locator('.scheduled-runs li').first().locator('.status')
+  check('and says what its work conversation is doing', await until(async () => (await runState.innerText().catch(() => '')).includes('Done')), await page.locator('.scheduled-runs').innerText())
   await captureWindow(app, join(shotsDir, 'bot-task-run.png'))
   await openRun.click()
   check('which opens it too', await until(() => workChat.isVisible(), 15_000))
