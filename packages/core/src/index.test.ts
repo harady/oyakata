@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   addSession,
   createFirstRunState,
+  shellBeside,
   spreadFirstWorkbench,
   addWorkbench,
   moveSession,
@@ -54,6 +55,10 @@ test('a first run starts with one pane, given an empty one beside it once a sess
   const drafted = addSession(first, { vendor: 'claude', cwd: '/work/api' })
   const draft = { ...drafted.state, sessions: drafted.state.sessions.map((s) => ({ ...s, draft: true as const })) }
   assert.equal(spreadFirstWorkbench(draft, room), draft)
+  // Nor a terminal opened beside the page to install the agent or sign in.
+  const setup = shellBeside(draft, drafted.session.id, { id: 'install', cwd: '/home', asTab: true, setup: true })!.state
+  assert.equal(panes(setup).length, 1)
+  assert.equal(spreadFirstWorkbench(setup, room), setup)
   // Started: an empty pane on the right, once.
   const spread = spreadFirstWorkbench(drafted.state, room)
   assert.deepEqual(panes(spread), [drafted.session.id, null])
