@@ -11,6 +11,11 @@ export function perfTarget(appDir, userData) {
     env.LOCALAPPDATA = join(userData, 'local-app-data')
     mkdirSync(env.LOCALAPPDATA)
   }
+  // Builds compared side by side each run from one program file, and a development build links that file
+  // into every data folder for its session host. Linked and unlinked again and again, it can come to be
+  // read from the disk at every start on Windows, which then takes two to four times as long, for one of
+  // the builds only. So the host runs from the program itself here, and nothing links it.
+  if (process.env.OYAKATA_PERF_APP_DIR && !unpacked) env.OYAKATA_HOST_RUNTIME = '0'
   return {
     executablePath: unpacked || createRequire(join(targetDir, 'package.json'))('electron'),
     args: unpacked ? [] : [targetDir],
