@@ -207,9 +207,9 @@ export function ScheduledPage(props: {
       const bot = forBot ? bots.find((b) => `${NEW_FOR_BOT}${b.id}` === props.chosen) : bots.find((b) => b.folder === props.folders[0])
       setDraft((d) => {
         const unsaved = d && !list.tasks.some((x) => x.id === d.id) ? d : null
-        // One already begun is kept: unless another bot is asked for, or the bots, read after the page
-        // is shown, now say that an untouched one is in a bot's folder.
-        if (unsaved && (forBot ? unsaved.botId === bot?.id : !bot || unsaved.botId || unsaved.name || unsaved.prompt)) return unsaved
+        // One with something written is kept, as New task keeps it. An untouched one is kept too, unless
+        // another bot is asked for, or the bots, read after the page is shown, now say whose folder it is in.
+        if (unsaved && (unsaved.name || unsaved.prompt || (forBot ? unsaved.botId === bot?.id : !bot || unsaved.botId))) return unsaved
         if (bot) return { ...blankTask(bot.folder), botId: bot.id, vendor: bot.vendor }
         return forBot ? d : withAccount(blankTask(props.folders[0] ?? ''))
       })

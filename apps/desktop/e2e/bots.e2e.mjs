@@ -378,8 +378,17 @@ try {
   await testerRow.click({ button: 'right' })
   await menu.getByRole('menuitem', { name: 'Bot settings…' }).click()
   await dialog.waitFor()
-  await dialog.getByRole('button', { name: 'New task' }).click()
+  const schedule = dialog.getByRole('button', { name: 'New task' })
+  await dialog.getByLabel('Role').fill('Something not saved.')
+  check('with a change not saved, its settings do not lead away', await until(() => schedule.isDisabled()))
+  await dialog.getByLabel('Role').fill(tester.role)
+  await schedule.click()
   check('its settings lead to a new task for it', await until(async () => (await dialog.count()) === 0 && (await chosenAgent()) === `bot:${tester.id}`), await chosenAgent())
+  check('and save nothing', (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === tester.id)?.role === tester.role)
+  await page.getByLabel('Name').fill('Half written')
+  await testerRow.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'New task' }).click()
+  check('a task half written is not lost to another from the menu', await until(async () => (await page.getByLabel('Name').inputValue()) === 'Half written'))
   await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()
 
   // The bot whose workbench is the last one: a workbench of the usual kind is made, as there is always one.

@@ -2342,12 +2342,15 @@ export function App() {
             setCreatingBot(false)
             setEditingBot(null)
           }}
-          onSaved={(bot, thenSchedule) => {
+          onSchedule={(bot) => {
+            setEditingBot(null)
+            openScheduled(`${NEW_FOR_BOT}${bot.id}`)
+          }}
+          onSaved={(bot) => {
             if (editingBot) {
               const before = editingBot
               setEditingBot(null)
               update((s) => withBotSettings(s, before, bot))
-              if (thenSchedule) openScheduled(`${NEW_FOR_BOT}${bot.id}`)
               return
             }
             setCreatingBot(false)
