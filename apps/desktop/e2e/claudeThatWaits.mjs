@@ -94,7 +94,14 @@ export async function endHost(data) {
     const rows = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).stdout.split('\n').map((row) => row.trim().split(/\s+/).map(Number))
     const all = [pid]
     for (const one of all) all.push(...rows.filter(([, parent]) => parent === one).map(([child]) => child))
-    for (const one of all) if (alive(one)) process.kill(one, 'SIGKILL')
+    for (const one of all) {
+      try {
+        process.kill(one, 'SIGKILL')
+      } catch (err) {
+        // What the host ran can end by itself once the host has.
+        if (err.code !== 'ESRCH') throw err
+      }
+    }
   }
   for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (!alive(pid)) return true
   return false

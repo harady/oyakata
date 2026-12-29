@@ -14,6 +14,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { endHost as endHostOf } from './claudeThatWaits.mjs'
 import { alive, closeApp, giveCue, rootArgs, tempFolder } from './testData.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -193,21 +194,13 @@ const hostPid = () => JSON.parse(read('session-host.json') || '{}').pid ?? 0
  * Windows its terminals' consoles go before it, and the host says their ends, which have no code.
  */
 const endHost = async (consolesFirst = false) => {
-  const pid = hostPid()
   if (consolesFirst && process.platform === 'win32') {
-    const consoles = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | Where-Object Name -in conhost.exe, OpenConsole.exe).ProcessId`], { encoding: 'utf8', windowsHide: true }).stdout.split(/\s+/).filter(Boolean).map(Number)
+    const consoles = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${hostPid()}" | Where-Object Name -in conhost.exe, OpenConsole.exe).ProcessId`], { encoding: 'utf8', windowsHide: true }).stdout.split(/\s+/).filter(Boolean).map(Number)
     check('the terminals have consoles to end', consoles.length > 0)
     for (const one of consoles) process.kill(one)
     await sleep(100)
   }
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
-  else {
-    const rows = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).stdout.split('\n').map((row) => row.trim().split(/\s+/).map(Number))
-    const all = [pid]
-    for (const one of all) all.push(...rows.filter(([, parent]) => parent === one).map(([child]) => child))
-    for (const one of all) if (alive(one)) process.kill(one, 'SIGKILL')
-  }
-  return until(() => !alive(pid))
+  return endHostOf(data)
 }
 
 const app = await electron.launch({
