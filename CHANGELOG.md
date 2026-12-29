@@ -10,6 +10,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - In the Changes panel the keyboard stays in place after a note is added or sent, a commit is made or a pull request is created, instead of being left nowhere.
+- A pull request just made stays on its session and opens in the app, also when the list read from GitHub does not have it yet.
 
 ## [0.5.0] - 2026-12-30
 

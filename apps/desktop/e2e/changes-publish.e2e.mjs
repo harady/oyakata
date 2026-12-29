@@ -404,8 +404,9 @@ try {
   await capture('draft')
   const rowMark = page.locator('.sidebar .session', { hasText: 'Work checkout' }).locator('.s-pr')
   const unmarked = (await rowMark.count()) === 0
-  // What GitHub lists once it is made.
-  writeFileSync(pulls, JSON.stringify([{ number: 42, title: 'Publish selected changes', url: 'https://github.com/example/test-app/pull/42', state: 'OPEN', isDraft: true, headRefName: branch, headRepositoryOwner: { login: 'example' }, updatedAt: '2026-12-01T00:00:00Z' }]))
+  // GitHub can leave the one just made out of its list for a moment: the look that follows the
+  // making reads a list without it.
+  writeFileSync(pulls, '[]')
   await pr.getByRole('button', { name: 'Create draft pull request' }).click()
   await pr.waitFor({ state: 'hidden', timeout: 10_000 }).catch(async (error) => {
     throw new Error(`The pull request form stayed open: ${await pr.getByRole('alert').allTextContents()}`, { cause: error })
@@ -417,7 +418,9 @@ try {
     reads()[0].title === 'Publish selected changes' && reads()[0].draft === true && reads()[0].body.includes('\n\nThe second paragraph.'))
   await until('the pull request just made on its row', async () => (await rowMark.count()) === 1 && (await rowMark.textContent()).includes('#42'))
   check('its session shows it at once, with no wait for the next look at GitHub', unmarked)
-  writeFileSync(pulls, '[]')
+  // Time for that look to answer.
+  await new Promise((done) => setTimeout(done, 2000))
+  check('the list read after making it does not take it away', (await rowMark.count()) === 1 && (await rowMark.textContent()).includes('#42'))
   const madeView = page.getByRole('dialog', { name: /^Pull request #\d+$/ })
   await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
   await madeView.waitFor()
@@ -438,6 +441,14 @@ try {
   }
   await sidebar.getByRole('button', { name: /^Push…?$/ }).click()
   await push.getByRole('button', { name: 'Cancel' }).click()
+  // The list has the one made now, closed since: from here the list alone says.
+  writeFileSync(pulls, JSON.stringify([{ number: 42, title: 'Publish selected changes', url: 'https://github.com/example/test-app/pull/42', state: 'CLOSED', isDraft: false,
+    headRefName: branch, headRepositoryOwner: { login: 'example' }, updatedAt: '2026-12-01T00:00:00Z' }]))
+  await until('the panel to follow the list that has the one made', async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await new Promise((done) => setTimeout(done, 500))
+    return (await createPull.count()) === 1
+  })
   await listed('OPEN')
   await capture('pull-request-open')
   await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
