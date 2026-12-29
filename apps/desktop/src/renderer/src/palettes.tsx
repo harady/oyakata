@@ -522,6 +522,8 @@ export function JumpPalette(props: {
   /** The names given to sessions, those archived among them, by the conversation each holds. */
   names: ReadonlyMap<string, string>
   onResume: (c: PastConversation) => void
+  /** Looks for the words in the History tab, where the text of conversations is searched too. */
+  onSearchPast: (query: string) => void
   onClose: () => void
 }) {
   const [query, setQuery] = useState(props.initialQuery ?? '')
@@ -664,7 +666,10 @@ export function JumpPalette(props: {
   const firstAfter = items.length + workbenches.length
   const firstTab = firstAfter + recentTrees.length + past.length
   const firstExisting = firstTab + openTabs.length
-  const count = firstExisting + existing.length + Number(!!create)
+  // Only titles and the first and last words asked are looked at here: the rest is in History.
+  const searchPast = searchWorktrees && conversations?.more === false && !items.length && !workbenches.length && !past.length && !openTabs.length && !existing.length
+  const searchPastAt = firstExisting + existing.length
+  const count = searchPastAt + Number(searchPast) + Number(!!create)
   const at = Math.min(index, Math.max(0, count - 1))
   useEffect(() => setIndex(0), [query])
   useEffect(() => {
@@ -703,7 +708,10 @@ export function JumpPalette(props: {
       return
     }
     const checkout = existing[i - firstExisting]
-    if (checkout) {
+    if (searchPast && i === searchPastAt) {
+      props.onClose()
+      props.onSearchPast(query.trim())
+    } else if (checkout) {
       props.onClose()
       props.onOpenWorktree(checkout.path)
     } else if (create && i === count - 1) {
@@ -831,7 +839,13 @@ export function JumpPalette(props: {
           </li>
         ))}
         {!workbenchesFirst && workbenchRows}
-        {count === 0 && <li className="palette-empty">{t(activity ? 'No matching agent activity' : 'No sessions found')}</li>}
+        {(count === 0 || searchPast) && <li className="palette-empty">{t(activity ? 'No matching agent activity' : 'No sessions found')}</li>}
+        {searchPast && (
+          <li role="option" aria-selected={searchPastAt === at} className={searchPastAt === at ? 'on' : ''}
+            onMouseMove={onPointerMoved(() => setIndex(searchPastAt))} onMouseDown={(e) => { e.preventDefault(); choose(searchPastAt) }}>
+            <span className="palette-title">{t('Search past conversations')}</span>
+          </li>
+        )}
         {recentTrees.length > 0 && <li className="palette-section" role="presentation">{t('Recent worktrees')}</li>}
         {recentTrees.map((item, j) => {
           const i = items.length + j
