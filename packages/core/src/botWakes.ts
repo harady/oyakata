@@ -221,6 +221,41 @@ export function botWakeMessage(entries: readonly BotInboxEntry[]): { text: strin
   return { text: `[Oyakata: for you, as a bot] ${head}${again} Deal with them, keep your items up to date (\`oyakata item\`), and stop when there is nothing more to do.\n\n${parts.join('\n\n')}${tail}`, given }
 }
 
+/** One thing a bot was woken with, as its chat shows it: what brought it, and the words. */
+export interface BotWakeShown {
+  kind: BotInboxEntry['kind']
+  /** The scheduled task, or the session it came from, by name; or the item's number. */
+  name?: string
+  text: string
+}
+
+const WAKE_HEAD = /^\[Oyakata: for you, as a bot\] [^\n]*\n\n(?=1\. )/
+const WAKE_TAIL = /\n\n\d+ more came in; you are given them next time\.$/
+const WAKE_PART = /^\d+\. (.*), \d\d:\d\d(?: \(stopped by the usage limit\))?:\n([\s\S]*)$/
+/** The heads {@link entryHead} writes. */
+const WAKE_SOURCES: readonly [RegExp, BotInboxEntry['kind']][] = [
+  [/^Scheduled task "(.*)"$/, 'schedule'],
+  [/^Report from (?:"(.*)" \(session [^)]*\))?$/, 'report'],
+  [/^Message from (?:"(.*)" \(session [^)]*\))?$/, 'mail'],
+  [/^News of a pull request you watch$/, 'pull-request'],
+  [/^Item #(.*)$/, 'item'],
+]
+
+/** The reverse of {@link botWakeMessage}, for the chat to show. Null for anything else. */
+export function parseBotWake(text: string): BotWakeShown[] | null {
+  const head = WAKE_HEAD.exec(text)
+  if (!head) return null
+  const shown: BotWakeShown[] = []
+  for (const part of text.slice(head[0].length).replace(WAKE_TAIL, '').split(/\n\n(?=\d+\. )/)) {
+    const [, from, words] = WAKE_PART.exec(part) ?? []
+    const source = WAKE_SOURCES.find(([pattern]) => from !== undefined && pattern.test(from))
+    if (!source || words === undefined) return null
+    const name = source[0].exec(from!)![1]
+    shown.push({ kind: source[1], ...(name ? { name } : {}), text: words.replace(/^ {3}/gm, '') })
+  }
+  return shown
+}
+
 /** Whether a bot's work conversation is replaced by a new one before it wakes: on a new day, or once it has read too much. */
 export function botWorkConversationStale(startedAt: number, now: number, contextTokens: number | undefined): boolean {
   return startOfLocalDay(startedAt) !== startOfLocalDay(now) || (contextTokens ?? 0) > BOT_WORK_TOKENS_MAX
