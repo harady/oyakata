@@ -270,6 +270,43 @@ function AddItem(props: { items: readonly Item[]; onClose: (added?: number) => v
   )
 }
 
+/** An open item's title and details, to correct them. */
+function EditItem(props: { item: Item; onClose: () => void }) {
+  const [title, setTitle] = useState(props.item.title)
+  const [goal, setGoal] = useState(props.item.goal ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const long = title.trim() !== props.item.title && title.trim().length > ITEM_LIMITS.title ? t('The title is longer than {n} characters.', { n: ITEM_LIMITS.title })
+    : goal.trim() !== (props.item.goal ?? '') && goal.trim().length > ITEM_LIMITS.goal ? t('The details are longer than {n} characters.', { n: ITEM_LIMITS.goal }) : ''
+  const save = async () => {
+    if (busy || long || !title.trim()) return
+    setBusy(true)
+    setError('')
+    const done = await window.oyakata.editItem(props.item.n, title, goal).catch(notSaved)
+    setBusy(false)
+    if (done.ok) props.onClose()
+    else setError(t(done.error))
+  }
+  return (
+    <form className="items-add" aria-label={t('Edit…')} onSubmit={(e) => {
+      e.preventDefault()
+      void save()
+    }} onKeyDown={(e) => {
+      if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
+      e.stopPropagation()
+      props.onClose()
+    }}>
+      <input autoFocus aria-label={t('Title')} placeholder={t('Title')} value={title} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setTitle(e.target.value)} />
+      <textarea rows={2} aria-label={t('Details (optional)')} placeholder={t('Details (optional)')} value={goal} onChange={(e) => setGoal(e.target.value)} />
+      <div className="items-add-foot">
+        <button type="button" className="mini" onClick={props.onClose}>{t('Cancel')}</button>
+        <button type="submit" className="primary" disabled={busy || !!long || !title.trim()}>{t('Save')}</button>
+      </div>
+      {(long || error) && <p role="alert" className="create-bot-error">{long || error}</p>}
+    </form>
+  )
+}
+
 function ItemRow(props: {
   item: Item
   items: readonly Item[]
@@ -291,6 +328,14 @@ function ItemRow(props: {
   const asker = item.ask ? props.sessions.find((s) => s.id === item.ask!.by) : undefined
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
+  // Closed by hand, the keyboard goes back to its button.
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    if (wasEditing.current && !editing && document.activeElement === document.body) editButton.current?.focus()
+    wasEditing.current = editing
+  }, [editing])
   const decide = async (by: { detail: number }, take: boolean) => {
     if (busy) return
     setBusy(true)
@@ -380,7 +425,9 @@ function ItemRow(props: {
             </p>
           )}
           {!item.suggested && error && <p role="alert" className="create-bot-error">{error}</p>}
-          {item.goal && <p><span className="items-label">{t('Goal')}</span> {item.goal}</p>}
+          {editing && !isClosed(item)
+            ? <EditItem item={item} onClose={() => setEditing(false)} />
+            : item.goal && <p><span className="items-label">{t('Goal')}</span> {item.goal}</p>}
           {item.waitingFor?.until !== undefined && <p><span className="items-label">{t('Until')}</span> {timeText(item.waitingFor.until)}</p>}
           {item.ask && (
             <ItemAnswer key={item.ask.at} item={{ n: item.n, ask: item.ask }} askerGone={!asker} answer={(given) => answerOnComputer(item.n, item.ask!.at, asker, given)} onAnswering={() => {}} onSettled={() => {}} />
@@ -402,6 +449,7 @@ function ItemRow(props: {
           {!isClosed(item) && !item.suggested && (
             <div className="items-actions">
               {item.ask && asker && <button type="button" className="mini" onClick={() => props.onOpenAsk(asker.id, { ...item, ask: item.ask! })}>{t('Open')}</button>}
+              <button ref={editButton} type="button" className="mini" aria-expanded={editing} onClick={() => setEditing(true)}>{t('Edit…')}</button>
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => cancelItem(item.n))}>{t('Cancel item')}</button>
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => finishItem(item.n))}>{t('Mark as done')}</button>
               <button type="button" className="mini" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStartSession(item)}>{t('Start session')}</button>

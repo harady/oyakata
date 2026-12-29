@@ -365,7 +365,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Track work
 
-- Choose **Add item** in **Items** to note work of your own, with **Comes after** for the item it waits its turn behind. Nothing starts by itself, and **Mark as done** closes an item.
+- Choose **Add item** in **Items** to note work of your own, with **Comes after** for the item it waits its turn behind. Nothing starts by itself, and **Mark as done** closes an item. **Edit…** on an open item changes its title and details.
 - When the item before it ends, **Your turn** asks about the next one: **Start now** opens the New session page for it, **Later** leaves it in **Planned** as ready to start. A merged pull request asks whether its item is done.
 - **Cancel item** takes an item out of the line: those after it come after the one before it, or after none. **Open again** on a closed item brings it back.
 - An agent can use `oyakata item` to record a goal and track its progress. Open **Items** in the sidebar to see questions, linked sessions and a log for each item.

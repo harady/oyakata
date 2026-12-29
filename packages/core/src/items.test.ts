@@ -457,3 +457,20 @@ test('an answer’s message is read back as a reply, and no other message is', (
   assert.equal(parseItemAnswerMessage(`> ${sent}`), null)
   assert.equal(parseItemAnswerMessage('The person answered.'), null)
 })
+
+test('only the person changes the title and details of an open item', () => {
+  const world = { now: 5, working: () => false }
+  const added = changeItem([], 1, { kind: 'add', title: 'Relase 1.2', goal: 'Ship' }, { session: 's' }, world)
+  assert.ok(added.ok)
+  const byAgent = changeItem(added.items, 1, { kind: 'edit', title: 'x', goal: '' }, { session: 's' }, world)
+  assert.equal(byAgent.ok, false)
+  const fixed = changeItem(added.items, 1, { kind: 'edit', title: ' Release  1.2 ', goal: '' }, 'person', world)
+  assert.ok(fixed.ok)
+  assert.deepEqual([fixed.item.title, fixed.item.goal, fixed.item.log.slice(1).map((l) => l.what)], ['Release 1.2', undefined, ['Renamed', 'Changed the details']])
+  const same = changeItem(fixed.items, 1, { kind: 'edit', title: 'Release 1.2', goal: '' }, 'person', { ...world, now: 9 })
+  assert.ok(same.ok && same.item.updatedAt === 5)
+  assert.equal(changeItem(fixed.items, 1, { kind: 'edit', title: ' ', goal: '' }, 'person', world).ok, false)
+  const done = changeItem(fixed.items, 1, { kind: 'done' }, 'person', world)
+  assert.ok(done.ok)
+  assert.equal(changeItem(done.items, 1, { kind: 'edit', title: 'Later', goal: '' }, 'person', world).ok, false)
+})

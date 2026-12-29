@@ -118,6 +118,8 @@ export type ItemChange =
   | { kind: 'set'; to: 'waiting'; text: string; until?: number }
   | { kind: 'ask'; question: string; choices: string[]; recommended?: number; detail?: string }
   | { kind: 'note'; text: string }
+  /** The person corrects its title and details; empty details take them away. */
+  | { kind: 'edit'; title: string; goal: string }
   | { kind: 'link'; sessions: string[]; urls: string[] }
   /** It comes after item `after`, or after none (null). */
   | { kind: 'after'; after: number | null }
@@ -500,6 +502,21 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       const long = tooLong('note', text, ITEM_LIMITS.note)
       if (long) return refuse(long)
       return put(logged(was, actor, text, now), `Noted on item ${n}`)
+    }
+    case 'edit': {
+      if (actor !== 'person') return refuse('only the person changes an item’s title and details')
+      if (isClosed(was)) return refuse(`item ${n} is ${was.state === 'done' ? 'done' : 'canceled'}`)
+      const title = oneLine(change.title)
+      if (!title) return refuse('give the item a title')
+      const goal = change.goal.trim()
+      // One an agent gave a longer text before the limits may keep it: only what is changed is checked.
+      const long = (title === was.title ? null : tooLong('title', title, ITEM_LIMITS.title)) ?? (goal === (was.goal ?? '') ? null : tooLong('goal', goal, ITEM_LIMITS.goal))
+      if (long) return refuse(long)
+      const { goal: _goal, ...rest } = was
+      let item: Item = { ...rest, title, ...(goal ? { goal } : {}) }
+      if (title !== was.title) item = logged(item, actor, 'Renamed', now)
+      if (goal !== (was.goal ?? '')) item = logged(item, actor, 'Changed the details', now)
+      return put(title === was.title && goal === (was.goal ?? '') ? was : item, `Changed item ${n}`)
     }
     case 'link': {
       const links = mergedLinks(was.links, change)

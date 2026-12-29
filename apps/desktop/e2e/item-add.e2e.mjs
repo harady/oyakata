@@ -171,7 +171,25 @@ try {
   check('Your turn tells the person', await page.locator('[role="dialog"] .turn-title', { hasText: 'Release 1.2' }).waitFor({ timeout: 10_000 }).then(() => true, () => false))
   await page.keyboard.press('Escape')
 
-  await (await openRow('Update the guide')).getByRole('button', { name: 'Mark as done' }).click()
+  // An open item's title and details can be corrected.
+  const wrong = await openRow('Update the guide')
+  const edit = wrong.getByRole('button', { name: 'Edit…' })
+  const editor = wrong.getByRole('form', { name: 'Edit…' })
+  await edit.click()
+  await editor.getByRole('textbox', { name: 'Title' }).fill('not kept')
+  await page.keyboard.press('Escape')
+  check('Escape leaves it as it was, with the keyboard back on the button', await until(async () => (await editor.count()) === 0 && (await edit.evaluate((el) => el === document.activeElement))) && item(2).title === 'Update the guide')
+  await edit.click()
+  check('the form has what the item says', (await editor.getByRole('textbox', { name: 'Title' }).inputValue()) === 'Update the guide' && (await editor.getByRole('textbox', { name: 'Details (optional)' }).inputValue()) === 'With new pictures')
+  await editor.getByRole('textbox', { name: 'Title' }).fill('Rewrite the guide')
+  await editor.getByRole('textbox', { name: 'Details (optional)' }).fill('With newer pictures')
+  await shot('item-edit.png')
+  await editor.getByRole('button', { name: 'Save' }).click()
+  check('the title and details are changed, under the same number', await until(() => item(2).title === 'Rewrite the guide' && item(2).goal === 'With newer pictures' && item(2).after === 1), JSON.stringify(item(2)))
+  check('and its log says so', item(2).log.slice(-2).map((l) => l.what).join('|') === 'Renamed|Changed the details')
+  await shot('item-edited.png')
+
+  await (await openRow('Rewrite the guide')).getByRole('button', { name: 'Mark as done' }).click()
   check('the person marks one done', await until(() => item(2).state === 'done' && item(2).log.at(-1).by === 'person'), JSON.stringify(item(2).log))
   check('which is no news to them', item(2).doneUnseen === undefined)
 
