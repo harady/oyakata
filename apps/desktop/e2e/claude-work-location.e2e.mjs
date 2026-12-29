@@ -409,7 +409,7 @@ async function toNewWorktree(page) {
   await page.locator('.sidebar .session', { hasText: 'Claude chat' }).first().click({ button: 'right' })
   const menu = page.locator('.session-menu')
   await menu.waitFor()
-  check('removing is said to delete the worktree made for it', (await menu.innerText()).includes('Its worktree is deleted too'), await menu.innerText())
+  check('removing is said to delete the worktree made for it', (await menu.innerText()).includes('Stops it and deletes its worktree'), await menu.innerText())
   await captureWindow(app, join(shotsDir, 'claude-row-menu-worktree.png'))
   await menu.getByText('Change working location…').click()
   check('its row in the sidebar offers to move it too', await until(() => dialog.isVisible()), await page.locator('.sidebar').innerText())

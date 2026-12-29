@@ -121,8 +121,12 @@ function conversationNote(session: Session, folderGoes: boolean): string | null 
 /** What the session menu says removing does. `worktreeGoes`: its worktree is deleted with it. */
 export function removeDetail(session: Session, worktreeGoes: boolean): string {
   const has = conversationOf(session)
-  const detail = has === 'one' ? t('Stops it; its conversation is kept') : has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
-  return worktreeGoes ? t('{detail}. Its worktree is deleted too', { detail }) : detail
+  if (worktreeGoes) {
+    if (has === 'one') return t('Stops it and deletes its worktree; its conversation is kept')
+    return has === 'maybe' ? t('Stops it and deletes its worktree; any conversation record is kept') : t('Stops it, takes it off the list and deletes its worktree')
+  }
+  if (has === 'one') return t('Stops it; its conversation is kept')
+  return has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
 }
 
 function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>, notTold: SessionWorktree | undefined): string {
