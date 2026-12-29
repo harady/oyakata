@@ -287,6 +287,15 @@ test('when a Claude sign-in ends is read from its status output, and told only i
   assert.equal(loginEndsSoon(undefined, at), false)
 })
 
+test('Codex’s sign-in is read with a ChatGPT account, with an API key in either wording, and with neither', () => {
+  assert.equal(parseSignIn('codex', 'Not logged in\n'), 'signed-out')
+  assert.equal(parseSignIn('codex', 'Logged in using ChatGPT\n'), 'signed-in')
+  assert.equal(parseSignIn('codex', 'API key configured - sk-xxxx***xxxx\r\nAuthentication is checked when you send a request.\r\n'), 'signed-in')
+  assert.equal(parseSignIn('codex', 'Logged in using an API key - sk-xxxx***xxxx\n'), 'signed-in')
+  assert.equal(parseSignIn('codex', 'Error: could not tell whether an API key configured here still works\n'), 'unknown')
+  assert.equal(parseSignIn('grok', 'API key configured - xxxx***xxxx\n'), 'unknown')
+})
+
 test('sign-in state is read from each vendor’s status output', () => {
   assert.equal(parseSignIn('claude', '{\n  "loggedIn": true,\n  "authMethod": "claude.ai"\n}'), 'signed-in')
   assert.equal(parseSignIn('claude', '{ "loggedIn": false }'), 'signed-out')
