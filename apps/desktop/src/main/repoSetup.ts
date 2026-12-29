@@ -43,7 +43,7 @@ function allowedMap(script: RepoScript, held?: () => void): Record<string, strin
  */
 export async function readRepoSetup(root: string, script: RepoScript = 'setup'): Promise<RepoSetup | null> {
   const text = await (isFar(root) ? farRepoFile(root) : readRepoFile(root))
-  const command = text === null ? undefined : repoSetupCommand(text, script)
+  const command = text === null ? undefined : await repoSetupCommand(text, script)
   if (!command) return null
   const hash = hashOf(command)
   return { command, hash, allowed: allowedMap(script)[projectKey(root, process.platform)] === hash }

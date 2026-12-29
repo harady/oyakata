@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { JSON_SCHEMA, load } from 'js-yaml'
 
 export const REPO_SETUP_FILE = 'oyakata.yaml'
 const FILE_MAX = 64 * 1024
@@ -18,7 +17,9 @@ export const readRepoFile = (root: string): Promise<string | null> => readFile(j
 export type RepoScript = 'setup' | 'archive'
 
 /** A command in the text of an oyakata.yaml (`scripts.setup`, `scripts.archive`), or undefined when it has none or is not valid. */
-export function repoSetupCommand(text: string, script: RepoScript = 'setup'): string | undefined {
+export async function repoSetupCommand(text: string, script: RepoScript = 'setup'): Promise<string | undefined> {
+  // Loaded here: few repositories have such a file, and the app is to start without it.
+  const { JSON_SCHEMA, load } = await import('js-yaml')
   let doc: unknown
   try {
     doc = load(text, { schema: JSON_SCHEMA })

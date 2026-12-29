@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import JSON5 from 'json5'
 import { seenText } from '@oyakata/core'
 import { realChosenPlace, realInside, realPlace } from './drivePath.ts'
 import { readBoundedFile } from './readBoundedFile.ts'
@@ -70,7 +69,9 @@ type Configuration = PreviewLaunch | { id: string; name: string; url: string }
 
 const isStarted = (entry: Configuration): entry is PreviewLaunch => 'executable' in entry
 
-function parseLaunchFile(source: string): { entries: Configuration[]; problems: PreviewProblem[] } {
+async function parseLaunchFile(source: string): Promise<{ entries: Configuration[]; problems: PreviewProblem[] }> {
+  // Loaded here: few folders have such a file, and it takes several ms of the app's start.
+  const { default: JSON5 } = await import('json5')
   const file = record(JSON5.parse(source))
   if (!Array.isArray(file?.configurations) || file.configurations.length > 50) throw new Error('Invalid preview configurations.')
   const revision = createHash('sha256').update(source).digest('hex')
