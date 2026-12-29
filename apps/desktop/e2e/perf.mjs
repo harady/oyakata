@@ -37,7 +37,7 @@ const HISTORY_FILES = 3_000
 // An agent's own program is looked at once more 30 seconds after it starts (AGAIN_MS in main/agentPace.ts).
 const AGENT_SETTLES_MS = 35_000
 // A comparison starts the app in this many new data folders more: a single start swings by a quarter or more.
-const START_FOLDERS = 4
+const START_FOLDERS = 6
 // The long conversation's turns (OYAKATA_PERF_TURNS sets another number, to compare).
 const TURNS = Number(process.env.OYAKATA_PERF_TURNS) || 1500
 const conversationId = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
@@ -453,13 +453,16 @@ try {
   const history = setUpHistory(fixture)
   for (let round_ = 1; round_ <= (sample ? 1 : ROUNDS); round_++) {
     for (let i = 0; i < (sample ? 1 : RUNS); i++) {
-      const r = await measureOnce(history)
+      const r = sample
+        ? { startMs: 1, memoryMb: 1, idleCpu: 0.01, openLongMs: 1, keyMs: 1, scrollFrameMs: 1, resizeFrameMs: 1, historyOpenMs: 1, historyStallMs: 1, newSessionMs: 1, switchTabMs: 1 }
+        : await measureOnce(history)
       runs.push(r)
       console.log(`run ${runs.length}: ${JSON.stringify(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, round(v, k === 'idleCpu' ? 2 : 0)])))}`)
     }
     if (sample) {
       const { first, later } = await measureStarts(history)
-      runs[0].startMs = median([runs[0].startMs, ...first])
+      console.log('STARTS ' + JSON.stringify({ first, later }))
+      runs[0].startMs = median(first)
       runs[0].laterStartMs = median(later)
       break
     }
