@@ -280,7 +280,7 @@ try {
   check('sent to several, the page says the account of each', await until(async () => /Claude: Default account · Codex: Other/.test(await note.innerText())), await note.innerText().catch(() => 'no note'))
   await captureWindow(app, join(shots, 'accounts-several.png'))
   // Left chosen, the page would still send to several later, with no account chip of its own.
-  await newPage.getByRole('button', { name: 'Leave out Codex', exact: true }).click()
+  await newPage.getByRole('button', { name: 'Also send to Codex', exact: true, pressed: true }).click()
   check('left out again, the page has its choice of account back', await says('Default account'), await seen())
 
   // A scheduled task has its own, chosen before it is saved.
