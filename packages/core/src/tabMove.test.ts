@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, addWorkbenchApart, archiveSession, canUndoTabMove, closeTab, createInitialState, gridLayout, moveTabToWorkbench, pane, paneHolding, panesOf, setPaneSession, setTabPinned, setWorkbenchFolded, setWorkbenchGroup, sleepWorkbench, splitPane, tabMoveTargets, tabsOf, undoTabMove, updateLayout, type AppState, type LayoutNode } from './index.ts'
+import { addSession, addWorkbenchApart, archiveSession, canUndoTabMove, closeTab, createInitialState, dropSession, dropTabFrom, gridLayout, lookAtWorkbench, moveTab, moveTabToWorkbench, pane, paneHolding, panesOf, setPaneSession, setTabPinned, setWorkbenchFolded, setWorkbenchGroup, sleepWorkbench, splitPane, tabMoveTargets, tabsOf, undoTabMove, updateLayout, type AppState, type LayoutNode } from './index.ts'
 
 /** Main: One and Two as tabs of a pane, Three alone in the pane beside it. Bugs: Four in its only pane. */
 function two(): { state: AppState; ids: string[]; main: string; first: string; second: string } {
@@ -116,4 +116,45 @@ test('the list has the order of the sidebar, without those asleep and those left
   assert.deepEqual(list.map((w) => w.id), [main, 'docs', 'bugs', 'quiet'])
   assert.deepEqual(list.map((w) => w.here), [true, false, false, false])
   assert.deepEqual(list.map((w) => w.holds), [false, false, true, false])
+})
+
+test('a tab dragged to another workbench is where it is dropped, and that one is switched to', () => {
+  const { state, ids, main, first } = two()
+  const pinned = updateLayout(state, main, (l) => setTabPinned(l, first, ids[1]!, true))
+  const looking = lookAtWorkbench(pinned, 'bugs')
+  assert.equal(looking.activeWorkbenchId, 'bugs')
+  assert.equal(looking.workbenches, pinned.workbenches, 'only looked at: its last use is not noted')
+  assert.deepEqual(lookAtWorkbench(looking, main), pinned, 'and going back leaves no trace')
+  const target = panesOf(layoutOf(state, 'bugs'))[0]!.id
+  const { state: dropped, move } = dropTabFrom(looking, main, ids[1]!, (l) => moveTab(l, ids[1]!, target, 0))!
+  assert.deepEqual(held(dropped, 'bugs'), [[ids[1], ids[3]]])
+  assert.deepEqual(held(dropped, main), [[ids[0]], [ids[2]]])
+  assert.ok(paneHolding(layoutOf(dropped, 'bugs'), ids[1]!)!.pinnedTabs?.includes(ids[1]!))
+  assert.equal(dropped.activeWorkbenchId, 'bugs')
+  const used = (id: string) => dropped.workbenches.find((w) => w.id === id)!.usedAt!
+  assert.ok(used('bugs') > used(main))
+  const back = undoTabMove(dropped, move)
+  assert.deepEqual([layoutOf(back, main), layoutOf(back, 'bugs')], [layoutOf(pinned, main), layoutOf(pinned, 'bugs')])
+})
+
+test('one dragged to a workbench that has it already moves there, and Undo puts both back', () => {
+  const { state, ids, main } = two()
+  const both = updateLayout(state, 'bugs', (l) => splitPane(l, panesOf(l)[0]!.id, 'right', ids[1]!).layout)
+  const target = panesOf(layoutOf(both, 'bugs'))[0]!.id
+  const { state: dropped, move } = dropTabFrom(lookAtWorkbench(both, 'bugs'), main, ids[1]!, (l) => dropSession(l, ids[1]!, target, 'center'))!
+  assert.deepEqual(held(dropped, 'bugs'), [[ids[3], ids[1]]])
+  assert.deepEqual(held(dropped, main), [[ids[0]], [ids[2]]])
+  const back = undoTabMove(dropped, move)
+  assert.deepEqual([layoutOf(back, main), layoutOf(back, 'bugs')], [layoutOf(both, main), layoutOf(both, 'bugs')])
+  const later = updateLayout(dropped, 'bugs', (l) => splitPane(l, target, 'right').layout)
+  assert.ok(paneHolding(layoutOf(undoTabMove(later, move), 'bugs'), ids[1]!), 'it stays there too when that one has changed since')
+})
+
+test('a tab is not dropped from a workbench it has left, nor in the one it is from; a sleeping one is not looked at', () => {
+  const { state, ids, main } = two()
+  assert.equal(dropTabFrom(state, main, ids[1]!, (l) => l), null)
+  assert.equal(dropTabFrom(lookAtWorkbench(state, 'bugs'), main, ids[3]!, (l) => l), null)
+  assert.equal(dropTabFrom(lookAtWorkbench(state, 'bugs'), main, ids[1]!, (l) => l), null, 'nor when nothing puts it there')
+  const asleep = sleepWorkbench(state, 'bugs')
+  assert.equal(lookAtWorkbench(asleep, 'bugs'), asleep)
 })

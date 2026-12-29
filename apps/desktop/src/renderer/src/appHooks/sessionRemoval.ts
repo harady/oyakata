@@ -38,7 +38,7 @@ export function canUndo({ removed, sessions, at, workbench, archivedWorkbench, m
 
 /** What was just put away, removed or moved, as the note with Undo says it. */
 export function undoNote({ removed, sessions, workbench, archivedWorkbench, moved }: SessionUndo): string {
-  if (moved) return t(moved.already ? '"{workbench}" already shows "{title}". It is no longer here.' : 'Moved "{title}" to "{workbench}"', { title: moved.title, workbench: moved.to.name })
+  if (moved) return t(moved.already && !moved.dragged ? '"{workbench}" already shows "{title}". It is no longer here.' : 'Moved "{title}" to "{workbench}"', { title: moved.title, workbench: moved.to.name })
   if (workbench) return t('Archived "{title}". You can restore it from Archived at any time.', { title: workbench.name })
   if (archivedWorkbench) return t('Removed "{title}"', { title: archivedWorkbench.name })
   const one = sessions.length === 1 ? sessions[0]!.session.title : null

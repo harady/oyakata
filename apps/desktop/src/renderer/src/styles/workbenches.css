@@ -59,6 +59,9 @@
 .workbench-list li.more-sessions:hover { background: transparent; }
 .workbench-list li.project-drop-before { box-shadow: inset 0 2px var(--focus); }
 .workbench-list li.project-drop-after { box-shadow: inset 0 -2px var(--focus); }
+/* A tab held over it, which opens it. */
+.workbench-list li.tab-over { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--focus); }
+.tab-hold-says { position: fixed; z-index: 60; transform: translateY(-50%); white-space: nowrap; pointer-events: none; }
 .wb-sessions .sessions { margin: 0 0 2px; }
 .wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
 .worktree-elsewhere { max-width: 320px; margin: 6px 8px; }

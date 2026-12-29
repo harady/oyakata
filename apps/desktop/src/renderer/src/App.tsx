@@ -304,6 +304,7 @@ import { AppLinkDialog } from './appLinkDialog'
 import { ResetCreditDialog } from './resetCredit'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
+import { createTabCarry, type TabCarry } from './appHooks/tabCarry'
 import { createOpenFiles, placeBeside } from './appHooks/openFiles'
 import { createNotes } from './appHooks/notesForAgents'
 import { createDraftPage } from './appHooks/draftPage'
@@ -355,6 +356,7 @@ export function App() {
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
   const [cliChanges, setCliChanges] = useState<ReadonlyMap<string, OpenChangeRequest>>(() => new Map())
   const [drag, setDrag] = useState<DragSource | null>(null)
+  const carry = useRef<TabCarry | null>(null)
   // The outer edge of the layout a dragged tab is over: there it makes a pane across the whole layout.
   const [edgeOver, setEdgeOver] = useState<'left' | 'right' | 'top' | 'bottom' | null>(null)
   useEffect(() => {
@@ -942,8 +944,10 @@ export function App() {
     setMaximized(next)
   }
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
+  const { follow, openUnder, putDragged } = createTabCarry({ carry, stateRef, drag, shownId: wb.id, focusedId, changeLayout, update, setDrag, setFocusedPaneId, setArchiveUndo })
   /** Dropped here: a tab of another window leaves that one. */
   const dropped = () => {
+    carry.current = null
     const from = drag?.fromWorkbenchId
     if (drag && from) {
       update((s) => leaveTabWindow(s, from, drag.sessionId))
@@ -961,16 +965,21 @@ export function App() {
       return
     }
     const placed = dropSessionAtEdge(wb.layout, drag.sessionId, side, drag.fromPaneId)
-    if (placed.layout !== wb.layout) {
-      changeLayout((l) => (l === wb.layout ? placed.layout : dropSessionAtEdge(l, drag.sessionId, side, drag.fromPaneId).layout))
+    if (placed.layout !== wb.layout || drag.homeId) {
+      putDragged((l) => (l === wb.layout ? placed.layout : dropSessionAtEdge(l, drag.sessionId, side, drag.fromPaneId).layout))
       setFocusedPaneId(placed.paneId)
       dropped()
     } else setDrag(null)
   }
   const mayCloseTab = (paneId: string, id: string) =>
     !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
-  const startTabDrag = (source: DragSource) => {
-    setDrag({ ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId) })
+  /** `tab`: the tab dragged, for one of a pane. */
+  const startTabDrag = (source: DragSource, tab?: HTMLElement) => {
+    // As with a window of its own: a session's, once it has started, and not one that is in such a window.
+    const session = tab && !wb.from ? sessionsById.get(source.sessionId) : undefined
+    const mayLeave = !!session && !session.draft && !terminals.terminalInWindow(session.id)
+    setDrag({ ...source, ...(mayLeave ? { mayLeave } : {}), pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId) })
+    if (tab && mayLeave) follow(tab)
     if (!source.wholePane && wb.from && source.fromPaneId && sessionsById.has(source.sessionId)) window.oyakata.tabDragged({ sessionId: source.sessionId, workbenchId: wb.id })
   }
   const endTabDrag = () => {
@@ -1395,7 +1404,7 @@ export function App() {
     onDrop: (targetPaneId: string, side: DropSide) => {
       const from = drag?.wholePane && drag.fromPaneId
       if (from) changeLayout((l) => dropPane(l, from, targetPaneId, side))
-      else if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
+      else if (drag) putDragged((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
       setFocusedPaneId(from || targetPaneId)
       dropped()
     },
@@ -1447,7 +1456,7 @@ export function App() {
     onTabDrop: (paneId: string, index: number) => {
       const from = drag?.wholePane && drag.fromPaneId
       if (from) changeLayout((l) => dropPane(l, from, paneId, 'center'))
-      else if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
+      else if (drag) putDragged((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(from || paneId)
       dropped()
     },
@@ -2240,6 +2249,9 @@ export function App() {
             onPullRequestChanged={changePullRequest}
             onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
             onDragEnd={endTabDrag}
+            onHoldTab={drag?.mayLeave ? openUnder : undefined}
+            tabAhead={drag?.ahead}
+            tabHome={drag?.homeId}
             update={update}
             onNewWorkbench={newWorkbench}
             onSwitchWorkbench={switchWorkbench}

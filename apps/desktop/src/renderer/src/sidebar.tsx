@@ -120,6 +120,7 @@ import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
+import { useTabHold } from './tabHold'
 import { machineOf, placeName } from './moveSends'
 import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadItem, loadJson, saveJson } from './storage'
@@ -259,6 +260,12 @@ function SidebarLists(props: {
   onUnarchive: (ids: readonly string[]) => void
   onDragStart: (id: string) => void
   onDragEnd: () => void
+  /** Opens a workbench under the tab being dragged; unset while none is that can go to another. */
+  onHoldTab?: (id: string) => void
+  /** How far the picture of that tab reaches to the right of the pointer. */
+  tabAhead?: number
+  /** The workbench it was dragged from, while another is open under it. */
+  tabHome?: string
   update: (fn: (s: AppState) => AppState) => void
   /** A workbench was switched or added; the focused pane is forgotten. */
   onNewWorkbench: () => void
@@ -626,7 +633,9 @@ function SidebarLists(props: {
   // The bot whose workbench is shown: named by its group when that is folded, not by the workbenches'.
   const shownBot = props.bots.find((b) => b.workbenchId === activeWorkbench(props.state).id)
   // Behind "Show more": asleep, or put there by hand; but one a window shows is kept in the list while it is.
-  const behindWb = (w: Workbench) => behindMoreWorkbench(w) && w.id !== props.state.activeWorkbenchId && !props.elsewhere.has(w.id)
+  // So is the one a tab is being dragged from: the rows do not move under the pointer.
+  const onScreenWb = (w: Workbench) => w.id === props.state.activeWorkbenchId || props.elsewhere.has(w.id) || w.id === props.tabHome
+  const behindWb = (w: Workbench) => behindMoreWorkbench(w) && !onScreenWb(w)
   const held = workbenchSort === 'recent' && heldWorkbenches
   const workbenchOrder = (held ? [...orderedNow].sort((a, b) => held.indexOf(a.id) - held.indexOf(b.id)) : [...orderedNow]).sort((a, b) => Number(behindWb(a)) - Number(behindWb(b)))
   const asleepCount = workbenchOrder.filter(behindWb).length
@@ -639,6 +648,7 @@ function SidebarLists(props: {
   // What waits in those behind it (also those asleep), said on its row while it is closed.
   const behindAttention = workbenchOrder.filter(behindWb).reduce<AttentionSummary>((sum, w) => addAttention(sum, withComputers(w)), { needsApproval: 0, waiting: 0 })
   const sleepingOpen = isFolded('open:wb-asleep')
+  const tabHold = useTabHold(props.onHoldTab, props.tabAhead)
   // Those awake, then, while it is open, those asleep, and last the "Show more" row (null), so its button is under what it shows.
   // A group's heading, with those in it; closed, only the one a window shows stays under it. The heading with
   // `fresh` is the field for a new group's name. Those in no group are listed first, as before.
@@ -648,7 +658,7 @@ function SidebarLists(props: {
   const workbenchGroupRows: WorkbenchRow[] = groupNames.flatMap((name) => {
     const members = visibleWorkbenches.filter((w) => w.group === name)
     if (!members.length) return []
-    const shown = isFolded(`closed:wbg:${name}`) ? members.filter((w) => w.id === props.state.activeWorkbenchId || props.elsewhere.has(w.id)) : members
+    const shown = isFolded(`closed:wbg:${name}`) ? members.filter(onScreenWb) : members
     return [{ heading: name, members }, ...shown]
   })
   const workbenchRows: WorkbenchRow[] = [
@@ -1116,6 +1126,7 @@ function SidebarLists(props: {
             <PlusIcon />
           </button>
         </div>
+        {tabHold.note}
         {!isFolded('section:workbenches') && (
           <ul className="workbench-list"
             onPointerEnter={() => { if (workbenchSort === 'recent') setHeldWorkbenches(orderedNow.map((w) => w.id)) }}
@@ -1213,7 +1224,7 @@ function SidebarLists(props: {
               const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
               return (
               <Fragment key={w.id}>
-              <li ref={rowWidth} className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : '',
+              <li ref={rowWidth} className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : '', tabHold.over === w.id ? 'tab-over' : '',
                 workbenchDrop === 'before:' + w.id ? 'project-drop-before' : workbenchDrop === 'after:' + w.id ? 'project-drop-after' : ''].filter(Boolean).join(' ')}
                 data-removable-workbench={props.state.workbenches.length > 1 && editingWb !== w.id ? w.id : undefined}
                 draggable={!workbenchSort && editingWb !== w.id && props.state.workbenches.length > 1}
@@ -1223,6 +1234,8 @@ function SidebarLists(props: {
                   event.dataTransfer.effectAllowed = 'move'
                 }}
                 onDragOver={(event) => {
+                  // A tab held over it opens it: not one asleep, which would start its sessions, nor one another window shows.
+                  if (w.id !== props.state.activeWorkbenchId && !w.asleep && !props.elsewhere.has(w.id) && tabHold.onOver(event, w.id)) return
                   const from = draggedWorkbench.current
                   // Among its own kind: one asleep is listed behind "Show more" wherever it is moved.
                   if (!from || from.id === w.id || !!from.asleep !== !!w.asleep || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
@@ -1231,7 +1244,9 @@ function SidebarLists(props: {
                   setWorkbenchDrop((afterMiddle(event) ? 'after:' : 'before:') + w.id)
                 }}
                 onDragLeave={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setWorkbenchDrop(null)
+                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                  setWorkbenchDrop(null)
+                  tabHold.onLeave(w.id)
                 }}
                 onDrop={(event) => {
                   const from = draggedWorkbench.current
