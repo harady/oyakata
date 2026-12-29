@@ -31,6 +31,16 @@ function loadScope(): HistoryScope {
   return v === 'project' || v === 'all' ? v : 'workbench'
 }
 
+/** Words to look for, asked for from elsewhere before the History tab was there to take them. */
+let wantedWords: string | null = null
+const askListeners = new Set<() => void>()
+
+/** Has the History tab look for `query` in all conversations, without changing the choice it keeps. */
+export function askHistoryFor(query: string): void {
+  wantedWords = query
+  for (const listener of [...askListeners]) listener()
+}
+
 /** A conversation held by a session of the app, as the History tab keys it. */
 export const conversationKey = (vendor: string, id: string) => `${vendor}:${id}`
 
@@ -64,6 +74,7 @@ export function HistoryView(props: {
     saveItem(SCOPE_KEY, s)
   }
   const [query, setQuery] = useState('')
+  const search = useRef<HTMLInputElement>(null)
   const [vendors, setVendors] = useState<readonly HistoryVendor[]>(HISTORY_VENDORS)
   const [sort, setSort] = useState<HistorySort>('updatedAt')
   const [groupBy, setGroupBy] = useState<HistoryGroup>('none')
@@ -77,6 +88,20 @@ export function HistoryView(props: {
   const [given, setGiven] = useState(0)
   // How many of those a search found are listed: a letter may find thousands, and drawing them all stops the page.
   const [foundShown, setFoundShown] = useState(HISTORY_STEP)
+  useEffect(() => {
+    const take = () => {
+      if (wantedWords === null) return
+      setQuery(wantedWords)
+      wantedWords = null
+      setScopeState('all')
+      setFoundShown(HISTORY_STEP)
+      // After the dialog that asked has given the keyboard back.
+      setTimeout(() => search.current?.focus())
+    }
+    take()
+    askListeners.add(take)
+    return () => void askListeners.delete(take)
+  }, [])
   const typed = query.trim() !== ''
   const batch = Math.max(limit, HISTORY_STEP)
   const wanted = !typed ? limit : given >= HISTORY_MAX || (given >= batch && list?.more) ? HISTORY_MAX : batch
@@ -202,6 +227,7 @@ export function HistoryView(props: {
       <div className="history-bar">
         <input
           className="history-search"
+          ref={search}
           type="search"
           value={query}
           placeholder={t('Search conversations')}

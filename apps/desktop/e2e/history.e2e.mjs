@@ -288,11 +288,26 @@ try {
   await find.fill('')
   await side.getByRole('radio', { name: 'Workbench' }).click()
 
+  // Jump finds by titles and first and last words only: what was said inside is offered to History.
+  const chosen = await page.evaluate(() => localStorage.getItem('oyakata.historyScope'))
+  await side.getByRole('tab', { name: 'Files' }).click()
+  await page.keyboard.press('Control+j')
+  const jump = page.getByRole('dialog', { name: 'Jump to a session' })
+  await jump.getByRole('textbox', { name: 'Jump to a session' }).fill('join on orders')
+  const offer = jump.getByRole('option', { name: 'Search past conversations' })
+  check('Jump with no match offers to search past conversations', await until(page, async () => (await offer.count()) === 1), await jump.innerText())
+  await shot('history-0-jump.png')
+  await page.keyboard.press('Enter')
+  const search = side.getByRole('searchbox', { name: 'Search conversations' })
+  check('Enter looks for the words in all conversations in the History tab', await until(page, async () => (await search.count()) === 1 && (await search.inputValue()) === 'join on orders' &&
+    (await side.getByRole('radio', { name: 'All' }).getAttribute('aria-checked')) === 'true' && (await titles()).join('|') === 'Find the slow query in the report'), await side.innerText())
+  check('the range chosen before stays the one kept', (await page.evaluate(() => localStorage.getItem('oyakata.historyScope'))) === chosen)
+  await search.fill('')
+
   // All of them, and searching.
   await side.getByRole('radio', { name: 'All' }).click()
   check('All lists those of every folder', await until(page, async () => (await titles()).includes('Find the slow query in the report')))
   check('the first page is limited and offers to read older files', (await rows.count()) === 30 && await side.getByRole('button', { name: 'Show more' }).isVisible())
-  const search = side.getByRole('searchbox', { name: 'Search conversations' })
   const options = side.getByRole('button', { name: 'History options' })
   const historyOptions = side.getByRole('menu', { name: 'History options' })
   await options.click()

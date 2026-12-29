@@ -129,6 +129,7 @@ export const files: Readonly<Record<string, string>> = {
   'Conversations of': '表示する会話',
   'Reading past conversations…': '過去の会話を読んでいます…',
   'Search all': '「すべて」で探す',
+  'Search past conversations': '過去の会話から探す',
   'Conversation actions': '会話の操作',
   'History options': '履歴の表示設定',
   'Creation date': '作成日',
