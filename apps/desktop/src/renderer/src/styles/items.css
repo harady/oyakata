@@ -21,7 +21,7 @@
   .file-row.drop-into, .file-tree.drop-into, .file-row:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
   .question-option.on { outline: 2px solid Highlight; outline-offset: -2px; }
   .wb-swatch[aria-checked='true'] { outline: 2px solid ButtonText; outline-offset: 2px; }
-  .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .workbench-list li.project-drop-before, .workbench-list li.project-drop-after, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
+  .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .workbench-list li.project-drop-before, .workbench-list li.project-drop-after, .workbench-list li.tab-over, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 .mcp-rows { list-style: none; padding: 0; margin: 0 0 8px; }
 .mcp-rows li { display: grid; grid-template-columns: minmax(120px, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }

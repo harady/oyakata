@@ -168,7 +168,7 @@ type PaneProps = {
   focusedId: string
   drag: DragSource | null
   onFocus: (paneId: string) => void
-  onDragStart: (source: DragSource) => void
+  onDragStart: (source: DragSource, tab?: HTMLElement) => void
   onDragEnd: () => void
   onDrop: (paneId: string, side: DropSide) => void
   onSplit: (paneId: string, side: 'right' | 'bottom') => void
@@ -509,7 +509,7 @@ export function Pane(props: {
   focused: boolean
   drag: DragSource | null
   onFocus: () => void
-  onDragStart: (source: DragSource) => void
+  onDragStart: (source: DragSource, tab?: HTMLElement) => void
   onDragEnd: () => void
   onDrop: (side: DropSide) => void
   /** A dragged session dropped on the tab row, before the tab at `index` (or at the end). */
@@ -715,7 +715,7 @@ export function Pane(props: {
     e.stopPropagation()
     e.dataTransfer.setData(DRAG_TYPE, sessionId)
     e.dataTransfer.effectAllowed = 'move'
-    props.onDragStart({ sessionId, fromPaneId: props.paneId })
+    props.onDragStart({ sessionId, fromPaneId: props.paneId, ahead: e.currentTarget.getBoundingClientRect().right - e.clientX }, e.currentTarget)
   }
   const mayMoveOut = (tab: Session) => !tab.draft && !props.onMoveBack && !terminals.terminalInWindow(tab.id)
   // Let go outside the app's windows, a session's tab gets a window of its own there.

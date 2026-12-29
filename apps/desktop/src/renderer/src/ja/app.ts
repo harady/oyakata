@@ -82,6 +82,7 @@ export const app: Readonly<Record<string, string>> = {
   'Move to new window': '新しいウィンドウに移動',
   'Move to workbench': 'ワークベンチに移動',
   'Already shows it': 'すでに表示しています',
+  'Hold to open': '少し止めると開きます',
   'Moved "{title}" to "{workbench}"': '「{title}」を「{workbench}」に移動しました',
   '"{workbench}" already shows "{title}". It is no longer here.': '「{title}」は「{workbench}」にもあるので、ここから外しました',
   'Move back to main window': 'メインウィンドウに戻す',

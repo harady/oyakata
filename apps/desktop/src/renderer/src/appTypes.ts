@@ -9,6 +9,12 @@ export interface DragSource {
   pinned?: boolean
   /** Dragged in another window, made for this tab: the workbench it leaves when it is dropped here. */
   fromWorkbenchId?: string
+  /** A session's tab that can go to another workbench: held over one in the sidebar, that one opens. */
+  mayLeave?: true
+  /** The workbench it was dragged from in this window, once another has been opened under it. */
+  homeId?: string
+  /** How far the picture of it reaches to the right of the pointer, in pixels: what is said of it goes beside that. */
+  ahead?: number
 }
 
 export const DRAG_TYPE = 'application/x-oyakata-session'

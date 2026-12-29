@@ -86,6 +86,11 @@ To pass a session on to another job, right-click its tab, choose **Move to workb
 - A workbench whose last tab you move stays, with an empty pane.
 - Sleeping workbenches are not in the list. Tabs of files and web pages cannot be moved this way.
 
+To choose the place yourself, drag the tab onto a workbench in the sidebar and hold it there for a moment. That workbench opens, and you drop the tab in it as you would in its own: at the side of a pane, in its middle, or among the tabs. You stay there, and **Undo** works as above.
+
+- Letting go before it opens does nothing. After that, press Esc, or let go where nothing takes the tab, to go back to the workbench you came from.
+- A workbench behind **Show more** does not open this way, nor does one that another window shows.
+
 ## Open in its own window
 
 Right-click a workbench that is not on screen in any window and choose **Open in new window** to see two workbenches side by side, for example on two monitors. If the workbench is already open in another window, the menu offers **Go to its window**. Clicking its name also goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.
