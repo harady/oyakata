@@ -339,11 +339,25 @@ try {
   const openRun = page.locator('.scheduled-runs').getByRole('button', { name: 'Open session' })
   await openRun.first().waitFor()
   check('the task’s last run has a way to it', (await openRun.count()) === 1)
+  const words = [await page.locator('.scheduled-runs li .sr-what').first().innerText(), await page.locator('.scheduled-item', { hasText: 'Morning look' }).locator('.si-last').innerText()]
+  check('a run handed to the bot says that, not that it is completed', words[0] === 'Given to the bot' && words[1].startsWith('Last run: Given to the bot'), words.join(' | '))
   const runState = page.locator('.scheduled-runs li').first().locator('.status')
   check('and says what its work conversation is doing', await until(async () => (await runState.innerText().catch(() => '')).includes('Done')), await page.locator('.scheduled-runs').innerText())
   await captureWindow(app, join(shotsDir, 'bot-task-run.png'))
   await openRun.click()
   check('which opens it too', await until(() => workChat.isVisible(), 15_000))
+  // Run again: what the conversation shows is of the run before until the bot has been given this one.
+  await page.locator('button.side-nav', { hasText: 'Scheduled' }).click()
+  await page.locator('.scheduled-item', { hasText: 'Morning look' }).click()
+  const given = () => heard(shownId).filter((t) => t.includes('Scheduled task "Morning look"')).length
+  const givenBefore = given()
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_bot'))
+  const rows = page.locator('.scheduled-runs li')
+  await until(async () => (await rows.count()) === 2)
+  const atOnce = await rows.first().locator('.status').count()
+  check('a run the bot has not taken yet says nothing of its conversation', atOnce === 0 && given() === givenBefore, `${atOnce} ${given()} ${givenBefore}`)
+  check('and once taken, says what it is doing', await until(async () => given() > givenBefore && (await runState.innerText().catch(() => '')).includes('Done'), 60_000), await page.locator('.scheduled-runs').innerText())
+  check('(and it is closed again)', (await workChat.count()) === 0 || (await closeWork()))
 
   // Its agent signed out since: each run's turn fails, the history says so, and three in a row pause the bot.
   writeFileSync(join(data, 'signed-out'), '')

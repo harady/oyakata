@@ -365,6 +365,17 @@ try {
   const states = page.locator('.scheduled-runs li .status')
   check('its history says the run is done', await until(async () => (await states.allInnerTexts()).join().includes('Done')), (await states.allInnerTexts()).join('|'))
   check('on the newest run of the session alone', (await states.count()) === 1 && (await page.locator('.scheduled-runs li').first().locator('.status').count()) === 1, String(await states.count()))
+  // A prompt that waits for its session (something typed there, in a terminal): what the session shows
+  // is of the run before. The list of those waiting is answered here as the app would.
+  const waits = (list) => app.evaluate(({ ipcMain, BrowserWindow }, list) => {
+    ipcMain.removeHandler('scheduled:waiting')
+    ipcMain.handle('scheduled:waiting', () => list)
+    BrowserWindow.getAllWindows()[0].webContents.send('scheduled:waiting-changed')
+  }, list)
+  await waits([{ sessionId: firstSession, taskId: 'sched-reuse', name: 'Same session', draft: true }])
+  check('a run still to be sent says nothing of its session', await until(async () => (await states.count()) === 0), String(await states.count()))
+  await waits([])
+  check('and once sent, says it again', await until(async () => (await states.count()) === 1), String(await states.count()))
 
   // Two whose time passed too long ago: one notification for both, once, which opens the scheduled tasks.
   const missedNotes = () => app.evaluate(() => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.sessionId === 'scheduled:missed').map((n) => n.title))
