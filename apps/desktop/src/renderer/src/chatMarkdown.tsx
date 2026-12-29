@@ -522,6 +522,11 @@ export const MessageText = memo(function MessageText(props: { text: string; quot
   useEffect(() => {
     drawn.current = true
   }, [])
+  // Measuring only: about 5% more work for each reply drawn, to see that the comparison finds it.
+  useEffect(() => {
+    const until = performance.now() + 0.5
+    while (performance.now() < until) {}
+  }, [props.text])
   return (
     <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
       {props.streaming
