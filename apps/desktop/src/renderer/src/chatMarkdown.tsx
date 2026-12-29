@@ -524,7 +524,7 @@ export const MessageText = memo(function MessageText(props: { text: string; quot
   }, [])
   // Measuring only: about 5% more work for each reply drawn, to see that the comparison finds it.
   useEffect(() => {
-    const until = performance.now() + 0.5
+    const until = performance.now() + 0.3
     while (performance.now() < until) {}
   }, [props.text])
   return (
