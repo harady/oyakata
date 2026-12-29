@@ -28,7 +28,7 @@ import { EventEmitter } from 'node:events'
 import { accessSync, constants, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { constants as os, homedir, setPriority } from 'node:os'
-import { basename, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 
 export interface HiddenRun {
   /** What it wrote, as it comes (its errors too, unless kept apart). */
@@ -436,4 +436,5 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
 }
 
 /** The name of the program a command line starts, for the log: nothing else of it. */
-export const programOf = (commandLine: string): string => basename(/^\s*(?:"([^"]+)"|(\S+))/.exec(commandLine)?.slice(1).find(Boolean) ?? 'a command')
+export const programOf = (commandLine: string): string =>
+  (/^\s*(?:"([^"]+)"|(\S+))/.exec(commandLine)?.slice(1).find(Boolean) ?? 'a command').split(/[\\/]/).pop() || 'a command'
