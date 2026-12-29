@@ -445,11 +445,12 @@ function ItemRow(props: {
               {item.links.urls.map((url) => <a key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
             </div>
           )}
-          {/* A suggestion is taken up first, with its own buttons above. */}
-          {!isClosed(item) && !item.suggested && (
+          {/* A suggestion is taken up first, with its own buttons above. Not while the item is being
+              changed: the form's Cancel would sit right above Cancel item. */}
+          {!isClosed(item) && !item.suggested && !editing && (
             <div className="items-actions">
               {item.ask && asker && <button type="button" className="mini" onClick={() => props.onOpenAsk(asker.id, { ...item, ask: item.ask! })}>{t('Open')}</button>}
-              <button ref={editButton} type="button" className="mini" aria-expanded={editing} onClick={() => setEditing(true)}>{t('Edit…')}</button>
+              <button ref={editButton} type="button" className="mini" onClick={() => setEditing(true)}>{t('Edit…')}</button>
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => cancelItem(item.n))}>{t('Cancel item')}</button>
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => finishItem(item.n))}>{t('Mark as done')}</button>
               <button type="button" className="mini" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStartSession(item)}>{t('Start session')}</button>

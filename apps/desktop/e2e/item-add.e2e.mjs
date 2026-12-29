@@ -176,6 +176,7 @@ try {
   const edit = wrong.getByRole('button', { name: 'Edit…' })
   const editor = wrong.getByRole('form', { name: 'Edit…' })
   await edit.click()
+  check('while it is changed, the item’s own buttons are away', (await wrong.getByRole('button', { name: 'Cancel item' }).count()) === 0 && (await wrong.getByRole('button', { name: 'Mark as done' }).count()) === 0)
   await editor.getByRole('textbox', { name: 'Title' }).fill('not kept')
   await page.keyboard.press('Escape')
   check('Escape leaves it as it was, with the keyboard back on the button', await until(async () => (await editor.count()) === 0 && (await edit.evaluate((el) => el === document.activeElement))) && item(2).title === 'Update the guide')
