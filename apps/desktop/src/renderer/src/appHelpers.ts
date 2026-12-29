@@ -118,11 +118,11 @@ function conversationNote(session: Session, folderGoes: boolean): string | null 
   return resumable ? t('Its conversation is kept: you can resume it from the History tab.') : t('Its conversation is kept.')
 }
 
-/** What the session menu says removing does. */
-export function removeDetail(session: Session): string {
+/** What the session menu says removing does. `worktreeGoes`: its worktree is deleted with it. */
+export function removeDetail(session: Session, worktreeGoes: boolean): string {
   const has = conversationOf(session)
-  if (has === 'one') return t('Stops it; its conversation is kept')
-  return has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
+  const detail = has === 'one' ? t('Stops it; its conversation is kept') : has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
+  return worktreeGoes ? t('{detail}. Its worktree is deleted too', { detail }) : detail
 }
 
 function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>, notTold: SessionWorktree | undefined): string {

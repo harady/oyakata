@@ -2221,6 +2221,7 @@ export function App() {
               if (split) focusView(id)
             }}
             onRemove={(id) => void removeWithWorktree(id)}
+            onChangeLocation={setWorkLocationSession}
             onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
             onRemoveWorkbench={removeWorkbenchWithConfirmation}
             onArchiveWorkbench={(id) => void archiveWorkbenchAsked(id)}

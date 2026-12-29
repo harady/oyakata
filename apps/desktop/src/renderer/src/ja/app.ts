@@ -123,6 +123,7 @@ export const app: Readonly<Record<string, string>> = {
   'Out of the list and every workbench; it stops': '一覧とすべてのワークベンチから外し、止めます',
   'Remove…': '削除…',
   'Stops it; its conversation is kept': '止めて一覧から外します。会話の記録は残ります',
+  '{detail}. Its worktree is deleted too': '{detail}。ワークツリーも削除します',
   'Stops it and takes it off the list': '止めて、一覧から外します',
   'Its conversation is kept: you can resume it from the History tab.': '会話の記録は残り、履歴のタブから開き直せます。',
   'Its conversation is kept.': '会話の記録は残ります。',
