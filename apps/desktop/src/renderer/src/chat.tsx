@@ -416,6 +416,9 @@ export function ChatView(props: {
     searchMatch,
     matchShown,
   })
+  // Wide enough for the marks of the person's messages: narrower, nothing of them is made, nor
+  // worked out again as the conversation grows.
+  const [railRoom, setRailRoom] = useState(false)
   // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
   useEffect(() => {
@@ -430,6 +433,7 @@ export function ChatView(props: {
       const gutter = narrow ? 14 : 0
       chat.style.setProperty('--chat-rail-gutter', `${gutter}px`)
       chat.style.setProperty('--chat-scrollbar', `${Math.max(0, list.offsetWidth - list.clientWidth) + gutter}px`)
+      setRailRoom(list.clientWidth >= RAIL_MIN_WIDTH)
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -559,7 +563,7 @@ export function ChatView(props: {
           </p>
         </div>
       )}
-      <MessageRail blocks={blocks} outline={outline} before={before} after={after} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />
+      {railRoom && <MessageRail blocks={blocks} outline={outline} before={before} after={after} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />}
       <div
         className={`chat-list${loaded ? '' : ' opening'}`}
         ref={listRef}
