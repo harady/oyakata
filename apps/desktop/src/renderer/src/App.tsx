@@ -357,6 +357,8 @@ export function App() {
     return () => window.clearTimeout(timeout)
   }, [jumpArrival])
   const recentChats = useRef(new Map<string, string[]>()).current
+  // As recentChats, of every agent's session, in a chat or a terminal: lines of a file go to it.
+  const recentAgents = useRef(new Map<string, string[]>()).current
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
   const [cliChanges, setCliChanges] = useState<ReadonlyMap<string, OpenChangeRequest>>(() => new Map())
@@ -1094,22 +1096,46 @@ export function App() {
   }
   const linkedChat = (recentChats.get(wb.id) ?? []).map((id) => sessionsById.get(id)).find((s) =>
     s && !s.archived && !folderGone(s) && showsChat(s) && paneHolding(wb.layout, s.id))
+  if (shownSession && !shownSession.draft && shownSession.vendor !== 'shell') {
+    recentAgents.set(wb.id, [shownSession.id, ...(recentAgents.get(wb.id) ?? []).filter((id) => id !== shownSession.id)].slice(0, 20))
+  }
+  const linkedAgent = (recentAgents.get(wb.id) ?? []).map((id) => sessionsById.get(id)).find((s) =>
+    s && !s.archived && !folderGone(s) && paneHolding(wb.layout, s.id))
+  // Into an agent's terminal, to be read over and sent there; where it cannot go now, copied, and why is returned.
+  const intoTerminal = (sessionId: string, text: string): string | null => {
+    const put = terminals.needsFolderTrust(sessionId) ? 'held' : terminals.pasteDraft(sessionId, text)
+    if (put === 'pasted') return null
+    window.oyakata.copyText(text)
+    return put === 'gone' ? t('Its agent is not running: the message was copied, to paste once it runs.')
+      : t('It cannot be put in the input box now, so the message was copied. Paste it once you can type there.')
+  }
   const referenceFile = (path: string) => {
-    if (!linkedChat) return undefined
-    const relative = pathsOf(path, sessionFolder(linkedChat)).relative
+    const agent = linkedAgent ?? linkedChat
+    if (!agent) return undefined
+    const relative = pathsOf(path, sessionFolder(agent)).relative
     if (!relative) return undefined
     return (first: number, last: number, quote?: string) => {
       const shown = relative.replaceAll('\\', '/')
+      const range = first < 1 ? '' : first === last ? `#L${first}` : `#L${first}-${last}`
+      if (!showsChat(agent)) {
+        // Into its terminal's box, to be read over and sent there: never with Enter.
+        const text = quote === undefined ? `@${shown}${range} ` : formatFileQuote(shown, first, last, quote)
+        if (!text) return
+        goTo(agent.id, wb.id)
+        const why = intoTerminal(agent.id, text)
+        if (why) window.alert(why)
+        // After the editor's menu has closed, which takes the keyboard back to where it was.
+        return void setTimeout(() => focusView(agent.id), 0)
+      }
       if (quote !== undefined) {
         // The selected text itself, to be read over and sent from the box (as a quote in a reply is).
         const text = formatFileQuote(shown, first, last, quote)
         if (!text) return
-        addToChatDraft(linkedChat.id, text)
+        addToChatDraft(agent.id, text)
       } else {
-        const range = first === last ? `L${first}` : `L${first}-${last}`
-        insertChatReference(linkedChat.id, `@${shown}#${range}`)
+        insertChatReference(agent.id, `@${shown}${range}`)
       }
-      goTo(linkedChat.id, wb.id)
+      goTo(agent.id, wb.id)
     }
   }
   // Text selected in a terminal is quoted in the chat last used here, to be read over and sent.
@@ -1745,9 +1771,7 @@ export function App() {
       addToChatDraft(s.id, message)
       return null
     }
-    if (terminals.pasteWithoutSending(s.id, message)) return null
-    window.oyakata.copyText(message)
-    return t('Its agent is not running: the message was copied, to paste once it runs.')
+    return intoTerminal(s.id, message)
   }
   const fixChecks = async (s: Session, of?: RepositoryPullRequest): Promise<string | null> => {
     const pr = of ? of.pr : pullRequestOf(s)

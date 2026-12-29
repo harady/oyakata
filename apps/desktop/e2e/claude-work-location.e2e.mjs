@@ -396,6 +396,14 @@ async function toNewWorktree(page) {
   check('then starts there once, going on in the same conversation', await until(() => starts().length === before + 2) && starts().at(-1).cwd === real(current().cwd) && starts().at(-1).resumed && starts().at(-1).id === conversation, JSON.stringify(starts()))
   check('and answers there', await say('in the new worktree') && starts().length === before + 2, await page.locator('.pane').innerText())
 
+  const hovers = () => page.locator('.sidebar .session', { hasText: 'Claude chat' }).evaluateAll((rows) => rows.map((row) => row.getAttribute('title')))
+  await page.getByRole('button', { name: 'Show its sessions' }).first().click()
+  check('the hover of its rows, under the project and the workbench, names the worktree’s branch', await until(async () => {
+    const titles = await hovers()
+    return titles.length === 2 && titles.every((title) => title.includes('Worktree: ' + current().worktree.branch))
+  }), JSON.stringify(await hovers()))
+  await captureWindow(app, join(shotsDir, 'claude-row-hover-worktree.png'))
+
   await open()
   await dialog.getByRole('radio', { name: 'Move only the conversation' }).click()
   await until(() => move.isEnabled())

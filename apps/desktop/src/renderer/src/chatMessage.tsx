@@ -1,7 +1,7 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { chatInput, contextReportStart, parseHandoff, parseItemAnswerMessage, parsePullRequestAsk, parseSessionMail, isHere, withReply, type ChatItem, type FileToRestore, type Session } from '@oyakata/core'
+import { chatInput, contextReportStart, parseHandoff, parseItemAnswerMessage, parseBotWake, parsePullRequestAsk, parseSessionMail, isHere, withReply, type ChatItem, type FileToRestore, type Session } from '@oyakata/core'
 import { ChatFindTarget, ChatLocation, ReplyTo, Rewind, SentNow, UndoClear, ClearedFor, type RewindRequest } from './chatContexts'
 import { compactNumber, shortPath } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
@@ -12,7 +12,7 @@ import { dateLocale, t } from './i18n'
 import { standIn } from './ownWords'
 import { someNames } from './someNames'
 import { FILES_KEPT_DAYS } from '../../shared/filesBefore'
-import { PullRequestAskCard, SessionMailCard } from './sessionMailCard'
+import { BotWakeCard, PullRequestAskCard, SessionMailCard } from './sessionMailCard'
 import { agoText } from './usage'
 
 /** Text pasted into a message beside typed words: a card marked Pasted, its first lines until opened. */
@@ -386,6 +386,14 @@ export function ChatMessage(props: { item: ChatItem }) {
         return (
           <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
             <PullRequestAskCard ask={ask} text={item.text} />
+          </div>
+        )
+      }
+      const wake = item.images.length === 0 ? parseBotWake(item.text) : null
+      if (wake) {
+        return (
+          <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
+            <BotWakeCard entries={wake} text={item.text} />
           </div>
         )
       }
