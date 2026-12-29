@@ -1034,10 +1034,11 @@ export function Pane(props: {
   }
 
   const tabStrip = <PaneTabStrip ids={props.tabIds} selected={shownTab} renderTab={renderTab}
-    end={<div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}${tabbed ? ' move-pane' : ''}`}>
+    end={<div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}${shownTab ? ' move-pane' : ''}`}>
       {newButton}
-      {tabbed && shownTab && (
-        <span className="pane-grip" draggable title={t('Drag to move this pane')}
+      {/* The space after the ＋ moves the whole pane, with one tab too; its dots show only with several. */}
+      {shownTab && (
+        <span className={`pane-grip${tabbed ? '' : ' bare'}`} draggable title={t('Drag to move this pane')}
           onDragStart={(e) => {
             e.stopPropagation()
             e.dataTransfer.setData('application/x-oyakata-pane', props.paneId)
@@ -1411,7 +1412,12 @@ export function Pane(props: {
             setDropSide(null)
           }}
         >
-          {dropSide && <div className={`drop-zone zone-${dropSide}`} />}
+          {dropSide && (
+            // In the middle, it says which it does: a pane swaps places, a tab joins this pane's tabs.
+            <div className={`drop-zone zone-${dropSide}`}>
+              {dropSide === 'center' && <span className="drop-zone-says">{props.drag?.wholePane ? t('Swap places') : t('Add as a tab')}</span>}
+            </div>
+          )}
         </div>
       )}
     </section>
