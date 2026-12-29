@@ -123,11 +123,11 @@ try {
   check('the tool is allowed in the session\'s own settings', String(started.settings).includes('mcp__oyakata__request_secret'), String(started.settings).slice(0, 200))
 
   // The call the agent's tool makes: it waits for the answer.
-  const ask = (label) =>
+  const ask = (label, reason = 'To deploy the app') =>
     fetch(started.url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ session: started.session, args: ['secret', 'request', `--label=${label}`, '--reason=To deploy the app', '--url=https://example.com/keys'], cwd: work }),
+      body: JSON.stringify({ session: started.session, args: ['secret', 'request', `--label=${label}`, `--reason=${reason}`, '--url=https://example.com/keys'], cwd: work }),
     }).then((r) => r.json())
 
   const answer = ask('Deploy key')
@@ -135,6 +135,12 @@ try {
   check('a card shows in the chat', await until(async () => card.isVisible(), 20000))
   const text = await card.innerText()
   check('it names what is asked and why', text.includes('Deploy key') && text.includes('To deploy the app') && text.includes('https://example.com/keys'), text)
+  check('the words in the empty field can be read to their end', await card.locator('input').evaluate((el) => {
+    const style = getComputedStyle(el)
+    const pen = document.createElement('canvas').getContext('2d')
+    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+    return pen.measureText(el.placeholder).width <= el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  }))
   check('the field hides what is typed', (await card.locator('input').getAttribute('type')) === 'password')
   check('the session is marked as waiting for the person', await until(async () => (await page.locator('.st-needs-approval').count()) > 0, 10000))
   mkdirSync(join(appDir, '..', '..', '.scratch', 'e2e'), { recursive: true })
@@ -183,6 +189,21 @@ try {
   await page.keyboard.press('Escape')
   check('declining tells the agent not to ask again', /not ask again/i.test(String(declined.message)), JSON.stringify(declined))
   check('and the card and the mark are gone', await until(async () => !(await card.isVisible()) && (await page.locator('.st-needs-approval').count()) === 0, 10000))
+
+  // Long steps: one under another, and the field stays in view below them.
+  const steps = Array.from({ length: 30 }, (_, i) => `${i + 1}. Step number ${i + 1}`).join('\n')
+  const long = ask('A key with steps', steps)
+  check('a card with long steps shows', await until(async () => card.isVisible(), 20000))
+  const reason = card.locator('.secret-reason')
+  check('each step is on a line of its own', (await reason.innerText()).includes('1. Step number 1\n2. Step number 2'), await reason.innerText())
+  check('the steps scroll in their own space', await reason.evaluate((el) => el.scrollHeight > el.clientHeight))
+  check('and the field stays in view', await card.locator('input').evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return r.height > 0 && r.bottom <= window.innerHeight
+  }))
+  await shoot('secret-card-steps.png')
+  await card.getByRole('button', { name: 'Decline' }).click()
+  await long
 } finally {
   await closeApp(app)
 }

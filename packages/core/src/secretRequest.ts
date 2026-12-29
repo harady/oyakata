@@ -62,7 +62,7 @@ export function parseSecretCommand(action: string | undefined, rest: readonly st
   }
   const label = clean(given.label, SECRET_LABEL_MAX)
   if (!label) return { ok: false, message: `oyakata: say what is asked for with --label; use ${USAGE}` }
-  const reason = clean(given.reason, SECRET_REASON_MAX)
+  const reason = lines(given.reason, SECRET_REASON_MAX)
   const url = webAddress(given.url)
   if (given.url && !url) return { ok: false, message: 'oyakata: --url must be an http or https address' }
   return { kind: 'secret-request', label, ...(reason ? { reason } : {}), ...(url ? { url } : {}) }
@@ -71,6 +71,20 @@ export function parseSecretCommand(action: string | undefined, rest: readonly st
 function clean(text: string | undefined, max: number): string {
   // Control characters out; the card shows plain text.
   return (text ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max)
+}
+
+/**
+ * As `clean`, but the lines stay, as steps are read one under another, with one empty line between
+ * them at most. What is cut at the end shows that it was.
+ */
+function lines(text: string | undefined, max: number): string {
+  const kept = (text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ')
+    .replace(/ +\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return kept.length <= max ? kept : kept.slice(0, max - 1).trimEnd() + '…'
 }
 
 function webAddress(text: string | undefined): string | undefined {

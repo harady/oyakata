@@ -23,7 +23,15 @@ test('oyakata secret request reads its words and nothing else', () => {
   assert.equal((parseCliArgs(['secret', 'show']) as { ok: boolean }).ok, false)
 })
 
-test('the words are one line of plain text', () => {
+test('the reason keeps its lines and nothing else that controls', () => {
+  const read = parseCliArgs(['secret', 'request', '--label', 'Key', '--reason', '1. Open the page \r\n\n\n\n2.\tPress\u0007 New key\n']) as { reason: string }
+  assert.equal(read.reason, '1. Open the page\n\n2. Press  New key')
+  const long = parseCliArgs(['secret', 'request', '--label', 'Key', '--reason', 'a'.repeat(600)]) as { reason: string }
+  assert.equal(long.reason.length, 500)
+  assert.ok(long.reason.endsWith('…'))
+})
+
+test('the label is one line of plain text', () => {
   const read = parseCliArgs(['secret', 'request', '--label', 'A\nB\u0007C']) as { label: string }
   assert.equal(read.label, 'A B C')
 })
