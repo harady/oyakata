@@ -39,6 +39,7 @@ writeFileSync(
       wb('wb_docs', 'Docs', 'green', pane('p_4', 's_five'), { group: 'Later' }),
       wb('wb_nap', 'Nap', 'pink', pane('p_5'), { asleep: true }),
       wb('wb_away', 'Away', 'teal', pane('p_6')),
+      wb('wb_put', 'Put by', 'yellow', pane('p_7'), { foldedAt: 1 }),
     ],
     activeWorkbenchId: 'wb_main',
     settings: { shell: `"${process.execPath}" "${shell}"` },
@@ -152,6 +153,15 @@ try {
   await over('Show more')
   await page.waitForTimeout(700)
   check('nor does “Show more”', (await page.locator('.workbench-list li', { hasText: 'Nap' }).count()) === 0)
+  await page.mouse.up()
+  await row('Show more').click()
+  await grab('Two')
+  await over('Put by')
+  await page.waitForTimeout(700)
+  check('nor one behind it, whose row would move', (await current()) === 'Main' && (await lit()) === '')
+  await over('Nap')
+  await page.waitForTimeout(700)
+  check('nor one asleep', (await current()) === 'Main' && (await lit()) === '' && saved().workbenches.find((w) => w.id === 'wb_nap').asleep === true)
   await page.mouse.up()
 
   // Opened, then thought better of.

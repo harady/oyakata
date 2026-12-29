@@ -89,7 +89,7 @@ To pass a session on to another job, right-click its tab, choose **Move to workb
 To choose the place yourself, drag the tab onto a workbench in the sidebar and hold it there for a moment. That workbench opens, and you drop the tab in it as you would in its own: at the side of a pane, in its middle, or among the tabs. You stay there, and **Undo** works as above.
 
 - Letting go before it opens does nothing. After that, press Esc, or let go where nothing takes the tab, to go back to the workbench you came from.
-- A sleeping workbench does not open this way, nor does one that another window shows.
+- A workbench behind **Show more** does not open this way, nor does one that another window shows.
 
 ## Open in its own window
 

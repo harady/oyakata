@@ -1234,8 +1234,9 @@ function SidebarLists(props: {
                   event.dataTransfer.effectAllowed = 'move'
                 }}
                 onDragOver={(event) => {
-                  // A tab held over it opens it: not one asleep, which would start its sessions, nor one another window shows.
-                  if (w.id !== props.state.activeWorkbenchId && !w.asleep && !props.elsewhere.has(w.id) && tabHold.onOver(event, w.id)) return
+                  // A tab held over it opens it: not one another window shows, nor one behind "Show more", whose row
+                  // would move from under the pointer, and which would start its sessions if it is asleep.
+                  if (w.id !== props.state.activeWorkbenchId && !props.elsewhere.has(w.id) && !behindWb(w) && tabHold.onOver(event, w.id)) return
                   const from = draggedWorkbench.current
                   // Among its own kind: one asleep is listed behind "Show more" wherever it is moved.
                   if (!from || from.id === w.id || !!from.asleep !== !!w.asleep || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
