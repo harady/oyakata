@@ -259,6 +259,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Open in terminal pane': 'ターミナルペインで開く',
   'Started by {name}': '「{name}」が始めたセッション',
   'Note: {note}': 'メモ：{note}',
+  'Worktree: {branch}': 'ワークツリー：{branch}',
   'Next start: {mode}': '次の起動は {mode}',
   'It is never started looser than the mode chosen for it': '選んだ権限より緩い権限では起動しません',
   'Open a file': 'ファイルを開く',
