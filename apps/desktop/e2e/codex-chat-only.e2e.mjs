@@ -1223,9 +1223,18 @@ try {
     await until(() => afterTurn()?.params.approvalPolicy === 'never' && afterTurn()?.params.sandboxPolicy?.type === 'dangerFullAccess'),
     JSON.stringify(afterTurn()?.params),
   )
-  await settled(page)
-  check('and is where it was, before the next message', /slow[^]*Thinking for a long while[^]*after[^]*Got it: after/.test(await page.locator('.chat-list').innerText()),
-    (await page.locator('.chat-list').innerText()).slice(-400))
+  // The reply can be shown before Codex's file has the turn: the message waits above the box until
+  // then, and goes into its place in the list. It is to be seen in one or the other all along.
+  let unseen = ''
+  check('and is where it was, before the next message', await until(async () => {
+    // Above the box first: one that has left it is in the list by the time the list is read.
+    const waiting = await page.locator('.composer').innerText().catch(() => '')
+    const list = await page.locator('.chat-list').innerText()
+    const row = /(^|\n)after(\n|$)/
+    if (!row.test(list.split('Thinking for a long while').at(-1) ?? '') && !row.test(waiting)) unseen ||= JSON.stringify({ list: list.slice(-200), waiting: waiting.slice(0, 200) })
+    return /slow[^]*Thinking for a long while[^]*after[^]*Got it: after/.test(list) && (await settled(page))
+  }), (await page.locator('.chat-list').innerText()).slice(-400))
+  check('and is shown all the while, above the box until the list has it', !unseen, unseen)
   await box.fill('write at length')
   await box.press('Enter')
   check('a reply is being written', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('The first half of a long')))
