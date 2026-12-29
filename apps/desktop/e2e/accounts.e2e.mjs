@@ -336,6 +336,12 @@ try {
     await page.getByRole('button', { name: 'Settings' }).click()
     await modal.getByRole('button', { name: 'Agents', exact: true }).click()
     await addAccount(agent, 'Spare', folder)
+    if (agent === 'codex') {
+      await page.keyboard.press('Escape')
+      await newPage.locator('textarea').first().fill('Words for the other one')
+      await page.getByRole('button', { name: 'Settings' }).click()
+      await modal.getByRole('button', { name: 'Agents', exact: true }).click()
+    }
     await modal.locator(`[data-setting="agent-${agent}"]`).getByRole('button', { name: 'Sign in: Spare' }).click()
     const terminal = page.locator('.pane', { has: page.locator('.setup-next') }).locator('.xterm-rows:visible').first()
     const typed = async () => (await terminal.innerText().catch(() => '')).replace(/\n/g, '').trimEnd()
@@ -346,6 +352,11 @@ try {
     check(`${label}: it signs in to that account's folder`, await until(() => ranWith(agent, told, folder)), JSON.stringify(ran().slice(-4)))
     await page.locator('.setup-next:visible').getByRole('button', { name: 'Back to New session' }).click()
     check(`${label}: back on the New session page with that account`, await until(async () => (await chip.innerText().catch(() => '')).trim() === 'Spare'), await chip.innerText().catch(() => 'no chip'))
+    if (agent === 'codex') {
+      const pages = () => saved().sessions.filter((s) => s.draft).map((s) => `${s.vendor} ${s.account?.folder ?? ''}`)
+      check('a page with words on it keeps its agent and account, and another is opened', await until(() => pages().includes(`claude ${join(root, 'claude-spare')}`) && pages().includes(`codex ${folder}`)), pages().join(', '))
+      check('and its words', await until(async () => Object.values(await page.evaluate(() => JSON.parse(localStorage.getItem('oyakata.newSessionTexts') ?? '{}'))).includes('Words for the other one')))
+    }
   }
 } catch (error) {
   failed++

@@ -23,6 +23,7 @@ import {
   isFolderIn,
   isHere,
   type VendorAccount,
+  sameAccountFolder,
   sameFolder,
   viewableFolders,
   type WindowsShellPreset,
@@ -268,7 +269,7 @@ import { showPullRequests } from './itemsPage'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { openSessionLink } from './appHooks/openSessionLink'
 import { keepOnlyCutReplies } from './cutReplies'
-import { keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
+import { keepOnlyNewSessions, keptNewSession, newSessionItem, newSessionText, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { anyFirstMessageWaiting, waitingFirstMessage } from './firstMessages'
 import { readConversationEnd } from './chatConversation'
@@ -1190,7 +1191,9 @@ export function App() {
       fallbackCwd,
       // Its own page is shown again also while it asks something or could not make its worktree.
       // A link's page keeps what it asks of the person: it is no page to go on with for something else.
-      preservedDrafts: new Set([...state.sessions.filter((s) => s.draft && (opts.issue || newSessionLink(s.id))).map((s) => s.id), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
+      preservedDrafts: new Set([...state.sessions.filter((s) => s.draft && (opts.issue || newSessionLink(s.id))).map((s) => s.id),
+        // A page with something on it keeps its agent and account: another page is opened for this account.
+        ...(opts.account ? state.sessions.filter((s) => s.draft && (s.vendor !== vendor || !sameAccountFolder(s.account?.folder, opts.account!.folder)) && (newSessionText(s.id)?.trim() || keptNewSession(s.id)?.attachments.length || newSessionItem(s.id) || newSessionPullRequest(s.id))).map((s) => s.id) : []), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
         ...[...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id),
         ...(opts.apart ? state.sessions.filter((s) => s.draft && permissionFolderKey(s.cwd) !== permissionFolderKey(opts.cwd ?? '')).map((s) => s.id) : []),
       ])]),

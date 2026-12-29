@@ -280,7 +280,7 @@ function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | und
         </div>
       )}
       {refused && <p className="hint" role="alert">{t('Use a name and a full folder path that no other account here has.')}</p>}
-      <p className="hint">{t('Each account has a folder of its own for its sign-in, settings and conversations. Choose one on the New session page, and sign in there with {agent} itself.', { agent: vendorProgram(vendor) })}</p>
+      <p className="hint">{t('Each account has a folder of its own for its sign-in, settings and conversations.')}</p>
     </details>
   )
 }
