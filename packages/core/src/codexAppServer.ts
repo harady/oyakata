@@ -22,6 +22,7 @@ import type { CommandItem } from './composerPicker.ts'
 import type { LaunchOptions } from './launch.ts'
 import type { AgentInfo, CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
+import { wrappedCommand } from './codexWrappedCommand.ts'
 import { codexOwnConfig, type CodexChosenPermission } from './codexFolderSettings.ts'
 import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
 export { CodexEditPreviews } from './codexEditPreview.ts'
@@ -452,7 +453,9 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
   }
   const raw = p.command
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
-  const shown = command ? codexToolSummary('shell', JSON.stringify({ command })).summary || command : 'A command'
+  // The heading says what is inside a shell's call where that is certain; the frame below, always all of it.
+  const inside = Array.isArray(raw) || typeof raw === 'string' ? wrappedCommand(Array.isArray(raw) ? raw.map(String) : raw) : null
+  const shown = command ? codexToolSummary('shell', JSON.stringify({ command: inside ?? command })).summary || command : 'A command'
   const reason = str(p.reason)
   // A sandbox retry can share the command item. Keep its reason visible even for a long command.
   const parts = str(p.approvalId) ? [reason, command] : [command, reason]

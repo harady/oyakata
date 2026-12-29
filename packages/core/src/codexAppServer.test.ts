@@ -714,3 +714,16 @@ test('a chat is started again only in a preset it runs in, with the workspace it
   // Settings that were not told.
   assert.equal(starts(workspace(), undefined, undefined), null)
 })
+
+test('an approval of a shell call says the command in its heading and all of the call below', () => {
+  const asked = (command: string) => {
+    const params = { kind: 'command', threadId: 't-1', turnId: 'u-1', itemId: 'exec-1', command, reason: null }
+    const [ask] = parseCodexServerLine(JSON.stringify({ method: 'item/commandExecution/requestApproval', id: 0, params }))
+    assert.ok(ask?.kind === 'approval')
+    return [ask.summary, ask.detail]
+  }
+  const one = `"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe" -Command 'echo hi > c.txt'`
+  assert.deepEqual(asked(one), ['echo hi > c.txt', one])
+  const two = `pwsh.exe -Command 'echo hi; del c.txt'`
+  assert.deepEqual(asked(two), [two, two])
+})
