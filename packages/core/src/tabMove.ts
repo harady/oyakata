@@ -4,7 +4,7 @@
 
 import { newId } from './ids.ts'
 import { activeWorkbench, listedWorkbenches, removeWorkbench, setActiveWorkbench, updateLayout, type AppState, type Workbench } from './index.ts'
-import { closeTab, findPane, openAtPlace, pane, paneHolding, panePlace, panesOf, placeSession, placeSessionWithin, putTabBack, setTabPinned, tabPlace, tabsOf, type LayoutNode, type PanePlace, type TabPlace } from './layout.ts'
+import { closeTab, findPane, openAtPlace, splitPane, pane, paneHolding, panePlace, panesOf, placeSession, placeSessionWithin, putTabBack, setTabPinned, tabPlace, tabsOf, type LayoutNode, type PanePlace, type TabPlace } from './layout.ts'
 import { nextWorkbenchColor, type WorkbenchColor } from './workbenchColors.ts'
 
 /** A workbench a tab can be moved to, as the tab's menu lists it. */
@@ -107,6 +107,47 @@ export function dropTabFrom(state: AppState, homeId: string, sessionId: string, 
 export function canUndoTabMove(state: AppState, { sessionId, from }: TabMove): boolean {
   const home = state.workbenches.find((w) => w.id === from.id)
   return !!home && !home.asleep && !paneHolding(home.layout, sessionId) && state.sessions.some((s) => s.id === sessionId && !s.archived)
+}
+
+/** A tab just added to another pane of its workbench, whose own pane it was alone in and has closed. */
+export interface TabStacked {
+  workbenchId: string
+  tabId: string
+  before: LayoutNode
+  after: LayoutNode
+  /** Where its pane was. */
+  beside: PanePlace | null
+  pinned: boolean
+}
+
+/**
+ * What it takes to give a tab its own pane back, when a drop has put it among the tabs of another and
+ * closed that pane. Null for any other drop: the pane is still there, or the tab has one to itself.
+ */
+export function tabStacked(workbenchId: string, before: LayoutNode, after: LayoutNode, tabId: string): TabStacked | null {
+  const own = paneHolding(before, tabId)
+  const holder = paneHolding(after, tabId)
+  if (!own || !holder || tabsOf(own).length > 1 || tabsOf(holder).length < 2 || findPane(after, own.id)) return null
+  return { workbenchId, tabId, before, after, beside: panePlace(before, own.id), pinned: !!own.pinnedTabs?.includes(tabId) }
+}
+
+/** Whether a tab added to another pane is still among that one's tabs. */
+export function canUnstackTab(state: AppState, { workbenchId, tabId }: TabStacked): boolean {
+  const holder = paneHolding(state.workbenches.find((w) => w.id === workbenchId)?.layout ?? pane(null), tabId)
+  return !!holder && tabsOf(holder).length > 1
+}
+
+/** Gives the tab its own pane back, all as it was; or, in a workbench changed since, only that pane, where it was. */
+export function unstackTab(state: AppState, stacked: TabStacked): AppState {
+  if (!canUnstackTab(state, stacked)) return state
+  const { workbenchId, tabId, before, after, beside, pinned } = stacked
+  return updateLayout(state, workbenchId, (l) => {
+    if (same(l, after)) return before
+    const holder = paneHolding(l, tabId)!
+    const left = closeTab(l, holder.id, tabId)
+    const again = (beside && openAtPlace(left, beside, tabId)) ?? splitPane(left, holder.id, 'right', tabId)
+    return pinned ? setTabPinned(again.layout, again.paneId, tabId, true) : again.layout
+  })
 }
 
 const same = (a: LayoutNode, b: LayoutNode) => JSON.stringify(a) === JSON.stringify(b)
