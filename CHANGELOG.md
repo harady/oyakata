@@ -4,9 +4,22 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-30
+
+### Added
+- Each account in **Settings → Agents** has **Sign in** while it is not signed in. It opens a terminal for that account with the sign-in typed; Enter is yours to press.
+- When Jump (Ctrl+J) finds nothing, **Search past conversations** goes on in **History** with the same words.
+- **Search all** in **History**, when nothing is found within the workbench or the project.
+- **Change working location…** in the right-click menu of a chat's row in the sidebar.
+
 ### Changed
-- Searching project text says **Press Enter to search** once words are typed, and the Files tab of the right sidebar has a button that opens the search.
+- Signing in to an added account names it: on the New session page, on the terminal's tab and in the line over it.
 - Lines chosen in a file can be given to a session shown as a terminal: they are put in its input, not sent.
+- Searching project text says **Press Enter to search** once words are typed, and the Files tab of the right sidebar has a button that opens the search.
+- What a bot was woken with is shown as a card that says where each thing came from. **Show the message** opens the whole text.
+- **Remove…** says when it also deletes the session's worktree.
+- Resting the pointer on a session in a worktree names the worktree's branch.
+- In **History**, a conversation held by an archived session is marked **Archived**.
 
 ### Fixed
 - A pull request just made stays on its session and opens in the app, also when the list read from GitHub does not have it yet.
