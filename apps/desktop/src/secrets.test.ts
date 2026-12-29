@@ -3,8 +3,10 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { SecretRequest } from '@oyakata/core'
+import { SECRET_GONE_MS, SECRET_POLL_MS, SECRET_WAIT_MS, type SecretRequest } from '@oyakata/core'
 import { answerSecret, holdSecret, pendingSecrets, releaseSecrets, secretFolderName, setupSecrets, sweepSecrets } from './main/secrets.ts'
+
+const pathIn = (message: string): string => message.match(/file (.+?)[,:] /)![1]!
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'secrets-'))
@@ -80,4 +82,84 @@ test('the sweep removes files older than a day and the folders of sessions that 
   writeFileSync(join(dir, 's4', 'again'), 'x')
   sweepSecrets(() => false)
   assert.equal(existsSync(join(dir, 's4')), false)
+})
+
+const ask = (label: string) => ({ kind: 'secret-request' as const, label })
+const again = (id: string) => ({ kind: 'secret-wait' as const, id })
+
+test('a long wait is answered in pieces, and the value given in any of them reaches the one who asked', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { shown } = setup()
+  const first = holdSecret('p1', ask('K'), true)
+  t.mock.timers.tick(SECRET_POLL_MS)
+  const still = await first
+  assert.equal(still.pending, shown[0]!.id)
+  // Given between two calls: kept for the next.
+  assert.equal(answerSecret(shown[0]!.id, 'v'), true)
+  assert.equal(answerSecret(shown[0]!.id, 'w'), false)
+  const reply = await holdSecret('p1', again(still.pending!), true)
+  assert.equal(reply.ok, true)
+  assert.equal(readFileSync(pathIn(reply.message), 'utf8'), 'v')
+  // Taken once.
+  assert.equal((await holdSecret('p1', again(still.pending!), true)).ok, false)
+})
+
+test('the answer to one request never goes to another, or to another session', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { shown } = setup()
+  const first = holdSecret('p2', ask('A'), true)
+  const id = shown[0]!.id
+  assert.match((await holdSecret('other', again(id), true)).message, /cancelled/)
+  assert.match((await holdSecret('p2', ask('B'), true)).message, /already open/)
+  // Nobody asks again: the card is taken down, and a new request starts clean.
+  t.mock.timers.tick(SECRET_POLL_MS)
+  await first
+  t.mock.timers.tick(SECRET_GONE_MS)
+  assert.equal(pendingSecrets().some((r) => r.id === id), false)
+  assert.equal(answerSecret(id, 'late'), false)
+  const next = holdSecret('p2', ask('B'), true)
+  assert.match((await holdSecret('p2', again(id), true)).message, /cancelled/)
+  answerSecret(shown.at(-1)!.id, null)
+  assert.match((await next).message, /declined/)
+})
+
+test('a session that stops and the ten minutes end a waiting request', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { shown } = setup()
+  const stopped = holdSecret('p3', ask('A'), true)
+  releaseSecrets('p3')
+  assert.match((await stopped).message, /cancelled/)
+  let reply = await (async () => {
+    const call = holdSecret('p3', ask('B'), true)
+    t.mock.timers.tick(SECRET_POLL_MS)
+    return call
+  })()
+  for (let waited = SECRET_POLL_MS; reply.pending; waited += SECRET_POLL_MS) {
+    assert.ok(waited <= SECRET_WAIT_MS, 'it ends')
+    const call = holdSecret('p3', again(shown.at(-1)!.id), true)
+    t.mock.timers.tick(SECRET_POLL_MS)
+    reply = await call
+  }
+  assert.match(reply.message, /did not answer in time/)
+  // Saved between two calls, then the session stops: neither the file nor the word of it is left.
+  const call = holdSecret('p3', ask('C'), true)
+  t.mock.timers.tick(SECRET_POLL_MS)
+  const still = await call
+  answerSecret(still.pending!, 'v')
+  releaseSecrets('p3')
+  assert.match((await holdSecret('p3', again(still.pending!), true)).message, /cancelled/)
+})
+
+test('a command of an earlier version is told where the value will be, and the card stays', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { shown } = setup()
+  const call = holdSecret('p4', ask('K'))
+  t.mock.timers.tick(SECRET_POLL_MS)
+  const told = await call
+  assert.equal(told.ok, false)
+  assert.equal(told.pending, undefined)
+  const path = pathIn(told.message)
+  assert.equal(existsSync(path), false)
+  assert.equal(answerSecret(shown[0]!.id, 'v'), true)
+  assert.equal(readFileSync(path, 'utf8'), 'v')
 })

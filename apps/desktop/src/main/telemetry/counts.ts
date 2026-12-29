@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { timed } from '../../shared/slowCalls.ts'
 
 /** Each counter and the property that carries it. */
 export const metrics = {
@@ -271,7 +272,7 @@ export class DailyCounts {
         if (this.generation !== generation) return
         try {
           await writeFile(tmp, this.snapshot(), { mode: 0o600 })
-          if (this.generation === generation) renameSync(tmp, this.file)
+          if (this.generation === generation) timed('putting the usage counts in place', () => renameSync(tmp, this.file))
         } finally {
           rmSync(tmp, { force: true })
         }

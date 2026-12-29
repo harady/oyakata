@@ -122,7 +122,7 @@ export function handleCli(
   profile: (seconds: number) => CliReply = () => ({ ok: false, message: 'oyakata: not available' }),
   inventory: (request: CliInventoryRequest, home: string | undefined, from: string | undefined) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata secret request`: held until the person answers the card (see secrets.ts). */
-  secret: (sessionId: string, request: SecretCommand) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  secret: (sessionId: string, request: SecretCommand, polls: boolean) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata browser …`: works the session's one browser tab (see agentBrowser.ts). */
   browser: (sessionId: string, request: BrowserCommand) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata terminal read` (see terminalRead.ts). */
@@ -134,7 +134,7 @@ export function handleCli(
   /** The folder `oyakata session new --cwd` names on another machine, or why nothing starts in it (see farSessionFolder.ts). */
   farFolder: (place: string, vendor: SessionNewRequest['agent']) => Promise<{ folder: string; replacedSeen?: number } | { error: string }> = async () => ({ error: 'oyakata: --cwd cannot be on another machine' }),
 ): Promise<CliReply> {
-  const body = (payload ?? {}) as { session?: unknown; args?: unknown; clear?: unknown; cwd?: unknown }
+  const body = (payload ?? {}) as { session?: unknown; args?: unknown; clear?: unknown; polls?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
   if (body.session !== undefined && body.session !== sessionId) return Promise.resolve({ ok: false, message: 'oyakata: a session can only change itself' })
   const args: unknown[] = Array.isArray(body.args) ? body.args : []
@@ -158,7 +158,7 @@ export function handleCli(
           : { ok: false, message: `oyakata: ask only in this session's folder (${home}) or a folder inside it` },
     )
   }
-  if (read.kind === 'secret-request') return secret(sessionId, read)
+  if (read.kind === 'secret-request' || read.kind === 'secret-wait') return secret(sessionId, read, body.polls === true)
   if (read.kind === 'browser') return browser(sessionId, read)
   if (read.kind === 'terminal-read') return readTerminal(read)
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))

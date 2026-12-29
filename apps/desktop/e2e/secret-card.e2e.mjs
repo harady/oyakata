@@ -204,6 +204,13 @@ try {
   await shoot('secret-card-steps.png')
   await card.getByRole('button', { name: 'Decline' }).click()
   await long
+
+  const coded = ask('Key\u200b one', 'Open \u202ethe page ⚠️')
+  check('a card with such letters shows', await until(async () => card.isVisible(), 20000))
+  const shown = await card.innerText()
+  check('each is shown as its code, and emoji stay', shown.includes('Key<U+200B> one') && shown.includes('Open <U+202E>the page ⚠️'), shown)
+  await card.getByRole('button', { name: 'Decline' }).click()
+  await coded
 } finally {
   await closeApp(app)
 }

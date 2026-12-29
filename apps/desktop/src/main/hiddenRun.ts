@@ -21,6 +21,7 @@ import { killTree } from '../shared/childEnd.ts'
 import { spawnHidden } from '../shared/hiddenChild.ts'
 import type { ChildProcess } from 'node:child_process'
 import { removeFolderSync } from './removeFolder.ts'
+import { timed } from '../shared/slowCalls.ts'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
 import { EventEmitter } from 'node:events'
@@ -378,14 +379,16 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
         writeFileSync(file, options.stdin)
         env = { ...(env ?? process.env), OYAKATA_STDIN_FILE: file }
       }
-      term = pty.spawn(process.env.ComSpec || 'cmd.exe', // As one command line: given a list, each part would be quoted again.
+      // Timed as other programs started are (hiddenChild.ts): making the pseudoconsole and starting
+      // the program in it hold up the thread till they are done.
+      term = timed(`starting ${programOf(commandLine)} in a pseudoconsole`, () => pty.spawn(process.env.ComSpec || 'cmd.exe', // As one command line: given a list, each part would be quoted again.
         `/d /s /c "${commandLine}${redirect}"`, {
         name: 'xterm',
         cols: 200,
         rows: 30,
         cwd: options.cwd,
         env: env as Record<string, string>,
-      })
+      }))
       if (options.background) lowerPriority(term.pid)
       // Its own word of the end (onExit) comes a second after the program's, once all it drew is read.
       const own = term as unknown as { _agent?: { exitCode?: number } }
@@ -431,3 +434,7 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
     },
   }
 }
+
+/** The name of the program a command line starts, for the log: nothing else of it. */
+export const programOf = (commandLine: string): string =>
+  (/^\s*(?:"([^"]+)"|(\S+))/.exec(commandLine)?.slice(1).find(Boolean) ?? 'a command').split(/[\\/]/).pop() || 'a command'
