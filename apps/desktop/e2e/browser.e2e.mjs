@@ -802,7 +802,17 @@ try {
   const openSiteDialog = async () => {
     await activeHomePane.getByRole('button', { name: 'Browser options' }).click()
     await activeHomePane.getByRole('menuitem', { name: 'Clear site data…' }).click()
-    await siteDialog.waitFor()
+    await siteDialog.waitFor().catch(async (error) => {
+      // Seen once on macOS and not again: say what was on the screen, to tell a lost click from a closed window.
+      console.log('The window did not open: ' + await restored.evaluate(() => JSON.stringify({
+        dialogs: [...document.querySelectorAll('dialog')].map((d) => ({ name: d.className, open: d.open, shown: d.checkVisibility() })),
+        menus: [...document.querySelectorAll('[role=menu]')].map((m) => m.textContent.slice(0, 200)),
+        focus: `${document.activeElement?.tagName}.${document.activeElement?.className}`,
+        focused: document.hasFocus(),
+      })))
+      await shot('browser-site-data-did-not-open.png')
+      throw error
+    })
   }
   const cookies = siteDialog.getByRole('checkbox', { name: 'Also clear cookies' })
   const clear = siteDialog.getByRole('button', { name: 'Clear site data', exact: true })
