@@ -37,7 +37,7 @@ export function SecretCard(props: { request: SecretRequest; label: string }) {
           {t('{agent} asks for', { agent: props.label })} <b>{request.label}</b>
         </span>
       </div>
-      {request.reason && <div className="approval-summary">{request.reason}</div>}
+      {request.reason && <div className="approval-summary secret-reason" tabIndex={0}>{request.reason}</div>}
       {request.url && <div className="approval-summary">{request.url}</div>}
       <form
         className="approval-actions"

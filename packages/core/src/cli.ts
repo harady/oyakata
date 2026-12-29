@@ -1111,7 +1111,7 @@ if (args[0] !== 'mcp') {
       type: 'object',
       properties: {
         label: { type: 'string', description: 'What is asked for, as a short title, such as "GitHub token".' },
-        reason: { type: 'string', description: 'What it is for, and where the person can get it.' },
+        reason: { type: 'string', description: 'What it is for, and where the person can get it. Plain text of up to 500 characters; put each step on a line of its own, and say longer instructions in the chat.' },
         url: { type: 'string', description: 'A page where the person can get it (http or https).' },
       },
       required: ['label'],
