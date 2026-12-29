@@ -32,6 +32,7 @@ import { t } from '../i18n'
 import type { DraftWorktreeAttempt } from '../newSession'
 import { hasNewSessionReference, newSessionLink } from '../newSessionKept'
 import { doneSetups, noteSetup, sessionsInSight, settleSetup } from '../setupTerminals'
+import { shownWords } from '../../../shared/shownText'
 import * as terminals from '../terminalPool'
 import { createDraftStart } from './draftStart'
 import { linkLaunch } from './openSessionLink'
@@ -99,13 +100,12 @@ export function createDraftPage(ctx: {
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
       const agent = vendorById(session.vendor).label
-      const titles = { install: t('Install {agent}', { agent }), 'sign-in': session.account ? t('Sign in to {agent} ({account})', { agent, account: session.account.name }) : t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
+      const titles = { install: t('Install {agent}', { agent }), 'sign-in': session.account ? t('Sign in to {agent} ({account})', { agent, account: shownWords(session.account.name) }) : t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
       const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell
-      terminals.startShellWithAccount(id, session)
       if (step !== 'update') noteSetup(id, session, step)
-      update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true, setup: true })?.state ?? s)
+      update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true, setup: true, ofAgent: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)
     },

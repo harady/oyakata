@@ -332,26 +332,29 @@ try {
   check('an account taken off the list leaves the bar', await until(async () => (await bar.locator('.usage-vendor[data-account]').count()) === 0 && /21%/.test(await part('claude'))), await bar.innerText())
 
   // An account's own row in the settings signs in to it, in a terminal run with its folder.
-  for (const [agent, label, told, folder] of [['claude', 'Claude', 'auth login', join(root, 'claude-spare')], ['codex', 'Codex', 'login', join(root, 'codex-spare')]]) {
+  // A letter that turns the text around it is shown by its code on the tab.
+  for (const [agent, label, told, folder, name, shown] of [['claude', 'Claude', 'auth login', join(root, 'claude-spare'), 'Spa\u202Ere', 'Spa<U+202E>re'], ['codex', 'Codex', 'login', join(root, 'codex-spare'), 'Spare', 'Spare']]) {
     await page.getByRole('button', { name: 'Settings' }).click()
     await modal.getByRole('button', { name: 'Agents', exact: true }).click()
-    await addAccount(agent, 'Spare', folder)
+    await addAccount(agent, name, folder)
     if (agent === 'codex') {
       await page.keyboard.press('Escape')
       await newPage.locator('textarea').first().fill('Words for the other one')
       await page.getByRole('button', { name: 'Settings' }).click()
       await modal.getByRole('button', { name: 'Agents', exact: true }).click()
     }
-    await modal.locator(`[data-setting="agent-${agent}"]`).getByRole('button', { name: 'Sign in: Spare' }).click()
+    await modal.locator(`[data-setting="agent-${agent}"]`).getByRole('button', { name: /^Sign in: / }).click()
     const terminal = page.locator('.pane', { has: page.locator('.setup-next') }).locator('.xterm-rows:visible').first()
     const typed = async () => (await terminal.innerText().catch(() => '')).replace(/\n/g, '').trimEnd()
     check(`${label}: the row's Sign in closes the settings and types the sign-in`, await until(async () => (await modal.count()) === 0 && (await typed()).endsWith('login')), await typed())
-    check(`${label}: its terminal names the account`, (await page.locator('.pane [role="tab"]', { hasText: `Sign in to ${label} (Spare)` }).count()) === 1)
+    check(`${label}: its terminal names the account`, (await page.locator('.pane [role="tab"]', { hasText: `Sign in to ${label} (${shown})` }).count()) === 1)
     await page.locator('.pane', { has: page.locator('.setup-next') }).locator('.xterm:visible').first().click()
     await page.keyboard.press('Enter')
     check(`${label}: it signs in to that account's folder`, await until(() => ranWith(agent, told, folder)), JSON.stringify(ran().slice(-4)))
     await page.locator('.setup-next:visible').getByRole('button', { name: 'Back to New session' }).click()
-    check(`${label}: back on the New session page with that account`, await until(async () => (await chip.innerText().catch(() => '')).trim() === 'Spare'), await chip.innerText().catch(() => 'no chip'))
+    check(`${label}: back on the New session page with that account`, await until(async () => (await chip.innerText().catch(() => '')).trim() === name), await chip.innerText().catch(() => 'no chip'))
+    const shell = () => saved().sessions.find((s) => s.agentAccount?.account.folder === folder)
+    check(`${label}: the terminal is saved with its account`, await until(() => shell()?.agentAccount.vendor === agent), JSON.stringify(shell()))
     if (agent === 'codex') {
       const pages = () => saved().sessions.filter((s) => s.draft).map((s) => `${s.vendor} ${s.account?.folder ?? ''}`)
       check('a page with words on it keeps its agent and account, and another is opened', await until(() => pages().includes(`claude ${join(root, 'claude-spare')}`) && pages().includes(`codex ${folder}`)), pages().join(', '))

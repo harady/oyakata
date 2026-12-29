@@ -2,11 +2,12 @@
 
 import { vendorProgram } from '@oyakata/core'
 import { t } from './i18n'
+import { shownWords } from '../../shared/shownText'
 import { setupOf, type Setup } from './setupTerminals'
 
 function words({ vendor, step, accountName }: Setup): string {
   const agent = vendorProgram(vendor)
-  if (step === 'sign-in' && accountName) return t('Press Enter to sign in to {agent} with the account {account}. When it is done, go back to New session.', { agent, account: accountName })
+  if (step === 'sign-in' && accountName) return t('Press Enter to sign in to {agent} with the account {account}. When it is done, go back to New session.', { agent, account: shownWords(accountName) })
   if (step === 'sign-in') return t('Press Enter to sign in to {agent}. When it is done, go back to New session.', { agent })
   // Its installer ends by asking "Start Codex now?": started there, it would run in this terminal.
   if (vendor === 'codex') return t('Press Enter to install {agent}. If it asks to start {agent}, answer N, then go back to New session.', { agent })

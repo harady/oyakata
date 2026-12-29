@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { loginEndsSoon, parsePlace, runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds } from '@oyakata/core'
 import { dateLocale, t } from './i18n'
+import { shownWords } from '../../shared/shownText'
 import { createListeners } from './listeners'
 import { macSignInText, useOnMac } from './onMac'
 import { useAgentCheck } from './agents'
@@ -109,7 +110,7 @@ export function SignInBar(props: { session: Session; status: SessionStatus; onSi
     <div className={`sign-in-bar ${state}`} role="status">
       <span>
         {state === 'expired'
-          ? `${props.session.account ? t('{agent} is not signed in with the account {account}.', { agent, account: props.session.account.name }) : t('{agent} is not signed in.', { agent })}${onMac ? ` ${macSignInText()}` : ''}`
+          ? `${props.session.account ? t('{agent} is not signed in with the account {account}.', { agent, account: shownWords(props.session.account.name) }) : t('{agent} is not signed in.', { agent })}${onMac ? ` ${macSignInText()}` : ''}`
           : state === 'signed-in'
             ? t('Signed in to {agent}.', { agent })
             : runsChatOnly(props.session)

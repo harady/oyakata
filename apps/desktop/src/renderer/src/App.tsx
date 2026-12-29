@@ -311,6 +311,8 @@ import { createTabCarry, type TabCarry } from './appHooks/tabCarry'
 import { createOpenFiles, placeBeside } from './appHooks/openFiles'
 import { createNotes } from './appHooks/notesForAgents'
 import { createDraftPage } from './appHooks/draftPage'
+import { pageForAccount } from './accountPage'
+import { shownWords } from '../../shared/shownText'
 import { createRewind } from './appHooks/rewind'
 
 // The chat view talks to the terminals drawn in this window.
@@ -1202,13 +1204,7 @@ export function App() {
     }
     const id = newId('s')
     const opened = openDraft(state, input, id)
-    // For an account: the page takes its agent and the account, also one already open for another, on this computer.
-    const forAccount = (s: AppState, page: Session): AppState => {
-      if (!opts.account) return s
-      const cwd = isHere(page.cwd) ? page.cwd : recentFolders(state.sessions).find(isHere) ?? ''
-      const other = page.vendor !== vendor ? { vendor, launch: newSessionDefaults(s.settings, vendor, cwd) } : {}
-      return updateDraft(s, page.id, { ...other, cwd, account: opts.account })
-    }
+    const localFolder = recentFolders(state.sessions).find(isHere) ?? ''
     if (opts.issue && opened.session.id === id) {
       setNewSessionReference(id, true)
       saveNewSessionText(id, opts.issue)
@@ -1227,7 +1223,7 @@ export function App() {
     else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? undefined : draft)
     update((s) => {
       const draft = openDraft(s, input, id)
-      if (opts.account) return forAccount(draft.state, draft.session)
+      if (opts.account) return pageForAccount(draft.state, draft.session.id, vendor, opts.account, localFolder, draft.session.id === id)
       if (worktreeName || opts.existingWorktree) return updateDraft(draft.state, draft.session.id, { useWorktree: !!worktreeName })
       // A new page for a folder the last session started in a worktree of its own in has the worktree on again (one already open keeps what it has).
       const folder = draft.session.cwd
@@ -1239,7 +1235,8 @@ export function App() {
     // keyboard by itself: it goes to its message box, as it does when the page is new.
     const draftId = opened.session.id
     setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.new-page[data-session-id="${CSS.escape(draftId)}"] textarea`)?.focus(), 0)
-    return forAccount(opened.state, opened.session).sessions.find((s) => s.id === opened.session.id)!
+    const shown = opts.account ? pageForAccount(opened.state, opened.session.id, vendor, opts.account, localFolder, opened.session.id === id) : opened.state
+    return shown.sessions.find((s) => s.id === opened.session.id)!
   }
   openNewRef.current = openNew
   // `oyakata open <folder>`: typed by the person in the shell on screen, its page comes to the front; asked by an agent, it waits as a tab.
@@ -1525,8 +1522,8 @@ export function App() {
       const { line, windowsShell } = window.oyakata.platform === 'win32' && isHere(session.cwd) ? windowsTerminalLine(wanted) : { line: wanted }
       const id = newId('s')
       const agent = vendorById(session.vendor).label
-      const title = session.account ? t('Sign in to {agent} ({account})', { agent, account: session.account.name }) : t('Sign in to {agent}', { agent })
-      update((s) => shellBeside(s, session.id, { title, id, windowsShell })?.state ?? s)
+      const title = session.account ? t('Sign in to {agent} ({account})', { agent, account: shownWords(session.account.name) }) : t('Sign in to {agent}', { agent })
+      update((s) => shellBeside(s, session.id, { title, id, windowsShell, ofAgent: true })?.state ?? s)
       terminals.signInBeside(session, id, line)
     },
     // The sign-in's own shell beside the chat goes with it, as one from a New session page does: archived, with Undo.

@@ -50,6 +50,7 @@ import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, menuKeys, useAgentCh
 import { AgentMark, BranchIcon } from './agentMark'
 import { openFile } from './files'
 import { machineOf } from './moveSends'
+import { shownWords } from '../../shared/shownText'
 import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
 import { FarFolder, farFolderLabel, notInWslText, wslFolder, type WslFolder } from './farFolder'
@@ -1121,7 +1122,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
     return (
       <p className="agent-next" role="note">
         {signInLine
-          ? props.accountName ? t('Sign in to {agent} with the account {account}.', { agent: vendorProgram(props.vendor), account: props.accountName }) : t('Run {command} in a terminal to sign in.', { command: signInLine })
+          ? props.accountName ? t('Sign in to {agent} with the account {account}.', { agent: vendorProgram(props.vendor), account: shownWords(props.accountName) }) : t('Run {command} in a terminal to sign in.', { command: signInLine })
           : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })}{' '}
         {signInLine && (
           <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => setUp('sign-in')}>
