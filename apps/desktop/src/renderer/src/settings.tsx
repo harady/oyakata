@@ -85,6 +85,7 @@ import {
   type VendorId,
   hasAccounts,
   isHere,
+  type VendorAccount,
 } from '@oyakata/core'
 import { LaunchOptionFields, useAgentCheck } from './agents'
 import type { AppInfo, MemorySnapshot, UpdateStatus } from '../../shared/api'
@@ -214,7 +215,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
 const searchText = (text: string) => text.normalize('NFKC').toLowerCase().trim()
 
 /** `folder`: opened from a project's menu, at that project's repository preferences. */
-export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void; folder?: string; agent?: VendorId }) {
+export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void; folder?: string; agent?: VendorId; onSignInAccount: (vendor: VendorId, account: VendorAccount) => void }) {
   const [group, setGroup] = useState<GroupId>(props.folder ? 'new-sessions' : props.agent ? 'agents' : 'general')
   const [query, setQuery] = useState('')
   const [target, setTarget] = useState<string | null>(props.folder ? 'repository-preferences' : props.agent ? `agent-${props.agent}` : null)
@@ -342,7 +343,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
               {group === 'general' && <GeneralGroup state={props.state} settings={settings} shareUsageCounts={props.state.shareUsageCounts} update={props.update} />}
               {group === 'appearance' && <AppearanceGroup settings={settings} update={props.update} />}
               {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} folder={props.folder} />}
-              {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} />}
+              {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} onSignInAccount={props.onSignInAccount} />}
               {group === 'terminal' && <TerminalGroup settings={settings} update={props.update} />}
               {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
               {group === 'browser' && <BrowserSettings settings={settings} update={props.update} />}

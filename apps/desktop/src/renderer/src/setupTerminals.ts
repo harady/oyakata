@@ -13,6 +13,7 @@ export interface Setup {
   /** The machine and the account's folder: found ready elsewhere, an agent says nothing of this step. */
   machine: string
   account?: string
+  accountName?: string
   /** It was archived once. Brought back by the person, it stays. */
   settled?: true
 }
@@ -22,7 +23,7 @@ const setups = new Map<string, Setup>()
 const machineOf = (page: Page): string => machineKey(page.cwd) ?? 'local'
 
 export function noteSetup(sessionId: string, page: Page, step: Setup['step']): void {
-  setups.set(sessionId, { vendor: page.vendor, step, page: page.id, machine: machineOf(page), ...(page.account ? { account: page.account.folder } : {}) })
+  setups.set(sessionId, { vendor: page.vendor, step, page: page.id, machine: machineOf(page), ...(page.account ? { account: page.account.folder, accountName: page.account.name } : {}) })
 }
 
 export function setupOf(sessionId: string): Setup | undefined {

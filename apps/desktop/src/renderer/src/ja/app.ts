@@ -220,6 +220,7 @@ export const app: Readonly<Record<string, string>> = {
   'Save diagnostic bundle…': '診断バンドルを保存…',
   Menu: 'メニュー',
   'Sign in to {agent}': '{agent} にサインイン',
+  'Sign in to {agent} ({account})': '{agent} にサインイン（{account}）',
   'Go to line in the editor': 'エディターで行番号に移動',
   'Find and replace in the editor': 'エディターで検索と置換',
   'Toggle line comments in the editor': 'エディターで行コメントの切り替え',

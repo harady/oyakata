@@ -81,6 +81,8 @@ export interface Session {
   addedFolders?: string[]
   /** The account of the agent it runs with (see accounts.ts); its conversation is kept in that account's folder. Unset: the usual one. */
   account?: VendorAccount
+  /** A shell's: the account of an agent it was opened for, to sign in or set the agent up. It runs with that account's folder. */
+  agentAccount?: { vendor: VendorId; account: VendorAccount }
   /** Model and effort the agent starts with. Unset means the vendor's own default. */
   launch?: LaunchOptions
   /** A Windows shell chosen for just this tab. Unset uses the shell in Settings. */
@@ -733,7 +735,7 @@ export function handOffSession(
 export function shellBeside(
   state: AppState,
   fromSessionId: string,
-  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string }; windowsShell?: WindowsShellPreset; cwd?: string; setup?: true } = {},
+  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string }; windowsShell?: WindowsShellPreset; cwd?: string; setup?: true; ofAgent?: true } = {},
 ): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
@@ -744,6 +746,8 @@ export function shellBeside(
   const session: Session = { id, vendor: 'shell', cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   if (options.windowsShell) session.windowsShell = options.windowsShell
   if (options.setup) session.setup = true
+  // `ofAgent`: opened for the agent of the session it is beside, with that one's account where it has one.
+  if (options.ofAgent && from.account) session.agentAccount = { vendor: from.vendor, account: from.account }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (layout: LayoutNode) => {
     if (!pane) return layout
@@ -1398,7 +1402,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, clearedBy, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, personAt, personIn, modelNotes, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, clearedBy, addedFolders, account, agentAccount, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, endedMidway, endedRun, limitEnded, yourTurnAt, askedByAgent, personAt, personIn, modelNotes, archived, archivedAt, startedBy, startedById, scheduledTask, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, workspaceIfTrusted, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1406,6 +1410,10 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     const preset = out.vendor === 'shell' ? windowsShellPreset(windowsShell) : undefined
     if (preset) out.windowsShell = preset.id
     if (out.vendor === 'shell' && setup === true) out.setup = true
+    if (out.vendor === 'shell' && agentAccount && typeof agentAccount === 'object' && hasAccounts(agentAccount.vendor) && isHere(out.cwd)) {
+      const kept = cleanAccount(agentAccount.account)
+      if (kept) out.agentAccount = { vendor: agentAccount.vendor, account: kept }
+    }
     if (options.drafts && draft === true) {
       out.draft = true
       if (useWorktree === true) out.useWorktree = true
