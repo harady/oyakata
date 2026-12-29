@@ -483,7 +483,7 @@ async function act(sessionId: string, page: WebContents, command: Exclude<Browse
     if (!got) return fail('The page could not be read.')
     if (got.moved) return null
     const items = Array.isArray(got.items) ? got.items.join('\n') : ''
-    return { ok: true, message: `${UNTRUSTED}\n\nURL: ${String(got.url)}\nTitle: ${String(got.title)}\n\nText:\n${String(got.text)}\n\nItems:\n${items || '(none)'}${pageErrorsText(page)}` }
+    return { ok: true, message: `${UNTRUSTED}\n\nURL: ${String(got.url)}\nTitle: ${String(got.title)}\n\nText:\n${String(got.text)}\n\nItems:\n${items || '(none)'}${pageErrorsText(page, at.origin)}`.toWellFormed() }
   }
   if (command.verb === 'click' || command.verb === 'type') {
     const script = command.verb === 'click' ? clickScript(at, command.ref) : typeScript(at, command.ref, command.text)
