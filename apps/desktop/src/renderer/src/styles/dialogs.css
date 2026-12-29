@@ -237,6 +237,7 @@ textarea.pr-text-field { resize: vertical; }
 .create-bot-limits { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 14px; margin: 12px 0 0; padding: 6px 10px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .create-bot-limits legend { padding: 0 4px; font-size: 12px; color: var(--muted); }
 .create-bot-limits label { margin-top: 4px; }
+.create-bot-limits > button { margin-top: 8px; }
 .create-bot-limits input[type=number] { width: 7em; }
 .create-bot-limits .create-bot-paused { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); }
 .create-bot-look .create-bot-look-on, .create-bot-look .create-bot-look-focus { flex: 1 1 100%; }

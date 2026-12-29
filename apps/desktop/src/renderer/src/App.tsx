@@ -219,6 +219,7 @@ import { OpenElsewhereDialog } from './openElsewhere'
 import { machinesToMoveTo, projectsToMoveTo, WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
+import { NEW_FOR_BOT } from './scheduled'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
 import { hasOverlay, useAppShortcuts } from './appMenu'
@@ -2340,6 +2341,10 @@ export function App() {
           onClose={() => {
             setCreatingBot(false)
             setEditingBot(null)
+          }}
+          onSchedule={(bot) => {
+            setEditingBot(null)
+            openScheduled(`${NEW_FOR_BOT}${bot.id}`)
           }}
           onSaved={(bot) => {
             if (editingBot) {

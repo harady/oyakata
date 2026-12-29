@@ -109,7 +109,7 @@ import { GitHubIssuesDialog } from './githubIssues'
 import { LinkPullRequestDialog } from './linkPullRequest'
 import { MERGE_PULL_REQUEST_EVENT, PULL_REQUEST_CHANGED_EVENT, SHOW_PULL_REQUEST_EVENT, useDetachedWorktreePaths, type MergePullRequestAsk, type ShowPullRequestAsk } from './gitHead'
 import { knownPlace, useSameProjects } from './sameProjects'
-import { ScheduledTaskLinks } from './scheduled'
+import { NEW_FOR_BOT, ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
@@ -1824,6 +1824,7 @@ function SidebarLists(props: {
             // What it did by itself (given by a schedule or another session) was said there, not in the conversation with the person.
             ...(props.state.sessions.some((s) => s.id === menuBot.workSessionId && !s.archived) ? [{ label: t('Open its work conversation'), run: () => props.onOpenBot(menuBot.id, menuBot.workSessionId) }] : []),
             { label: t('New conversation'), run: () => props.onNewBotConversation(menuBot.id) },
+            { label: t('New task'), run: () => props.onScheduled(`${NEW_FOR_BOT}${menuBot.id}`) },
             { label: t('Bot settings…'), run: () => props.onBotSettings(menuBot.id) },
             // Past its wakes for today: ten more, for today only.
             ...(botWakes[menuBot.id]?.stop?.kind === 'limit' ? [{ label: t('Allow 10 more wakes today'), run: () => void window.oyakata.allowMoreWakes(menuBot.id) }] : []),

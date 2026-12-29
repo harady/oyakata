@@ -54,6 +54,7 @@ export const bots: Readonly<Record<string, string>> = {
   'There is no such item.': 'その案件はありません。',
   'No scheduled tasks': 'スケジュールはありません',
   'New task': '新しいスケジュール',
+  'Save your changes first.': '未保存の変更があります。先に変更を保存してください。',
   'Search tasks': 'スケジュールを検索',
   Filters: 'フィルター',
   'Filters ({count})': '絞り込み（{count}）',

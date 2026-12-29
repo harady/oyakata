@@ -568,7 +568,30 @@ try {
     // Back on the list: the offer of notes comes first and is answered, then, where the browser can
     // install the page, a line offers that once.
     const notes = phone.locator('.phone-push-offer')
-    if (await until(async () => (await notes.count()) === 1, 5_000)) await notes.locator('.phone-offer-no').click()
+    check('notes are offered above the list', await until(async () => (await notes.count()) === 1, 5_000))
+    // The browser's question closed with no answer, then refused: each is said in the offer's place.
+    await phone.evaluate(() => { Notification.requestPermission = async () => 'default' })
+    await notes.locator('.phone-offer-yes').click()
+    const said = () => notes.locator('.warn').innerText().catch(() => '')
+    check('the question left unanswered, the offer stays and says notes are not on', await until(async () => (await said()).includes('could not be turned on')) && (await notes.locator('.phone-offer-yes').isEnabled()), await said())
+    await phone.evaluate(() => {
+      Object.defineProperty(Notification, 'permission', { get: () => 'denied', configurable: true })
+      Notification.requestPermission = async () => 'denied'
+    })
+    await notes.locator('.phone-offer-yes').click()
+    check('refused, it says they are blocked and offers only to close', await until(async () => (await said()).includes('blocked')) && (await notes.locator('.phone-offer-yes').count()) === 0, await said())
+    {
+      const png = await app.evaluate(async ({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+        w.webContents.invalidate()
+        await new Promise((r) => setTimeout(r, 300))
+        return (await w.webContents.capturePage()).toPNG().toString('base64')
+      })
+      writeFileSync(join(shotsDir, 'mobile-notes-blocked.png'), Buffer.from(png, 'base64'))
+    }
+    await notes.locator('.phone-offer-no').click()
+    check('closed, the offer is gone', (await notes.count()) === 0)
+    await phone.evaluate(() => { delete Notification.permission; delete Notification.requestPermission })
     await phone.evaluate(() => {
       const e = new Event('beforeinstallprompt', { cancelable: true })
       e.prompt = async () => (window.installAsked = (window.installAsked ?? 0) + 1)
