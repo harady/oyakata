@@ -231,7 +231,7 @@ export interface BotWakeShown {
 
 const WAKE_HEAD = /^\[Oyakata: for you, as a bot\] [^\n]*\n\n(?=1\. )/
 const WAKE_TAIL = /\n\n\d+ more came in; you are given them next time\.$/
-const WAKE_PART = /^\d+\. (.*), \d\d:\d\d(?: \(stopped by the usage limit\))?:\n([\s\S]*)$/
+const WAKE_PART = /^(\d+)\. (.*), \d\d:\d\d(?: \(stopped by the usage limit\))?:\n([\s\S]*)$/
 /** The heads {@link entryHead} writes. */
 const WAKE_SOURCES: readonly [RegExp, BotInboxEntry['kind']][] = [
   [/^Scheduled task "(.*)"$/, 'schedule'],
@@ -247,9 +247,11 @@ export function parseBotWake(text: string): BotWakeShown[] | null {
   if (!head) return null
   const shown: BotWakeShown[] = []
   for (const part of text.slice(head[0].length).replace(WAKE_TAIL, '').split(/\n\n(?=\d+\. )/)) {
-    const [, from, words] = WAKE_PART.exec(part) ?? []
+    const [, number, from, words] = WAKE_PART.exec(part) ?? []
     const source = WAKE_SOURCES.find(([pattern]) => from !== undefined && pattern.test(from))
-    if (!source || words === undefined) return null
+    // What came in is indented under its head, so words in it never read as a head of their own. Where
+    // that does not hold, nothing is taken apart.
+    if (!source || words === undefined || Number(number) !== shown.length + 1 || !words.split('\n').every((line) => line.startsWith('   '))) return null
     const name = source[0].exec(from!)![1]
     shown.push({ kind: source[1], ...(name ? { name } : {}), text: words.replace(/^ {3}/gm, '') })
   }
