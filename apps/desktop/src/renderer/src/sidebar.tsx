@@ -102,7 +102,7 @@ import { runTimes } from './runTimes'
 import { infoOf } from './terminalStores'
 import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
-import { dateLocale, t } from './i18n'
+import { currentLanguage, dateLocale, t } from './i18n'
 import { SnoozeDialog, snoozeTimeText } from './snooze'
 import { itemsOf, useItems } from './items'
 import { ShowSuggestionChange } from './reviewSuggestion'
@@ -335,8 +335,8 @@ function SidebarLists(props: {
   const menuBot = botMenu ? props.bots.find((b) => b.id === botMenu.botId) : undefined
   const menuBotHome = menuBot ? props.state.sessions.find((s) => s.id === menuBot.homeSessionId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
-  const locale = dateLocale()
-  const ranAt = useMemo(() => runTimes(props.state.sessions, locale), [props.state.sessions, locale])
+  const language = currentLanguage()
+  const ranAt = useMemo(() => runTimes(props.state.sessions, dateLocale), [props.state.sessions, language])
   const openItems = useItems().filter((i) => !isClosed(i)).length
   // On a first run, until its first session has started (see spreadFirstWorkbench), the sidebar shows only the way
   // to one. Anyone who has used the app sees it as before, sessions or none.

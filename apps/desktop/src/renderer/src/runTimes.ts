@@ -4,7 +4,8 @@
 
 import type { Session } from '@oyakata/core'
 
-export function runTimes(sessions: readonly Session[], locale: string | undefined, now = Date.now()): ReadonlyMap<string, string> {
+/** `localeOf` is asked only when there is a time to say: making out the system's own takes the page over 10 ms the first time. */
+export function runTimes(sessions: readonly Session[], localeOf: () => string | undefined, now = Date.now()): ReadonlyMap<string, string> {
   const named = new Map<string, Session[]>()
   for (const s of sessions) {
     if (!s.scheduledTask || s.archived) continue
@@ -18,10 +19,13 @@ export function runTimes(sessions: readonly Session[], locale: string | undefine
   const thisYear = new Date(now).getFullYear()
   for (const same of named.values()) {
     if (same.length < 2) continue
-    formats ??= {
-      day: new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }),
-      older: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric' }),
-      time: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }),
+    if (!formats) {
+      const locale = localeOf()
+      formats = {
+        day: new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }),
+        older: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric' }),
+        time: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }),
+      }
     }
     const at = same.map((s) => new Date(s.createdAt))
     const days = at.map((d) => d.setHours(0, 0, 0, 0))
