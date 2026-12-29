@@ -136,3 +136,6 @@
 /* Above the picture viewer (z-index 110), which can ask for this menu on its picture. */
 .tab-menu.link-menu { z-index: 120; max-height: calc(100vh - 8px); overflow-y: auto; }
 
+.snooze-dialog { color: var(--ink); }
+.snooze-dialog::backdrop { background: var(--backdrop); }
+.snooze-dialog input { margin: 10px 0; font: inherit; }

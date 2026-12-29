@@ -21,6 +21,7 @@ import {
   setSessionPullRequest,
   unlinkPullRequest,
   setSessionFolded,
+  snoozeTimes,
   sessionsBehindMore,
   putBehindMore,
   isQuiet,
@@ -102,6 +103,7 @@ import { infoOf } from './terminalStores'
 import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
 import { dateLocale, t } from './i18n'
+import { SnoozeDialog, snoozeTimeText } from './snooze'
 import { itemsOf, useItems } from './items'
 import { ShowSuggestionChange } from './reviewSuggestion'
 import { ChecksMark, PullRequestActivityDialog, type SeenCommit } from './checks'
@@ -533,6 +535,8 @@ function SidebarLists(props: {
     else document.querySelector<HTMLElement>('dialog.pr-activity[open] .modal-head button:last-child')?.focus()
   }, [prLand])
   const [renaming, setRenaming] = useState<string | null>(null)
+  /** The session a time of the user's own is being picked for. */
+  const [snoozing, setSnoozing] = useState<string | null>(null)
   // From Changes after a push: the same dialog as from the row's menu, for the repository of the folder's session.
   const sessionsNow = useRef(props.state.sessions)
   sessionsNow.current = props.state.sessions
@@ -710,7 +714,7 @@ function SidebarLists(props: {
   // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
   // only the movement that comes of activity (what was last active) waits: while the pointer is on the list,
   // and then three seconds more, all of what changed meanwhile shown at once.
-  const orderBasis = JSON.stringify([listView, hideDetached, orderListed, shelfListed, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
+  const orderBasis = JSON.stringify([listView, hideDetached, orderListed, shelfListed, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt, s.snooze?.until])])
   const holding = sessionsPointerOver || sessionsPressed || !!rowMenu
   const orderOf = (keys: string[], rows: Map<string, string[]>) => JSON.stringify(keys.map((key) => [key, rows.get(key)]))
   const kept = shownOrder.current
@@ -920,6 +924,10 @@ function SidebarLists(props: {
   }
 
   /** What a row's hover says of a session in a worktree: the branch checked out there. */
+  /** When a session put away until a time comes back. */
+  const returnLine = (s: Session) => (s.snooze && putBehindMore(s) ? `\n${t('Returns to the list {time}', { time: snoozeTimeText(s.snooze.until) })}` : '')
+  const snoozingSession = snoozing ? props.state.sessions.find((s) => s.id === snoozing && !s.archived) : undefined
+
   const worktreeLine = (s: Session) => (s.worktree ? `\n${t('Worktree: {branch}', { branch: props.branchOf(s)?.branch ?? s.worktree.branch })}` : '')
 
   /** A workbench's sessions, listed under its row (or a bot's). */
@@ -1599,7 +1607,7 @@ function SidebarLists(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                               }}
-                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${agentOf(s)} · ${machine ? placeName(s.cwd) : folderName(s.cwd)}${props.branchOf(s) && !s.worktree ? ` · ${props.branchOf(s)!.branch}` : ''} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${worktreeLine(s)}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
+                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${agentOf(s)} · ${machine ? placeName(s.cwd) : folderName(s.cwd)}${props.branchOf(s) && !s.worktree ? ` · ${props.branchOf(s)!.branch}` : ''} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${worktreeLine(s)}${returnLine(s)}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -1911,6 +1919,8 @@ function SidebarLists(props: {
           more={!foldsQuiet || menuSession.archived || staysListed(menuSession, statusOf(menuSession.id)) || isQuiet(menuSession, Date.now()) ? undefined : {
             behind: putBehindMore(menuSession),
             toggle: () => props.update((s) => setSessionFolded(s, menuSession.id, putBehindMore(menuSession) ? null : Date.now())),
+            until: (time) => props.update((s) => setSessionFolded(s, menuSession.id, Date.now(), time)),
+            choose: () => setSnoozing(menuSession.id),
           }}
           onSleepWorktree={worktreeCanSleep && menuWorktreePath ? () => {
             if (!confirm(t('Put this worktree to sleep? Its running sessions stop. Select a session to start it again.'))) return
@@ -1925,6 +1935,8 @@ function SidebarLists(props: {
           onClose={closeRowMenu}
         />
       )}
+      {snoozingSession && <SnoozeDialog title={snoozingSession.title} initial={snoozeTimes(Date.now()).tomorrow} onClose={() => setSnoozing(null)}
+        onPick={(time) => { props.update((s) => setSessionFolded(s, snoozingSession.id, Date.now(), time)); setSnoozing(null) }} />}
       {prActivity && <ShowSuggestionChange.Provider value={(folder, file) => {
         closePrActivity()
         props.onSuggestionChange(folder, file)
