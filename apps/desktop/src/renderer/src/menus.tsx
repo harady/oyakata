@@ -277,6 +277,18 @@ export function WorkbenchGroupMenu(props: {
 }
 
 /** A session's menu in the sidebar (right-click on its row). */
+/** Whether a chat's conversation can be taken elsewhere: forked, moved or copied to a terminal. */
+function canContinueChat(session: Session): boolean {
+  const { vendor } = session
+  // The copy that some agents make for a terminal is made on this computer.
+  return !session.draft && runsChatOnly(session) && !!session.vendorSessionId && canContinueInTerminal(vendor) && (isHere(session.cwd) || !acpCopiesForTerminal(vendor) || acpForksChat(vendor))
+}
+
+/** Whether a session's menu offers to change its working location. */
+export function canChangeLocation(session: Session): boolean {
+  return canContinueChat(session) && (usesCodexAppServer(session) || usesClaudeStream(session))
+}
+
 export function SessionRowMenu(props: {
   at: { x: number; y: number }
   keyboardFrom?: HTMLButtonElement
@@ -307,6 +319,10 @@ export function SessionRowMenu(props: {
   /** Putting it behind its project's "Show more", or back in the list. */
   more?: { behind: boolean; toggle: () => void }
   onSleepWorktree?: () => void
+  /** Opens the dialog to go on with the conversation somewhere else; absent when it cannot. */
+  onChangeLocation?: () => void
+  /** Whether removing it deletes its worktree too. */
+  worktreeGoes: boolean
   onArchive: () => void
   onRemove: () => void
   onClose: () => void
@@ -343,6 +359,7 @@ export function SessionRowMenu(props: {
         {props.onTakeOut && <MenuItem label={t('Make top-level')} onPick={pick(props.onTakeOut)} />}
         {!session.archived && <MenuItem label={t('Open in split view')} hint={keysForPlatform(t('Alt+click'))} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
+        {props.onChangeLocation && <MenuItem label={t('Change working location…')} onPick={pick(props.onChangeLocation)} />}
         {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
         {pullRequest && pullRequestAt && <MenuItem
           label={t('Open pull request #{number}', { number: String(pullRequest.number) })}
@@ -386,7 +403,7 @@ export function SessionRowMenu(props: {
           onPick={pick(props.onArchive)}
         />
         <hr />
-        <MenuItem label={t('Remove…')} detail={removeDetail(session)} onPick={pick(props.onRemove)} />
+        <MenuItem label={t('Remove…')} detail={removeDetail(session, props.worktreeGoes)} onPick={pick(props.onRemove)} />
       </MenuList>
     </div>
   )
@@ -763,7 +780,7 @@ export function TabMenu(props: {
         {!props.session.draft && vendor === 'claude' && (view === 'chat' || runsChatOnly(props.session)) && (
           <TranscriptViewItems session={props.session} onClose={onClose} />
         )}
-        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && canContinueInTerminal(vendor) && (copiedHere || acpForksChat(vendor)) && (
+        {canContinueChat(props.session) && (
           <>
             {acpForksChat(props.session.vendor) && (
               <MenuItem
@@ -779,7 +796,7 @@ export function TabMenu(props: {
                 onPick={pick(() => props.onContinueIn('fork-chat'))}
               />
             )}
-            {(usesCodexAppServer(props.session) || usesClaudeStream(props.session)) && (
+            {canChangeLocation(props.session) && (
               <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
             )}
             {copiedHere && (

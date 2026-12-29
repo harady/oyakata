@@ -46,8 +46,8 @@ export { sendWhenReady } from './terminalFirstMessage'
 export { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
 export { looksAfter, inputWithin } from './terminalState'
 export type { Appearance } from './terminalAppearance'
-import { dispose, startShellWithAccount, terminalInWindow } from './terminalLifecycle'
-export { approvalAnswered, askCodexSideQuestion, cancelCodexSideQuestion, exitError, refusedForMissingFolder, attach, canOpenTerminalWindow, openTerminalWindow, terminalInWindow, canResetTerminal, resetTerminal, startHidden, startToSend, sendForPhone, startInTurn, startAgainAfterHostRestart, prepareCommandShell, startShellWithAccount, onSetupDone, runSetup, askSetup, allowSetup, holdForSetup, setSetupLook, retrySetup, startWithoutSetup, detach, showSession, restart, restartAfterTurn, continueInChat, onStartOptions, onModelFlagged, onVendorSession, onCleared, dispose, linkTrustSaved, setFolderTrustSaver, forgetTrustedOn, setAddedFolderSaver, folderTrusted, addFolder, removeFolder, giveChangedFolders, needsFolderTrust, trustFolderAndStart, trustFolderHere } from './terminalLifecycle'
+import { dispose, terminalInWindow } from './terminalLifecycle'
+export { approvalAnswered, askCodexSideQuestion, cancelCodexSideQuestion, exitError, refusedForMissingFolder, attach, canOpenTerminalWindow, openTerminalWindow, terminalInWindow, canResetTerminal, resetTerminal, startHidden, startToSend, sendForPhone, startInTurn, startAgainAfterHostRestart, prepareCommandShell, onSetupDone, runSetup, askSetup, allowSetup, holdForSetup, setSetupLook, retrySetup, startWithoutSetup, detach, showSession, restart, restartAfterTurn, continueInChat, onStartOptions, onModelFlagged, onVendorSession, onCleared, dispose, linkTrustSaved, setFolderTrustSaver, forgetTrustedOn, setAddedFolderSaver, folderTrusted, addFolder, removeFolder, giveChangedFolders, needsFolderTrust, trustFolderAndStart, trustFolderHere } from './terminalLifecycle'
 
 /** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
 export function setAppearance(next: Appearance): void {
@@ -185,7 +185,6 @@ export function takeDoneSignInShells(sessionId: string): string[] {
 
 /** Starts the agent's sign-in, `line`, in a shell beside it (for a chat with no terminal). */
 export function signInBeside(session: Session, shellId: string, line: string): void {
-  startShellWithAccount(shellId, session)
   watchSignIn(session, shellId)
   signInShells.set(session.id, [...(signInShells.get(session.id) ?? []), { shellId, line }])
   sendWhenReady(shellId, line)

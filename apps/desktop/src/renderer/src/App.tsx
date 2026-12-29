@@ -22,6 +22,8 @@ import {
   aboutFolder,
   isFolderIn,
   isHere,
+  type VendorAccount,
+  sameAccountFolder,
   sameFolder,
   viewableFolders,
   type WindowsShellPreset,
@@ -260,14 +262,14 @@ import { ALL_FOLDERS, RightSidebar, showSideTab, toggleSide, toggleSideTab, useS
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits } from './editorDocument'
 import { EditorJumpContext, type EditorJump } from './fileEditor'
-import type { DraftWorktreeAttempt } from './newSession'
+import { markSetupAsked, type DraftWorktreeAttempt } from './newSession'
 import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
 import { showPullRequests } from './itemsPage'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { openSessionLink } from './appHooks/openSessionLink'
 import { keepOnlyCutReplies } from './cutReplies'
-import { keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
+import { keepOnlyNewSessions, keptNewSession, newSessionItem, newSessionText, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { anyFirstMessageWaiting, waitingFirstMessage } from './firstMessages'
 import { readConversationEnd } from './chatConversation'
@@ -309,6 +311,8 @@ import { createTabCarry, type TabCarry } from './appHooks/tabCarry'
 import { createOpenFiles, placeBeside } from './appHooks/openFiles'
 import { createNotes } from './appHooks/notesForAgents'
 import { createDraftPage } from './appHooks/draftPage'
+import { pageForAccount } from './accountPage'
+import { shownWords } from '../../shared/shownText'
 import { createRewind } from './appHooks/rewind'
 
 // The chat view talks to the terminals drawn in this window.
@@ -1169,7 +1173,7 @@ export function App() {
    * own session's folder, else the most recent one. `apart`: asked for from outside
    * the window, so a page open for another folder stays as the person left it.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest; issue?: string; apart?: boolean } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest; issue?: string; apart?: boolean; account?: VendorAccount } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const fallbackCwd = recentFolders(state.sessions)[0]
@@ -1189,7 +1193,9 @@ export function App() {
       fallbackCwd,
       // Its own page is shown again also while it asks something or could not make its worktree.
       // A link's page keeps what it asks of the person: it is no page to go on with for something else.
-      preservedDrafts: new Set([...state.sessions.filter((s) => s.draft && (opts.issue || newSessionLink(s.id))).map((s) => s.id), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
+      preservedDrafts: new Set([...state.sessions.filter((s) => s.draft && (opts.issue || newSessionLink(s.id))).map((s) => s.id),
+        // A page with something on it keeps its agent and account: another page is opened for this account.
+        ...(opts.account ? state.sessions.filter((s) => s.draft && (s.vendor !== vendor || !sameAccountFolder(s.account?.folder, opts.account!.folder)) && (newSessionText(s.id)?.trim() || keptNewSession(s.id)?.attachments.length || newSessionItem(s.id) || newSessionPullRequest(s.id))).map((s) => s.id) : []), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
         ...[...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id),
         ...(opts.apart ? state.sessions.filter((s) => s.draft && permissionFolderKey(s.cwd) !== permissionFolderKey(opts.cwd ?? '')).map((s) => s.id) : []),
       ])]),
@@ -1198,6 +1204,7 @@ export function App() {
     }
     const id = newId('s')
     const opened = openDraft(state, input, id)
+    const localFolder = recentFolders(state.sessions).find(isHere) ?? ''
     if (opts.issue && opened.session.id === id) {
       setNewSessionReference(id, true)
       saveNewSessionText(id, opts.issue)
@@ -1216,6 +1223,7 @@ export function App() {
     else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? undefined : draft)
     update((s) => {
       const draft = openDraft(s, input, id)
+      if (opts.account) return pageForAccount(draft.state, draft.session.id, vendor, opts.account, localFolder, draft.session.id === id)
       if (worktreeName || opts.existingWorktree) return updateDraft(draft.state, draft.session.id, { useWorktree: !!worktreeName })
       // A new page for a folder the last session started in a worktree of its own in has the worktree on again (one already open keeps what it has).
       const folder = draft.session.cwd
@@ -1227,6 +1235,8 @@ export function App() {
     // keyboard by itself: it goes to its message box, as it does when the page is new.
     const draftId = opened.session.id
     setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.new-page[data-session-id="${CSS.escape(draftId)}"] textarea`)?.focus(), 0)
+    const shown = opts.account ? pageForAccount(opened.state, opened.session.id, vendor, opts.account, localFolder, opened.session.id === id) : opened.state
+    return shown.sessions.find((s) => s.id === opened.session.id)!
   }
   openNewRef.current = openNew
   // `oyakata open <folder>`: typed by the person in the shell on screen, its page comes to the front; asked by an agent, it waits as a tab.
@@ -1269,6 +1279,13 @@ export function App() {
       showFolderBeside(session.id, session.worktree!.path)
       if (!side.open || side.tab !== 'changes') toggleSideTab('changes')
     } }
+  }
+  const draftPage = createDraftPage({ state, stateRef, update, worktreeAttempts, keepWorktreeAttempt, focusPane: setFocusedPaneId, archiveSessions: (sessions) => archiveSessions(sessions), elsewhere })
+  // Sign in for an account, pressed in Settings: its New session page, and the sign-in in a terminal beside it.
+  const signInToAccount = (vendor: VendorId, account: VendorAccount) => {
+    const page = openNew({ vendor, account })
+    markSetupAsked(vendor)
+    void draftPage.onDraftSetup(page, 'sign-in')
   }
   const paneProps = {
     commandPreviewsFor: (sessionId: string, paneId: string) => {
@@ -1321,7 +1338,7 @@ export function App() {
       openNew({ item, cwd: last && (last.worktree?.root ?? last.cwd) })
     },
     itemsPullRequests: {
-      onStartSession: (pullRequest: NewSessionPullRequest): void => openNew({ pullRequest, cwd: pullRequest.root }),
+      onStartSession: (pullRequest: NewSessionPullRequest): void => { openNew({ pullRequest, cwd: pullRequest.root }) },
       known: hasOpenPullRequest,
       statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
       autoFixOn: (id: string) => autoFixIds.has(id),
@@ -1367,7 +1384,7 @@ export function App() {
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
     otherFoldersOf: (folder: string) => otherProjectFolders(state.settings, { cwd: folder }),
-    ...createDraftPage({ state, stateRef, update, worktreeAttempts, keepWorktreeAttempt, focusPane: setFocusedPaneId, archiveSessions: (sessions) => archiveSessions(sessions), elsewhere }),
+    ...draftPage,
     onAgentSettings: (vendor: VendorId) => {
       setShowSettings(true)
       setSettingsAgent(vendor)
@@ -1504,8 +1521,9 @@ export function App() {
       if (!wanted) return
       const { line, windowsShell } = window.oyakata.platform === 'win32' && isHere(session.cwd) ? windowsTerminalLine(wanted) : { line: wanted }
       const id = newId('s')
-      const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
-      update((s) => shellBeside(s, session.id, { title, id, windowsShell })?.state ?? s)
+      const agent = vendorById(session.vendor).label
+      const title = session.account ? t('Sign in to {agent} ({account})', { agent, account: shownWords(session.account.name) }) : t('Sign in to {agent}', { agent })
+      update((s) => shellBeside(s, session.id, { title, id, windowsShell, ofAgent: true })?.state ?? s)
       terminals.signInBeside(session, id, line)
     },
     // The sign-in's own shell beside the chat goes with it, as one from a New session page does: archived, with Undo.
@@ -2142,6 +2160,7 @@ export function App() {
         setShowSettings={setShowSettings}
         settingsFolder={settingsFolder}
         settingsAgent={settingsAgent}
+        onSignInAccount={signInToAccount}
         workbench={{ name: wb.name, color: wb.color }}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
@@ -2222,6 +2241,7 @@ export function App() {
               if (split) focusView(id)
             }}
             onRemove={(id) => void removeWithWorktree(id)}
+            onChangeLocation={setWorkLocationSession}
             onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
             onRemoveWorkbench={removeWorkbenchWithConfirmation}
             onArchiveWorkbench={(id) => void archiveWorkbenchAsked(id)}

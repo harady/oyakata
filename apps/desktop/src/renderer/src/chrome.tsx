@@ -1,7 +1,7 @@
 // The window's frame around the panes: the top bar (also the title bar), the sidebar's resizer and
 // the borders between split panes.
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import type { AppState, VendorId } from '@oyakata/core'
+import type { AppState, VendorAccount, VendorId } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { AppMenu } from './appMenu'
 import { t } from './i18n'
@@ -173,6 +173,7 @@ export function TopBar(props: {
   settingsFolder?: string
   /** Settings opened for an agent that was not found: that agent. */
   settingsAgent?: VendorId
+  onSignInAccount: (vendor: VendorId, account: VendorAccount) => void
   onNewSession: () => void
   onJump: () => void
   onAgentActivity: () => void
@@ -213,7 +214,7 @@ export function TopBar(props: {
       </span>
       <span className="topbar-spacer" />
       <SideToggle />
-      {showSettings && <SettingsDialog state={state} update={update} folder={props.settingsFolder} agent={props.settingsAgent} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDialog state={state} update={update} folder={props.settingsFolder} agent={props.settingsAgent} onClose={() => setShowSettings(false)} onSignInAccount={(vendor, account) => { setShowSettings(false); props.onSignInAccount(vendor, account) }} />}
       {window.oyakata.platform === 'linux' && <WindowButtons />}
     </header>
   )
