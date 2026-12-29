@@ -8,8 +8,7 @@
 // from work of the app's own: the thread's CPU meanwhile, how long it waited for the files the app
 // keeps (those written and read through fileInPlace.ts, no others), the longest of the calls timed
 // with slowCalls.ts (the pages' requests, programs started, notifications, the taskbar's badge),
-// how late another thread of the app was (otherThread.ts), and the computer's free memory and
-// processors, read just after and only then.
+// and the computer's free memory and processors, read just after and only then.
 //
 // Looked at every few seconds, from the thread's CPU time: Electron's main process runs its
 // Node event loop inside Chromium's, so Node's own measure of how busy the loop is reads nothing.
@@ -21,7 +20,6 @@ import { readSystemRoom } from './goOnTurns.ts'
 import { takeFileWaits, type FileWaits } from './fileInPlace.ts'
 import { takeLongestCall, type SlowCall } from '../shared/slowCalls.ts'
 import { lookAtMemory } from './lowMemory.ts'
-import { watchFromAnotherThread } from './otherThread.ts'
 
 /** How often it is looked at. */
 const EVERY_MS = 2000
@@ -59,13 +57,13 @@ export class MainThreadWatch {
    * One look, at `now`: it came `lateMs` later than due, and the thread used `share` of one
    * core since the last look and waited for `files`; `call` is the longest timed one since then.
    */
-  look(now: number, lateMs: number, share: number, files: FileWaits | null = null, call: SlowCall | null = null, otherLateMs: number | null = null): void {
+  look(now: number, lateMs: number, share: number, files: FileWaits | null = null, call: SlowCall | null = null): void {
     if (lateMs >= HELD_MS) {
       this.heldUntold++
       this.heldLongest = Math.max(this.heldLongest, lateMs)
       if (now - this.toldHeldAt >= TELL_GAP_MS) {
         const more = this.heldUntold > 1 ? ` (${this.heldUntold} times since the log was last told, the longest ${seconds(this.heldLongest)})` : ''
-        this.tell(`The main process was held up for ${seconds(lateMs)}${more}; its own CPU meanwhile ${Math.round(share * 100)}% of a core${filesWaited(files)}${longestCall(call)}${otherThread(otherLateMs)}`, true)
+        this.tell(`The main process was held up for ${seconds(lateMs)}${more}; its own CPU meanwhile ${Math.round(share * 100)}% of a core${filesWaited(files)}${longestCall(call)}`, true)
         this.toldHeldAt = now
         this.heldUntold = 0
         this.heldLongest = 0
@@ -98,10 +96,6 @@ const CALL_TOLD_MS = 200
 const longestCall = (call: SlowCall | null): string =>
   call && call.ms >= CALL_TOLD_MS ? `, the longest timed call ${seconds(call.ms)} (${call.what})` : ', no timed call of note'
 
-/** Whether only the main thread waited: how late another thread was in the same time. */
-const otherThread = (lateMs: number | null): string =>
-  lateMs === null ? '' : lateMs >= HELD_MS / 2 ? `, another thread of the app late by ${seconds(lateMs)} too` : ', another thread of the app on time'
-
 /** A hold's line with the computer's room after it; as it is when that cannot be read. */
 export async function withRoom(line: string, read: () => Promise<SystemRoom | null> = readSystemRoom): Promise<string> {
   const room = await read().catch(() => null)
@@ -117,18 +111,14 @@ export function watchMainThread(person: () => string = () => '', tell: (line: st
   const watch = new MainThreadWatch((line, held) => (held ? void withRoom(line + person()).then(tell) : tell(line)))
   let at = performance.now()
   let cpu = process.threadCpuUsage()
-  const other = watchFromAnotherThread()
   const timer = setInterval(() => {
     const now = performance.now()
     const used = process.threadCpuUsage(cpu)
     cpu = process.threadCpuUsage()
-    watch.look(Date.now(), now - at - EVERY_MS, (used.user + used.system) / 1000 / Math.max(now - at, 1), takeFileWaits(), takeLongestCall(), other.takeLate())
+    watch.look(Date.now(), now - at - EVERY_MS, (used.user + used.system) / 1000 / Math.max(now - at, 1), takeFileWaits(), takeLongestCall())
     at = now
     lookAtMemory()
   }, EVERY_MS)
   timer.unref()
-  return () => {
-    clearInterval(timer)
-    void other.stop()
-  }
+  return () => clearInterval(timer)
 }
