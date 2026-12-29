@@ -46,6 +46,8 @@ export function HistoryView(props: {
   projectFolder: string | null
   /** The conversations sessions of the app hold (see conversationKey). */
   inApp: ReadonlySet<string>
+  /** Those held by archived sessions of the app: resuming one brings it back. */
+  archived: ReadonlySet<string>
   /** The names given to the sessions that hold them (see core's sessionNames). */
   names: ReadonlyMap<string, string>
   /** Those kept of other machines (see core's farConversations.ts): listed without asking the machines. */
@@ -190,6 +192,7 @@ export function HistoryView(props: {
       open={open === c.file}
       forgettable={isFarConversation(c) && !listed.has(c.file)}
       inApp={props.inApp.has(conversationKey(c.vendor, c.id))}
+      archived={props.archived.has(conversationKey(c.vendor, c.id))}
       account={props.accountOf(c)}
       acts={acts}
     />
@@ -300,6 +303,10 @@ export function HistoryView(props: {
           </p>
         )
       )}
+      {/* Once the list and the text have been looked through: the range kept stays as it was chosen. */}
+      {list !== null && shown.length === 0 && !more && scope !== 'all' && vendors.length > 0 && (query.trim().length < 2 || !!snippets) && (
+        <button className="history-more" onClick={() => setScopeState('all')}>{t('Search all')}</button>
+      )}
       {(typed ? matching.length > shown.length : more) && (
         <button className="history-more" onClick={() => typed ? setFoundShown((n) => n + HISTORY_STEP) : setLimit((n) => n < HISTORY_STEP ? HISTORY_STEP : n + HISTORY_STEP)}>
           {t('Show more')}
@@ -320,7 +327,7 @@ interface HistoryRowActs {
 }
 
 interface HistoryRowProps {
-  c: PastConversation; depth: number; when: string; open: boolean; inApp: boolean; forgettable: boolean; snippet?: Excerpt; account?: string; acts: HistoryRowActs
+  c: PastConversation; depth: number; when: string; open: boolean; inApp: boolean; archived: boolean; forgettable: boolean; snippet?: Excerpt; account?: string; acts: HistoryRowActs
 }
 
 /** Whether a row shows the same: each list asked for has its conversations as new objects, most of them saying what they said. */
@@ -374,6 +381,7 @@ const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
         <span className="history-meta">
           {meta}
           {props.inApp && <span className="history-in-app">{t('In the app')}</span>}
+          {!props.inApp && props.archived && <span className="history-archived">{t('Archived')}</span>}
         </span>
         {excerpt && !canFind && <span className="history-snippet">{excerpt.match.snippet}</span>}
       </button>

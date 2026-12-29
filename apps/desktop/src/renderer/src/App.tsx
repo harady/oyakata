@@ -1802,6 +1802,7 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
+    archived: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
     names: sessionNames(state.sessions, botSessionTest(bots, window.oyakata.platform)),
     far: state.farConversations,
     accountOf: (c: PastConversation) => accountOfFolder(state.settings, c.vendor, c.accountFolder)?.name,
