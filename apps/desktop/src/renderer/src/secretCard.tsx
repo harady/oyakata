@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { SecretRequest } from '@oyakata/core'
 import { t } from './i18n'
+import { shownWords } from '../../shared/shownText'
 import * as secrets from './secrets'
 
 /**
@@ -9,6 +10,7 @@ import * as secrets from './secrets'
  */
 export function SecretCard(props: { request: SecretRequest; label: string }) {
   const { request } = props
+  const label = shownWords(request.label)
   const [value, setValue] = useState('')
   const [shown, setShown] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -34,11 +36,11 @@ export function SecretCard(props: { request: SecretRequest; label: string }) {
           🔑
         </span>
         <span>
-          {t('{agent} asks for', { agent: props.label })} <b>{request.label}</b>
+          {t('{agent} asks for', { agent: props.label })} <b>{label}</b>
         </span>
       </div>
-      {request.reason && <div className="approval-summary secret-reason" tabIndex={0}>{request.reason}</div>}
-      {request.url && <div className="approval-summary">{request.url}</div>}
+      {request.reason && <div className="approval-summary secret-reason" tabIndex={0}>{shownWords(request.reason)}</div>}
+      {request.url && <div className="approval-summary">{shownWords(request.url)}</div>}
       <form
         className="approval-actions secret-actions"
         onSubmit={(e) => {
@@ -53,7 +55,7 @@ export function SecretCard(props: { request: SecretRequest; label: string }) {
           spellCheck={false}
           disabled={busy}
           placeholder={t('Type it here; it is not sent into the chat')}
-          aria-label={request.label}
+          aria-label={label}
           onChange={(e) => setValue(e.target.value)}
         />
         <button type="button" className="mini" onClick={() => setShown(!shown)}>

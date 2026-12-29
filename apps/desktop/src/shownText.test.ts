@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { shownText } from './shared/shownText.ts'
+import { shownText, shownWords } from './shared/shownText.ts'
 
 test('letters that cannot be seen are shown as their codes', () => {
   for (const [letter, code] of [['\u200b', '200B'], ['\u202e', '202E'], ['\u2066', '2066'], ['\u200f', '200F'], ['\u061c', '061C'], ['\u00a0', '00A0'], ['\u3000', '3000'],
@@ -11,4 +11,12 @@ test('letters that cannot be seen are shown as their codes', () => {
 
 test('all else stays as it is', () => {
   for (const text of ['node "C:/hooks/check.mjs" --all | tee log.txt\n\tif [ "$1" ]; then', '設計メモ é ü ✓ 😀']) assert.equal(shownText(text), text)
+})
+
+test('words to be read keep their emoji and wide spaces whole, and show other unseen letters', () => {
+  const words = '1. 設定　→ キー\n2. ⚠️ 👨‍👩‍👧 👍🏽 🇯🇵 1️⃣ café\u00a0ok'
+  assert.equal(shownWords(words), words)
+  assert.equal(shownWords('a\u202eb\u200bc\u2066'), 'a<U+202E>b<U+200B>c<U+2066>')
+  // The letters that join emoji, where they join none.
+  assert.equal(shownWords('a\u200db\ufe0f'), 'a<U+200D>b<U+FE0F>')
 })

@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+- The card that asks for a secret shows letters that cannot be seen as their codes.
+
 ### Fixed
 - A secret given more than three minutes after an agent asked for it now reaches the agent: it was told the request had failed, and never learned where the value was.
 - The card that asks for a secret keeps the lines of what it is for, so that steps read one under another.
