@@ -90,7 +90,9 @@ try {
   let t = 1_000_000
   writer = setInterval(() => {
     t++
-    for (let i = 0; i < CHATS; i++) appendFileSync(files[i], lines(t, `s${i}g`))
+    // Diagnosis only: the answer goes on, with a message of the person's once a minute (30 s in).
+    const asks = (t - 1_000_000) % 60 === 30
+    for (let i = 0; i < CHATS; i++) appendFileSync(files[i], asks ? lines(t, `s${i}g`) : turn(t, `s${i}g`).slice(1).map((l) => JSON.stringify(l)).join("\n") + "\n")
   }, 1000)
   await page.waitForTimeout(3000)
   const browser = await page.context().newCDPSession(page)
