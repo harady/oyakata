@@ -50,6 +50,7 @@ jobs:
           $recorded = 0
           pnpm.cmd perf:compare --previous $previous --candidate $candidate --runs 5 2>&1 | ForEach-Object {
             $line = "$_"
+            $last = @($last | Select-Object -Last 14) + $line
             if ($line -match '^(Preparing |(?:Previous|Candidate) [1-5]/5: )(refs/tags/|[0-9a-f]{40})') { Write-Output $line }
             if ($line -match '^(Reading |STARTS )') { Write-Output $line }
             if ($line.StartsWith('| Metric |')) { $metrics = $true }
@@ -63,7 +64,7 @@ jobs:
               if ($Matches[3] -eq 'Yes') { $recorded++ }
             }
           }
-          if ($LASTEXITCODE) { throw 'Performance comparison failed' }
+          if ($LASTEXITCODE) { $last | ForEach-Object { Write-Output "LAST $_" }; throw 'Performance comparison failed' }
           if ($recorded -ne 10) {
             $warning = 'Some measurements were busy or missing load data. Repeat the comparison.'
             Write-Output "::warning::$warning"
