@@ -451,6 +451,8 @@ export function parseSignIn(vendor: VendorId, output: string): SignInState {
   if (vendor === 'codex' || vendor === 'grok') {
     if (/not (logged|signed) in|(log|sign) ?in first|please (log|sign) ?in/i.test(output)) return 'signed-out'
     if (/(logged|signed) in (using|with|as)/i.test(output)) return 'signed-in'
+    // Codex 0.177 says this of an API key, followed by a part of the key; it was "Logged in using an API key" before.
+    if (vendor === 'codex' && /^API key configured\b/m.test(output)) return 'signed-in'
   }
   if (vendor === 'antigravity') {
     if (/not (logged|signed) in|(log|sign) ?in (first|required)|please (log|sign) ?in|unauthenticated/i.test(output)) return 'signed-out'
