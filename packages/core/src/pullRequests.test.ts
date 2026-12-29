@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { allowedMergeMethods, canAutoMerge, gitHubReadError, mergeMethodOf, isGitHubLogin, parseCommitsBetween, parseGitHubBudget, parsePullRequestActivity, parsePullRequestCommits, parsePullRequestFiles, parsePullRequests, parsePullRequestView, PULL_REQUEST_PATCH_LIMIT, pullRequestActivityArgs, pullRequestAsked, pullRequestToMerge, reviewerChoices } from './index.ts'
+import { allowedMergeMethods, canAutoMerge, keepNoted, NOTED_KEPT_MS, gitHubReadError, mergeMethodOf, isGitHubLogin, parseCommitsBetween, parseGitHubBudget, parsePullRequestActivity, parsePullRequestCommits, parsePullRequestFiles, parsePullRequests, parsePullRequestView, PULL_REQUEST_PATCH_LIMIT, pullRequestActivityArgs, pullRequestAsked, pullRequestToMerge, reviewerChoices } from './index.ts'
 
 const SHA = 'a'.repeat(40)
 const pull = (o: Record<string, unknown> = {}) => ({ number: 7, state: 'open', merged: false, draft: false, title: 'Fix it', mergeable_state: 'clean', head: { sha: SHA }, ...o })
@@ -241,4 +241,22 @@ test('a pull request to work on is read from gh pr view: its branch, and whether
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, headRefName: '../../x' })), null)
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, url: 'https://example.com/pull/42' })), null)
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, state: 'WEIRD' })), null)
+})
+
+test('a pull request just noted stays until the list has had it, or long enough', () => {
+  const made = { number: 8, url: 'https://github.com/owner/app/pull/8', title: 'New', state: 'open' as const }
+  const old = { ...made, number: 3, url: 'https://github.com/owner/app/pull/3', title: 'Old', state: 'merged' as const }
+  const noted = new Map([['feature', { pr: made, at: 1000 }]])
+  // A list without it does not take it away, nor put an older one of the branch in its place.
+  assert.deepEqual(keepNoted({}, {}, noted, 2000), { feature: made })
+  assert.deepEqual(keepNoted({ feature: old }, { 3: old }, noted, 3000), { feature: made })
+  assert.equal(noted.size, 1)
+  // Once the list has it, the list alone says, as when it is gone from it again.
+  const listed = { ...made, state: 'merged' as const }
+  assert.deepEqual(keepNoted({ feature: listed }, { 8: listed }, noted, 4000), { feature: listed })
+  assert.equal(noted.size, 0)
+  assert.deepEqual(keepNoted({}, {}, noted, 5000), {})
+  noted.set('feature', { pr: made, at: 1000 })
+  assert.deepEqual(keepNoted({}, {}, noted, 1000 + NOTED_KEPT_MS), {})
+  assert.equal(noted.size, 0)
 })

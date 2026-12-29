@@ -7,6 +7,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Changed
 - Lines chosen in a file can be given to a session shown as a terminal: they are put in its input, not sent.
 
+### Fixed
+- A pull request just made stays on its session and opens in the app, also when the list read from GitHub does not have it yet.
+
 ## [0.5.1] - 2026-12-30
 
 ### Added
