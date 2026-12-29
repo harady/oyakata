@@ -243,7 +243,10 @@ try {
   await sheet.getByRole('button', { name: 'Back to the changes' }).click()
   check('the changes show it, and offer no other', await until(async () => (await list.getByText('By an agent').count()) === 1 && (await offer.count()) === 0), (await list.innerText()).slice(0, 300))
 
-  // That one is gone, and this one is made: pressed twice, made once.
+  // The list has had that one, then it is gone, and this one is made: pressed twice, made once.
+  writeFileSync(pulls, JSON.stringify([{ number: 11, title: 'By an agent', url: 'https://github.com/example/web/pull/11', state: 'CLOSED', isDraft: false,
+    headRefName: 'feature/next-run', updatedAt: '2026-12-01T00:00:00Z' }]))
+  await page.evaluate((root) => window.oyakata.pullRequests([root]), repo)
   writeFileSync(pulls, '[{}]')
   await page.evaluate((root) => window.oyakata.pullRequests([root]), repo)
   holds({ reply: 'hold' })

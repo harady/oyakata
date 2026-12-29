@@ -109,7 +109,7 @@ A session started as a chat has no terminal of its own. For agents that support 
 
 ## Move a chat to a worktree
 
-To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab and choose **Change working location…**. You can move it to a new worktree, to one that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
+To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab or its row in the sidebar and choose **Change working location…**. You can move it to a new worktree, to one that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
 
 - For a **New worktree**, choose what happens to changes you have not committed: copy them there, staged ones still staged, or move only the conversation. Either way they also stay in the folder the chat leaves, so you can compare the two before you discard them.
 - What is copied is listed first. Files Git ignores, such as `.env`, are not, unless the repository's `.worktreeinclude` names them. The project's [setup command](settings.md#setup-command-for-new-worktrees) runs in the new worktree, as for any other.
@@ -123,7 +123,7 @@ To keep a Claude Code or Codex chat's work apart after it has begun, right-click
 
 ## Move a chat to another project
 
-When a Claude Code or Codex chat was started in the wrong project, the same menu item moves it: right-click its tab, choose **Change working location…**, and pick the project under **Other projects**, or **Other folder…** for a folder not in the list.
+When a Claude Code or Codex chat was started in the wrong project, the same menu item moves it: right-click its tab or its row, choose **Change working location…**, and pick the project under **Other projects**, or **Other folder…** for a folder not in the list.
 
 - The same conversation goes on in the folder you picked, with that folder's instructions.
 - Files stay where they are, and so do changes you have not committed. A worktree made for the chat stays too.

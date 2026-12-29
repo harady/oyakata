@@ -187,6 +187,10 @@ try {
   await jump.getByRole('textbox').fill('Try a fresh branch')
   const createWorktree = jump.getByRole('option', { name: /Create worktree try-a-fresh-branch/ })
   await createWorktree.waitFor()
+  const searchPast = jump.getByRole('option', { name: 'Search past conversations' })
+  await searchPast.waitFor()
+  check('the row that creates a worktree stays chosen, with the search of past conversations under it', await createWorktree.getAttribute('aria-selected') === 'true' &&
+    await jump.getByRole('option').last().innerText() === 'Search past conversations', await jump.innerText())
   await shot('changes-0-jump.png', jump)
   await jump.getByRole('textbox').press('Enter')
   await page.locator('.new-page .worktree-chip').click()
@@ -196,6 +200,10 @@ try {
   await page.getByTitle('Close the New session page').click()
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
   await page.keyboard.press(command('Control+j'))
+  await jump.getByRole('textbox').fill('???')
+  await jump.getByRole('option', { name: 'Search past conversations' }).waitFor()
+  check('with no other row, the search of past conversations is the one chosen', await jump.getByRole('option').count() === 1 &&
+    await jump.getByRole('option').getAttribute('aria-selected') === 'true', await jump.innerText())
   await jump.getByRole('textbox').fill('outside/')
   await jump.getByRole('option', { name: /external-worktree.*outside\/topic/ }).waitFor()
   check('a session in a nested repository does not hide its containing external worktree',

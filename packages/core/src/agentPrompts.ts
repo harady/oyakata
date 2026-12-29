@@ -262,6 +262,20 @@ export function codexInputEmpty(lines: readonly string[], drawn: readonly string
 }
 
 /**
+ * Whether text is pasted into an agent's terminal: nothing is being picked from, and Claude Code
+ * and Codex show their input box, with a draft or without.
+ * `words` leaves out faint text, `drawn` is the screen as drawn. A box that begins with a number
+ * and a dot is taken for a list of choices.
+ */
+export function inputBoxOpen(vendor: string, words: readonly string[], drawn: readonly string[]): boolean {
+  if (selectorOpen(drawn)) return false
+  if (vendor === 'codex') return codexInputEmpty(words, drawn) !== null
+  if (vendor !== 'claude') return true
+  const typed = claudeInputTyped(words)
+  return typed !== null && !/^\d+\./.test(typed)
+}
+
+/**
  * Whether Claude Code's input box at the bottom of the screen is empty: nothing typed
  * after its "❯" between the two rules. `lines` must leave out faint text, as the box
  * shows a faint example while empty. Null when no input box can be found there (a

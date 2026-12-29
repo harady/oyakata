@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { PullRequestAsk, SessionMailParts } from '@oyakata/core'
+import type { BotWakeShown, PullRequestAsk, SessionMailParts } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { t } from './i18n'
 
@@ -41,6 +41,44 @@ export function SessionMailCard(props: { mail: Pick<SessionMailParts, 'from' | '
           {open ? t('Show less') : t('Show more')}
         </button>
       )}
+    </section>
+  )
+}
+
+const WAKE_SOURCE: Record<BotWakeShown['kind'], (name: string) => string> = {
+  schedule: (name) => t('Scheduled task “{name}”', { name }),
+  report: (name) => t('Report from {name}', { name }),
+  mail: (name) => t('Message from {name}', { name }),
+  'pull-request': () => t('Pull request'),
+  item: (name) => t('Item #{number}', { number: name }),
+}
+
+/**
+ * What a bot's work conversation was woken with: each thing's words under where it came from. The
+ * whole message, with what it tells the agent, is a click away.
+ */
+export function BotWakeCard({ entries, text }: { entries: readonly BotWakeShown[]; text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="chat-mail" aria-label={t('Message from {name}', { name: 'Oyakata' })}>
+      <header className="chat-mail-head">
+        <span className="chat-mail-from">Oyakata</span>
+        <span className="chat-mail-label">{t('passed on what came in')}</span>
+      </header>
+      {open
+        ? <div className="chat-mail-text" dir="auto">{text}</div>
+        : entries.map((entry, i) => {
+          const { shown, cut } = mailPreview(entry.text)
+          return (
+            <div key={i} className="chat-mail-entry">
+              <div className="chat-mail-source">{WAKE_SOURCE[entry.kind](entry.name ?? '')}</div>
+              <div className="chat-mail-text" dir="auto">{cut ? `${shown}…` : entry.text}</div>
+            </div>
+          )
+        })}
+      <button type="button" className="mini chat-mail-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? t('Show less') : t('Show the message')}
+      </button>
     </section>
   )
 }

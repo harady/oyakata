@@ -44,6 +44,7 @@ import {
   parsePullRequestFiles,
   parsePullRequestNumbers,
   parsePullRequests,
+  keepNoted,
   branchOwners,
   BRANCH_OWNER_SETTINGS,
   BRANCH_TIP_REFS,
@@ -91,6 +92,8 @@ const BETWEEN_LOOKUPS_MS = 10
 let rateLimitedUntil = 0
 
 export const found = new Map<string, Record<string, PullRequest>>()
+/** Those noted that no list read since has had (see keepNoted). */
+const noted = new Map<string, Map<string, { pr: PullRequest; at: number }>>()
 /** The pull request a person tied to a session's branch by hand: repository → branch → number (see pullRequestsOf). */
 const tied = new Map<string, Map<string, number>>()
 /** What each repository's lookup last used of `tied`: a change of it is looked up again at once. */
@@ -143,7 +146,9 @@ function look(root: string): Promise<void> {
   lookedAt.set(root, Date.now())
   const p = Promise.all([listOf(root), ownersAt(root)])
     .then(async ([json, ownerOf]) => {
-      const byBranch = parsePullRequests(json, ownerOf)
+      const held = noted.get(root)
+      const listed = parsePullRequests(json, ownerOf)
+      const byBranch = held?.size ? keepNoted(listed, parsePullRequestNumbers(json), held, Date.now()) : listed
       // A branch whose pull request a person named gets that one, whatever branch it comes from: every
       // action on it (merge, close, review) is then done on that pull request.
       if (wanted?.size) {
@@ -321,6 +326,7 @@ export function listedPullRequest(root: string, is: (pr: { number: number; url: 
 /** What became of a pull request changed here: held for its branch when it is that branch's, and the project's list is read anew. */
 export function pullRequestChanged(root: string, branch: string, pr: PullRequest): void {
   const pulls = found.get(root)
+  changeNoted(root, branch, pr)
   if (pulls?.[branch]?.url === pr.url) found.set(root, { ...pulls, [branch]: pr })
   else if (pr.state === 'merged') landed.set(landedKey(root, pr.number), pr)
   forgetProjectPullRequests()
@@ -823,6 +829,7 @@ export async function changePullRequestState(root: unknown, branch: unknown, con
     if (updated.state !== state || typeof updated.draft !== 'boolean' || updated.merged !== false) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
     const pullRequest: PullRequest = { ...pr, state: state === 'open' && updated.draft ? 'draft' : state }
     found.set(root, { ...pulls, [branch]: pullRequest })
+    changeNoted(root, branch, pullRequest)
     if (state === 'open') checksRead.delete(checksKey(root, pr.number))
     return { ok: true, pullRequest }
   } catch {
@@ -1123,6 +1130,13 @@ export async function notePullRequest(root: string, branch: string, pr: PullRequ
   // A lookup begun before it was made does not know of it, and would take it away.
   await looking.get(root)
   found.set(root, { ...found.get(root), [branch]: pr })
+  noted.set(root, (noted.get(root) ?? new Map()).set(branch, { pr, at: Date.now() }))
+}
+
+/** One still kept that way is changed with what changed here. */
+function changeNoted(root: string, branch: string, pr: PullRequest): void {
+  const held = noted.get(root)?.get(branch)
+  if (held?.pr.url === pr.url) held.pr = pr
 }
 
 /** The pull request made of a folder's branch, noted for that folder so that its view opens at once; undefined when its address says none. */

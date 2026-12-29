@@ -83,6 +83,11 @@ export function toggleSide(): void {
   set({ open: !side.open })
 }
 
+/** Opens the sidebar on a tab, or keeps it open there. */
+export function showSideTab(tab: SideTab): void {
+  set({ open: true, tab })
+}
+
 /** Opens the sidebar on a tab; closes it when it was open on that tab already. */
 export function toggleSideTab(tab: SideTab): void {
   set(side.open && side.tab === tab ? { open: false } : { open: true, tab })
