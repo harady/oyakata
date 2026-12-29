@@ -210,10 +210,24 @@ try {
   check('a sidebar drop on a right edge opens a pane there', (await savedShape('col(row(col(alpha _) beta) row(gamma delta _))')) === 'col(row(col(alpha _) beta) row(gamma delta _))', shape(saved()))
   await shot('3-dropped-on-edge.png')
 
-  // A tab dropped in the middle of another pane becomes a tab there; its old pane closes.
+  /** Holds a drag over the middle of `to`, reads what the drop says there, and lets go. */
+  const sayInMiddle = async (from, to) => {
+    const a = await from.boundingBox()
+    const b = await to.boundingBox()
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 2 + 10, { steps: 3 })
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 10 })
+    await settle(page)
+    const says = await page.locator('.drop-zone-says').allInnerTexts()
+    await shot(`4-says-${says.join('-').replace(/\W+/g, '-')}.png`)
+    await page.mouse.up()
+    await settle(page)
+    return says.join('|')
+  }
+  // A tab dropped in the middle of another pane becomes a tab there; its old pane closes. Over the middle it says so.
   const alpha = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell alpha' }) })
-  await page.locator('.tab', { hasText: 'Shell beta' }).dragTo(alpha)
-  await settle(page)
+  check('over the middle, a tab says it joins the tabs', (await sayInMiddle(page.locator('.tab', { hasText: 'Shell beta' }), alpha)) === 'Add as a tab')
   check('a tab drop in the middle adds a tab', (await savedShape('col(beta _ row(gamma delta _))')) === 'col(beta _ row(gamma delta _))', shape(saved()))
   const tabbed = page.locator('.pane', { has: page.locator('.tab', { hasText: 'Shell alpha' }) })
   const tabTitles = async () => tabbed.locator('.tab .tab-title').allInnerTexts()
@@ -237,6 +251,18 @@ try {
   await grip.dragTo(gamma)
   await settle(page)
   check('the group can be moved back', (await savedShape('col(beta _ row(gamma delta _))')) === 'col(beta _ row(gamma delta _))', shape(saved()))
+  // A pane with one tab moves by the same space, without the dots; over the middle it says what it does.
+  const delta = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell delta' }) })
+  const loneGrip = gamma.locator('.pane-grip')
+  check('a pane with one tab has the space to drag it by, with a hand and no dots',
+    (await loneGrip.count()) === 1 && (await loneGrip.boundingBox()).width >= 20 &&
+    await loneGrip.evaluate((el) => getComputedStyle(el).cursor === 'grab' && getComputedStyle(el, '::after').content === 'none'))
+  check('over the middle, a pane says it swaps', (await sayInMiddle(loneGrip, delta)) === 'Swap places')
+  check('and a pane with one tab swaps places', (await savedShape('col(beta _ row(delta gamma _))')) === 'col(beta _ row(delta gamma _))', shape(saved()))
+  check('dragging the header selects no text', await page.evaluate(() => getSelection().toString() === ''))
+  await loneGrip.dragTo(delta)
+  await settle(page)
+  check('and back', (await savedShape('col(beta _ row(gamma delta _))')) === 'col(beta _ row(gamma delta _))', shape(saved()))
   // Tabs stay legible in each split and leave spare room after short names.
   const tabWidths = await page.locator('.pane .tab[data-vendor]').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)))
   check('short session tabs fit their titles within the tab width limits', tabWidths.length > 0 && tabWidths.every(w => w >= 88 && w < 220), tabWidths.join(','))
