@@ -161,7 +161,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Drag a tab to a pane's edge to split the pane. Drag borders to resize panes or press Ctrl+Shift+B to make them equal.
 - To move a pane, drag the space beside the **+** in its header. Drop in the middle of another pane to swap places, or at an edge to move it there; the middle says which before you let go. Dragging a tab still moves just that tab.
 - Collapse a stacked pane to its header or **Maximize** one pane to fill the workbench. Sessions in the other panes keep running.
-- Open a workbench in its own window, or drag a single tab out. Closing a detached tab's window puts the tab back.
+- Open a workbench in its own window, or drag a single tab out. Closing a detached tab's window puts the tab back where it was, in its own pane if it had one.
 - Drag workbenches into your preferred order or sort by name or last use.
 - Put a workbench to sleep to stop its sessions and keep their conversations. Sessions shared with another awake workbench keep running.
 - Make a new workbench [in the same shape](workbenches.md#make-another-in-the-same-shape) as another: the same panes, with each folder and agent chosen for a new conversation.

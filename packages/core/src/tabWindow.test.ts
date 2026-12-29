@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, createInitialState, goesBackWhenClosed, leaveTabWindow, moveTabBack, moveTabToWindow, panesOf, parseState, removeWorkbench, savedState, sessionsInLayout, setPaneSession, setTabPinned, splitPane, tabsOf, updateLayout, type AppState } from './index.ts'
+import { addSession, closeTab as closeTabOf, createInitialState, goesBackWhenClosed, leaveTabWindow, moveTabBack, moveTabToWindow, panesOf, parseState, removeWorkbench, savedState, sessionsInLayout, setPaneSession, setTabPinned, splitPane, tabsOf, updateLayout, type AppState } from './index.ts'
 
 /** Main, its first pane holding three sessions as tabs. */
 function three(): { state: AppState; ids: string[]; pane: string } {
@@ -137,4 +137,71 @@ test('a tab another window took leaves its own, which goes away once empty', () 
   const shown = { ...out, activeWorkbenchId: 'wb_tab' }
   assert.equal(leaveTabWindow(shown, 'wb_tab', ids[0]!), shown)
   assert.equal(leaveTabWindow(out, 'wb_tab', ids[2]!), out)
+})
+
+/** Main with A, B and C each alone in a pane: A on the left, B above C on the right. */
+function apart(): { state: AppState; ids: string[] } {
+  let state = createInitialState()
+  const ids: string[] = []
+  for (const title of ['A', 'B', 'C']) {
+    const added = addSession(state, { vendor: 'claude', cwd: '/work', title })
+    state = added.state
+    ids.push(added.session.id)
+  }
+  const [a, b, c] = ids.map((id, i) => ({ kind: 'pane' as const, id: `p_${i}`, sessionId: id }))
+  state = updateLayout(state, state.activeWorkbenchId, () => ({
+    kind: 'split', id: 'n_row', direction: 'row', sizes: [0.5, 0.5],
+    children: [a!, { kind: 'split', id: 'n_col', direction: 'column', sizes: [0.5, 0.5], children: [b!, c!] }],
+  }))
+  return { state, ids }
+}
+/** The shape of a layout by the titles of what its panes hold, with the sizes. */
+const shapeOf = (state: AppState, node = state.workbenches[0]!.layout): string => {
+  const title = (id: string | null) => state.sessions.find((s) => s.id === id)?.title ?? '_'
+  return node.kind === 'pane' ? tabsOf(node).map(title).join('+') || '_'
+    : `${node.direction}(${node.children.map((c, i) => `${shapeOf(state, c)}:${node.sizes[i]!.toFixed(2)}`).join(' ')})`
+}
+
+test('a tab alone in its pane goes back to where that pane was, by the window\'s button, closing it, or after a restart', () => {
+  const { state, ids } = apart()
+  const before = shapeOf(state)
+  assert.equal(before, 'row(A:0.50 column(B:0.50 C:0.50):0.50)')
+  const out = moveTabToWindow(state, ids[1]!, 'wb_tab')
+  assert.equal(shapeOf(out), 'row(A:0.50 C:0.50)', 'its pane closed')
+  // The window's button (one tab), its closing (all of its tabs), and both after a restart.
+  const restarted = parseState(JSON.parse(JSON.stringify(savedState(out))))!
+  for (const from of [out, restarted]) {
+    assert.equal(shapeOf(moveTabBack(from, 'wb_tab', ids[1]!)), before)
+    assert.equal(shapeOf(moveTabBack({ ...from, activeWorkbenchId: 'wb_tab' }, 'wb_tab')), before)
+  }
+})
+
+test('a pane given back takes the share it had beside the one next to it', () => {
+  const { state, ids } = apart()
+  const main = state.activeWorkbenchId
+  const sized = updateLayout(state, main, (l) => l.kind === 'split' ? { ...l, sizes: [0.7, 0.3] } : l)
+  const out = moveTabToWindow(sized, ids[0]!, 'wb_tab')
+  assert.equal(shapeOf(out), 'column(B:0.50 C:0.50)')
+  assert.equal(shapeOf(moveTabBack(out, 'wb_tab', ids[0]!)), 'row(A:0.70 column(B:0.50 C:0.50):0.30)')
+})
+
+test('with what its pane was beside gone, a tab goes back as before: into the pane in use', () => {
+  const { state, ids } = apart()
+  const main = state.activeWorkbenchId
+  const out = moveTabToWindow(state, ids[1]!, 'wb_tab')
+  const c = panesOf(out.workbenches[0]!.layout).find((p) => p.sessionId === ids[2])!
+  const without = updateLayout(out, main, (l) => closeTabOf(l, c.id, ids[2]!))
+  const back = moveTabBack(without, 'wb_tab', ids[1]!)
+  assert.equal(panesOf(back.workbenches[0]!.layout).length, 1, 'no pane opened for it')
+  assert.deepEqual(held(back, main), [ids[0], ids[1]])
+})
+
+test('a place that cannot be read is left out, and the rest of where the tab came from is kept', () => {
+  const { state, ids } = apart()
+  const out = moveTabToWindow(state, ids[1]!, 'wb_tab')
+  const saved = JSON.parse(JSON.stringify(savedState(out)))
+  saved.workbenches[1].from.place = { nodeId: 'x', side: 'middle', share: 2 }
+  const from = parseState(saved)!.workbenches[1]!.from!
+  assert.equal(from.place, undefined)
+  assert.equal(from.sessionId, ids[1])
 })

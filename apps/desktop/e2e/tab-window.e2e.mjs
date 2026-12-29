@@ -1,6 +1,6 @@
 // End-to-end check of a session's tab moved to a window of its own: the window shows that session
 // alone, running on as it was; its menu, or closing the window, puts the tab back in the pane it came
-// from; a tab dragged out of the window does the same; the window is there again after a restart; split, it is a workbench like any other and stays.
+// from (alone there, in a pane opened again where its own was); a tab dragged out of the window does the same; the window is there again after a restart; split, it is a workbench like any other and stays.
 //
 //   pnpm build && node e2e/tab-window.e2e.mjs
 //
@@ -152,10 +152,39 @@ try {
     return null
   }
   check('each with its tabs', await until(async () => (await windowOf('Two')) !== null && (await windowOf('One')) !== null && (await windowOf('One')) !== (await windowOf('Two'))))
-  const main = await windowOf('One')
+  let main = await windowOf('One')
   main.on('pageerror', (e) => errors.push(e.message))
   await closeFrame(await windowOf('Two'))
   check('closed then, the tab goes back all the same', await until(isBack(main)), `${app.windows().length} / ${await tabsIn(main)}`)
+
+  // A tab alone in its pane: the pane closes as it leaves, and opens again where it was, at its size.
+  const saidLayout = () => JSON.stringify(saved().workbenches[0].layout)
+  /** Three is alone in a pane right of the one with One and Two, half and half, as at the start. */
+  const threeInPlace = (page) => async () => {
+    const l = saved().workbenches[0].layout
+    return app.windows().length === 1 && saved().workbenches.length === 1 && l.kind === 'split' && l.direction === 'row' &&
+      l.children.length === 2 && l.children[1].kind === 'pane' && l.children[1].sessionId === 's_three' && !l.children[1].tabs &&
+      Math.abs(l.sizes[0] - 0.5) < 0.01 && (await page.locator('.pane').count()) === 2 &&
+      (await page.locator('.pane').nth(1).locator('.tab .tab-title').allInnerTexts()).join() === 'Three'
+  }
+  second = await moveOut(main, 'Three')
+  check('alone in its pane, its pane closes as it leaves', await until(async () => (await main.locator('.pane').count()) === 1), saidLayout())
+  await (await menuOf(second, 'Three')).getByText('Move back to main window', { exact: true }).click()
+  check('moved back, it is in a pane of its own where that was', await until(threeInPlace(main)), saidLayout())
+  second = await moveOut(main, 'Three')
+  await closeFrame(second)
+  check('closing its window does the same', await until(threeInPlace(main)), saidLayout())
+  second = await moveOut(main, 'Three')
+  await until(async () => saved().workbenches.length === 2)
+  check('the app quits with that window open', await closeApp(app, 'tab window alone'))
+  app = await launch()
+  await app.firstWindow()
+  await until(async () => app.windows().length === 2, 20_000)
+  await until(async () => (await windowOf('Three')) !== null && (await windowOf('One')) !== null)
+  main = await windowOf('One')
+  main.on('pageerror', (e) => errors.push(e.message))
+  await closeFrame(await windowOf('Three'))
+  check('and so does closing it after a restart', await until(threeInPlace(main)), saidLayout())
 
   // Dragged out: the pointer is said by the test, as the real one belongs to whoever uses the computer.
   const dropAt = async (page, title, where, dropEffect = 'none') => {
