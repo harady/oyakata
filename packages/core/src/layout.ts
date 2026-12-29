@@ -381,6 +381,68 @@ export function splitPane(
 }
 
 /**
+ * Where a pane sits, told by what is next to it, so that a pane like it can be put there again
+ * once it has closed: the node beside it in its split (a pane, or a split of several), the side of
+ * that node it is on, and its share of the two. Null for the only pane.
+ */
+export interface PanePlace {
+  nodeId: string
+  side: Exclude<DropSide, 'center'>
+  share: number
+}
+
+export function panePlace(node: LayoutNode, paneId: string): PanePlace | null {
+  if (node.kind === 'pane') return null
+  const index = node.children.findIndex((c) => c.kind === 'pane' && c.id === paneId)
+  if (index === -1) {
+    for (const child of node.children) {
+      const found = panePlace(child, paneId)
+      if (found) return found
+    }
+    return null
+  }
+  // The one before it, else the one after it.
+  const other = index > 0 ? index - 1 : index + 1
+  const after = other < index
+  const side = node.direction === 'row' ? (after ? 'right' : 'left') : (after ? 'bottom' : 'top')
+  const share = node.sizes[index]! / (node.sizes[index]! + node.sizes[other]!)
+  return { nodeId: node.children[other]!.id, side, share }
+}
+
+/**
+ * Opens a pane holding `sessionId` at a place told by panePlace: beside that node, taking its share
+ * of the node's room. Unchanged when the node is gone.
+ */
+export function openAtPlace(node: LayoutNode, place: PanePlace, sessionId: string): { layout: LayoutNode; paneId: string } | null {
+  const fresh: PaneNode = { kind: 'pane', id: newId('p'), sessionId: null }
+  const direction = place.side === 'left' || place.side === 'right' ? 'row' : 'column'
+  const before = place.side === 'left' || place.side === 'top'
+  const share = Number.isFinite(place.share) ? Math.min(1 - MIN_FRACTION, Math.max(MIN_FRACTION, place.share)) : 0.5
+  let done = false
+  const visit = (n: LayoutNode): LayoutNode => {
+    if (done) return n
+    if (n.id === place.nodeId) {
+      done = true
+      return flatten(split(direction, before ? [fresh, n] : [n, fresh], before ? [share, 1 - share] : [1 - share, share]))
+    }
+    if (n.kind === 'pane') return n
+    const index = n.children.findIndex((c) => c.id === place.nodeId)
+    if (index !== -1 && n.direction === direction) {
+      done = true
+      const room = n.sizes[index]!
+      const children = [...n.children]
+      const sizes = [...n.sizes]
+      children.splice(before ? index : index + 1, 0, fresh)
+      sizes.splice(index, 1, ...(before ? [room * share, room * (1 - share)] : [room * (1 - share), room * share]))
+      return { ...n, children, sizes }
+    }
+    return { ...n, children: n.children.map(visit) }
+  }
+  const layout = visit(node)
+  return done ? { layout: setPaneSession(layout, fresh.id, sessionId), paneId: fresh.id } : null
+}
+
+/**
  * Closes a pane. Its share goes to its neighbors, a split left with one child
  * is replaced by that child, and nested splits of the same direction are
  * merged. Closing the last pane leaves one empty pane.

@@ -3,7 +3,7 @@
 
 import { newId } from './ids.ts'
 import { activeWorkbench, removeWorkbench, setActiveWorkbench, updateLayout, type AppState, type Workbench } from './index.ts'
-import { activateTab, closeTab, findPane, isOtherTab, pane, paneHolding, panesOf, putTabBack, setPaneSession, setTabPinned, tabPlace, tabsOf } from './layout.ts'
+import { activateTab, closeTab, findPane, isOtherTab, openAtPlace, pane, paneHolding, panePlace, panesOf, putTabBack, setPaneSession, setTabPinned, tabPlace, tabsOf, type PanePlace } from './layout.ts'
 import { nextWorkbenchColor } from './workbenchColors.ts'
 
 export interface TabOrigin {
@@ -12,14 +12,28 @@ export interface TabOrigin {
   /** Only the session that opened this window has a place to return to. */
   sessionId?: string
   index?: number
+  /**
+   * The tab was alone in its pane, which closed as it left: where that pane was, beside what (see
+   * panePlace), to open one there again. Left out by an earlier version, which reads the rest.
+   */
+  place?: PanePlace
+}
+
+const SIDES = new Set(['left', 'right', 'top', 'bottom'])
+
+function parsePlace(raw: unknown): PanePlace | undefined {
+  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+  if (!o || typeof o.nodeId !== 'string' || typeof o.side !== 'string' || !SIDES.has(o.side) || typeof o.share !== 'number' || !(o.share > 0 && o.share < 1)) return undefined
+  return { nodeId: o.nodeId, side: o.side as PanePlace['side'], share: o.share }
 }
 
 export function parseTabOrigin(raw: unknown): TabOrigin | undefined {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!o || typeof o.workbenchId !== 'string' || typeof o.paneId !== 'string') return undefined
   const from = { workbenchId: o.workbenchId, paneId: o.paneId }
-  return typeof o.sessionId === 'string' && typeof o.index === 'number' && Number.isSafeInteger(o.index) && o.index >= 0
-    ? { ...from, sessionId: o.sessionId, index: o.index } : from
+  if (!(typeof o.sessionId === 'string' && typeof o.index === 'number' && Number.isSafeInteger(o.index) && o.index >= 0)) return from
+  const place = parsePlace(o.place)
+  return { ...from, sessionId: o.sessionId, index: o.index, ...(place ? { place } : {}) }
 }
 
 /** Positions in the original row still occupied by tabs in windows of their own. */
@@ -44,7 +58,9 @@ export function moveTabToWindow(state: AppState, sessionId: string, id = newId('
   // Count the gaps when leaving and skip the ones still there when coming back.
   let index = place.index
   for (const gap of awayFrom(state, at, place.paneId)) if (gap <= index) index++
-  const from = { workbenchId: at.id, paneId: place.paneId, sessionId, index }
+  // Alone in its pane, the pane closes: remember what it was beside.
+  const alone = tabsOf(findPane(at.layout, place.paneId)!).length === 1 ? panePlace(at.layout, place.paneId) : null
+  const from: TabOrigin = { workbenchId: at.id, paneId: place.paneId, sessionId, index, ...(alone ? { place: alone } : {}) }
   const made: Workbench = { id, name: session.title, layout, color: nextWorkbenchColor(state.workbenches), from }
   const left = updateLayout(state, at.id, (l) => closeTab(l, place.paneId, sessionId))
   return { ...left, workbenches: [...left.workbenches, made] }
@@ -104,6 +120,9 @@ export function moveTabBack(state: AppState, workbenchId: string, sessionId?: st
         const index = position - awayFrom(state, home, original.id).filter((gap) => gap < position).length
         return putTabBack(l, tab.id, { paneId: original.id, index, pinned: tab.pinned, shown: true })
       }
+      // Its pane closed as it left: opened again beside what it was beside, if that is still there.
+      const again = !original && home.id === from.workbenchId && tab.id === from.sessionId && from.place ? openAtPlace(l, from.place, tab.id) : null
+      if (again) return tab.pinned ? setTabPinned(again.layout, again.paneId, tab.id, true) : again.layout
       const target = original || findPane(l, home.focusedPaneId ?? '') || panesOf(l)[0]!
       const placed = setPaneSession(l, target.id, tab.id)
       return tab.pinned ? setTabPinned(placed, target.id, tab.id, true) : placed
