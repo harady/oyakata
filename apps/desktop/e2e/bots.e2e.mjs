@@ -314,7 +314,7 @@ try {
   // Its menu: its settings, a new conversation, and removing it.
   const menu = page.locator('.options-menu.tab-menu')
   await row.click({ button: 'right' })
-  check('its row has a menu', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'Show in this workbench|New conversation|Bot settings…|Remove bot…'))
+  check('its row has a menu', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'Show in this workbench|New conversation|New task|Bot settings…|Remove bot…'))
   await menu.getByRole('menuitem', { name: 'Bot settings…' }).click()
   await dialog.waitFor()
   check('its settings show what it has, its agent fixed', (await dialog.getByLabel('Name').inputValue()) === 'News' && (await dialog.getByLabel('Role').inputValue()) === 'Read the news every morning.' && (await dialog.locator('.bot-picks .agent-chip').isDisabled()))
@@ -357,6 +357,30 @@ try {
   check('its folder is kept', existsSync(join(bot.folder, 'AGENTS.md')) && existsSync(join(bot.folder, 'MEMORY.md')))
   check('its workbench is gone, not left among the workbenches', !(await workbenchNames()).includes('Morning news'), JSON.stringify(await workbenchNames()))
   check('the work it started goes on, listed with its project', (await page.locator('.side-section[aria-label="Sessions"] .s-title', { hasText: 'Work' }).count()) >= 1)
+
+  // A new task from the bot's side is one for it: from its menu, from its settings, and from the
+  // page itself while the bot's own folder is the one in use.
+  const tester = (await page.evaluate(() => window.oyakata.bots())).find((b) => b.name === 'Tester')
+  const testerRow = bots.locator('button.workbench.bot', { hasText: 'Tester' })
+  const agentPick = page.locator('select:has(option[value="claude"]):has(optgroup[label="Bots"])')
+  const chosenAgent = () => agentPick.inputValue().catch(() => '')
+  await testerRow.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'New task' }).click()
+  check('a new task from a bot’s menu is for that bot', await until(async () => (await chosenAgent()) === `bot:${tester.id}`), await chosenAgent())
+  await agentPick.selectOption('claude')
+  const folderPick = page.locator('.scheduled-row label.grow select').first()
+  check('turned over to an agent, it is not left in the bot’s folder', await until(async () => ![tester.folder, ''].includes(await folderPick.inputValue().catch(() => ''))), await folderPick.inputValue().catch(() => ''))
+  await testerRow.click()
+  await page.locator('.pane').first().locator(`.chat[data-session-id="${tester.homeSessionId}"]`).waitFor()
+  await page.locator('.side-nav', { hasText: 'Scheduled' }).click()
+  await page.getByRole('button', { name: 'New task' }).click()
+  check('a new task begun in the bot’s folder is for that bot', await until(async () => (await chosenAgent()) === `bot:${tester.id}`), await chosenAgent())
+  await testerRow.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Bot settings…' }).click()
+  await dialog.waitFor()
+  await dialog.getByRole('button', { name: 'New task' }).click()
+  check('its settings lead to a new task for it', await until(async () => (await dialog.count()) === 0 && (await chosenAgent()) === `bot:${tester.id}`), await chosenAgent())
+  await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()
 
   // The bot whose workbench is the last one: a workbench of the usual kind is made, as there is always one.
   await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click({ button: 'right' })
