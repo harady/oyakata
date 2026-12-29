@@ -2342,6 +2342,7 @@ export function App() {
         {side.open && <ErrorBoundary place="right-sidebar">
           <RightSidebar
             folder={sideFolder}
+            onFindInFiles={sideFolder ? () => setOverlay('contents') : undefined}
             allFolders={sideChosen === ALL_FOLDERS}
             folders={sideChoices}
             onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}

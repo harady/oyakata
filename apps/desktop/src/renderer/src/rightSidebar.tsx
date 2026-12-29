@@ -181,6 +181,8 @@ export function RightSidebar(props: {
   busy: boolean
   onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void
   onPreviewHtml: (path: string) => void
+  /** Opens the search for words in the files of `folder` (the Files tab's button). */
+  onFindInFiles?: () => void
   /** For the History tab (see HistoryView). */
   history: {
     workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>; archived: ReadonlySet<string>; names: ReadonlyMap<string, string>
@@ -226,6 +228,13 @@ export function RightSidebar(props: {
           <span className="right-side-folder" title={folder ?? ''}>
             {name || t('No folder')}
           </span>
+        )}
+        {s.tab === 'files' && folder && props.onFindInFiles && (
+          <button className="mini icon" aria-label={t('Find text in project files')} title={`${t('Find text in project files')} (${keysForPlatform('Ctrl+Shift+F')})`} onClick={props.onFindInFiles}>
+            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zM10.4 10.4l3.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+          </button>
         )}
         <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={toggleSide}>
           ×

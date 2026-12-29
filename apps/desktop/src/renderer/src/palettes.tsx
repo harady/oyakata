@@ -323,6 +323,7 @@ export function FileContentPalette(props: {
           </li>
         ))}
         {pending && <li className="palette-empty" role="status">{t('Searching files…')}</li>}
+        {!pending && value && !settled && <li className="palette-empty" role="status">{t('Press Enter to search')}</li>}
         {!pending && settled && !matches.length && <li className="palette-empty" role="status">
           {t(!settled.result ? 'Could not search the folder.' : settled.result.badPattern ? 'The regular expression is not valid.' : 'No matching lines')}
         </li>}
