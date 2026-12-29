@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error The checks' scripts are plain JavaScript.
-import { completeRounds, difference, judge, LAYOUTS, ORDERS, partLines, perComputer, report, reportFiles, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
+import { completeRounds, difference, judge, LAYOUTS, ORDERS, orderOf, partLines, perComputer, report, reportFiles, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
 
 type Round = Record<'previous' | 'again' | 'candidate' | 'fixed', number> & { computer: number }
 /** Rounds of computers, four each, that swing by a few percent around `level`, evenly to both sides. */
@@ -21,6 +21,15 @@ test('over its rounds each version stands once in each place, and follows each o
   for (let place = 0; place < 4; place++) assert.equal(new Set(ORDERS.map((order: string[]) => order[place])).size, 4)
   const follows = ORDERS.flatMap((order: string[]) => order.slice(1).map((name, i) => `${order[i]} ${name}`))
   assert.equal(new Set(follows).size, 12)
+})
+
+test('on eight computers each version comes first on two, and a computer still has each order once', () => {
+  const first = Array.from({ length: 8 }, (_, i) => orderOf(i + 1, 0)[0])
+  for (const name of ORDERS[0]) assert.equal(first.filter((n: string) => n === name).length, 2)
+  for (let computer = 1; computer <= 8; computer++) {
+    const own = Array.from({ length: ROUNDS }, (_, round) => orderOf(computer, round))
+    assert.deepEqual(new Set(own), new Set(ORDERS))
+  }
 })
 
 test('the range is that of Student’s t over the differences within each round', () => {

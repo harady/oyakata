@@ -23,7 +23,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { watchOtherLoad } from './other-load.mjs'
-import { LAYOUTS, ORDERS, ROUNDS, SCENES, SECONDS } from './perf-growing-report.mjs'
+import { LAYOUTS, orderOf, ROUNDS, SCENES, SECONDS } from './perf-growing-report.mjs'
 
 if (!process.env.GITHUB_ACTIONS) throw new Error('This runs in a GitHub workflow only (growing-cpu.yml), not on a computer someone uses.')
 const here = dirname(fileURLToPath(import.meta.url))
@@ -90,15 +90,17 @@ const readings = []
 try {
   // With four chats, the first round on a computer comes out higher than those after it, most of all its
   // first reading (some 9%), and its last (some 4%). One round of them is made first, in the order of the
-  // first kept, and thrown away, so that the versions are measured on a computer as it goes on.
-  for (const name of ORDERS[0]) measure(built.get(versions[name === 'again' ? 'previous' : name]), LAYOUTS[0])
+  // first kept, and thrown away, so that the versions are measured on a computer as it goes on. What is
+  // first after it is still a little higher, so each computer starts with another version (orderOf).
+  const computer = Number(values.computer)
+  for (const name of orderOf(computer, 0)) measure(built.get(versions[name === 'again' ? 'previous' : name]), LAYOUTS[0])
   console.log(`${scene}, one round with four chats made and not kept, as the first is higher than those after it`)
   for (let round = 0; round < ROUNDS; round++) {
     for (const chats of LAYOUTS) {
-      for (const name of ORDERS[round]) {
+      for (const name of orderOf(computer, round)) {
         if (monitor && !(await monitor.quiet(180_000))) console.log('Measuring without a quiet moment from other programs')
         const { growingCpu: cpu, parts } = measure(built.get(versions[name === 'again' ? 'previous' : name]), chats)
-        readings.push({ computer: Number(values.computer), scene, chats, round, name, cpu, parts })
+        readings.push({ computer, scene, chats, round, name, cpu, parts })
         console.log(`${scene}, round ${round + 1}/${ROUNDS}, chats: ${chats}, ${name}: ${cpu.toFixed(2)}% of one core`)
       }
     }

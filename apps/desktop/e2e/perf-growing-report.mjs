@@ -22,6 +22,11 @@ export const ORDERS = [
   ['fixed', 'previous', 'candidate', 'again'],
 ]
 /**
+ * The order of a round on a computer. Each computer starts at another of ORDERS, so that what comes first on
+ * a computer, which is still a little higher than the rest, falls on each version as often.
+ */
+export const orderOf = (computer, round) => ORDERS[(computer + round) % ORDERS.length]
+/**
  * How the conversations grow (see perf-load.mjs), each judged on its own. `stop` is the growth in percent that
  * even the low end of a range must exceed to stop a release; `sinceFixed` says if growth since the version
  * that stays the same counts too. A turn a second is far more than anyone sends: it is not what a release is
