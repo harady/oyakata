@@ -110,3 +110,54 @@ test('the MCP server lists its one tool and passes a call to the app as words', 
     ['secret', 'request', '--label=Token', '--reason=To push'],
   ])
 })
+
+test('the command asks again while the card is open, and no more once the client gave the call up', async (t) => {
+  const seen: { args: string[]; polls?: boolean }[] = []
+  let cancelled = false
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const asked = JSON.parse(body) as { args: string[]; polls?: boolean }
+      seen.push(asked)
+      const open = { ok: false, message: 'Still waiting for the person.', pending: '0123456789abcdef' }
+      const label = asked.args.find((a) => a.startsWith('--label='))
+      // The first request is answered at its third call; the second one stays open.
+      const reply = seen.length === 3 ? { ok: true, message: 'Saved. file /tmp/f' } : open
+      // Held a moment, so that the cancelling reaches the command before its next answer.
+      setTimeout(() => res.end(JSON.stringify(reply)), label === '--label=Two' || cancelled ? 300 : 0)
+    })
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const script = join(mkdtempSync(join(tmpdir(), 'mcp-')), 'cli.js')
+  writeFileSync(script, CLI_SCRIPT)
+  const child = spawn(process.execPath, [script, 'mcp'], {
+    env: { ...process.env, [CLI_URL_VAR]: `http://127.0.0.1:${(server.address() as { port: number }).port}/cli/token`, [CLI_SESSION_VAR]: 's1', OYAKATA_CLI_PORT_FILE: '' },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  })
+  t.after(() => {
+    child.kill()
+    server.close()
+  })
+  let out = ''
+  child.stdout.setEncoding('utf8')
+  child.stdout.on('data', (c: string) => (out += c))
+  const send = (m: object) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n')
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 50))
+    assert.ok(ok())
+  }
+  send({ id: 1, method: 'tools/call', params: { name: 'request_secret', arguments: { label: 'One' } } })
+  await until(() => out.includes('"id":1'))
+  assert.deepEqual(seen.map((s) => s.args.slice(0, 3)), [['secret', 'request', '--label=One'], ['secret', 'wait', '--id=0123456789abcdef'], ['secret', 'wait', '--id=0123456789abcdef']])
+  assert.ok(seen.every((s) => s.polls === true))
+  assert.ok(!out.includes('Still waiting'))
+
+  send({ id: 2, method: 'tools/call', params: { name: 'request_secret', arguments: { label: 'Two' } } })
+  await until(() => seen.length === 4)
+  cancelled = true
+  send({ method: 'notifications/cancelled', params: { requestId: 2 } })
+  await new Promise((r) => setTimeout(r, 1000))
+  assert.equal(seen.length, 4)
+  assert.ok(!out.includes('"id":2'))
+})

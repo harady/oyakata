@@ -25,12 +25,28 @@ export const SECRET_WAIT_MS = 10 * 60_000
 /** How long the file of a saved value stays, if the session does not end first. */
 export const SECRET_KEEP_MS = 24 * 60 * 60_000
 
-export type SecretCommand = { kind: 'secret-request'; label: string; reason?: string; url?: string }
+/**
+ * How long one call of the command waits before the app answers that the card is still open, and the
+ * command asks again. A session host left running by an earlier version gives a command up after
+ * 170 seconds, so this stays under it (see CLI_SCRIPT and CLI_ANSWER_MS).
+ */
+export const SECRET_POLL_MS = 150_000
+/** How long after that answer the command has to ask again, before it is taken to be gone. */
+export const SECRET_GONE_MS = 30_000
+
+export type SecretCommand =
+  | { kind: 'secret-request'; label: string; reason?: string; url?: string }
+  /** The command asking again about its own request (not typed by a person). */
+  | { kind: 'secret-wait'; id: string }
 
 const USAGE = 'oyakata secret request --label "What is asked for" [--reason "What it is for"] [--url https://…]'
 
 /** `oyakata secret request …`: the words about the secret, checked. */
 export function parseSecretCommand(action: string | undefined, rest: readonly string[]): SecretCommand | { ok: false; message: string } {
+  if (action === 'wait') {
+    const id = rest.length === 1 ? /^--id=([0-9a-f]{16})$/.exec(rest[0]!)?.[1] : undefined
+    return id ? { kind: 'secret-wait', id } : { ok: false, message: `oyakata: use ${USAGE}` }
+  }
   if (action !== 'request') return { ok: false, message: `oyakata: use ${USAGE}` }
   const given: Record<string, string> = {}
   for (let i = 0; i < rest.length; i++) {
@@ -77,6 +93,17 @@ export function secretReply(outcome: { saved: string } | 'declined' | 'timed_out
   }
   const why = { declined: 'The person declined to give it.', timed_out: 'The person did not answer in time.', cancelled: 'The request was cancelled (the session or the app was closed).' }[outcome]
   return { ok: false, message: `${why} Do not ask again for the same thing; say what is blocked and go on with what you can do without it.` }
+}
+
+/**
+ * For a command of an earlier version, which cannot ask again: told before the session host gives it
+ * up, with where the value will be.
+ */
+export function secretLaterReply(path: string): { ok: boolean; message: string } {
+  return {
+    ok: false,
+    message: `Not given yet. The card stays open for a few more minutes. If the person gives the value, it will be in the file ${path}: look for the file before you need it, read it there, and never print it or write it into a file in the project. Do not ask again for the same thing.`,
+  }
 }
 
 /** The name Claude Code gives the tool: `mcp__<server>__<tool>`. */

@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- A secret given more than three minutes after an agent asked for it now reaches the agent: it was told the request had failed, and never learned where the value was.
+
 ## [0.4.4] - 2026-12-30
 
 ### Added

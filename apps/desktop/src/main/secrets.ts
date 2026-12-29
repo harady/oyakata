@@ -6,13 +6,23 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { SECRET_KEEP_MS, SECRET_VALUE_MAX, SECRET_WAIT_MS, secretReply, type CliReply, type SecretCommand, type SecretRequest } from '@oyakata/core'
+import { SECRET_GONE_MS, SECRET_KEEP_MS, SECRET_POLL_MS, SECRET_VALUE_MAX, SECRET_WAIT_MS, secretLaterReply, secretReply, type CliReply, type SecretCommand, type SecretRequest } from '@oyakata/core'
 import { removeFolderSync } from './removeFolder.ts'
 
 interface Pending {
   request: SecretRequest
+  /** Where the value goes, if it is given. */
+  path: string
   finish: (reply: CliReply) => void
   timer: ReturnType<typeof setTimeout>
+  /** How the card ended, kept until the command that asked takes it. */
+  done?: CliReply
+  /** The call of that command now waiting; none between two of its calls. */
+  waiter?: (reply: CliReply) => void
+  /** Runs while a call waits (to answer that the card is still open), and between calls (to give up). */
+  call?: ReturnType<typeof setTimeout>
+  /** No call will come again: the card's end has nobody to tell. */
+  left?: boolean
 }
 
 const pending = new Map<string, Pending>()
@@ -35,29 +45,81 @@ function sessionFolder(sessionId: string): string {
 }
 
 export function pendingSecrets(): SecretRequest[] {
-  return [...pending.values()].map((p) => p.request)
+  return [...pending.values()].filter((p) => !p.done).map((p) => p.request)
 }
 
-/** The request a session's agent made, held until the person answers, declines, or the time is up. */
-export function holdSecret(sessionId: string, command: SecretCommand): Promise<CliReply> {
+/** Out of reach of any later call. */
+function forget(p: Pending): void {
+  clearTimeout(p.call)
+  pending.delete(p.request.id)
+}
+
+/** The next call of a command that asks again: answered by the card, or that it is still open. */
+function nextCall(p: Pending): Promise<CliReply> {
+  clearTimeout(p.call)
+  // Of two calls at once, the later one has the answer.
+  p.waiter?.({ ok: false, message: 'oyakata: asked again elsewhere' })
+  if (p.done) {
+    forget(p)
+    return Promise.resolve(p.done)
+  }
+  return new Promise((resolve) => {
+    p.waiter = resolve
+    p.call = setTimeout(() => {
+      p.waiter = undefined
+      p.call = setTimeout(() => {
+        p.finish(secretReply('cancelled'))
+        forget(p)
+      }, SECRET_GONE_MS)
+      resolve({ ok: false, message: 'Still waiting for the person.', pending: p.request.id })
+    }, SECRET_POLL_MS)
+  })
+}
+
+/**
+ * The request a session's agent made, held until the person answers, declines, or the time is up.
+ * `polls`: the command asks again when told the card is still open. One of an earlier version does
+ * not, and is told where the value will be before the session host gives it up.
+ */
+export function holdSecret(sessionId: string, command: SecretCommand, polls = false): Promise<CliReply> {
   if (!folder || !notify) return Promise.resolve({ ok: false, message: 'oyakata: secrets are not available' })
+  if (command.kind === 'secret-wait') {
+    const p = pending.get(command.id)
+    // Only the session that asked: another one's request is as good as none.
+    return p && p.request.sessionId === sessionId ? nextCall(p) : Promise.resolve(secretReply('cancelled'))
+  }
   for (const p of pending.values()) {
-    if (p.request.sessionId === sessionId) return Promise.resolve({ ok: false, message: 'A request for a secret is already open in this session: wait for the answer to it first.' })
+    if (!p.done && p.request.sessionId === sessionId) return Promise.resolve({ ok: false, message: 'A request for a secret is already open in this session: wait for the answer to it first.' })
   }
   const id = randomBytes(8).toString('hex')
   const request: SecretRequest = { id, sessionId, label: command.label, ...(command.reason ? { reason: command.reason } : {}), ...(command.url ? { url: command.url } : {}), expiresAt: Date.now() + SECRET_WAIT_MS }
-  return new Promise((resolve) => {
-    const finish = (reply: CliReply) => {
-      const p = pending.get(id)
-      if (!p) return
-      clearTimeout(p.timer)
-      pending.delete(id)
-      notify?.cleared(id, sessionId)
-      resolve(reply)
+  const finish = (reply: CliReply) => {
+    const p = pending.get(id)
+    if (!p || p.done) return
+    clearTimeout(p.timer)
+    p.done = reply
+    notify?.cleared(id, sessionId)
+    // With no call waiting, it is kept for the next one, which is given up if it does not come.
+    if (!p.waiter) {
+      if (p.left) forget(p)
+      return
     }
-    const timer = setTimeout(() => finish(secretReply('timed_out')), SECRET_WAIT_MS)
-    pending.set(id, { request, finish, timer })
-    notify!.request(request)
+    forget(p)
+    p.waiter(reply)
+  }
+  const timer = setTimeout(() => finish(secretReply('timed_out')), SECRET_WAIT_MS)
+  const p: Pending = { request, path: join(folder(), safe(sessionId), randomBytes(16).toString('hex')), finish, timer }
+  pending.set(id, p)
+  notify.request(request)
+  if (polls) return nextCall(p)
+  return new Promise((resolve) => {
+    p.waiter = resolve
+    p.call = setTimeout(() => {
+      // The card stays.
+      p.waiter = undefined
+      p.left = true
+      resolve(secretLaterReply(p.path))
+    }, SECRET_POLL_MS)
   })
 }
 
@@ -67,14 +129,15 @@ export function holdSecret(sessionId: string, command: SecretCommand): Promise<C
  */
 export function answerSecret(id: unknown, value: unknown): boolean {
   const p = typeof id === 'string' ? pending.get(id) : undefined
-  if (!p) return false
+  if (!p || p.done) return false
   if (value === null) {
     p.finish(secretReply('declined'))
     return true
   }
   if (typeof value !== 'string' || !value || value.length > SECRET_VALUE_MAX) return false
   try {
-    const path = join(sessionFolder(p.request.sessionId), randomBytes(16).toString('hex'))
+    sessionFolder(p.request.sessionId)
+    const path = p.path
     // wx: never over a file that is there. 0600: only the person (on Windows, the user's own folder).
     writeFileSync(path, value, { flag: 'wx', mode: 0o600 })
     p.finish(secretReply({ saved: path }))
@@ -87,7 +150,12 @@ export function answerSecret(id: unknown, value: unknown): boolean {
 
 /** A session ended or its window went: its open card is taken down, and the files it was given go. */
 export function releaseSecrets(sessionId: string): void {
-  for (const p of [...pending.values()]) if (p.request.sessionId === sessionId) p.finish(secretReply('cancelled'))
+  for (const p of [...pending.values()]) {
+    if (p.request.sessionId !== sessionId) continue
+    p.finish(secretReply('cancelled'))
+    // Nothing of it is left for a later call, not even that a value was saved: its file goes too.
+    forget(p)
+  }
   if (folder) removeFolderSync(join(folder(), safe(sessionId)), 3)
 }
 
