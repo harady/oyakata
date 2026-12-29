@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { SessionStatus } from '@oyakata/core'
 import { StatusTracker } from './shared/statusTracker.ts'
-import { attentionMarks, delegated, goalChanged, notePrompt, dropHostNote, notifyHostStopped, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskExpired, notifyTaskUntrusted, notifyTaskWaits, replyRead, replyShown, seen, setUnread, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, markReturned, notePrompt, dropHostNote, notifyHostStopped, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskExpired, notifyTaskUntrusted, notifyTaskWaits, replyRead, replyShown, seen, setUnread, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -671,4 +671,12 @@ test('sessions that end with their host are said once, to someone away from the 
   assert.deepEqual(told.splice(0), ['phone with-a: 2 sessions stopped | A, B', 'pc with-a: 2 sessions stopped | A, B'])
   pass(90)
   assert.deepEqual(told, [])
+})
+
+test('a session back at its time is unread, unless it is in front of the person', () => {
+  startAttention({ looking: (id) => id === 'back-shown', changed: () => {}, language: () => 'en', notify: () => {}, sound: () => {} })
+  noteState({ sessions: [{ id: 'back-shown', vendor: 'claude' }, { id: 'back-away', vendor: 'claude' }], settings: {} })
+  markReturned('back-shown')
+  markReturned('back-away')
+  assert.deepEqual(attentionMarks().unread.filter((id) => id.startsWith('back-')), ['back-away'])
 })

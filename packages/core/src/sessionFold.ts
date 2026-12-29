@@ -27,6 +27,18 @@ export function putBehindMore(session: Session): boolean {
   return at !== undefined && (session.lastActiveAt ?? 0) <= at
 }
 
+/**
+ * Whether some session's time has come, told from the state as saved without reading all of it:
+ * this is asked every few seconds, and nearly always the answer is no.
+ */
+export function snoozeDue(saved: unknown, now: number): boolean {
+  const sessions = (saved as { sessions?: unknown } | null | undefined)?.sessions
+  return Array.isArray(sessions) && sessions.some((s) => {
+    const until = cleanSnooze((s as { snooze?: unknown } | null)?.snooze)?.until
+    return until !== undefined && until <= now
+  })
+}
+
 /** A saved `snooze`; undefined when it is not one. */
 export function cleanSnooze(value: unknown): Session['snooze'] {
   const { at, until } = (value ?? {}) as { at?: unknown; until?: unknown }

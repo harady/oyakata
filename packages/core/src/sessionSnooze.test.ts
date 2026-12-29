@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { archiveSession, cleanSnooze, createInitialState, parseState, putBehindMore, returnDueSessions, savedState, sessionsBehindMore, setSessionFolded, snoozeTimes, type AppState, type Session } from './index.ts'
+import { archiveSession, cleanSnooze, createInitialState, parseState, putBehindMore, returnDueSessions, savedState, sessionsBehindMore, setSessionFolded, snoozeDue, snoozeTimes, type AppState, type Session } from './index.ts'
 
 const HOUR = 60 * 60 * 1000
 const NOW = new Date(2026, 5, 10, 12, 0).getTime()
@@ -10,7 +10,7 @@ function withSession(more: Partial<Session> = {}): AppState {
   return { ...createInitialState(), sessions: [session] }
 }
 const only = (state: AppState) => state.sessions[0]!
-const behind = (state: AppState, now: number) => sessionsBehindMore(state.sessions, () => 'idle', now).has('s1')
+const behind = (state: AppState, now: number) => sessionsBehindMore(state.sessions, () => 'quiet', now).has('s1')
 
 test('put away until a time, it is behind "Show more" until that time is dealt with', () => {
   const state = setSessionFolded(withSession(), 's1', NOW, NOW + HOUR)
@@ -80,4 +80,12 @@ test('"tomorrow" and "next Monday" are 9:00 by the local clock, across a change 
     if (zone === undefined) delete process.env['TZ']
     else process.env['TZ'] = zone
   }
+})
+
+test('a look at the saved state tells whether any time has come', () => {
+  const saved = (until: unknown) => ({ sessions: [{ id: 'a' }, { id: 'b', snooze: { at: 1, until } }] })
+  assert.equal(snoozeDue(saved(100), 100), true)
+  assert.equal(snoozeDue(saved(101), 100), false)
+  assert.equal(snoozeDue(saved('100'), 100), false)
+  assert.equal(snoozeDue(undefined, 100), false)
 })

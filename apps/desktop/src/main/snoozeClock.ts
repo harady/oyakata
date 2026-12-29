@@ -1,7 +1,7 @@
 import { powerMonitor } from 'electron'
-import { applyStatePatch, diffState, parseState, returnDueSessions, savedState } from '@oyakata/core'
+import { applyStatePatch, diffState, parseState, returnDueSessions, savedState, snoozeDue } from '@oyakata/core'
 import { appState, keepState } from './appState'
-import { setUnread } from './attention'
+import { markReturned } from './attention'
 import { sendStatePatch } from './mainContext'
 
 // Brings back the sessions put behind "Show more" until a time. Here, in the one process every
@@ -12,6 +12,7 @@ const LOOK_MS = 20_000
 
 function returnDue(): void {
   const raw = appState()
+  if (!snoozeDue(raw, Date.now())) return
   const parsed = parseState(raw, { drafts: true })
   if (!parsed) return
   const { state, unread } = returnDueSessions(parsed, Date.now())
@@ -21,8 +22,7 @@ function returnDue(): void {
     keepState(applyStatePatch(raw, patch))
     sendStatePatch(patch)
   }
-  // Bold, and in "Your turn", as one the user marked unread themselves.
-  for (const id of unread) setUnread(id, true)
+  for (const id of unread) markReturned(id)
 }
 
 /** Looks now, for those whose time came while the app was closed, and from then on. */
