@@ -99,6 +99,7 @@ export class UpdateAlone {
     this.file = file
     this.version = version
     this.kept = read(file)
+    if (!this.kept) console.warn('Oyakata could not read its update history. Automatic installation will wait until it can.')
   }
 
   /** False when it could not be kept: then nothing is begun that relies on it. */
@@ -138,6 +139,13 @@ export class UpdateAlone {
     }
   }
 
+  private async terminalBusy(p: AloneParts, now: number): Promise<boolean> {
+    if (!(await p.busyBesides())) return false
+    // Listing processes can be costly. Wait before checking again and count no quiet time in between.
+    this.notBefore = now + QUIET_MS
+    return true
+  }
+
   private async lookOnce(p: AloneParts, now: number): Promise<void> {
     // The computer slept, or its clock was set: what went on meanwhile is not known.
     if (now < this.lookedAt || now - this.lookedAt > 4 * LOOK_EVERY_MS) this.quietSince = null
@@ -164,7 +172,7 @@ export class UpdateAlone {
 
     const { wentAt, failed } = this.kept
     const mayNot = !p.wanted() || failed?.includes(version) || (wentAt !== undefined && wentAt <= now && now - wentAt < APART_MS) || now < this.notBefore
-    if (mayNot || p.busy() || await p.busyBesides()) return void (this.quietSince = null)
+    if (mayNot || p.busy() || await this.terminalBusy(p, now)) return void (this.quietSince = null)
     this.quietSince ??= now
     if (now - this.quietSince < QUIET_MS || p.notNow()) return
     if (!(await p.installable())) {
@@ -173,7 +181,7 @@ export class UpdateAlone {
       return
     }
     // Something may have begun while that was found out.
-    if (await p.busyBesides() || p.windowOpen() || p.busy() || p.ready() !== version || !p.wanted()) return void (this.quietSince = null)
+    if (await this.terminalBusy(p, now) || p.windowOpen() || p.busy() || p.ready() !== version || !p.wanted()) return void (this.quietSince = null)
     if (p.notNow()) return
     if (!this.keep({ ...this.kept, wentAt: now, going: { version, from: this.version, at: now } })) return void (this.notBefore = now + LATER_MS)
     console.info(`Nothing goes on and no window is open: updating to ${version}`)

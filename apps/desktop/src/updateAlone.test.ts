@@ -16,11 +16,15 @@ const place = () => join(mkdtempSync(join(tmpdir(), 'oyakata-alone-')), 'update-
 /** An app at 1.0.0 with 1.0.1 ready, no window open and nothing going on, but for what is given. */
 function app(file = place(), version = '1.0.0') {
   const now = { ready: '1.0.1' as string | null, wanted: true, windowOpen: false, busy: null as string | null, notNow: false, besides: null as string | null, installable: true }
-  const done = { went: 0, told: [] as string[], at: START }
+  const done = { went: 0, told: [] as string[], at: START, checks: 0 }
   const alone = new UpdateAlone(file, version)
   const parts = {
     ready: () => now.ready, wanted: () => now.wanted, windowOpen: () => now.windowOpen, busy: () => now.busy, notNow: () => now.notNow,
-    busyBesides: async () => now.besides, installable: async () => now.installable, go: () => void done.went++, tell: (v: string) => void done.told.push(v),
+    busyBesides: async () => {
+      done.checks++
+      return now.besides
+    },
+    installable: async () => now.installable, go: () => void done.went++, tell: (v: string) => void done.told.push(v),
   }
   /** Time goes by, with the looks in it. */
   const pass = async (ms: number) => {
@@ -60,6 +64,21 @@ test('what went on begins the ten minutes anew; what is over in a moment is only
   b.now.notNow = false
   await b.pass(LOOK_EVERY_MS)
   assert.equal(b.done.went, 1)
+})
+
+test('a busy terminal is checked less often until a full quiet period can start', async () => {
+  const a = app()
+  a.now.besides = 'a terminal'
+  await a.pass(DAY)
+  assert.equal(a.done.went, 0)
+  assert.equal(a.done.checks, DAY / QUIET_MS)
+  a.now.besides = null
+  const before = a.done.checks
+  await a.pass(QUIET_MS)
+  assert.equal(a.done.went, 0)
+  await a.pass(LOOK_EVERY_MS)
+  assert.equal(a.done.went, 1)
+  assert.equal(a.done.checks - before, QUIET_MS / LOOK_EVERY_MS + 2)
 })
 
 test('a program that ended just before installation starts the quiet time anew', async () => {
