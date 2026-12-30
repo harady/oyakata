@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- A tab put back from its own window, or with **Undo** after moving it, gives every pane its place and size back, also with three panes or more.
+
 ## [0.5.3] - 2026-12-30
 
 ### Added
