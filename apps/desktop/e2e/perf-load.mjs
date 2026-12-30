@@ -8,7 +8,8 @@
 //
 // With `--one-chat`, a single conversation has the whole width: what a chat shows only where there is
 // room for it is in the work of that one (for a comparison: see perf-growing.mjs). With `--scene
-// working`, each grows by an answer a second, and by a message of the person's once a minute.
+// working`, each grows by an answer a second as its agent stays at work, and its turn ends once a minute,
+// with a message of the person's.
 //
 //   pnpm build && node e2e/perf-load.mjs [--save] [--seconds <number>] [--sample --one-chat --scene working]
 
@@ -17,6 +18,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { MOVING } from './perf-growing-report.mjs'
 import { perfTarget } from './perf-target.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -31,7 +33,8 @@ if (save && SECONDS !== 15) throw new Error('A baseline is measured over 15 seco
 /**
  * How the conversations grow: `busy`, by a whole turn a second, a message of the person's in each;
  * `working`, by an answer a second, with a message of the person's once a minute, as an agent at
- * work grows (see perf-growing.mjs). The baseline is of `busy`.
+ * work grows (see perf-growing.mjs): the app is told that it works, or each answer would end a turn and
+ * fold it. The baseline is of `busy`, whose agents are idle.
  */
 const SCENE = process.argv.includes('--scene') ? process.argv[process.argv.indexOf('--scene') + 1] : 'busy'
 if (!['busy', 'working'].includes(SCENE)) throw new Error('--scene must be busy or working.')
@@ -57,7 +60,23 @@ mkdirSync(project, { recursive: true })
 const work = join(userData, 'work')
 mkdirSync(work)
 const fake = join(userData, 'fake-agent.mjs')
-writeFileSync(fake, "process.stdout.write('stand-in agent\\r\\n> ')\nprocess.stdin.resume()\n")
+const hooksOf = (i) => join(userData, `hooks-s${i}.json`)
+writeFileSync(fake, `import { readFileSync, writeFileSync } from 'node:fs'
+const at = process.argv.indexOf('--settings')
+// Where the app hears of its turns.
+if (at > 0 && process.env.OYAKATA_SESSION_ID) {
+  const { hooks } = JSON.parse(readFileSync(process.argv[at + 1], 'utf8'))
+  writeFileSync(${JSON.stringify(userData.replaceAll('\\', '/'))} + '/hooks-' + process.env.OYAKATA_SESSION_ID + '.json', JSON.stringify(Object.fromEntries(Object.entries(hooks ?? {}).map(([name, set]) => [name, set[0]?.hooks?.[0]?.url]))))
+}
+process.stdout.write('stand-in agent\\r\\n> ')
+process.stdin.resume()
+`)
+/** Tells the app of a turn of every agent, as Claude Code does: `UserPromptSubmit` begins it, `Stop` ends it. */
+const tell = (name) => Promise.all(files.map(async (_, i) => {
+  const url = JSON.parse(readFileSync(hooksOf(i), 'utf8'))[name]
+  const answer = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id(i) }) })
+  if (!answer.ok) throw new Error(`The app did not take ${name}: ${answer.status}`)
+}))
 const id = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
 // A turn as a working session leaves it: a question, a call, its result, an answer with code.
 const turn = (t, tag) => [
@@ -99,12 +118,22 @@ try {
   await page.waitForTimeout(4000)
   result.memoryMb = Math.round((await metrics()).reduce((n, m) => n + m.memoryKb, 0) / 1024)
   let t = 1_000_000
+  let untold = null
+  const told = (name) => void tell(name).catch((error) => { untold = error })
+  if (SCENE === 'working') {
+    for (let i = 0; i < CHATS; i++) appendFileSync(files[i], lines(t, `s${i}g`))
+    await tell('UserPromptSubmit')
+    for (let i = 0; i < CHATS; i++) await page.locator('.chat').nth(i).locator('.chat-working').waitFor({ timeout: 15_000 })
+  }
   writer = setInterval(() => {
     t++
     // Working, the person's message comes 30 seconds in and each minute after: once in a reading of 75
-    // seconds, which starts 3 seconds in.
-    const asks = SCENE === 'busy' || (t - 1_000_000) % 60 === 30
+    // seconds, which starts 3 seconds in. The turn before it ended with the answer before.
+    const second = (t - 1_000_000) % 60
+    const asks = SCENE === 'busy' || second === 30
     for (let i = 0; i < CHATS; i++) appendFileSync(files[i], asks ? lines(t, `s${i}g`) : goesOn(t, `s${i}g`))
+    if (SCENE === 'working' && second === 29) told('Stop')
+    if (SCENE === 'working' && second === 30) told('UserPromptSubmit')
   }, 1000)
   await page.waitForTimeout(3000)
   const browser = await page.context().newCDPSession(page)
@@ -118,10 +147,28 @@ try {
   const partsBefore = await partsNow()
   const before = await metrics()
   const started = Date.now()
-  await page.waitForTimeout(SECONDS * 1000)
+  // An agent at work has a mark that steps four times a second, but only where it is seen: in a window that
+  // is not drawn, or out of view, it stands still, and the reading is of far less work. (Its seconds are no
+  // sign of that: each answer writes them anew.) The mark is read every two seconds, which makes the page
+  // neither lay out nor draw. Its shapes come twice in a turn of ten, so two looks alike may be chance; three are not.
+  let looks = 0
+  let moved = 0
+  let [last, earlier] = [[], []]
+  while (Date.now() - started < SECONDS * 1000) {
+    const left = SECONDS * 1000 - (Date.now() - started)
+    await page.waitForTimeout(Math.min(2000, left))
+    if (SCENE !== 'working' || left < 2000) continue
+    const now = await page.evaluate(() => [...document.querySelectorAll('.chat')].map((chat) => chat.querySelector('.chat-working-mark')?.textContent ?? null))
+    looks++
+    if (now.length === CHATS && now.every((mark, i) => mark !== null && !(mark === last[i] && mark === earlier[i]))) moved++
+    ;[last, earlier] = [now, last]
+  }
   const after = await metrics()
   const secs = (Date.now() - started) / 1000
   const partsAfter = await partsNow()
+  if (untold) throw untold
+  if (SCENE === 'working' && (await page.locator('.chat-working').count()) !== CHATS) throw new Error('An agent did not stay at work: the reading is of something else.')
+  if (SCENE === 'working') result.moving = moved / looks
   if (sample) result.parts = Object.fromEntries(Object.entries(partsAfter).map(([part, spent]) => [part, ((spent - partsBefore[part]) / secs) * 1000]))
   result.growingCpu =
     after.filter((m) => m.type === 'Tab').reduce((n, m) => n + Math.max(0, m.cpu - (before.find((b) => b.pid === m.pid)?.cpu ?? m.cpu)), 0) / secs * 100
@@ -130,6 +177,7 @@ try {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
+if (!sample && result.moving < MOVING) throw new Error(`The agents' marks moved in only ${Math.round(result.moving * 100)}% of the looks: the page was not drawn, they were out of view, or the computer asks for less motion.`)
 if (sample) {
   console.log(`PERF-LOAD-SAMPLE\t${JSON.stringify(result)}`)
   process.exit(0)

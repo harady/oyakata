@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error The checks' scripts are plain JavaScript.
-import { completeRounds, difference, judge, LAYOUTS, ORDERS, orderOf, partLines, perComputer, report, reportFiles, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
+import { completeRounds, difference, judge, LAYOUTS, madeAgainLines, ORDERS, orderOf, partLines, perComputer, report, reportFiles, reportLines, ROUNDS, WIDEST } from '../e2e/perf-growing-report.mjs'
 
 type Round = Record<'previous' | 'again' | 'candidate' | 'fixed', number> & { computer: number }
 /** Rounds of computers, four each, that swing by a few percent around `level`, evenly to both sides. */
@@ -71,6 +71,33 @@ test('growth since the previous version is looked into, and so is growth that ad
   const slowly = judge(rounds({ previous: 4.3, again: 4.3, candidate: 4.4 }))
   assert.ok(slowly.sincePrevious.low < 3)
   assert.equal(slowly.verdict, 'look')
+})
+
+test('a range too wide to rule out growth past the line is not a pass', () => {
+  // Two computers on which the fixed version came out far lower in some rounds, as in a comparison of 0.5.3.
+  const wide = rounds().map((round, i) => ([1, 2, 26].includes(i) ? { ...round, fixed: round.fixed / 3 } : round))
+  const { sinceFixed, verdict } = judge(wide)
+  assert.ok(sinceFixed.low < 0 && sinceFixed.high - sinceFixed.low > WIDEST)
+  assert.equal(verdict, 'unclear')
+  assert.match(reportLines(wide, { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }).join('\n'), /Cannot tell[^]*more than 10 points wide[^]*This is not a pass/)
+  // With a message a second the fixed version is not judged by, so its range does not matter.
+  assert.equal(judge(wide, 'busy').verdict, 'fine')
+  // Growth that is certain is said however wide the range, and so is a range wholly below the line.
+  const by = (factor: number) => wide.map((round) => ({ ...round, fixed: round.fixed * factor }))
+  assert.equal(judge(by(0.6)).verdict, 'look')
+  assert.equal(judge(by(1.6)).verdict, 'fine')
+})
+
+test('readings that did not count are said, with the version they were of', () => {
+  const versions = { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }
+  const none = readings(8).map((reading) => ({ ...reading, chats: 4, madeAgain: 0 }))
+  assert.equal(madeAgainLines(none, versions).length, 0)
+  // Files of before they were counted.
+  assert.equal(madeAgainLines(readings(8), versions).length, 0)
+  const some = none.map((reading, i) => ({ ...reading, madeAgain: reading.name === 'fixed' && i < 8 ? 1 : reading.name === 'again' && i < 4 ? 2 : 0 }))
+  assert.match(madeAgainLines(some, versions).join('\n'), /stood still on the page: v1\.1\.0 2, v1\.2\.0 0, v1\.0\.0 2\./)
+  const both = LAYOUTS.flatMap((chats: number) => some.map((reading) => ({ ...reading, chats, cpu: 4 })))
+  assert.equal(report(both, 8, versions).match(/Readings made again/g)?.length, 2)
 })
 
 test('when the same version differs from itself, all else says nothing', () => {
