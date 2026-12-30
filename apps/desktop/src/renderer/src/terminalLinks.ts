@@ -53,8 +53,12 @@ export function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): vo
 /** `sessionId`: the session the link is of, for a page served on its machine. */
 export function openWebLink(url: string, alternate: boolean, sessionId = ''): void {
   if (!/^https?:\/\//i.test(url)) return
-  const inApp = settingsSource()?.browserLinksInApp === true
-  openFromSession(url, sessionId, inApp !== alternate ? openInBrowser : (address) => void window.open(address))
+  openWebLinkIn(url, (settingsSource()?.browserLinksInApp === true) !== alternate, sessionId)
+}
+
+/** Opens a web address in the built-in browser or in the system's. */
+export function openWebLinkIn(url: string, inApp: boolean, sessionId: string): void {
+  openFromSession(url, sessionId, inApp ? openInBrowser : (address) => void window.open(address))
 }
 
 /** Opens a web address in the browser, or a file in the app the system has for it (its menu's Open file). */

@@ -155,6 +155,8 @@ export const settings: Readonly<Record<string, string>> = {
   'Each profile keeps its own cookies and site data, so you can sign in to the same site as two people. Tabs agents open use the profile for new tabs.': 'プロファイルごとにクッキーとサイトデータが別になるので、同じサイトに別のアカウントでサインインできます。エージェントが開くタブは、新しいタブのプロファイルを使います。',
   'Built-in browser': '内蔵ブラウザー',
   'System browser': '標準ブラウザー',
+  'Where should web links open?': 'ウェブのリンクをどこで開きますか？',
+  'You can change this later in Settings → Browser.': 'あとから「設定 → ブラウザー」で変えられます。',
   'Open web links in': 'ウェブリンクの開き先',
   'To open a link in the other browser, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal.': 'リンクをもう一方のブラウザーで開くには、チャットでは Shift+クリック、ターミナルでは Ctrl+Shift+クリックします。',
   'Browser user agent': 'ブラウザーのユーザーエージェント',

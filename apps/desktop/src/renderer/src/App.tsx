@@ -304,6 +304,7 @@ import { agreesToRepository, useAutoFix, useAutoFixQuestions } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { AppLinkDialog } from './appLinkDialog'
+import { LinkPlaceDialog } from './linkPlaceDialog'
 import { ResetCreditDialog } from './resetCredit'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
@@ -2531,6 +2532,8 @@ export function App() {
         }} />}
       <ArchiveCommandDialog />
       <AppLinkDialog />
+      <LinkPlaceDialog inApp={state.settings?.browserLinksInApp} open={terminals.openWebLinkIn}
+        choose={(browserLinksInApp) => update((s) => updateSettings(s, { browserLinksInApp }))} />
       <ResetCreditDialog />
       {canUndoArchive && (
         <div className="archive-undo">
