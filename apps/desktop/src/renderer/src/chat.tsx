@@ -66,7 +66,7 @@ import { RAIL_MIN_WIDTH } from '../../shared/messageRail'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
-import { blockKey, useChatWindow } from './chatWindow'
+import { blockKey, columnLimit, useChatWindow } from './chatWindow'
 import { chatOnPage, settleKept, useEndedBefore } from './sentBefore'
 import { isGoOnWords } from './goOnWords'
 import { keepSentCards, ofConversation, onPhoneSent, restoredSentCards, sentCards } from './sentCards'
@@ -427,9 +427,10 @@ export function ChatView(props: {
     const chat = chatRef.current
     if (!list || !chat) return
     // Room for the marks of the person's messages where the text leaves none beside it. By the width
-    // alone, so that marks coming with a third message move nothing that is being read.
+    // alone, so that marks coming with a third message move nothing that is being read. At the full
+    // width the text reaches the edge, so it is always made.
     const measure = () => {
-      const column = parseFloat(getComputedStyle(list).getPropertyValue('--chat-width')) || 760
+      const column = columnLimit() ?? 760
       const narrow = list.clientWidth >= RAIL_MIN_WIDTH && (list.clientWidth - column) / 2 < 30
       const gutter = narrow ? 14 : 0
       chat.style.setProperty('--chat-rail-gutter', `${gutter}px`)
@@ -439,7 +440,13 @@ export function ChatView(props: {
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(list)
-    return () => observer.disconnect()
+    // The Chat width setting changes the column on the page's root (see appearance.ts), not the list's size.
+    const setting = new MutationObserver(measure)
+    setting.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    return () => {
+      observer.disconnect()
+      setting.disconnect()
+    }
   }, [listRef])
   useLayoutEffect(() => {
     if (!props.historyFind) return

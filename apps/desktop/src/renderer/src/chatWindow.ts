@@ -76,7 +76,7 @@ interface HeldView {
 }
 
 /** The chat's column limit as the Chat width setting put it on the page (see appearance.ts); none at full width. */
-function columnLimit(): number | undefined {
+export function columnLimit(): number | undefined {
   const set = document.documentElement.style.getPropertyValue('--chat-width')
   return set === '100%' ? Infinity : parseFloat(set) || undefined
 }

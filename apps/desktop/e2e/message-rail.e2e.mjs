@@ -198,6 +198,25 @@ try {
     return box.top >= shown.top - 20 && box.bottom <= shown.bottom + 20
   }, null, { timeout: 15_000 }).then(() => true, () => false), 'the last mark goes to the last message')
 
+  // At the full chat width, chosen with the chat open, the text leaves room for the marks beside it.
+  await page.mouse.move(5, 5)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
+  await page.getByRole('radiogroup', { name: 'Chat width' }).getByRole('radio', { name: 'Full', exact: true }).click()
+  await page.keyboard.press('Escape')
+  const clear = () => page.evaluate(() => {
+    const rail = document.querySelector('.pane .chat .chat-rail-marks')?.getBoundingClientRect()
+    const rows = [...document.querySelectorAll('.pane .chat .chat-list > :not(.chat-history-space)')].map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0)
+    const right = Math.max(...rows.map((r) => r.right))
+    return { ok: !!rail && rows.length > 2 && rows[0].width > 960 && right <= rail.left, right, rail: rail?.left }
+  })
+  let beside = await clear()
+  for (let i = 0; i < 50 && !beside.ok; i++) {
+    await page.waitForTimeout(100)
+    beside = await clear()
+  }
+  assert.ok(beside.ok, `the marks stand beside the text at the full width: ${JSON.stringify(beside)}`)
+
   // A narrow chat: no marks.
   await chat.evaluate((el) => { el.style.maxWidth = '480px' })
   await page.waitForFunction(() => !document.querySelector('.chat-rail'), null, { timeout: 5_000 })
