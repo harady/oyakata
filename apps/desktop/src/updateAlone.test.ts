@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -60,6 +60,45 @@ test('what went on begins the ten minutes anew; what is over in a moment is only
   b.now.notNow = false
   await b.pass(LOOK_EVERY_MS)
   assert.equal(b.done.went, 1)
+})
+
+test('a program that ended just before installation starts the quiet time anew', async () => {
+  const a = app()
+  a.now.besides = 'a terminal'
+  await a.pass(QUIET_MS)
+  a.now.besides = null
+  await a.pass(QUIET_MS)
+  assert.equal(a.done.went, 0)
+  await a.pass(LOOK_EVERY_MS)
+  assert.equal(a.done.went, 1)
+})
+
+test('a terminal starting a program during the installer check holds the restart', async () => {
+  const a = app()
+  await a.pass(QUIET_MS)
+  let running = false
+  await a.alone.look({
+    ready: () => '1.0.1', wanted: () => true, windowOpen: () => false, busy: () => null, notNow: () => false,
+    busyBesides: async () => running ? 'a terminal' : null,
+    installable: async () => (running = true), go: () => a.done.went++, tell: () => {},
+  }, a.done.at + LOOK_EVERY_MS)
+  assert.ok(running)
+  assert.equal(a.done.went, 0)
+})
+
+test('a failed version is remembered even if its record was unavailable at startup', async () => {
+  const file = place()
+  mkdirSync(file)
+  const a = app(file)
+  assert.equal(a.alone.back(false, START), false)
+  rmdirSync(file)
+  writeFileSync(file, JSON.stringify({ failed: ['1.0.1'] }))
+  await a.pass(2 * QUIET_MS)
+  assert.equal(a.done.went, 0)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).failed, ['1.0.1'])
+  a.now.ready = '1.0.2'
+  await a.pass(2 * QUIET_MS)
+  assert.equal(a.done.went, 1)
 })
 
 test('time the computer slept through does not count as quiet', async () => {

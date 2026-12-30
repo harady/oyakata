@@ -53,7 +53,7 @@ export interface AloneParts {
   busy(): string | null
   /** What is over in a moment, or begins in one: waited for, the quiet time so far counting on. */
   notNow(): boolean
-  /** What goes on, of what takes a while to find out. Asked once all else is quiet. */
+  /** Work in terminals. Checked while otherwise quiet and again after checking the installer. */
   busyBesides(): Promise<string | null>
   /** Whether the downloaded file can be installed. */
   installable(): Promise<boolean>
@@ -64,9 +64,16 @@ export interface AloneParts {
 const text = (v: unknown): v is string => typeof v === 'string'
 const when = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
-function read(file: string): Kept {
+/** A missing file has no history. A temporarily unreadable one may name a failed update. */
+function read(file: string): Kept | null {
+  let contents: string
   try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Kept
+    contents = readFileSync(file, 'utf8')
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? {} : null
+  }
+  try {
+    const raw = JSON.parse(contents) as Kept
     const { going, wentAt, failed, waits } = raw
     return {
       ...(going && text(going.version) && text(going.from) && when(going.at) ? { going } : {}),
@@ -82,7 +89,7 @@ function read(file: string): Kept {
 export class UpdateAlone {
   private readonly file: string
   private readonly version: string
-  private kept: Kept
+  private kept: Kept | null
   private quietSince: number | null = null
   private lookedAt = 0
   private notBefore = 0
@@ -111,6 +118,7 @@ export class UpdateAlone {
    * window. `byInstaller`: it was started by what installed the update, as far as that can be told.
    */
   back(byInstaller: boolean, now = Date.now()): boolean {
+    if (!this.kept) return false
     const { going, ...rest } = this.kept
     if (!going) return false
     const failed = this.version === going.from
@@ -134,6 +142,12 @@ export class UpdateAlone {
     // The computer slept, or its clock was set: what went on meanwhile is not known.
     if (now < this.lookedAt || now - this.lookedAt > 4 * LOOK_EVERY_MS) this.quietSince = null
     this.lookedAt = now
+    if (!this.kept) {
+      this.kept = read(this.file)
+      if (!this.kept) return
+      // A delayed read can still tell us the last attempt failed. Startup has already decided about windows.
+      this.back(false, now)
+    }
     const version = p.ready()
     if (!version) return void (this.quietSince = null)
     if (p.windowOpen()) {
@@ -150,17 +164,16 @@ export class UpdateAlone {
 
     const { wentAt, failed } = this.kept
     const mayNot = !p.wanted() || failed?.includes(version) || (wentAt !== undefined && wentAt <= now && now - wentAt < APART_MS) || now < this.notBefore
-    if (mayNot || p.busy()) return void (this.quietSince = null)
+    if (mayNot || p.busy() || await p.busyBesides()) return void (this.quietSince = null)
     this.quietSince ??= now
     if (now - this.quietSince < QUIET_MS || p.notNow()) return
-    if (await p.busyBesides()) return void (this.quietSince = null)
     if (!(await p.installable())) {
       this.notBefore = now + LATER_MS
       this.quietSince = null
       return
     }
     // Something may have begun while that was found out.
-    if (p.windowOpen() || p.busy() || p.ready() !== version) return void (this.quietSince = null)
+    if (await p.busyBesides() || p.windowOpen() || p.busy() || p.ready() !== version || !p.wanted()) return void (this.quietSince = null)
     if (p.notNow()) return
     if (!this.keep({ ...this.kept, wentAt: now, going: { version, from: this.version, at: now } })) return void (this.notBefore = now + LATER_MS)
     console.info(`Nothing goes on and no window is open: updating to ${version}`)
