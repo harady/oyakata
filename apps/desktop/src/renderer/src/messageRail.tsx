@@ -11,7 +11,20 @@ const OPEN_DELAY_MS = 350
 
 const NONE: RailList = { own: new Int32Array(0), earlier: 0, loaded: [], later: 0 }
 
-export function MessageRail(props: {
+const STILL = () => {}
+
+/** Measuring only: marks that never change, with nothing worked out for them. */
+export function MessageRail(props: { listRef: RefObject<HTMLDivElement | null> }) {
+  const { listRef } = props
+  const [height, setHeight] = useState(0)
+  useEffect(() => {
+    const list = listRef.current
+    if (list) setHeight(list.clientHeight)
+  }, [listRef])
+  return <Marks count={12} active={11} height={height} rows={null} setOpen={STILL} pick={STILL} />
+}
+
+export function MessageRailFull(props: {
   blocks: readonly ChatShown[]
   outline: ChatOutline | undefined
   before: number
