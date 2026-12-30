@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- In a chat wide enough for them, marks at the right stand for the messages you sent: point at them for the list, and press one to go back to it, however far.
+
 ## [0.5.3] - 2026-12-30
 
 ### Added
