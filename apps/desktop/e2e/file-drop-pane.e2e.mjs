@@ -132,8 +132,10 @@ try {
   await outsideDrop('drop', '.pane[data-pane-id="p"] .xterm-screen')
   check('and dropped on a terminal, the file from the other program has its path written, not the one gone', await until(page, async () => (await screen()).includes(compact('from outside.txt'))) && !(await screen()).includes('gone.txt'), (await screen()).slice(-200))
   await page.locator('#outside-file').evaluate((el) => el.remove())
+  // The line is cleared again, as the shell does it, so the checks below see only what they write.
   await page.locator('.pane[data-pane-id="p"]').click({ position: { x: 40, y: 80 } })
-  await page.keyboard.press('Escape')
+  await page.keyboard.press(process.platform === 'win32' ? 'Escape' : 'Control+U')
+  check('the line is cleared before going on', await until(page, async () => !(await screen()).includes('fromoutside')), (await screen()).slice(-200))
 
   // A picture is shown apart when pressed: no pane offers to open it, and the terminal still takes its path.
   await start('picture.png')
