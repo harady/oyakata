@@ -18,6 +18,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { MOVING } from './perf-growing-report.mjs'
 import { perfTarget } from './perf-target.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -146,12 +147,28 @@ try {
   const partsBefore = await partsNow()
   const before = await metrics()
   const started = Date.now()
-  await page.waitForTimeout(SECONDS * 1000)
+  // An agent at work has a mark that steps four times a second, but only where it is seen: in a window that
+  // is not drawn, or out of view, it stands still, and the reading is of far less work. (Its seconds are no
+  // sign of that: each answer writes them anew.) The mark is read every two seconds, which makes the page
+  // neither lay out nor draw. Its shapes come twice in a turn of ten, so two looks alike may be chance; three are not.
+  let looks = 0
+  let moved = 0
+  let [last, earlier] = [[], []]
+  while (Date.now() - started < SECONDS * 1000) {
+    const left = SECONDS * 1000 - (Date.now() - started)
+    await page.waitForTimeout(Math.min(2000, left))
+    if (SCENE !== 'working' || left < 2000) continue
+    const now = await page.evaluate(() => [...document.querySelectorAll('.chat')].map((chat) => chat.querySelector('.chat-working-mark')?.textContent ?? null))
+    looks++
+    if (now.length === CHATS && now.every((mark, i) => mark !== null && !(mark === last[i] && mark === earlier[i]))) moved++
+    ;[last, earlier] = [now, last]
+  }
   const after = await metrics()
   const secs = (Date.now() - started) / 1000
   const partsAfter = await partsNow()
   if (untold) throw untold
   if (SCENE === 'working' && (await page.locator('.chat-working').count()) !== CHATS) throw new Error('An agent did not stay at work: the reading is of something else.')
+  if (SCENE === 'working') result.moving = moved / looks
   if (sample) result.parts = Object.fromEntries(Object.entries(partsAfter).map(([part, spent]) => [part, ((spent - partsBefore[part]) / secs) * 1000]))
   result.growingCpu =
     after.filter((m) => m.type === 'Tab').reduce((n, m) => n + Math.max(0, m.cpu - (before.find((b) => b.pid === m.pid)?.cpu ?? m.cpu)), 0) / secs * 100
@@ -160,6 +177,7 @@ try {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
+if (!sample && result.moving < MOVING) throw new Error(`The agents' marks moved in only ${Math.round(result.moving * 100)}% of the looks: the page was not drawn, or they were out of view.`)
 if (sample) {
   console.log(`PERF-LOAD-SAMPLE\t${JSON.stringify(result)}`)
   process.exit(0)

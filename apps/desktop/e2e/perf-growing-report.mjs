@@ -45,6 +45,14 @@ export const SCENES = {
  */
 export const WIDEST = 10
 
+/**
+ * In how many of its looks the marks of the agents at work must have moved for a reading to count (see
+ * perf-load.mjs). A turn that ends leaves one or two without them. One below it is not of what is measured: it is
+ * made again at once, whichever version it is of and whatever it came out at, `TRIES` times in all at most.
+ */
+export const MOVING = 0.85
+export const TRIES = 3
+
 /** Student's t for a range of 95%, from its usual expansion (within 1% from 4 degrees up). */
 function t95(degrees) {
   const z = 1.95996
@@ -164,11 +172,19 @@ export function reportLines(rounds, versions, chats = 4, scene = 'working') {
   ]
 }
 
+/** Which versions had readings that did not count and were made again, as a version may bring that about itself. Nothing when none had. */
+export function madeAgainLines(readings, versions) {
+  const names = { previous: [versions.previous, 'previous', 'again'], candidate: [versions.candidate, 'candidate'], fixed: [versions.fixed, 'fixed'] }
+  const counts = Object.values(names).map(([ref, ...of]) => [short(ref), readings.filter(({ name }) => of.includes(name)).reduce((sum, { madeAgain = 0 }) => sum + madeAgain, 0)])
+  if (counts.every(([, count]) => count === 0)) return []
+  return ['', `Readings made again, as the agents' marks stood still on the page: ${counts.map(([ref, count]) => `${ref} ${count}`).join(', ')}. If it is only one version, look for why.`]
+}
+
 /** The whole report of a scene: each layout on its own, and none of them missing. */
 export function report(readings, computers, versions, scene = 'working') {
   return LAYOUTS.map((chats) => {
     const own = readings.filter((reading) => reading.chats === chats)
-    return [...reportLines(completeRounds(own, computers), versions, chats, scene), ...partLines(own, computers, versions)].join('\n')
+    return [...reportLines(completeRounds(own, computers), versions, chats, scene), ...partLines(own, computers, versions), ...madeAgainLines(own, versions)].join('\n')
   }).join('\n\n')
 }
 

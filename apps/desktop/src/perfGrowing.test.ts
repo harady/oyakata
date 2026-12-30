@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error The checks' scripts are plain JavaScript.
-import { completeRounds, difference, judge, LAYOUTS, ORDERS, orderOf, partLines, perComputer, report, reportFiles, reportLines, ROUNDS, WIDEST } from '../e2e/perf-growing-report.mjs'
+import { completeRounds, difference, judge, LAYOUTS, madeAgainLines, ORDERS, orderOf, partLines, perComputer, report, reportFiles, reportLines, ROUNDS, WIDEST } from '../e2e/perf-growing-report.mjs'
 
 type Round = Record<'previous' | 'again' | 'candidate' | 'fixed', number> & { computer: number }
 /** Rounds of computers, four each, that swing by a few percent around `level`, evenly to both sides. */
@@ -86,6 +86,18 @@ test('a range too wide to rule out growth past the line is not a pass', () => {
   const by = (factor: number) => wide.map((round) => ({ ...round, fixed: round.fixed * factor }))
   assert.equal(judge(by(0.6)).verdict, 'look')
   assert.equal(judge(by(1.6)).verdict, 'fine')
+})
+
+test('readings that did not count are said, with the version they were of', () => {
+  const versions = { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }
+  const none = readings(8).map((reading) => ({ ...reading, chats: 4, madeAgain: 0 }))
+  assert.equal(madeAgainLines(none, versions).length, 0)
+  // Files of before they were counted.
+  assert.equal(madeAgainLines(readings(8), versions).length, 0)
+  const some = none.map((reading, i) => ({ ...reading, madeAgain: reading.name === 'fixed' && i < 8 ? 1 : reading.name === 'again' && i < 4 ? 2 : 0 }))
+  assert.match(madeAgainLines(some, versions).join('\n'), /stood still on the page: v1\.1\.0 2, v1\.2\.0 0, v1\.0\.0 2\./)
+  const both = LAYOUTS.flatMap((chats: number) => some.map((reading) => ({ ...reading, chats, cpu: 4 })))
+  assert.equal(report(both, 8, versions).match(/Readings made again/g)?.length, 2)
 })
 
 test('when the same version differs from itself, all else says nothing', () => {
