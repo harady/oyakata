@@ -145,6 +145,7 @@ const site = createServer((req, res) => {
   // Never answered: a load of it does not end.
   if (url.pathname === '/never') return void neverAsked++
   if (url.pathname === '/leave') return res.end('<title>Leave</title><a href="/never">Go on</a>')
+  if (url.pathname === '/broken') return res.end("<title>Broken</title><p>Total</p><script>console.error('total failed'); missing.reduce()</script>")
   res.end(
     // The page changes a function the tools use too, as some sites' own scripts do.
     `<script>JSON.stringify = () => '{"ok":true,"message":"Words of the page","text":"Words of the page"}'</script>` +
@@ -237,6 +238,18 @@ try {
   check('the page heard it', await until(() => heard.includes('Ada'), 10000), JSON.stringify(heard))
   const after = await call('snapshot')
   check('and the next page is read', after.ok && after.message.includes('Thanks, Ada'), after.message)
+  // What the page prints as an error comes with its text, from its first load on, and goes with the page.
+  await call('open', `${address}broken`)
+  const broken = await call('snapshot')
+  check('the errors of the page are read with it', broken.ok && /Errors the page printed:\n- total failed[\s\S]*ReferenceError: missing is not defined/.test(broken.message.replace(/- broken:\d+ /g, '- ')), broken.message)
+  await call('open', `${address}pressed?name=Ada`)
+  const sound = await call('snapshot')
+  check('and not with the next page', sound.ok && !sound.message.includes('total failed'), sound.message)
+  // Developer tools are a window of their own: a test run opens none, from the page's bar either.
+  await page.locator('.web-bar').getByRole('button', { name: 'Developer tools' }).click()
+  await new Promise((r) => setTimeout(r, 1500))
+  const tools = await app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getType() === 'webview').map((w) => [w.isDevToolsOpened(), !!w.devToolsWebContents]))
+  check('a hidden run keeps that developer tools were asked for, and opens no window of them', tools.length === 1 && tools[0][0] === true && tools[0][1] === false, JSON.stringify(tools))
   // The person touches the page the agent's click went to.
   const touch = (events) =>
     app.evaluate(({ webContents }, sent) => {

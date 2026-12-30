@@ -9,9 +9,10 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { session, webContents, type WebContents } from 'electron'
+import { app, session, webContents, type WebContents } from 'electron'
 import { BROWSER_ACCESS_WAIT_MS, BROWSER_SNAPSHOT_MAX, browserSite, type BrowserAccessAnswer, type BrowserAccessRequest, type BrowserCommand, type BrowserSite, type CliReply } from '@oyakata/core'
 import { BROWSER_PARTITION, isBrowserSession } from './browser'
+import { keepPageErrors, pageErrorsText } from './pageErrors'
 import { agentLeaves } from './pageLeaving'
 import { signInAsked, signInWaits } from './pageSignIn'
 import { removeFolderSync } from './removeFolder'
@@ -60,6 +61,10 @@ const watched = new WeakSet<WebContents>()
 
 export function setupAgentBrowser(s: Setup): void {
   setup = s
+  // From when each page of the app's browser is made: what it prints as it first loads counts too.
+  app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() === 'webview') keepPageErrors(contents)
+  })
 }
 
 const safe = (sessionId: string): string => sessionId.replace(/[^\w-]/g, '_')
@@ -478,7 +483,7 @@ async function act(sessionId: string, page: WebContents, command: Exclude<Browse
     if (!got) return fail('The page could not be read.')
     if (got.moved) return null
     const items = Array.isArray(got.items) ? got.items.join('\n') : ''
-    return { ok: true, message: `${UNTRUSTED}\n\nURL: ${String(got.url)}\nTitle: ${String(got.title)}\n\nText:\n${String(got.text)}\n\nItems:\n${items || '(none)'}` }
+    return { ok: true, message: `${UNTRUSTED}\n\nURL: ${String(got.url)}\nTitle: ${String(got.title)}\n\nText:\n${String(got.text)}\n\nItems:\n${items || '(none)'}${pageErrorsText(page, at.origin)}`.toWellFormed() }
   }
   if (command.verb === 'click' || command.verb === 'type') {
     const script = command.verb === 'click' ? clickScript(at, command.ref) : typeScript(at, command.ref, command.text)
