@@ -410,27 +410,43 @@ try {
   await second.close()
   check('closing the second window closes it', await until(async () => app.windows().length === 1))
   check('and its sessions run on', await first.evaluate(() => window.oyakata.adoptable('s_two')))
-  // A change made while the page of the new window still loads (what it asks for as it starts is answered late).
-  await app.evaluate(({ ipcMain }) => {
-    const answer = ipcMain._invokeHandlers.get('first-run:get')
-    globalThis.testLoads = 0
-    globalThis.testLetLoad = null
-    ipcMain._invokeHandlers.set('first-run:get', async (...asked) => {
-      globalThis.testLoads++
-      await new Promise((r) => { globalThis.testLetLoad = r })
-      ipcMain._invokeHandlers.set('first-run:get', answer)
-      return answer(...asked)
-    })
-  })
-  const again = app.waitForEvent('window')
-  await first.evaluate(() => window.oyakata.openWindow('wb_docs'))
-  const third = await again
-  await until(async () => (await app.evaluate(() => globalThis.testLoads)) === 1)
-  await rename(first, 'Renamed as it loads')
-  await titlesSaved('Renamed as it loads')
-  await app.evaluate(() => globalThis.testLetLoad())
-  await third.waitForSelector('.sidebar')
-  check('a change made while a window loads shows in it', await until(async () => (await third.locator('.sidebar').innerText()).includes('Renamed as it loads'), 3000))
+  // Changes made while the page of the new window still loads, whenever they come: what it asks for as it
+  // starts is held, and a change is made each time, before what is held is read or after.
+  const ways = [
+    ['before its state is read', 'state:load', false, 1],
+    ['once its state is read, before that comes', 'state:load', true, 1],
+    ['once its state has come, before it is used', 'first-run:get', true, 1],
+    ['and another as it asks again', 'state:load', true, 2],
+  ]
+  let third
+  for (const [when, channel, readFirst, changes] of ways) {
+    await app.evaluate(({ ipcMain }, [channel, readFirst, changes]) => {
+      const answer = ipcMain._invokeHandlers.get(channel)
+      globalThis.testHeld = 0
+      ipcMain._invokeHandlers.set(channel, async (...asked) => {
+        if (++globalThis.testHeld === changes) ipcMain._invokeHandlers.set(channel, answer)
+        const read = readFirst ? await answer(...asked) : null
+        await new Promise((r) => { globalThis.testLetGo = r })
+        return readFirst ? read : answer(...asked)
+      })
+    }, [channel, readFirst, changes])
+    const again = app.waitForEvent('window')
+    await first.evaluate(() => window.oyakata.openWindow('wb_docs'))
+    third = await again
+    let name
+    for (let n = 1; n <= changes; n++) {
+      await until(async () => (await app.evaluate(() => globalThis.testHeld)) === n)
+      name = `${channel} ${readFirst} ${n} of ${changes}`
+      await rename(first, name)
+      await titlesSaved(name)
+      await app.evaluate(() => globalThis.testLetGo())
+    }
+    await third.waitForSelector('.sidebar')
+    check(`a change made as a window loads shows in it: ${when}`, await until(async () => (await third.locator('.sidebar').innerText()).includes(name), 3000))
+    if (when === ways.at(-1)[0]) break
+    await third.close()
+    await until(async () => app.windows().length === 1)
+  }
   await rename(first, 'Renamed in the first')
   await titlesSaved('Renamed in the first')
   // (The first's session, added to this workbench above, is the tab in front: its own is picked first.)
