@@ -61,10 +61,12 @@ import { Composer, RUNNING } from './chatComposer'
 import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener, ClearedLine } from './chatMessage'
+import { MessageRail, useMessageRail } from './messageRail'
+import { RAIL_MIN_WIDTH } from '../../shared/messageRail'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
-import { blockKey, useChatWindow } from './chatWindow'
+import { blockKey, columnLimit, useChatWindow } from './chatWindow'
 import { chatOnPage, settleKept, useEndedBefore } from './sentBefore'
 import { isGoOnWords } from './goOnWords'
 import { keepSentCards, ofConversation, onPhoneSent, restoredSentCards, sentCards } from './sentCards'
@@ -405,7 +407,7 @@ export function ChatView(props: {
   // What the CI of this session's pull request has just come to, until the conversation moves on.
   const ciResult = useCiResult(session.id, session.vendorSessionId ?? '', loaded && after === null ? items : undefined)
   const allowed = !!streaming.allowed
-  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
+  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow, topRow, goToMessage } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
@@ -414,17 +416,37 @@ export function ChatView(props: {
     searchMatch,
     matchShown,
   })
+  // Wide enough for the marks of the person's messages: narrower, nothing of them is made, nor
+  // worked out again as the conversation grows.
+  const [railRoom, setRailRoom] = useState(false)
+  const rail = useMessageRail(railRoom, blocks, outline, before, after, topRow, goToMessage)
   // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
   useEffect(() => {
     const list = listRef.current
     const chat = chatRef.current
     if (!list || !chat) return
-    const measure = () => chat.style.setProperty('--chat-scrollbar', `${Math.max(0, list.offsetWidth - list.clientWidth)}px`)
+    // Room for the marks of the person's messages where the text leaves none beside it. By the width
+    // alone, so that marks coming with a third message move nothing that is being read. At the full
+    // width the text reaches the edge, so it is always made.
+    const measure = () => {
+      const column = columnLimit() ?? 760
+      const narrow = list.clientWidth >= RAIL_MIN_WIDTH && (list.clientWidth - column) / 2 < 30
+      const gutter = narrow ? 14 : 0
+      chat.style.setProperty('--chat-rail-gutter', `${gutter}px`)
+      chat.style.setProperty('--chat-scrollbar', `${Math.max(0, list.offsetWidth - list.clientWidth) + gutter}px`)
+      setRailRoom(list.clientWidth >= RAIL_MIN_WIDTH)
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(list)
-    return () => observer.disconnect()
+    // The Chat width setting changes the column on the page's root (see appearance.ts), not the list's size.
+    const setting = new MutationObserver(measure)
+    setting.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    return () => {
+      observer.disconnect()
+      setting.disconnect()
+    }
   }, [listRef])
   useLayoutEffect(() => {
     if (!props.historyFind) return
@@ -549,6 +571,7 @@ export function ChatView(props: {
           </p>
         </div>
       )}
+      {railRoom && <MessageRail {...rail} listRef={listRef} atEnd={atEnd} />}
       <div
         className={`chat-list${loaded ? '' : ' opening'}`}
         ref={listRef}
