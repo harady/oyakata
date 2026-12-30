@@ -77,6 +77,8 @@ const endedRuns = new Set<string>()
 const endedMidway = new Set<string>()
 /** Sessions whose last turn their usage limit stopped, till they are at work again: kept for the next start. */
 const limitEnded = new Set<string>()
+/** Sessions whose last turn the person stopped. */
+const turnStopped = new Set<string>()
 let endedTimer: ReturnType<typeof setTimeout> | undefined
 const pendingAnnouncements = new Map<string, SessionAnnouncement['reason']>()
 let announcementTimer: ReturnType<typeof setTimeout> | undefined
@@ -176,7 +178,11 @@ export function noteState(state: unknown): void {
       changed = true
     }
     if (!known && x.limitEnded === true) limitEnded.add(id)
-    if (x.archived === true) limitEnded.delete(id)
+    if (!known && x.turnStopped === true) turnStopped.add(id)
+    if (x.archived === true) {
+      limitEnded.delete(id)
+      turnStopped.delete(id)
+    }
     // Archive clears the mark. Undo can put back the mark the session had before archiving.
     if (x.archived === true) delegated.forget(id)
     if (x.archived === true) askedOnly.delete(id)
@@ -209,6 +215,7 @@ export function noteState(state: unknown): void {
     lastNotified.delete(id)
     lastActive.delete(id)
     limitEnded.delete(id)
+    turnStopped.delete(id)
     delegated.forget(id)
     person.delete(id)
     cleared.delete(id)
@@ -232,7 +239,7 @@ export function withAttention<T>(state: T): T {
 export function attentionMarks(): AttentionMarks {
   return {
     unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id) && !unknownRecipient.has(id)),
-    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], askedByAgent: delegated.kept(), personAt: Object.fromEntries([...person].map(([id, p]) => [id, p.at])), personIn: Object.fromEntries([...person].flatMap(([id, p]) => (p.in ? [[id, p.in]] : []))),
+    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), endedRuns: [...endedRuns], limitEnded: [...limitEnded], turnStopped: [...turnStopped], askedByAgent: delegated.kept(), personAt: Object.fromEntries([...person].map(([id, p]) => [id, p.at])), personIn: Object.fromEntries([...person].flatMap(([id, p]) => (p.in ? [[id, p.in]] : []))),
     lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
   }
 }
@@ -240,14 +247,21 @@ export function attentionMarks(): AttentionMarks {
 /**
  * How a session's turn ended, kept for the next start: taken up again then, its host says that the
  * turn failed, not that the usage limit stopped it. At work again, it is over.
+ *
+ * A turn `cut` short (failed or interrupted) with nothing said of why was stopped by the person,
+ * and stays so until the session does something else.
  */
-export function endAsKept(sessionId: string, status: SessionStatus, end: TurnEnd | undefined): TurnEnd | undefined {
+export function endAsKept(sessionId: string, status: SessionStatus, end: TurnEnd | undefined, cut = false): TurnEnd | undefined {
+  const stoppedBefore = turnStopped.has(sessionId)
+  if (end || status !== 'waiting') turnStopped.delete(sessionId)
+  else if (cut) turnStopped.add(sessionId)
+  if (stoppedBefore !== turnStopped.has(sessionId)) hooks?.changed()
   if (end === 'failed' && limitEnded.has(sessionId)) return 'limit'
   const before = limitEnded.has(sessionId)
   if (end === 'limit') limitEnded.add(sessionId)
   else if (status === 'working' || status === 'exited') limitEnded.delete(sessionId)
   if (before !== limitEnded.has(sessionId)) hooks?.changed()
-  return end
+  return end ?? (turnStopped.has(sessionId) ? 'stopped' : undefined)
 }
 
 /** When the person's latest turn they have not looked at ended, if kept. */
@@ -368,7 +382,9 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
   const reason = personal && (before === 'not-started' || before === 'background') ? 'finished' : attentionFrom(before, after)
   if (personal || after === 'exited') changed = true
   const session = sessions.get(sessionId)
-  if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
+  // The person's own stop is no news to them.
+  const stoppedByThem = reason === 'finished' && end === 'stopped'
+  if (reason && !stoppedByThem && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
     // Preserve an earlier unread personal reply through later requests, including approvals.
     if (!unread.has(sessionId) || personal) changed = true
     if (reason === 'finished') {

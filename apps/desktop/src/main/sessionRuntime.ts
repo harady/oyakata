@@ -523,7 +523,7 @@ export function createSessionRuntime() {
         if (status.status === 'exited' && reconnecting(req.sessionId)) return send('agent:status', req.sessionId, 'exited', status.source, false)
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         // A chat's stream says which limit it is at before its turn ends, whatever its hook says.
-        const end = endAsKept(req.sessionId, status.status, endWithLimit(req.sessionId, status.end))
+        const end = endAsKept(req.sessionId, status.status, endWithLimit(req.sessionId, status.end), status.turnFailed)
         if (end !== status.end) status = { ...status, end }
         statuses.set(req.sessionId, status)
         runStatus(req.sessionId, status.status)

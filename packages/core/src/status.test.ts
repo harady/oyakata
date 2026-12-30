@@ -11,6 +11,7 @@ import {
   workbenchAttention,
   addAttention,
   attentionOf,
+  shownStatus,
   type TurnEnd,
   type SessionStatus,
   type StatusEvent,
@@ -126,6 +127,12 @@ test('of the sessions that wait, the worst end of a turn is said: failed, then t
   assert.deepEqual(of('d', 'l', 'busy'), { needsApproval: 0, waiting: 2, worst: 'limit' })
   assert.deepEqual(of('f', 'l', 'd'), { needsApproval: 0, waiting: 3, worst: 'failed' })
   assert.deepEqual(addAttention(of('l'), of('f')), { needsApproval: 0, waiting: 2, worst: 'failed' })
+})
+
+test('a turn the person stopped is idle, and waits for nobody', () => {
+  assert.equal(shownStatus('waiting', 'stopped'), 'running')
+  assert.equal(shownStatus('working', 'stopped'), 'working')
+  assert.deepEqual(attentionOf(['s'], () => 'waiting', () => 'stopped'), { needsApproval: 0, waiting: 0 })
 })
 
 test('hook settings post every event to the endpoint', () => {
