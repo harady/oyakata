@@ -11,7 +11,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Fixed
 - A tab put back from its own window, or with **Undo** after moving it, gives every pane its place and size back, also with three panes or more.
 - Settings changed in two windows at the same moment both stay.
-- A change made in one window stays when another window sends a change of its own at that very moment: a tab moved to a window of its own, a pane, a session's name.
+- A change made in one window stays when another window sends a change of its own at that very moment: a tab moved to a window of its own, a pane, a session's name. Every window ends up showing the same, one still opening too.
 
 ## [0.5.3] - 2026-12-30
 

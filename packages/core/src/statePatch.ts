@@ -252,6 +252,12 @@ export function isStatePatch(value: unknown): value is StatePatch {
   return true
 }
 
+/** Another window's patch, with how many of this window's the main process had applied before it. */
+export interface HeardChange {
+  patch: StatePatch
+  n: number
+}
+
 /**
  * A window's side of the state: what it shows, kept in step with the main process's.
  *
@@ -260,6 +266,9 @@ export function isStatePatch(value: unknown): value is StatePatch {
  * order the main process applied it, after this window's patches up to the one it names: it is
  * put under this window's patches not yet applied there, and under what is not sent yet, so the
  * window shows what the main process will have once those come.
+ *
+ * A page hears of a change (`heard`) and may work it out only later (`workedOut`). What the main
+ * process says meanwhile waits for that, so all it says counts in the order it said it.
  */
 export class StateFollower<T> {
   /** The main process's state, as far as it has said. */
@@ -268,6 +277,8 @@ export class StateFollower<T> {
   private expected: T
   private waiting: { n: number; patch: StatePatch }[] = []
   private sent = 0
+  /** What the main process said and is not taken in yet: changes from other windows, and how far it has applied this one's. */
+  private said: (HeardChange | number)[] = []
 
   constructor(state: T) {
     this.known = state
@@ -286,12 +297,36 @@ export class StateFollower<T> {
 
   /** The main process applied this window's patches up to `n`. */
   applied(n: number): void {
+    if (this.said.length) this.said.push(n)
+    else this.confirm(n)
+  }
+
+  private confirm(n: number): void {
     while (this.waiting.length && this.waiting[0]!.n <= n) this.known = applyStatePatch(this.known, this.waiting.shift()!.patch)
   }
 
-  /** Another window's patch, applied after this one's up to `n`: the state to show now, given the one shown. */
+  /** Another window's patch, applied after this one's up to `n`: to be given to `workedOut`, each in turn. */
+  heard(patch: StatePatch, n: number): HeardChange {
+    const change = { patch, n }
+    this.said.push(change)
+    return change
+  }
+
+  /** The state to show with a change heard of, given the one shown. */
+  workedOut(change: HeardChange, shown: T): T {
+    if (this.said[0] === change) this.said.shift()
+    const next = this.take(change, shown)
+    while (typeof this.said[0] === 'number') this.confirm(this.said.shift() as number)
+    return next
+  }
+
+  /** A change heard of and worked out at once. */
   received(patch: StatePatch, n: number, shown: T): T {
-    this.applied(n)
+    return this.workedOut(this.heard(patch, n), shown)
+  }
+
+  private take({ patch, n }: HeardChange, shown: T): T {
+    this.confirm(n)
     const notSent = diffState(this.expected, shown)
     this.known = applyStatePatch(this.known, patch)
     let next = this.known
