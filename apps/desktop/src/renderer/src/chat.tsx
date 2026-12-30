@@ -425,16 +425,7 @@ export function ChatView(props: {
     const list = listRef.current
     const chat = chatRef.current
     if (!list || !chat) return
-    // Room for the marks of the person's messages where the text leaves none beside it. By the width
-    // alone, so that marks coming with a third message move nothing that is being read.
-    const measure = () => {
-      const column = parseFloat(getComputedStyle(list).getPropertyValue('--chat-width')) || 760
-      const narrow = list.clientWidth >= RAIL_MIN_WIDTH && (list.clientWidth - column) / 2 < 30
-      const gutter = narrow ? 14 : 0
-      chat.style.setProperty('--chat-rail-gutter', `${gutter}px`)
-      chat.style.setProperty('--chat-scrollbar', `${Math.max(0, list.offsetWidth - list.clientWidth) + gutter}px`)
-      setRailRoom(list.clientWidth >= RAIL_MIN_WIDTH)
-    }
+    const measure = () => chat.style.setProperty('--chat-scrollbar', `${Math.max(0, list.offsetWidth - list.clientWidth)}px`)
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(list)
