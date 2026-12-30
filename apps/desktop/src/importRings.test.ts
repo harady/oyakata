@@ -128,29 +128,45 @@ function madeIn(modules: Map<string, Module>, from: string, name: string, seen =
   return null
 }
 
-/** The rings that are not on the list, or have taken in another file: what closes each, and what to do. */
+/** What a file takes from another of its ring, and where to take that from instead. */
+function insteadOf(modules: Map<string, Module>, file: string, to: string): string[] {
+  const names = modules.get(file)!.imports.get(to)!
+  if (!names.size) return [`  ${file} runs ${to}`]
+  if (names.has('*')) return [`  ${file} imports all of ${to}: import only the names it needs, each from the file that makes it`]
+  const byPlace = new Map<string, string[]>()
+  for (const name of names) {
+    const place = madeIn(modules, to, name) ?? to
+    byPlace.set(place, [...(byPlace.get(place) ?? []), name])
+  }
+  return [...byPlace].map(([place, some]) => {
+    const them = some.length > 1 ? 'them' : 'it'
+    return place === to
+      ? `  ${file} imports ${some.join(', ')} from ${to}, which makes ${them}: move ${them} to a file that imports nothing of this ring, or have the caller give it`
+      : `  ${file} imports ${some.join(', ')} from ${to}: import ${them} from ${place} instead, which makes ${them}`
+  })
+}
+
+/** How many imports are told of where no single one closes the ring. */
+const TOLD = 10
+
+/** The rings that are not on the list, have taken in another file, or are two of the list in one: what closes each, and what to do. */
 function newRings(files: Files, listed: readonly (readonly string[])[]): string[] {
   const modules = readAll(files)
-  return ringsOf(modules).flatMap((ring) => {
-    if (listed.some((known) => ring.every((f) => known.includes(f)))) return []
-    // The ring of the list most of it is, if any: the others are what came to it.
+  const isListed = (ring: readonly string[]) => listed.some((known) => ring.every((f) => known.includes(f)))
+  return ringsOf(modules).filter((ring) => !isListed(ring)).map((ring) => {
+    const inside = new Map(ring.map((f) => [f, { ...modules.get(f)!, imports: new Map([...modules.get(f)!.imports].filter(([to]) => ring.includes(to))) }]))
+    const edges = ring.flatMap((f) => [...inside.get(f)!.imports.keys()].map((to) => [f, to] as const))
+    const without = (file: string, to: string) => new Map(inside).set(file, { ...inside.get(file)!, imports: new Map([...inside.get(file)!.imports].filter(([f]) => f !== to)) })
+    // Those without which only rings of the list are left. That index.ts passes a file on is as it should be.
+    const closing = edges.filter(([file, to]) => file !== BARREL && ringsOf(without(file, to)).every(isListed))
     const known = listed.map((l) => ring.filter((f) => l.includes(f))).sort((a, b) => b.length - a.length)[0] ?? []
     const came = ring.filter((f) => !known.includes(f))
-    return came.map((file) => {
-      const lines = [...modules.get(file)!.imports].filter(([to]) => ring.includes(to)).flatMap(([to, names]) => {
-        const byPlace = new Map<string, string[]>()
-        for (const name of names) {
-          const place = madeIn(modules, to, name) ?? to
-          byPlace.set(place, [...(byPlace.get(place) ?? []), name])
-        }
-        if (!names.size) return [`  it runs ${to}`]
-        if (names.has('*')) return [`  it imports all of ${to}: import only the names it needs, each from the file that makes it`]
-        return [...byPlace].map(([place, some]) => place === to
-          ? `  it imports ${some.join(', ')} from ${to}, which makes ${some.length > 1 ? 'them' : 'it'}: move ${some.length > 1 ? 'them' : 'it'} to a file that imports nothing of this ring, or have the caller give it`
-          : `  it imports ${some.join(', ')} from ${to}: import ${some.length > 1 ? 'them' : 'it'} from ${place} instead, which makes ${some.length > 1 ? 'them' : 'it'}`)
-      })
-      return [`${file} is now in a ring of ${ring.length} files that import each other. Cut one side of it:`, ...lines].join('\n')
-    })
+    const lines = (closing.length ? closing : edges.filter(([file]) => came.includes(file))).flatMap(([file, to]) => insteadOf(modules, file, to))
+    return [
+      `${came.length > 5 ? `${came.length} further files are` : `${came.join(', ')} ${came.length > 1 ? 'are' : 'is'}`} now in a ring of ${ring.length} files that import each other.`,
+      closing.length ? 'It is gone without any one of these; change the one just added:' : 'More than one import closes it. Change those just added, among them:',
+      ...lines.slice(0, TOLD),
+    ].join('\n')
   })
 }
 
@@ -186,16 +202,21 @@ test('a file that comes to a ring is told of, with where to take its names from'
   const [told, ...others] = newRings(files({ [`${CORE}names.ts`]: "import { list, state } from './index.ts'\nexport const nameOf = () => list() + state\n" }), listed)
   assert.equal(others.length, 0)
   assert.match(told!, /^packages\/core\/src\/names\.ts is now in a ring of 3 files/)
-  assert.match(told!, /imports list from packages\/core\/src\/index\.ts: import it from packages\/core\/src\/list\.ts instead/)
-  assert.match(told!, /imports state from packages\/core\/src\/index\.ts, which makes it: move it to a file/)
+  assert.match(told!, /gone without any one of these/)
+  assert.match(told!, /names\.ts imports list from packages\/core\/src\/index\.ts: import it from packages\/core\/src\/list\.ts instead/)
+  assert.match(told!, /names\.ts imports state from packages\/core\/src\/index\.ts, which makes it: move it to a file/)
 
   const [all] = newRings(files({ [`${CORE}names.ts`]: "import * as core from './index.ts'\nexport const nameOf = () => core.state\n" }), listed)
-  assert.match(all!, /it imports all of packages\/core\/src\/index\.ts: import only the names it needs/)
+  assert.match(all!, /names\.ts imports all of packages\/core\/src\/index\.ts: import only the names it needs/)
 
   // Two rings of the list that become one, and a ring of its own.
   const two = { [`${CORE}a.ts`]: "import { b } from './b.ts'\nexport const a = () => b\n", [`${CORE}b.ts`]: "import { a } from './a.ts'\nexport const b = () => a\n" }
-  assert.equal(newRings(files(two), listed).length, 2)
+  assert.equal(newRings(files(two), listed).length, 1)
   assert.deepEqual(newRings(files(two), [...listed, Object.keys(two)]), [])
   const joined = { ...two, [`${CORE}names.ts`]: "import { a } from './a.ts'\nexport const nameOf = () => a\n", [`${CORE}b.ts`]: "import { a } from './a.ts'\nimport { state } from './index.ts'\nexport const b = () => [a, state]\n" }
-  assert.ok(newRings(files(joined), [...listed, Object.keys(two)]).length > 0)
+  const [one, ...more] = newRings(files(joined), [...listed, Object.keys(two)])
+  assert.equal(more.length, 0)
+  assert.match(one!, /b\.ts imports state from packages\/core\/src\/index\.ts/)
+  // What was there before and does not close it alone is not told of.
+  assert.doesNotMatch(one!, /list\.ts imports/)
 })
