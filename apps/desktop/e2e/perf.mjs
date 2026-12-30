@@ -31,6 +31,8 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const baselineFile = join(appDir, 'e2e', 'perf-baseline.json')
 const save = process.argv.includes('--save')
 const sample = process.argv.includes('--sample')
+// A comparison of starts alone (perf:compare --starts) measures nothing else.
+const startsAlone = sample && process.argv.includes('--starts')
 if (sample && save) throw new Error('A comparison sample cannot save a baseline.')
 const RUNS = 3
 const SESSIONS = 20
@@ -39,6 +41,8 @@ const HISTORY_FILES = 3_000
 const AGENT_SETTLES_MS = 35_000
 // A comparison starts the app in this many new data folders more: a single start swings by a quarter or more.
 const START_FOLDERS = 4
+// Of starts alone, in this many: nothing else is measured in the meantime.
+const START_FOLDERS_ALONE = 6
 // The long conversation's turns (OYAKATA_PERF_TURNS sets another number, to compare).
 const TURNS = Number(process.env.OYAKATA_PERF_TURNS) || 1500
 const conversationId = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
@@ -294,7 +298,7 @@ async function startApp(userData, { claudeConfig, codexHome }, which = 'first') 
 const noteHung = (seen) => console.log(`PERF-HUNG-START\t${JSON.stringify(seen)}`)
 
 /** Starts alone, in new data folders: the first start of each, and the two after it. */
-async function measureStarts(history) {
+async function measureStarts(history, count = START_FOLDERS) {
   const inNewFolder = async () => {
     const times = []
     const userData = tempFolder('perf-')
@@ -313,7 +317,7 @@ async function measureStarts(history) {
     return times
   }
   const folders = []
-  for (let i = 0; i < START_FOLDERS; i++) folders.push(await onceMoreIfHung(inNewFolder, noteHung))
+  for (let i = 0; i < count; i++) folders.push(await onceMoreIfHung(inNewFolder, noteHung))
   return { first: folders.map(([first]) => first), later: folders.flatMap(([, ...later]) => later) }
 }
 
@@ -460,7 +464,8 @@ const tempEnv = { TEMP: process.env.TEMP, TMP: process.env.TMP }
 const fixture = tempFolder('perf-history-')
 try {
   const history = setUpHistory(fixture)
-  for (let round_ = 1; round_ <= (sample ? 1 : ROUNDS); round_++) {
+  if (startsAlone) console.log(`PERF-SAMPLE\t${JSON.stringify(await measureStarts(history, START_FOLDERS_ALONE))}`)
+  for (let round_ = 1; !startsAlone && round_ <= (sample ? 1 : ROUNDS); round_++) {
     for (let i = 0; i < (sample ? 1 : RUNS); i++) {
       const r = sample ? await onceMoreIfHung(() => measureOnce(history), noteHung) : await measureOnce(history)
       runs.push(r)
@@ -480,6 +485,11 @@ try {
   }
 } finally {
   rmSync(fixture, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+if (startsAlone) {
+  // Written out before the exit, which does not wait for it on every system.
+  await new Promise((written) => process.stdout.write('', written))
+  process.exit(0)
 }
 const runLoad = () => spawnSync(process.execPath, [join(appDir, 'e2e', 'perf-load.mjs'), ...process.argv.slice(2)], {
   stdio: 'inherit', windowsHide: true, env: { ...process.env, ...tempEnv },

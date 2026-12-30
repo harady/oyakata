@@ -1,12 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { BUSY_PERCENT, watchOtherLoad } from './other-load.mjs'
-import { comparisonRow, hungStartsRow } from './perf-comparison.mjs'
+import { comparisonRow, hungStartsRow, startsReport } from './perf-comparison.mjs'
 import { wrapHeavy } from './turn.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -43,6 +43,10 @@ const usage = `Compare two Oyakata builds using the same performance fixtures.
 
   pnpm perf:compare --previous <git-ref> [--candidate <git-ref>] [--runs <count>]
   pnpm perf:compare --previous-exe <unpacked.exe> --candidate-exe <unpacked.exe> [--runs <count>]
+
+  --starts            measure starts alone: 18 of each build in a run, 6 of them in a new data folder
+  --candidate-first   start each pair of runs with the candidate
+  --out <file>        with --starts, also write every start to this file
 
 Git refs are built with their locked dependencies in temporary working trees; the candidate
 defaults to HEAD. The executable form uses two unpacked Windows distributions, both packed
@@ -132,7 +136,7 @@ function buildTargets(previous, candidate) {
 async function measure(target, name) {
   const configuredCpu = Number(process.env.OYAKATA_CPU_MAX)
   const cpuLimit = configuredCpu > 0 && configuredCpu < MAX_CPU ? configuredCpu : MAX_CPU
-  const child = spawn(process.execPath, [join(here, 'perf.mjs'), '--sample'], {
+  const child = spawn(process.execPath, [join(here, 'perf.mjs'), '--sample', ...(target.startsAlone ? ['--starts'] : [])], {
     env: {
       ...process.env,
       OYAKATA_PERF_APP_DIR: '',
@@ -163,7 +167,13 @@ async function measure(target, name) {
   const { status, signal } = await finished
   if (spawnError) throw spawnError
   if (status !== 0) throw new Error(`Measuring ${target.label} failed (${signal ?? status}).`)
-  if (!main || !load) throw new Error(`Incomplete sample from ${target.label}.`)
+  if (!main || !(load || target.startsAlone)) throw new Error(`Incomplete sample from ${target.label}.`)
+  if (target.startsAlone) {
+    const starts = JSON.parse(main)
+    if (![starts.first, starts.later].every((times) => times?.length && times.every((ms) => ms > 0))) throw new Error(`Invalid starts from ${target.label}.`)
+    console.log(`${name}: starts ${JSON.stringify(starts)}`)
+    return starts
+  }
   const { growingCpu, memoryMb: growingMemoryMb } = JSON.parse(load)
   const sample = { ...JSON.parse(main), growingCpu, growingMemoryMb }
   const missing = METRICS.find(([key]) => !Number.isFinite(sample[key]) || sample[key] < 0)
@@ -225,6 +235,9 @@ async function main() {
       'previous-exe': { type: 'string' },
       'candidate-exe': { type: 'string' },
       runs: { type: 'string', default: '2' },
+      starts: { type: 'boolean', default: false },
+      'candidate-first': { type: 'boolean', default: false },
+      out: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   })
@@ -234,6 +247,7 @@ async function main() {
   if (!/^[0-9]+$/.test(values.runs) || !Number.isSafeInteger(runs) || runs < 1) {
     throw new Error('--runs must be a positive integer.')
   }
+  if (values.out && !values.starts) throw new Error('--out goes with --starts.')
   const useExe = values['previous-exe'] !== undefined || values['candidate-exe'] !== undefined
   if (useExe ? values.previous !== undefined || values.candidate !== undefined || !values['previous-exe'] || !values['candidate-exe'] : !values.previous) {
     throw new Error('Give --previous with an optional --candidate, or give both unpacked executables.')
@@ -241,13 +255,13 @@ async function main() {
   const targets = useExe
     ? [unpackedExe(values['previous-exe']), unpackedExe(values['candidate-exe'])]
     : buildTargets(values.previous, values.candidate ?? 'HEAD')
-  const measurements = targets.map((target, index) => ({ ...target, side: index === 0 ? 'Previous' : 'Candidate', samples: [], hungStarts: 0 }))
+  const measurements = targets.map((target, index) => ({ ...target, side: index === 0 ? 'Previous' : 'Candidate', samples: [], hungStarts: 0, startsAlone: values.starts }))
   const monitor = watchOtherLoad()
   const budget = { left: WAIT_ALL_MS }
   const loads = []
   try {
     for (let round = 1; round <= runs; round++) {
-      for (const target of measurements) {
+      for (const target of values['candidate-first'] ? measurements.toReversed() : measurements) {
         const name = `${target.side} ${round}/${runs}`
         console.log(`\n${name}: ${target.label}`)
         target.samples.push(await measureQuietly(target, name, monitor, budget, loads))
@@ -257,7 +271,14 @@ async function main() {
     monitor?.stop()
   }
   console.log(`\nPrevious: ${targets[0].label}\nCandidate: ${targets[1].label}`)
-  report(measurements[0], measurements[1])
+  if (values.starts) {
+    const [previous, candidate] = measurements.map(({ samples, hungStarts }) => ({
+      first: samples.flatMap((sample) => sample.first), later: samples.flatMap((sample) => sample.later), hung: hungStarts,
+    }))
+    const readings = { candidateFirst: values['candidate-first'], previous, candidate }
+    if (values.out) writeFileSync(values.out, JSON.stringify(readings))
+    console.log(`\n${startsReport([readings])}`)
+  } else report(measurements[0], measurements[1])
   reportLoad(loads)
 }
 
