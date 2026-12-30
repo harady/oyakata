@@ -230,11 +230,18 @@ try {
   await page.waitForSelector(`${chatOf('s_other')} .composer textarea`, { timeout: 40_000 })
   const named = (id) => page.locator(`${chatOf(id)} .composer-attachments li.named`)
 
-  // The row of the turn's steps shows the three images. Opened, the run's row does too, and each call's own its one.
+  // The row of the turn's steps shows the three images.
   const thumbs = page.locator(`${chatOf('s_read')} .turn-steps > summary .row-image`)
   const draggable = page.locator(`${chatOf('s_read')} .row-image[draggable="true"]`)
   const every = page.locator(`${chatOf('s_read')} .row-image`)
   check('every image a tool gave can be dragged', await until(async () => (await thumbs.count()) === 3 && (await draggable.count()) === (await every.count())), `${await thumbs.count()} ${await draggable.count()} ${await every.count()}`)
+  // Opened, the run's row shows them too, and each call's own its one.
+  const steps = page.locator(`${chatOf('s_read')} .turn-steps`)
+  await steps.locator('> summary').click()
+  await steps.locator('.chat-tool-run > summary').click()
+  check('nor is there one in the rows it opens to that cannot', await until(async () => (await every.count()) === 9 && (await draggable.count()) === 9), `${await draggable.count()} of ${await every.count()}`)
+  await steps.locator('.chat-tool-run > summary').click()
+  await steps.locator('> summary').click()
   check('an image the user sent can be dragged', (await page.locator(`${chatOf('s_read')} .chat-image[draggable="true"]`).count()) === 1)
 
   // A drag is made from the page: the image's own dragstart fills the data, the place dropped on takes it.
