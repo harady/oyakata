@@ -1161,26 +1161,31 @@ export function App() {
   /** The repository a file is in, when the session's folder holds it and is in none: its changes are there. */
   const repositoryOfFile = (path: string) => (repositoriesInside[folderOfFile(path) ?? ''] ?? []).find((repository) => isFolderIn(path, repository)) ?? null
   // (A file shown: the session's folder it is in.)
-  const shownFolders = shownSession && !shownSession.draft && !folderGone(shownSession) ? viewableFolders(state.settings, shownSession) : []
+  const shownFile = shownHere && isHtmlPreviewTab(shownHere) ? htmlPreviewPath(shownHere) : shownHere && isFileTab(shownHere) ? fileTabPath(shownHere) : null
+  // An empty pane, or a browser's, has no folder of its own: the sidebar keeps the one it showed (see keptSideFolder),
+  // and, when that was a session's, its choice of folders and its project as well.
+  const keptSide = !shownSession && shownFile === null ? keptSideFolder(lastSideFolder.current, wb, (tabId) => {
+    const from = sessionsById.get(tabId)
+    return !!from && folderGone(from)
+  }) : null
+  const keptSession = keptSide !== null && lastSideFolder.current ? sessionsById.get(lastSideFolder.current.tabId) : undefined
+  /** The session whose folders the right sidebar offers: the one shown, or the one whose folder it keeps. */
+  const folderSession = shownSession ?? (keptSession && !keptSession.draft ? keptSession : undefined)
+  const shownFolders = folderSession && !folderSession.draft && !folderGone(folderSession) ? viewableFolders(state.settings, folderSession) : []
   const sideChoices: SideFolder[] = shownFolders.flatMap((path) => {
     const inside = repositoriesInside[path] ?? []
     return [
-      { path, name: shownSession ? placeName(shownSession, path) : path, ...(inside.length ? { holds: true } : {}) },
+      { path, name: folderSession ? placeName(folderSession, path) : path, ...(inside.length ? { holds: true } : {}) },
       ...inside.map((repository) => ({ path: repository, name: nameInside(repository, path) })),
     ]
   })
-  const sideChosen = shownSession ? sideFolders.get(shownSession.id) : undefined
+  const sideChosen = folderSession ? sideFolders.get(folderSession.id) : undefined
   const chosenFolder = sideChoices.find((f) => f.path === sideChosen)?.path
-  const shownFile = shownHere && isHtmlPreviewTab(shownHere) ? htmlPreviewPath(shownHere) : shownHere && isFileTab(shownHere) ? fileTabPath(shownHere) : null
   const ownSideFolder =
     shownFile !== null ? ((side.tab === 'changes' ? repositoryOfFile(shownFile) : null) ?? folderOfFile(shownFile))
       : shownSession && !shownSession.draft && !folderGone(shownSession) ? (chosenFolder ?? shownSession.cwd) : null
   if (ownSideFolder && shownHere) lastSideFolder.current = { workbenchId: wb.id, tabId: shownHere, folder: ownSideFolder }
-  // An empty pane, or a browser's, has no folder of its own: the sidebar keeps the one it showed (see keptSideFolder).
-  const sideFolder = ownSideFolder ?? (!shownSession && shownFile === null ? keptSideFolder(lastSideFolder.current, wb, (tabId) => {
-    const from = sessionsById.get(tabId)
-    return !!from && folderGone(from)
-  }) : null)
+  const sideFolder = ownSideFolder ?? (keptSession && folderSession === keptSession ? (chosenFolder ?? keptSession.cwd) : keptSide)
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const requestedChange = shownSession ? cliChanges.get(shownSession.id) : undefined
   const changeToShow = shownSession && requestedChange && requestedChange.folder === sideFolder ? {
@@ -1851,7 +1856,7 @@ export function App() {
   }))]
   const historyProps = {
     workbenchFolders: shownProjects,
-    projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
+    projectFolder: folderSession ? projectFolder(folderSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
     archived: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
     names: sessionNames(state.sessions, botSessionTest(bots, window.oyakata.platform)),
@@ -2354,7 +2359,7 @@ export function App() {
             onFindInFiles={sideFolder ? () => setOverlay('contents') : undefined}
             allFolders={sideChosen === ALL_FOLDERS}
             folders={sideChoices}
-            onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}
+            onFolder={(folder) => folderSession && showFolderBeside(folderSession.id, folder)}
             busy={sideBusy}
             branchTree={{ folder: worktreeOptions(state.settings).folder, open: (cwd) => openNew({ cwd, existingWorktree: true }) }}
             workingFolders={() => (stateRef.current?.sessions ?? [])
