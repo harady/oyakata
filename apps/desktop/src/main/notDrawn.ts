@@ -1,5 +1,5 @@
 // A window whose page is never drawn is made anew. Now and then a window opens empty: its page is loaded
-// and works, but is given no frame (seen with Electron 45 on Windows, about once in 2,000 starts). Waiting,
+// and works, but is given no frame (seen with Electron 45 on Windows). Waiting,
 // another size, hiding and showing it, loading its page again and starting the GPU process again did not
 // bring one back; another window is drawn at once. So it goes the way a folded one does (see windowManager.ts):
 // its page says what it keeps of its view, and a new window opens in its place. The sessions run on.

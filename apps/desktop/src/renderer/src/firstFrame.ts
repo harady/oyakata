@@ -1,5 +1,5 @@
 // Whether the window's page is drawn at all. Now and then a page is loaded, visible and working, and is
-// never given a frame: its window stays empty (seen with Electron 45 on Windows, about once in 2,000 starts).
+// never given a frame: its window stays empty (seen with Electron 45 on Windows).
 // The page is the one that can tell, as its clock runs on; the app then sees to it (see main/notDrawn.ts).
 
 /** Seconds in a row a page that is seen goes without its first frame. The slowest one measured took 0.7 s. */
