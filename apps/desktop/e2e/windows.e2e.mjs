@@ -281,6 +281,22 @@ try {
   }
   check('two changes made at once in two windows both stand, in each window', await until(async () => (await both(first)) && (await both(second))))
   check('and in the state written', await until(async () => saved().sessions.map((s) => s.title).sort().join('|') === 'Both at once|Renamed in the first|Three'), saved().sessions.map((s) => s.title).join('|'))
+  // So do two settings, each changed in another window.
+  const boxes = { archiveFinishedPullRequests: 'Archive when the pull request is finished', hideDetachedWorktrees: 'Hide detached worktrees' }
+  for (const page of [first, second]) {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.locator('.modal.settings .settings-nav').getByRole('button', { name: 'New sessions', exact: true }).click()
+    for (const name of Object.values(boxes)) await page.locator('.modal.settings').getByRole('checkbox', { name }).waitFor()
+  }
+  await Promise.all([[first, boxes.archiveFinishedPullRequests], [second, boxes.hideDetachedWorktrees]].map(([page, name]) =>
+    page.locator('.modal.settings').getByRole('checkbox', { name }).evaluate((box) => box.click())))
+  const ticked = async (page) => (await Promise.all(Object.values(boxes).map((name) => page.locator('.modal.settings').getByRole('checkbox', { name }).isChecked()))).every(Boolean)
+  check('two settings changed at once in two windows both stand, in each window', await until(async () => (await ticked(first)) && (await ticked(second))))
+  check('and in the settings written', await until(async () => Object.keys(boxes).every((key) => saved().settings?.[key] === true)), JSON.stringify(saved().settings))
+  for (const page of [first, second]) {
+    await page.keyboard.press('Escape')
+    await page.locator('.modal.settings').waitFor({ state: 'detached' })
+  }
   check('each window keeps its own workbench', saved().activeWorkbenchId === 'wb_main' && (await second.locator('.pane .tab-title').first().innerText()) === 'Both at once')
 
   // A session drawn in both windows: what it prints goes to both, what it printed lately only to the one drawing it anew.

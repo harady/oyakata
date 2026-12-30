@@ -6,7 +6,7 @@
 //
 // A patch is made by comparing the state before and after (diffState), so the code that changes
 // the state stays as it is. Its two lists, the sessions and the workbenches, are compared item by
-// item (by id) and field by field; anything else is a field of the state, set whole.
+// item (by id) and field by field, and so are the settings; anything else is a field of the state, set whole.
 
 /** The lists of the state whose items have ids and are patched one by one. */
 const LISTS = ['sessions', 'workbenches', 'diffNotes', 'browserPages', 'pageNotes', 'farConversations', 'archivedWorkbenches'] as const
@@ -14,12 +14,21 @@ type ListName = (typeof LISTS)[number]
 /** Those a state always has, also when empty; any other is not there when it has no items. */
 const ALWAYS: readonly ListName[] = ['sessions', 'workbenches']
 
+/** Settings that are read together: when one changes, all of them are sent as they are now. */
+const TOGETHER: readonly (readonly string[])[] = [['trustedFolders', 'trustedPlaces']]
+
+/** What changed in an object's fields: those set (whole), and those taken away. */
+interface FieldsPatch {
+  set?: Record<string, unknown>
+  unset?: string[]
+}
+
 /** What changed in one of the state's lists. */
 export interface ListPatch {
   /** Items added, whole. */
   add?: Record<string, unknown>[]
   /** Items changed: the fields set (whole), and the fields taken away. */
-  change?: { id: string; set?: Record<string, unknown>; unset?: string[] }[]
+  change?: ({ id: string } & FieldsPatch)[]
   /** The ids of items taken away. */
   remove?: string[]
   /** The ids in their new order, when the order changed (not only by adding at the end). */
@@ -32,6 +41,8 @@ export interface StatePatch {
   set?: Record<string, unknown>
   /** Fields of the state taken away. */
   unset?: string[]
+  /** The settings changed, each whole. Settings where there were none are in `set`. */
+  settings?: FieldsPatch
   sessions?: ListPatch
   workbenches?: ListPatch
   diffNotes?: ListPatch
@@ -57,6 +68,34 @@ function idOf(item: unknown): string | null {
   return isObj(item) && typeof item.id === 'string' ? item.id : null
 }
 
+function diffFields(was: Obj, now: Obj): FieldsPatch | null {
+  const set: Obj = {}
+  for (const [k, v] of Object.entries(now)) if (!(k in was) || !same(was[k], v)) set[k] = v
+  const unset = Object.keys(was).filter((k) => !(k in now))
+  if (!Object.keys(set).length && !unset.length) return null
+  return { ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) }
+}
+
+function diffSettings(was: Obj, now: Obj): FieldsPatch | null {
+  const patch = diffFields(was, now)
+  if (!patch) return null
+  const set = { ...patch.set }
+  const unset = new Set(patch.unset)
+  for (const names of TOGETHER) {
+    if (!names.some((name) => name in set || unset.has(name))) continue
+    // Taken away also where this one never had it: another window may have set it meanwhile.
+    for (const name of names) if (name in now) set[name] = now[name]
+    else unset.add(name)
+  }
+  return { ...(Object.keys(set).length ? { set } : {}), ...(unset.size ? { unset: [...unset] } : {}) }
+}
+
+function applyFields(to: Obj, patch: FieldsPatch): Obj {
+  const next: Obj = { ...to, ...(patch.set ?? {}) }
+  for (const k of patch.unset ?? []) delete next[k]
+  return next
+}
+
 function diffList(from: unknown, to: unknown): ListPatch | null {
   const before = Array.isArray(from) ? from.filter(isObj) : []
   const after = Array.isArray(to) ? to.filter(isObj) : []
@@ -80,11 +119,8 @@ function diffList(from: unknown, to: unknown): ListPatch | null {
       continue
     }
     if (was === item) continue
-    const set: Obj = {}
-    const unset: string[] = []
-    for (const [k, v] of Object.entries(item)) if (!(k in was) || !same(was[k], v)) set[k] = v
-    for (const k of Object.keys(was)) if (!(k in item)) unset.push(k)
-    if (Object.keys(set).length || unset.length) change.push({ id, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) })
+    const fields = diffFields(was, item)
+    if (fields) change.push({ id, ...fields })
   }
   if (add.length) patch.add = add
   if (change.length) patch.change = change
@@ -107,6 +143,9 @@ export function diffState(from: unknown, to: unknown): StatePatch | null {
     if (isList(k)) {
       const list = diffList(a[k], v)
       if (list) patch[k] = list
+    } else if (k === 'settings' && isObj(a[k]) && isObj(v)) {
+      const fields = diffSettings(a[k], v)
+      if (fields) patch.settings = fields
     } else if (!(k in a) || !same(a[k], v)) set[k] = v
   }
   for (const k of Object.keys(a)) {
@@ -136,10 +175,7 @@ function applyList(list: unknown, patch: ListPatch): Obj[] {
     // An item another window took away meanwhile stays away.
     items = items.map((item) => {
       const c = changes.get(idOf(item) ?? '')
-      if (!c) return item
-      const next: Obj = { ...item, ...(c.set ?? {}) }
-      for (const k of c.unset ?? []) delete next[k]
-      return next
+      return c ? applyFields(item, c) : item
     })
   }
   for (const added of patch.add ?? []) {
@@ -165,8 +201,8 @@ function applyList(list: unknown, patch: ListPatch): Obj[] {
 /** The state with the patch applied. What it does not change is kept as it was (the same objects). */
 export function applyStatePatch<T>(state: T, patch: StatePatch): T {
   if (!isObj(state)) return state
-  const next: Obj = { ...state, ...(patch.set ?? {}) }
-  for (const k of patch.unset ?? []) delete next[k]
+  const next = applyFields(state, patch)
+  if (patch.settings) next.settings = applyFields(isObj(next.settings) ? next.settings : {}, patch.settings)
   for (const name of LISTS) {
     const list = patch[name]
     if (!list) continue
@@ -181,11 +217,25 @@ export function applyStatePatch<T>(state: T, patch: StatePatch): T {
   return next as T
 }
 
+/** The patch without what it says of one setting. */
+export function patchWithoutSetting(patch: StatePatch, name: string): StatePatch {
+  const { set, unset } = patch.settings ?? {}
+  if (!(set && name in set) && !unset?.includes(name)) return patch
+  const { settings: _settings, ...rest } = patch
+  const { [name]: _own, ...others } = set ?? {}
+  const left = unset?.filter((k) => k !== name) ?? []
+  if (!Object.keys(others).length && !left.length) return rest
+  return { ...rest, settings: { ...(Object.keys(others).length ? { set: others } : {}), ...(left.length ? { unset: left } : {}) } }
+}
+
+const isFieldsPatch = (v: Obj): boolean =>
+  (v.set === undefined || isObj(v.set)) && (v.unset === undefined || (Array.isArray(v.unset) && v.unset.every((k) => typeof k === 'string')))
+
 /** Whether a value is a patch as diffState makes them (one from a window is checked before it is applied). */
 export function isStatePatch(value: unknown): value is StatePatch {
   if (!isObj(value)) return false
-  if (value.set !== undefined && !isObj(value.set)) return false
-  if (value.unset !== undefined && !(Array.isArray(value.unset) && value.unset.every((k) => typeof k === 'string'))) return false
+  if (!isFieldsPatch(value)) return false
+  if (value.settings !== undefined && !(isObj(value.settings) && isFieldsPatch(value.settings))) return false
   for (const name of LISTS) {
     const list = value[name]
     if (list === undefined) continue
@@ -195,16 +245,7 @@ export function isStatePatch(value: unknown): value is StatePatch {
     if (list.order !== undefined && !(Array.isArray(list.order) && list.order.every((id) => typeof id === 'string'))) return false
     if (
       list.change !== undefined &&
-      !(
-        Array.isArray(list.change) &&
-        list.change.every(
-          (c) =>
-            isObj(c) &&
-            typeof c.id === 'string' &&
-            (c.set === undefined || isObj(c.set)) &&
-            (c.unset === undefined || (Array.isArray(c.unset) && c.unset.every((k) => typeof k === 'string'))),
-        )
-      )
+      !(Array.isArray(list.change) && list.change.every((c) => isObj(c) && typeof c.id === 'string' && isFieldsPatch(c)))
     )
       return false
   }

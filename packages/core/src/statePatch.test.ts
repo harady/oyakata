@@ -1,13 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyStatePatch, diffState, isStatePatch, StateFollower, type StatePatch } from './statePatch.ts'
+import { type ChangeAtOnce, bothStand } from './bothOrders.ts'
+import { type AppSettings, createInitialState, parseState, savedState, updateSettings } from './index.ts'
+import { applyStatePatch, diffState, isStatePatch, patchWithoutSetting, StateFollower, type StatePatch } from './statePatch.ts'
 
 interface S {
   version: 2
   sessions: { id: string; title: string; vendorSessionId?: string }[]
   workbenches: { id: string; name: string }[]
   activeWorkbenchId: string
-  settings?: { theme?: string }
+  settings?: { theme?: string; language?: string }
 }
 
 const base: S = {
@@ -50,6 +52,42 @@ test('fields of the state are set whole', () => {
   const next: S = { ...base, activeWorkbenchId: 'wb2', settings: { theme: 'dark' } }
   assert.deepEqual(diffState(base, next), { set: { activeWorkbenchId: 'wb2', settings: { theme: 'dark' } } })
   assert.deepEqual(diffState(next, base), { set: { activeWorkbenchId: 'wb1' }, unset: ['settings'] })
+})
+
+test('settings are set and taken away one by one', () => {
+  const some: S = { ...base, settings: { theme: 'dark' } }
+  const other: S = { ...base, settings: { language: 'ja' } }
+  const patch = diffState(some, other)!
+  assert.deepEqual(patch, { settings: { set: { language: 'ja' }, unset: ['theme'] } })
+  assert.equal(isStatePatch(patch), true)
+  assert.deepEqual(applyStatePatch(some, patch), other)
+  assert.equal(diffState(some, { ...base, settings: { theme: 'dark' } }), null)
+  assert.equal(isStatePatch({ settings: { unset: [1] } }), false)
+  assert.equal(isStatePatch({ settings: [] }), false)
+})
+
+test('one setting can be left out of a patch', () => {
+  const patch: StatePatch = { unset: ['a'], settings: { set: { theme: 'dark', language: 'ja' }, unset: ['b'] } }
+  assert.deepEqual(patchWithoutSetting(patch, 'theme'), { unset: ['a'], settings: { set: { language: 'ja' }, unset: ['b'] } })
+  assert.deepEqual(patchWithoutSetting(patch, 'b'), { unset: ['a'], settings: { set: { theme: 'dark', language: 'ja' } } })
+  assert.equal(patchWithoutSetting(patch, 'c'), patch)
+  assert.deepEqual(patchWithoutSetting({ settings: { set: { theme: 'dark' } } }, 'theme'), {})
+  assert.deepEqual(patchWithoutSetting({ settings: { unset: ['theme'] } }, 'theme'), {})
+})
+
+test('two settings changed at once both stand, in either order', async () => {
+  const settings = (saved: unknown): AppSettings => parseState(saved)!.settings!
+  const change = (to: Parameters<typeof updateSettings>[1], stands: (s: AppSettings) => boolean): ChangeAtOnce<unknown, StatePatch> => ({
+    make: (seen) => diffState(seen, savedState(updateSettings(parseState(seen)!, to)))!,
+    stands: (saved) => stands(settings(saved)),
+  })
+  const start = () => savedState(updateSettings(createInitialState(), { accentColor: 'purple' }))
+  const dark = change({ theme: 'dark' }, (s) => s.theme === 'dark')
+  const noSpelling = change({ spellCheck: false }, (s) => s.spellCheck === false)
+  // One put back to its default is taken away.
+  const accent = change({ accentColor: undefined }, (s) => s.accentColor === undefined)
+  await bothStand(start, applyStatePatch, dark, noSpelling)
+  await bothStand(start, applyStatePatch, dark, accent)
 })
 
 test('applying a patch gives the state it was made from, and keeps what it does not change', () => {
@@ -146,6 +184,38 @@ test('two windows changing at once end up showing the same state as the main pro
   assert.deepEqual(a.shown, main.state)
   assert.deepEqual(b.shown, main.state)
   assert.deepEqual(main.state.sessions.map((s) => s.title), ['A was here', 'B was here'])
+})
+
+test('a trusted folder and the place it leads to are sent together', () => {
+  const at = (settings: Record<string, unknown>) => ({ ...base, settings })
+  const before = at({ trustedFolders: ['/a'], trustedPlaces: { '/a': '/one' } })
+  const placed = at({ trustedFolders: ['/a'], trustedPlaces: { '/a': '/two' } })
+  const more = at({ trustedFolders: ['/a', '/b'], trustedPlaces: { '/a': '/one', '/b': '/three' } })
+  assert.deepEqual(diffState(before, placed), { settings: { set: placed.settings } })
+  assert.deepEqual(diffState(at({}), at({ trustedFolders: ['/a'] })), { settings: { set: { trustedFolders: ['/a'] }, unset: ['trustedPlaces'] } })
+  assert.deepEqual(diffState(before, at({})), { settings: { unset: ['trustedFolders', 'trustedPlaces'] } })
+  // Both changed at once: the folders and the places are of the same one.
+  for (const [first, last] of [[placed, more], [more, placed]] as const) {
+    assert.deepEqual(applyStatePatch(applyStatePatch(before, diffState(before, first)!), diffState(before, last)!).settings, last.settings)
+  }
+  assert.deepEqual(diffState(before, at({ ...before.settings, theme: 'dark' })), { settings: { set: { theme: 'dark' } } })
+})
+
+test('two windows that change other settings at once show both', () => {
+  const main = new Main({ ...base, settings: { theme: 'light' } })
+  const a = main.open()
+  const b = main.open()
+  a.shown = { ...a.shown, settings: { ...a.shown.settings, theme: 'dark' } }
+  b.shown = { ...b.shown, settings: { ...b.shown.settings, language: 'ja' } }
+  main.take(a, a.follower.sending(a.shown)!)
+  // B hears of A's change before it has sent its own.
+  for (const heard of b.inbox.splice(0)) heard()
+  assert.deepEqual(b.shown.settings, { theme: 'dark', language: 'ja' })
+  main.take(b, b.follower.sending(b.shown)!)
+  for (const w of [a, b]) for (const heard of w.inbox.splice(0)) heard()
+  for (const state of [main.state, a.shown, b.shown]) assert.deepEqual(state.settings, { theme: 'dark', language: 'ja' })
+  assert.equal(a.follower.sending(a.shown), null)
+  assert.equal(b.follower.sending(b.shown), null)
 })
 
 test('a list that goes with its last item keeps what another window added to it, in either order', () => {
