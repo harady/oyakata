@@ -18,9 +18,9 @@ overrides:
   # The rest lift packages that other packages bring in past versions with published advisories.
   # Each line only replaces the affected versions; drop it once the parents ask for a fixed one.
   # tar, cross-spawn and minimatch are used by the packaging tools only, not by the app.
-  'tar@<8.0.2': ^8.0.2
+  'tar@<8.2.1': 8.2.1
   'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1
-  'minimatch@>=7.0.0 <11.0.8': ^11.0.8
+  'minimatch@>=7.0.0 <11.0.25': 11.0.25
   # semver 7 is brought in by app-builder-lib (packaging) and by electron-updater (which the app runs).
   'semver@>=7.0.0 <7.8.6': ^7.8.6
   # remark-math still asks for katex 0.16; the app already ships this version.
