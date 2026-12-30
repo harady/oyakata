@@ -144,6 +144,7 @@ function newRings(files: Files, listed: readonly (readonly string[])[]): string[
           byPlace.set(place, [...(byPlace.get(place) ?? []), name])
         }
         if (!names.size) return [`  it runs ${to}`]
+        if (names.has('*')) return [`  it imports all of ${to}: import only the names it needs, each from the file that makes it`]
         return [...byPlace].map(([place, some]) => place === to
           ? `  it imports ${some.join(', ')} from ${to}, which makes ${some.length > 1 ? 'them' : 'it'}: move ${some.length > 1 ? 'them' : 'it'} to a file that imports nothing of this ring, or have the caller give it`
           : `  it imports ${some.join(', ')} from ${to}: import ${some.length > 1 ? 'them' : 'it'} from ${place} instead, which makes ${some.length > 1 ? 'them' : 'it'}`)
@@ -187,6 +188,9 @@ test('a file that comes to a ring is told of, with where to take its names from'
   assert.match(told!, /^packages\/core\/src\/names\.ts is now in a ring of 3 files/)
   assert.match(told!, /imports list from packages\/core\/src\/index\.ts: import it from packages\/core\/src\/list\.ts instead/)
   assert.match(told!, /imports state from packages\/core\/src\/index\.ts, which makes it: move it to a file/)
+
+  const [all] = newRings(files({ [`${CORE}names.ts`]: "import * as core from './index.ts'\nexport const nameOf = () => core.state\n" }), listed)
+  assert.match(all!, /it imports all of packages\/core\/src\/index\.ts: import only the names it needs/)
 
   // Two rings of the list that become one, and a ring of its own.
   const two = { [`${CORE}a.ts`]: "import { b } from './b.ts'\nexport const a = () => b\n", [`${CORE}b.ts`]: "import { a } from './a.ts'\nexport const b = () => a\n" }
