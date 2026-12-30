@@ -10,21 +10,26 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const shots = join(appDir, '../../.scratch/e2e')
+mkdirSync(shots, { recursive: true })
 
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 writeFileSync(join(work, 'notes.txt'), 'notes\n')
 writeFileSync(join(work, 'other.txt'), 'other\n')
 writeFileSync(join(work, 'picture.png'), 'x')
+writeFileSync(join(work, 'gone.txt'), 'gone\n')
+writeFileSync(join(userData, 'from outside.txt'), 'outside\n')
 
 writeFileSync(
   join(userData, 'state.json'),
@@ -99,6 +104,37 @@ try {
   const tabIn = (paneId, name) => page.locator(`.pane[data-pane-id="${paneId}"] .tab`, { hasText: name }).count()
   const tabsNamed = (name) => page.locator('.pane .tab', { hasText: name }).count()
 
+  // A file gone from the folder as it starts to be dragged is not handed to the system: nothing of it is left
+  // behind, and a file dragged in from another program afterwards is that one, not the one gone.
+  await side.locator('.file-row[data-path="gone.txt"]').waitFor()
+  rmSync(join(work, 'gone.txt'))
+  const goneStarted = await page.evaluate(() => {
+    const row = document.querySelector('.right-side .file-row[data-path="gone.txt"]')
+    return !!row && row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() })) === false
+  })
+  await page.waitForTimeout(1000)
+  await page.evaluate(() => {
+    const input = document.createElement('input')
+    input.id = 'outside-file'
+    input.type = 'file'
+    input.hidden = true
+    document.body.append(input)
+  })
+  await page.locator('#outside-file').setInputFiles(join(userData, 'from outside.txt'))
+  const outsideDrop = (kind, selector) => page.evaluate(([type, at]) => {
+    const data = new DataTransfer()
+    data.items.add(document.querySelector('#outside-file').files[0])
+    document.querySelector(at).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
+  }, [kind, selector])
+  await outsideDrop('dragover', '.pane[data-pane-id="p"] .xterm-screen')
+  await page.waitForTimeout(500)
+  check('a file the system was not handed leaves nothing over the panes for a file from another program', goneStarted && (await page.locator('.file-drop-target').count()) === 0, String(goneStarted))
+  await outsideDrop('drop', '.pane[data-pane-id="p"] .xterm-screen')
+  check('and dropped on a terminal, the file from the other program has its path written, not the one gone', await until(page, async () => (await screen()).includes(compact('from outside.txt'))) && !(await screen()).includes('gone.txt'), (await screen()).slice(-200))
+  await page.locator('#outside-file').evaluate((el) => el.remove())
+  await page.locator('.pane[data-pane-id="p"]').click({ position: { x: 40, y: 80 } })
+  await page.keyboard.press('Escape')
+
   // A picture is shown apart when pressed: no pane offers to open it, and the terminal still takes its path.
   await start('picture.png')
   check('a picture is not offered to an empty pane: it has nothing over it to take it', (await page.locator('.pane[data-pane-id="p_blank"] .file-drop-target').count()) === 0)
@@ -116,7 +152,7 @@ try {
   check('near its edge it says it opens there, on that half', edge.taken && edge.says === 'Open here' && /zone-right/.test(edge.zone), JSON.stringify(edge))
   const inner = await at('p', 0.8, 0.5)
   check('a little further in, the terminal still takes it: its edge is narrower than a tab’s', inner.says === 'Write the path', JSON.stringify(inner))
-  await page.screenshot({ path: join(userData, 'file-drop-terminal-edge.png') }).catch(() => {})
+  await captureWindow(app, join(shots, 'file-drop-1-terminal-edge.png'))
   await at('p', 0.5, 0.5, 'drop')
   const written = compact(join(work, 'notes.txt'))
   check('dropped in its middle, the path is written in', await until(page, async () => (await screen()).includes(written)), (await screen()).slice(-200))
@@ -131,6 +167,7 @@ try {
     from.dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: to, dataTransfer: new DataTransfer() }))
   })
   const empty = await at('p_blank', 0.1, 0.5)
+  await captureWindow(app, join(shots, 'file-drop-2-empty-pane.png'))
   check('only the pane it is over says what it would do', (await page.locator('.file-drop-target .drop-zone, .file-drop-target .chat-drop').count()) === 1)
   check('an empty pane says it opens it there, edge or not', empty.taken && empty.says === 'Open in this pane', JSON.stringify(empty))
   await at('p_blank', 0.5, 0.5, 'drop')

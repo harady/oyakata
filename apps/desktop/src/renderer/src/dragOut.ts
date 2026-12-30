@@ -21,6 +21,8 @@ export interface ListDrag {
 }
 
 let listDrag: ListDrag | null = null
+/** Ends the list's drag under way, as when it is dropped. */
+let endListDrag: (() => void) | null = null
 const listeners = new Set<() => void>()
 const setListDrag = (drag: ListDrag | null) => {
   if (listDrag === drag) return
@@ -44,6 +46,7 @@ export function dragFromList(drag: ListDrag): void {
   const over = () => {
     ended = true
     dragged = null
+    if (endListDrag === over) endListDrag = null
     // Only this drag's: a later one may have started meanwhile.
     if (listDrag === drag) setListDrag(null)
     document.removeEventListener('dragleave', left, true)
@@ -68,10 +71,16 @@ export function dragFromList(drag: ListDrag): void {
     if (!ended) setListDrag(drag)
   }
   document.addEventListener('dragover', seen, true)
+  endListDrag = over
 }
 
 /** Hands the drag of a file over to the system. The page hears nothing of its end when that is outside. */
 export function dragOut(path: string): void {
   dragged = path
-  window.oyakata.dragFileOut(path)
+  const end = endListDrag
+  // Not handed to the system (the file went meanwhile): no drag goes on, and a file dragged in from
+  // another program later is not taken for this one.
+  void window.oyakata.dragFileOut(path).catch(() => false).then((handed) => {
+    if (!handed && endListDrag === end) end?.()
+  })
 }
