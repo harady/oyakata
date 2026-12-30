@@ -266,7 +266,6 @@ export interface AppSettings {
   hideDetachedWorktrees?: true
   /** Leave the Bots group out of the sidebar. It is shown otherwise, with no bot made yet too. Only `true` is stored. */
   hideBotsSection?: true
-  /** Open web links from desktop chats and terminals in the app by default. */
   /** Where web links open. Kept either way once chosen: unchosen, the first press in a chat asks. */
   browserLinksInApp?: boolean
   /** What an unmodified click on an HTTP(S) link in a terminal does. Omit for the actions menu. */
