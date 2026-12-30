@@ -23,10 +23,16 @@ test('the groups hold every check once and take about as long as each other', ()
 
 test('the parts of the unit tests hold every test file once', async () => {
   const { unitTestParts } = (await import(new URL('../scripts/unitTests.mjs', import.meta.url).href)) as { unitTestParts: (parts: number) => string[][] }
-  const all = readdirSync(new URL('./', import.meta.url)).filter((n) => n.endsWith('.test.ts')).map((n) => `src/${n}`)
+  // In every folder under src: the page's and the main process's too, not only those beside this one.
+  const all = readdirSync(new URL('./', import.meta.url), { recursive: true }).map((n) => String(n).replaceAll('\\', '/'))
+    .filter((n) => n.endsWith('.test.ts') && !n.split('/').includes('node_modules')).map((n) => `src/${n}`)
+  assert.ok(all.includes('src/renderer/src/sideChats.test.ts') && all.includes('src/main/resetAttempts.test.ts'), 'the ones in folders are found')
   const parts = unitTestParts(3)
   assert.deepEqual(parts.flat().sort(), all.sort())
   assert.ok(parts[0]!.length < parts[1]!.length, 'the first has other work too')
+  // `pnpm test` runs the same list, as one part, so a test file in a folder is not left out there either.
+  const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts as Record<string, string>
+  assert.match(scripts.test!, /node scripts\/unitTests\.mjs 1 1$/)
 })
 
 test('no check waits on a promise with waitForFunction, which takes the promise itself for true', () => {
