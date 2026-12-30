@@ -58,17 +58,19 @@ export const STATUS_SHORT_LABEL: Record<ShownStatus, string> = { ...STATUS_LABEL
 
 /**
  * What is to be said of a turn that is over beside that it is: its agent's usage limit stopped it,
- * it failed, or all that goes on is something the agent watches (a monitor), which may never end.
+ * it failed, the person stopped it, or all that goes on is something the agent watches (a monitor), which may never end.
  * The session is `waiting` all the same, so it is the person's turn and they are told, as of any.
  */
-export type TurnEnd = 'limit' | 'failed' | 'watching'
+export type TurnEnd = 'limit' | 'failed' | 'watching' | 'stopped'
 
 /** A status as the lists show it. */
 export type ShownStatus = SessionStatus | 'limit' | 'failed'
 
 export function shownStatus(status: SessionStatus, end?: TurnEnd): ShownStatus {
   if (status !== 'waiting' || !end) return status
-  return end === 'watching' ? 'background' : end
+  if (end === 'watching') return 'background'
+  // Stopped by the person: nothing was finished, and nothing waits to be looked at.
+  return end === 'stopped' ? 'running' : end
 }
 
 /** Events that move a session between statuses. */
@@ -260,6 +262,7 @@ export function attentionOf(
     if (status === 'needs-approval') return addAttention(sum, { needsApproval: 1, waiting: 0 })
     if (status !== 'waiting' && status !== 'quiet') return sum
     const shown = shownStatus(status, endOf(id))
+    if (shown === 'running') return sum
     return addAttention(sum, { needsApproval: 0, waiting: 1, ...(shown === 'failed' || shown === 'limit' ? { worst: shown } : {}) })
   }, { needsApproval: 0, waiting: 0 })
 }

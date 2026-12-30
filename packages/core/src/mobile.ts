@@ -539,7 +539,12 @@ function machineNamed(cwd: string): { machine?: string } {
  * by more than one path, listed as one as in the sidebar.
  */
 export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }, endOf: (sessionId: string) => TurnEnd | undefined = () => undefined): MobileSnapshot {
-  const statusOf = (id: string): SessionStatus => (waitsForTrust(id) ? 'needs-approval' : statusSaid(id))
+  // A turn the person stopped is sent as idle: the phone is not to read it as done.
+  const statusOf = (id: string): SessionStatus => {
+    if (waitsForTrust(id)) return 'needs-approval'
+    const said = statusSaid(id)
+    return said === 'waiting' && endOf(id) === 'stopped' ? 'running' : said
+  }
   const shownOf = (s: Session): SessionStatus => statusWithReply(s, statusOf(s.id), state.workbenches)
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)

@@ -68,7 +68,8 @@ function mayStop(id: string): boolean {
   // What it planned ("look again in two hours") is kept in its process, and would not run. Not known, it may have.
   if (session.vendor === 'claude' && planned.get(id) !== false) return false
   // Its row says that it failed, or is at its limit: nothing else does.
-  if (statuses.get(id)?.end) return false
+  const end = statuses.get(id)?.end
+  if (end && end !== 'stopped') return false
   // Open: in a workbench that is not asleep, a window of its own, or on a phone.
   if (state.workbenches.some((w) => !w.asleep && sessionsInLayout(w.layout).includes(id)) || terminalWindows.has(id)) return false
   if (openWindows().some((w) => w.chats.includes(id)) || [...phoneChats.values()].some((ids) => ids.includes(id))) return false

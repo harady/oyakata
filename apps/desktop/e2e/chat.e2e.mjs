@@ -1102,6 +1102,8 @@ try {
   await stopButton.click()
   check('■ stops it', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).nth(1).waitFor({ timeout: 5_000 }).then(() => true, () => false))
   check('and the working row goes', await soon(async () => (await workingRow.count()) === 0, 10_000))
+  const stoppedMark = page.locator('.pane .tab.on .tab-status').first()
+  check('a turn the person stopped reads Idle, not Done', await soon(async () => ((await stoppedMark.getAttribute('title')) ?? '').endsWith('Idle'), 10_000), (await stoppedMark.getAttribute('title')) ?? '')
 
   // On a wide window every row of the conversation (the notes between its messages included) and the
   // input box stand in one column: their left edges are the same, scrollbar or none.

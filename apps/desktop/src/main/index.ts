@@ -607,7 +607,7 @@ app.whenReady().then(async () => {
     // Of another machine, cut off: it has not ended while it is reconnected, and is taken up when it is back.
     if (ptys.has(id) || takenUpSoon(id) || (status.status === 'exited' && reconnecting(id))) return
     const before = statuses.get(id)?.status ?? 'not-started'
-    const end = endAsKept(id, status.status, status.end)
+    const end = endAsKept(id, status.status, status.end, status.turnFailed)
     if (end !== status.end) status = { ...status, end }
     statuses.set(id, status)
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)

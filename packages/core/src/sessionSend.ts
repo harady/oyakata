@@ -579,6 +579,7 @@ const TURN_END_NOTE: Record<TurnEnd, string> = {
   limit: 'stopped at its usage limit',
   failed: 'its last turn failed',
   watching: 'a monitor goes on in the background',
+  stopped: 'stopped by the person before it finished',
 }
 
 /** `oyakata session list`: each session to send to, by name, with its agent, status and folder. */

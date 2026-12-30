@@ -151,6 +151,29 @@ test('a turn the usage limit stopped is still said to be so after a restart, til
   assert.equal(archiveSession(readBack(), 'limited').sessions.find((s) => s.id === 'limited')!.limitEnded, undefined)
 })
 
+test('a turn the person stopped is kept idle, marks nothing unread and tells nobody', () => {
+  const told = notices.length
+  notePrompt('new', 'composer')
+  noteStatus('new', 'running', 'working')
+  const end = endAsKept('new', 'waiting', undefined, true)
+  assert.equal(end, 'stopped')
+  noteStatus('new', 'working', 'waiting', undefined, end)
+  assert.equal(stored('new').unread, undefined)
+  assert.equal(stored('new').yourTurnAt, undefined)
+  assert.equal(notices.length, told)
+  // Still so after a restart, and on a phone, until the session does something else.
+  assert.equal(stored('new').turnStopped, true)
+  assert.equal(endAsKept('new', 'waiting', undefined), 'stopped')
+  const phone = mobileSnapshot(readBack(), () => 'waiting', 'en', undefined, undefined, () => end).sessions.find((s) => s.id === 'new')!
+  assert.equal(phone.status, 'running')
+  assert.equal(phone.turnEnd, undefined)
+  assert.equal(endAsKept('new', 'working', undefined), undefined)
+  assert.equal(stored('new').turnStopped, undefined)
+  // A turn that failed says why, and is not one they stopped.
+  assert.equal(endAsKept('new', 'waiting', 'failed', true), 'failed')
+  assert.equal(stored('new').turnStopped, undefined)
+})
+
 test('a delegated finish corrects a pre-existing unread mark with no answer to the person', () => {
   delegated.asked('older')
   noteStatus('older', 'working', 'waiting')

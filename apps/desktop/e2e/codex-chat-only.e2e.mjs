@@ -1215,6 +1215,7 @@ try {
   check('what it had written stays, though Codex keeps none of it', await until(async () => (await page.locator('.chat-streaming').count()) === 0 &&
     (await page.locator('.chat-list').innerText()).includes('Thinking for a long while')))
   check('its status is done again', await until(async () => (await page.locator('.composer .stop').count()) === 0))
+  check('and, stopped by the person, the turn reads Idle', await until(async () => ((await page.locator('.pane .tab.on .tab-status').first().getAttribute('title')) ?? '').endsWith('Idle')))
   await box.fill('after')
   await box.press('Enter')
   const afterTurn = () => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'after'))
