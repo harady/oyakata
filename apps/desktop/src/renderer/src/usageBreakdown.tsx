@@ -148,11 +148,11 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
         </header>
         <p className="usage-breakdown-note">
           {sentences(machines.length
-            ? t("From the conversation records on this computer and on the machines your sessions run on. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.")
+            ? t("From the conversation records on this computer and on the machines your sessions run on. Usage on other computers or on the web is not included, and it can be lower than the agents' own figures.")
             : window.oyakata.platform === 'win32'
-            ? t("From the conversation records on this computer. Use in WSL, on other computers or on the web is not in it, and it can be lower than the agents' own figures.")
-            : t("From the conversation records on this computer. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures."),
-          reading ? t('Closed now, it goes on from here next time.') : t('Updated {ago}.', { ago: agoText(progress.readAt, now) }))}
+            ? t("From the conversation records on this computer. Usage in WSL, on other computers or on the web is not included, and it can be lower than the agents' own figures.")
+            : t("From the conversation records on this computer. Usage on other computers or on the web is not included, and it can be lower than the agents' own figures."),
+          reading ? t('If you close this now, counting continues from here next time.') : t('Updated {ago}.', { ago: agoText(progress.readAt, now) }))}
         </p>
         {machines.length > 0 && <p className="usage-breakdown-note usage-breakdown-machines">{machines.map((m) => machineText(m, now)).join(' · ')}</p>}
         <div className="usage-breakdown-bar">

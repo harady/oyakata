@@ -418,7 +418,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       },
       commit: async (sessionId, message, stamp) => {
         const session = sessionById(sessionId)
-        if (isElsewhere(session)) return { ok: false, why: 'git', error: 'What a session on another machine changed is committed on the computer.' }
+        if (isElsewhere(session)) return { ok: false, why: 'git', error: 'On your computer, commit what a session on another machine changed.' }
         return session && !session.archived && !session.draft ? phoneCommit(session.cwd, stamp, message) : { ok: false, why: 'none' }
       },
       push: async (sessionId) => phonePush(pushedFrom(sessionId)),

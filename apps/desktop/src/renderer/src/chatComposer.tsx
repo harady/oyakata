@@ -1211,7 +1211,7 @@ export function Composer(props: {
       )}
       {stuck && (
         <div className="composer-note ask" role="alert">
-          <span>{t('Not sent yet: Codex does not answer for this conversation. Your message goes once it does.')}</span>
+          <span>{t('Not sent yet: Codex is not answering in this conversation. Your message goes once it does.')}</span>
           <button type="button" className="mini" onClick={() => window.oyakata.codexOpenAgain(session.id)}>{t('Try again')}</button>
           <button type="button" className="mini" onClick={() => void takeBackWaiting()}>{t('Put back in the box')}</button>
         </div>

@@ -52,13 +52,13 @@ export const RUN_FORMS: readonly Form[] = [
   // Of a folder on another machine (see main/farSessionFolder.ts).
   [/^could not connect to (?<name>.+?), so nothing was started: (?<error>[^]+)$/, 'Could not connect to {name}: {error}'],
   [/^(?<name>.+?) was reached, but did not say whether the folder is there, so nothing was started: (?<error>[^]+)$/, '{name} did not answer about the folder: {error}'],
-  [/^the folder is not trusted on (?<name>.+?), so nothing was started: (?<folder>[^]+)$/, 'The folder is not trusted on {name}: {folder}. Save the task to be asked about it.'],
+  [/^the folder is not trusted on (?<name>.+?), so nothing was started: (?<folder>[^]+)$/, 'The folder is not trusted on {name}: {folder}. Save the task to be asked whether to trust the folder.'],
   [/^the folder is not there on (?<name>.+?): (?<folder>[^]+)$/, 'The folder is not there on {name}: {folder}'],
   [/^the folder cannot be opened on (?<name>.+?): (?<folder>[^]+)$/, 'The folder cannot be opened on {name}: {folder}'],
   [/^(?<agent>.+?) was not found on (?<name>.+?), so nothing was started$/, '{agent} was not found on {name}'],
   [/^(?<name>.+?) has nothing of the app's yet; .+$/, 'Oyakata’s parts are not on {name}. Connect to it once from the New session page.'],
   [/^an earlier Oyakata still runs sessions on (?<name>.+?); .+$/, 'An earlier Oyakata still runs sessions on {name}. Close them, then connect again.'],
-  [/^Paused: its session may do more now than this task starts with$/, 'Paused: its session may do more now than this task starts with'],
+  [/^Paused: its session may do more now than this task starts with$/, 'Paused: the session it continues in now has more permissions than this task starts with'],
 ]
 const RUN_ENDINGS: readonly Form[] = [
   [/^did not end in (?<n>\d+) minutes$/, 'did not end in {n} minutes'],
@@ -82,7 +82,7 @@ export const ITEM_LOG_FORMS: readonly Form[] = [
   [/^Suggested$/, 'Suggested'],
   [/^Taken up by the person$/, 'Taken up'],
   [/^Canceled: Dismissed$/, 'Passed on'],
-  [/^Canceled: the person canceled it$/, 'Canceled: the person canceled it'],
+  [/^Canceled: the person canceled it$/, 'Canceled by you'],
   [/^Canceled: the bot was removed$/, 'Canceled: the bot was removed'],
   [/^Canceled: (?<why>[^]+)$/, 'Canceled: {why}'],
   [/^In progress$/, 'In progress'],

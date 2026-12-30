@@ -73,7 +73,7 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
         if (res.unkept) {
           if (!confirm([
             t('What these files hold now could not be kept, so it cannot be brought back:'),
-            res.unkept.length ? someNames(res.unkept.map((path) => shortPath(path, session.cwd)), 10, '\n') : t('All files the code is restored in'),
+            res.unkept.length ? someNames(res.unkept.map((path) => shortPath(path, session.cwd)), 10, '\n') : t('Every file that restoring the code will change'),
             t('Restore the code anyway?'),
           ].join('\n\n'))) {
             void terminals.continueInChat(session)

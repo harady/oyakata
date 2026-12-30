@@ -153,7 +153,7 @@ export function ItemsPage(props: {
       {view === 'pull-requests' ? (
         <PullRequestGroups {...props.pullRequests} overview={overview} sessions={props.sessions} onOpenSession={props.onOpenSession} />
       ) : shown.length === 0 ? (
-        <p className="items-empty">{t('No items yet. Add one here. An agent also keeps work you care about here with oyakata item, and asks you about it in Your turn.')}</p>
+        <p className="items-empty">{t('No items yet. Add one here. An agent also adds work you care about here, with the oyakata item command, and asks you about it in Your turn.')}</p>
       ) : (
         GROUPS.map((group) => {
           const inGroup = shown.filter(group.has)

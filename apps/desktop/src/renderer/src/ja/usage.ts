@@ -41,11 +41,11 @@ export const usage: Readonly<Record<string, string>> = {
   'Past 7 days': '過去 7 日間',
   'Past 30 days': '過去 30 日間',
   Period: '期間',
-  "From the conversation records on this computer. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.":
+  "From the conversation records on this computer. Usage on other computers or on the web is not included, and it can be lower than the agents' own figures.":
     'このコンピューターの会話の記録から数えています。ほかのコンピューターや Web で使った分は入らず、エージェントの表示より少なくなることがあります。',
-  "From the conversation records on this computer. Use in WSL, on other computers or on the web is not in it, and it can be lower than the agents' own figures.":
+  "From the conversation records on this computer. Usage in WSL, on other computers or on the web is not included, and it can be lower than the agents' own figures.":
     'このコンピューターの会話の記録から数えています。WSL の中、ほかのコンピューター、Web で使った分は入らず、エージェントの表示より少なくなることがあります。',
-  "From the conversation records on this computer and on the machines your sessions run on. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.":
+  "From the conversation records on this computer and on the machines your sessions run on. Usage on other computers or on the web is not included, and it can be lower than the agents' own figures.":
     'このコンピューターと、セッションを動かしている接続先の会話の記録から数えています。それ以外のコンピューターや Web で使った分は入らず、エージェントの表示より少なくなることがあります。',
   '{machine}: counting…': '{machine}：集計中…',
   '{machine}: counted {ago}': '{machine}：{ago}に集計',
@@ -53,7 +53,7 @@ export const usage: Readonly<Record<string, string>> = {
   'Updated {ago}.': '{ago}に更新。',
   'Reading the records… {done} of {total}': '記録を読み込み中… {done} / {total}',
   'Reading the records…': '記録を読み込み中…',
-  'Closed now, it goes on from here next time.': '閉じても続きから数えます。',
+  'If you close this now, counting continues from here next time.': '閉じても続きから数えます。',
   'All of this period is counted': 'この期間は集計済みです',
   'Total {cost} estimated API cost': '合計 {cost}（API 相当の推定コスト）',
   'Total so far {cost} estimated API cost': 'ここまでの合計 {cost}（API 相当の推定コスト）',

@@ -46,7 +46,7 @@ export const app: Readonly<Record<string, string>> = {
   'Working, and will stop: {sessions}': '作業中で、止まります：{sessions}',
   'Waiting for your answer, and will stop: {sessions}': 'あなたの答えを待っていて、止まります：{sessions}',
   'Answers you have not read yet. They leave “Your turn”: {sessions}': 'まだ読んでいない返事があり、「あなたの番」から消えます：{sessions}',
-  'Scheduled tasks that go on in its chats stop, and stay stopped once it is restored: {tasks}': 'このチャットで続けるスケジュールは止まり、元に戻しても自動では再開しません：{tasks}',
+  'Scheduled tasks that go on in its chats stop, and stay stopped even after you restore it: {tasks}': 'このチャットで続けるスケジュールは止まり、元に戻しても自動では再開しません：{tasks}',
   'What you typed on its New session page is not kept.': '「新しいセッション」に入力した内容は残りません。',
   'Remove the archived workbench "{name}" and its sessions ({n})? Each one that has a worktree asks before its files go.': 'アーカイブしたワークベンチ「{name}」と、その {n} 件のセッションを削除しますか？ ワークツリーのあるセッションは、ファイルを削除する前に 1 件ずつ確認します。',
   'Remove the archived workbench "{name}"?': 'アーカイブしたワークベンチ「{name}」を削除しますか？',

@@ -96,7 +96,7 @@ try {
     await phone.locator('.phone-changes').click({ timeout: 2000 })
     return (await list.count()) > 0
   }, 30_000)
-  const WHERE = 'On your computer, press Commit or Push in its changes and answer the question there.'
+  const WHERE = 'On your computer, open Changes for this folder, press Commit or Push, and answer the question there.'
   await list.getByRole('button', { name: 'Push…' }).click()
   await sheet.getByRole('button', { name: 'Push 1 commit' }).click()
   check('a push from the phone says where to answer', await until(async () => (await sheet.innerText()).includes(WHERE)), await sheet.innerText())

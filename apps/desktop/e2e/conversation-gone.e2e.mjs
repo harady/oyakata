@@ -154,8 +154,8 @@ const CASES = [
 ].map((c, i) => ({ ...c, conversation: conversation(i + 1) }))
 // Archived ones, read in a window of their own without their agent: what each says when there is nothing to show.
 const ARCHIVED = [
-  { title: 'Archived, Claude deleted it', vendor: 'claude', gone: true, says: 'Claude found no record of this conversation. It deletes old conversations after 30 days by default. Unarchived, it cannot go on: only a new conversation can be started there.' },
-  { title: 'Archived, Codex has none', vendor: 'codex', gone: true, says: 'Codex found no record of this conversation. Unarchived, it cannot go on: only a new conversation can be started there.' },
+  { title: 'Archived, Claude deleted it', vendor: 'claude', gone: true, says: 'Claude found no record of this conversation. It deletes old conversations after 30 days by default. Even if you unarchive it, this conversation cannot go on: you can only start a new one there.' },
+  { title: 'Archived, Codex has none', vendor: 'codex', gone: true, says: 'Codex found no record of this conversation. Even if you unarchive it, this conversation cannot go on: you can only start a new one there.' },
   { title: 'Archived, with nothing in it', vendor: 'claude', record: true, says: 'There is nothing to read in this conversation.' },
   { title: 'Archived, never written to', vendor: 'claude', unsaid: true, says: 'There is nothing to read in this conversation.' },
   { title: 'Archived, on another machine', vendor: 'claude', cwd: 'ssh://dev-box/work', says: 'The conversation could not be read.' },

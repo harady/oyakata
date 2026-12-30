@@ -16,7 +16,7 @@ const WHY: Record<MobilePushWhy | 'unknown', [string, string?]> = {
   many: ['There are more commits than a phone can look through.', 'Push on the computer.'],
   busy: ['A Git operation is already running here.'],
   git: ['Git could not push.', 'See the computer for details.'],
-  untrusted: ['This folder is not trusted yet.', 'On your computer, press Commit or Push in its changes and answer the question there.'],
+  untrusted: ['This folder is not trusted yet.', 'On your computer, open Changes for this folder, press Commit or Push, and answer the question there.'],
   unknown: ['It is not known whether the push arrived.', 'No answer came from the computer.'],
 }
 
@@ -111,7 +111,7 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
               : t(n === 1 ? 'Push 1 commit' : 'Push {n} commits', { n })}
           </button>
         )}
-        {(step === 'changed' || step === 'unread' || step === 'busy' || step === 'untrusted') && <button type="button" className="phone-new phone-push-go" onClick={() => void read()}>{t('Read it again')}</button>}
+        {(step === 'changed' || step === 'unread' || step === 'busy' || step === 'untrusted') && <button type="button" className="phone-new phone-push-go" onClick={() => void read()}>{t('Read how it is now')}</button>}
         {unsure && <button type="button" className="phone-new phone-push-go" disabled={step === 'asking'} onClick={() => void askOrigin()}>{step === 'asking' ? t('Checking…') : t('Check whether it arrived')}</button>}
         {sent && link && <a className="phone-new" href={link} target="_blank" rel="noreferrer">{t('Open on {host}', { host: new URL(link).hostname })}</a>}
         {sent && onMakePull && <button type="button" className="phone-new phone-push-go" onClick={onMakePull}>{t('Create pull request…')}</button>}

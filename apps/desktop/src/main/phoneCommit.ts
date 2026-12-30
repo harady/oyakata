@@ -9,7 +9,7 @@ import { commitStamp } from './phoneStamp'
 import { commitEverything, snapshot } from './changePublish'
 
 /** Said in place of a commit: the question of trust is put and answered on the computer. */
-const TRUST_ON_COMPUTER = 'This folder is not trusted yet. On your computer, press Commit or Push in its changes and answer the question there.'
+const TRUST_ON_COMPUTER = 'This folder is not trusted yet. On your computer, open Changes for this folder, press Commit or Push, and answer the question there.'
 
 /** The last commit made from a phone in each repository: of which stamp, and where it left the branch. */
 const made = new Map<string, { stamp: string; oid: string }>()

@@ -136,7 +136,7 @@ const say = async (page, text) => {
 }
 const answered = (page, text) => until(async () => (await page.locator('.chat-list').innerText()).includes('Answer to ' + text), 40_000)
 const cards = async (page) => (await page.locator('.chat-sent-card').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())
-const noteOf = (page) => page.locator('.composer-note', { hasText: 'Codex does not answer for this conversation' })
+const noteOf = (page) => page.locator('.composer-note', { hasText: 'Codex is not answering in this conversation' })
 const boxText = (page) => page.locator('.composer textarea').inputValue()
 const set = (name, on) => on ? writeFileSync(join(data, name), '') : rmSync(join(data, name), { force: true })
 

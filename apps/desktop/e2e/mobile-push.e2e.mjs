@@ -132,7 +132,7 @@ try {
   commit('docs.txt', 'Say it in the docs')
   await sheet.getByRole('button', { name: 'Push 2 commits' }).click()
   check('a commit made meanwhile is not sent unseen', (await says('changed after you looked. Nothing was sent.')) && there() === '', await said())
-  await sheet.getByRole('button', { name: 'Read it again' }).click()
+  await sheet.getByRole('button', { name: 'Read how it is now' }).click()
   await sheet.getByRole('button', { name: 'Push 3 commits' }).click()
   check('read again, and pushed', (await says('Pushed 3 commits.')) && there() === head(), await said())
   await shot('phone-push-3-sent.png')

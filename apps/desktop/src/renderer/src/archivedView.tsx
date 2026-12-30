@@ -62,7 +62,7 @@ export function ArchivedView(props: { session: Session; command: string; onUnarc
         ) : items === null ? (
           <p role="status" className="history-note">{t('The conversation could not be read.')}</p>
         ) : items === 'gone' ? (
-          <p role="status" className="history-note">{sentences(noRecordWords(session.vendor), t('Unarchived, it cannot go on: only a new conversation can be started there.'))}</p>
+          <p role="status" className="history-note">{sentences(noRecordWords(session.vendor), t('Even if you unarchive it, this conversation cannot go on: you can only start a new one there.'))}</p>
         ) : items.length === 0 ? (
           <p role="status" className="history-note">{t('There is nothing to read in this conversation.')}</p>
         ) : (
