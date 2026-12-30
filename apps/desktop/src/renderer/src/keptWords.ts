@@ -24,6 +24,12 @@ export interface KeptWords {
   clear(): void
 }
 
+const writers = new Set<() => void>()
+/** Writes what was typed and is not in the storage yet: the page is about to go. */
+export function writeKeptWords(): void {
+  for (const write of writers) write()
+}
+
 export function keptWords(key: string, load: (key: string) => unknown = loadJson, save: (key: string, value: unknown) => void = saveJson): KeptWords {
   const here = new Map<string, string>()
   const unsaved = new Set<string>()
@@ -47,6 +53,7 @@ export function keptWords(key: string, load: (key: string) => unknown = loadJson
     unsaved.clear()
     save(key, Object.fromEntries([...all].slice(-MOST)))
   }
+  writers.add(write)
   globalThis.window?.addEventListener?.('pagehide', write)
   return {
     get: (name) => here.get(name) ?? stored().get(name),

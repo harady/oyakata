@@ -9,6 +9,7 @@ import { aboutFacts, showAbout } from './about'
 import { logsFolder } from './appLog'
 import { appState, savedSettings } from './appState'
 import type { AttentionNote } from './attention'
+import { agentInBrowser } from './agentBrowser'
 import { guardWebviews } from './browser'
 import { acpUnwatchPage } from './acpSessions'
 import { unwatchChatsOf } from './chatWatch'
@@ -600,8 +601,9 @@ async function fold(): Promise<void> {
   // Opened again meanwhile (or another window), or quitting: not folded.
   if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitState.asked || terminalWindows.size) return
   if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
-  // A message it keeps for an agent would go with it, as would a file it has come from another machine: asked again later.
-  if (stay || farDownloadsGoing()) return foldLater()
+  // A message it keeps for an agent would go with it, as would a file it has come from another machine, or the
+  // browser tab an agent is working in: asked again later.
+  if (stay || farDownloadsGoing() || agentInBrowser()) return foldLater()
   keepView(view)
   w.destroy()
 }

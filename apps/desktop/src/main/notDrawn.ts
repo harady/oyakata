@@ -9,6 +9,7 @@
 // other window is drawn either, so one is tried first.
 
 import { BrowserWindow, type IpcMain, powerMonitor } from 'electron'
+import { agentInBrowser } from './agentBrowser'
 import { farDownloadsGoing } from './farDownload'
 import { type AppWindow, hiddenWindow, phoneActs, starting, terminalWindows, windowOf } from './mainContext'
 import { scheduledDone } from './pageActs'
@@ -18,7 +19,7 @@ import { placeOf } from './windowPlace'
 
 /** Something goes through the page, or waits in it, that would go with it. */
 const busy = (w: AppWindow): boolean =>
-  !!w.hasFileEdits || !!w.fileSaves || !!terminalWindows.size || !!phoneActs.size || !!scheduledDone.size || !!starting.size || farDownloadsGoing()
+  !!w.hasFileEdits || !!w.fileSaves || !!terminalWindows.size || !!phoneActs.size || !!scheduledDone.size || !!starting.size || farDownloadsGoing() || agentInBrowser()
 
 /**
  * Whether the window can be made anew now. Only the one in front: a new one comes to the front, which

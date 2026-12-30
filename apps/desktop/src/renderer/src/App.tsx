@@ -237,6 +237,7 @@ import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsMerged, tellMergedFound, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
+import { writeKeptWords } from './keptWords'
 import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
 import { noteStartingPreview } from './previewRetry'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -443,13 +444,7 @@ export function App() {
   // it has drawn.
   const [toShow, setToShow] = useState<{ id: string; highlight: boolean; find?: HistoryFind } | null>(null)
   useEffect(() => window.oyakata.onNotificationClick((id, highlight, find) => setToShow({ id, highlight: highlight === true, find })), [])
-  // The main process keeps these views in memory while the window is folded to its icon.
   const [visits] = useState(() => new ConversationVisits())
-  useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded({
-    chats: keptChatViews(),
-    visits: visits.snapshot(),
-    focusedPaneId,
-  }, anyFirstMessageWaiting() || anyQueueGoing())), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number; history?: HistoryFind & { request: number } } | null>(null)
   const searchHistory = (id: string, find: HistoryFind) => {
@@ -508,6 +503,13 @@ export function App() {
   useAppShortcuts(shortcutActions)
 
   const { elsewhere, sendStateNow } = useStateSync(state, setState, visits, setFocusedPaneId)
+  // The main process keeps these views in memory while the window is folded to its icon. The page is told
+  // of nothing more (no `pagehide`), so what it still had to send or write goes first.
+  useEffect(() => window.oyakata.onFoldAsked(() => {
+    sendStateNow()
+    writeKeptWords()
+    window.oyakata.folded({ chats: keptChatViews(), visits: visits.snapshot(), focusedPaneId }, anyFirstMessageWaiting() || anyQueueGoing())
+  }), [focusedPaneId, visits, sendStateNow])
   // Once the first panes are up, a pane not seen before is a new one (see Pane).
   const loaded = state !== null
   useEffect(() => {

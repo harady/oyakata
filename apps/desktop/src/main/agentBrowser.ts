@@ -555,6 +555,11 @@ export function agentUsesGuest(id: number): boolean {
   return opening.size > 0 || [...tabs.values()].includes(id)
 }
 
+/** Whether an agent is at work in a browser tab: one is being opened, or was used a few seconds ago (see `mark`). */
+export function agentInBrowser(): boolean {
+  return opening.size > 0 || [...marks.values()].some((m) => m.key !== undefined)
+}
+
 /** Asks a window to open the tab (it shows the page, as a tab of the app's browser); the page's id, or null. */
 export function requestTab(window: WebContents, sessionId: string, url: string): Promise<number | null> {
   const id = randomBytes(8).toString('hex')
