@@ -23,6 +23,8 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
   // windows make come from it (see core's StateFollower). A page loaded after one was folded (its
   // window closed to its icon a while) first takes back where each chat was being read.
   const follower = useRef<StateFollower<unknown> | null>(null)
+  /** Another window changed the state while this page was still loading it. */
+  const changedMeanwhile = useRef(false)
   /** The state changes are sent from: what the page shows, or is about to with another window's change. */
   const shown = useRef<AppState | null>(null)
   /** The trusted folders as the main process last had them from here (undefined for none). */
@@ -38,7 +40,16 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
     const before = window.oyakata.newPagesFromBefore().catch((): string[] => [])
     // Whether nothing was ever saved (a state that could not be read is someone's who has used the app).
     const firstRun = window.oyakata.firstRun().then((first) => !!first, () => false)
-    void Promise.all([window.oyakata.loadState(), kept, before, firstRun]).then(([raw, value, pages, first]) => {
+    const loaded = Promise.all([window.oyakata.loadState(), kept, before, firstRun]).then(async ([raw, ...rest]) => {
+      // Asked for again then, so the page starts from the state with that change in it.
+      let latest = raw
+      while (changedMeanwhile.current) {
+        changedMeanwhile.current = false
+        latest = await window.oyakata.loadState()
+      }
+      return [latest, ...rest] as const
+    })
+    void loaded.then(([raw, value, pages, first]) => {
       // A New session page left when the app was quit is shown again only with a task typed on it.
       // The follower has the state as it is, so the others are let go everywhere.
       const read = parseState(withoutDrafts(raw, (id) => pages.includes(id) && !newSessionText(id)?.trim()), { drafts: true })
@@ -61,6 +72,10 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
   useEffect(() => {
     const offApplied = window.oyakata.onStateApplied((n) => follower.current?.applied(n))
     const offPatched = window.oyakata.onStatePatched((patch, n) => {
+      if (!follower.current) {
+        changedMeanwhile.current = true
+        return
+      }
       // Worked out once, though React may ask again for the same state.
       let done: { from: AppState; to: AppState } | null = null
       setState((s) => {

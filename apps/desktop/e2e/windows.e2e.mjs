@@ -410,10 +410,29 @@ try {
   await second.close()
   check('closing the second window closes it', await until(async () => app.windows().length === 1))
   check('and its sessions run on', await first.evaluate(() => window.oyakata.adoptable('s_two')))
+  // A change made while the page of the new window still loads (what it asks for as it starts is answered late).
+  await app.evaluate(({ ipcMain }) => {
+    const answer = ipcMain._invokeHandlers.get('first-run:get')
+    globalThis.testLoads = 0
+    globalThis.testLetLoad = null
+    ipcMain._invokeHandlers.set('first-run:get', async (...asked) => {
+      globalThis.testLoads++
+      await new Promise((r) => { globalThis.testLetLoad = r })
+      ipcMain._invokeHandlers.set('first-run:get', answer)
+      return answer(...asked)
+    })
+  })
   const again = app.waitForEvent('window')
   await first.evaluate(() => window.oyakata.openWindow('wb_docs'))
   const third = await again
+  await until(async () => (await app.evaluate(() => globalThis.testLoads)) === 1)
+  await rename(first, 'Renamed as it loads')
+  await titlesSaved('Renamed as it loads')
+  await app.evaluate(() => globalThis.testLetLoad())
   await third.waitForSelector('.sidebar')
+  check('a change made while a window loads shows in it', await until(async () => (await third.locator('.sidebar').innerText()).includes('Renamed as it loads'), 3000))
+  await rename(first, 'Renamed in the first')
+  await titlesSaved('Renamed in the first')
   // (The first's session, added to this workbench above, is the tab in front: its own is picked first.)
   await third.locator('.pane .tab', { hasText: 'Both at once' }).click()
   check('opened again, it draws them from what they printed lately', await until(async () => (await termText(third)).includes('shell-ready s_two')), JSON.stringify((await termText(third)).slice(0, 200)))
