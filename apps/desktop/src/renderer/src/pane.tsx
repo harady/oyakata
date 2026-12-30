@@ -55,7 +55,9 @@ import {
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import { FolderTrustQuestion, trustWords } from './folderTrustPath'
-import { draggedFromList } from './dragOut'
+import { draggedFromList, useListDrag } from './dragOut'
+import { FileDropTarget, type FileDropPane } from './fileDrop'
+import { ATTACH_EVENT } from './attachments'
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { AcpSessionOptions, SessionOptionsChips } from './agents'
@@ -172,6 +174,8 @@ type PaneProps = {
   onDragStart: (source: DragSource, tab?: HTMLElement) => void
   onDragEnd: () => void
   onDrop: (paneId: string, side: DropSide) => void
+  /** A file of the file list dropped on a pane: opened there, or (an edge) in a pane split off on that side. */
+  onDropFile: (paneId: string, path: string, side: DropSide) => void
   onSplit: (paneId: string, side: 'right' | 'bottom') => void
   onClose: (paneId: string) => void
   /** Collapses a pane to its header row, or opens it again. */
@@ -310,6 +314,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onDragStart={props.onDragStart}
           onDragEnd={props.onDragEnd}
           onDrop={(side) => props.onDrop(node.id, side)}
+          onDropFile={(path, side) => props.onDropFile(node.id, path, side)}
           onTabDrop={(index) => props.onTabDrop(node.id, index)}
           onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
           onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
@@ -513,6 +518,7 @@ export function Pane(props: {
   onDragStart: (source: DragSource, tab?: HTMLElement) => void
   onDragEnd: () => void
   onDrop: (side: DropSide) => void
+  onDropFile: (path: string, side: DropSide) => void
   /** A dragged session dropped on the tab row, before the tab at `index` (or at the end). */
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
@@ -707,6 +713,24 @@ export function Pane(props: {
   const acceptsDrop = props.drag !== null && (!isSource || (tabbed && !props.drag.wholePane))
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
   const chat = showsChat(session)
+  // A file of the file list dragged: what this pane does with it (see fileDrop.tsx). A New session page,
+  // a session whose folder is gone and the app's own pages take nothing, as before.
+  const listDrag = useListDrag()
+  // One that does not open as a tab is left to the page or the file shown, as one from another program is.
+  const fileDropPane: FileDropPane | 'empty' | null = !listDrag || props.collapsed || props.hidden ? null
+    : shownFile || shownPage ? (listDrag.opens ? 'opens' : null)
+    : shownTab === null ? (listDrag.opens ? 'empty' : null)
+    : session && !isDraft && !gone && shownTab === session.id ? (chat ? 'chat' : 'terminal')
+    : null
+  /** A file's path written where the terminal's cursor is, as typed: Enter is not pressed. */
+  const writePath = (path: string) => {
+    if (!session) return
+    // A path that would press Enter when pasted (a line break in its name) is not written.
+    const typed = terminals.typedPath(session, path)
+    if (typed === null) return
+    terminals.pasteWithoutSending(session.id, typed)
+    terminals.focusSession(session.id)
+  }
   // Back from the chat, or in sight again: the terminal was hidden, so fit and redraw it.
   const outOfSight = props.collapsed || props.hidden
   useEffect(() => {
@@ -1328,11 +1352,7 @@ export function Pane(props: {
                     // A file from the file tree: its path is written where the cursor is, as typed.
                     e.preventDefault()
                     e.stopPropagation()
-                    // A path that would press Enter when pasted (a line break in its name) is not written.
-                    const typed = terminals.typedPath(session, dropped)
-                    if (typed === null) return
-                    terminals.pasteWithoutSending(session.id, typed)
-                    terminals.focusSession(session.id)
+                    writePath(dropped)
                   }}
                 />
               )}
@@ -1437,6 +1457,17 @@ export function Pane(props: {
             </div>
           )}
         </div>
+      )}
+      {fileDropPane && listDrag && (
+        <FileDropTarget
+          drag={listDrag}
+          pane={fileDropPane}
+          top={shownTab ? (headRef.current?.offsetHeight ?? 0) : 0}
+          messageBox={() => document.querySelector(`.pane[data-pane-id="${CSS.escape(props.paneId)}"] .chat .composer`)}
+          onOpen={props.onDropFile}
+          onAttach={(files) => session && window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId: session.id, files } }))}
+          onWritePath={writePath}
+        />
       )}
     </section>
   )
