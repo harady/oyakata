@@ -563,7 +563,7 @@ export function ChatView(props: {
           </p>
         </div>
       )}
-      {railRoom && <MessageRail blocks={blocks} outline={outline} before={before} after={after} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />}
+      {false && railRoom && <MessageRail blocks={blocks} outline={outline} before={before} after={after} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />}
       <div
         className={`chat-list${loaded ? '' : ' opening'}`}
         ref={listRef}
