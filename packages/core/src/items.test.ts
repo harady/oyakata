@@ -458,6 +458,21 @@ test('an answer’s message is read back as a reply, and no other message is', (
   assert.equal(parseItemAnswerMessage('The person answered.'), null)
 })
 
+test('two open forms can correct different parts of the same item', () => {
+  const world = { now: 5, working: () => false }
+  const added = changeItem([], 1, { kind: 'add', title: 'Old', goal: 'First' }, 'person', world)
+  assert.ok(added.ok)
+  const renamed = changeItem(added.items, 1, { kind: 'edit', title: 'New' }, 'person', world)
+  assert.ok(renamed.ok)
+  assert.equal(renamed.item.goal, 'First')
+  const revised = changeItem(renamed.items, 1, { kind: 'edit', goal: 'Second' }, 'person', world)
+  assert.ok(revised.ok)
+  assert.deepEqual([revised.item.title, revised.item.goal], ['New', 'Second'])
+  const cleared = changeItem(revised.items, 1, { kind: 'edit', goal: '' }, 'person', world)
+  assert.ok(cleared.ok)
+  assert.deepEqual([cleared.item.title, cleared.item.goal], ['New', undefined])
+})
+
 test('only the person changes the title and details of an open item', () => {
   const world = { now: 5, working: () => false }
   const added = changeItem([], 1, { kind: 'add', title: 'Relase 1.2', goal: 'Ship' }, { session: 's' }, world)
