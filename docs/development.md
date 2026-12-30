@@ -75,6 +75,7 @@ The CPU of growing conversations differs from run to run by more than a release 
 
 - **Measure again**: in this scene, the same version measured twice differs by more than chance (the 95% range of the difference leaves out 0). The other numbers of the scene say nothing then. Measure it anew, both scenes running as always, and read this scene only: the result of the other, a stop or a pass, stands. Never add runs to a comparison made.
 - **Stop and look**: as agents work, the low end of the 95% range is above +3%, since the previous release or since the one that stays the same. With a message a second, the low end since the previous release is above +10%: that scene stops only what is far heavier there.
+- **Cannot tell**: no low end is above the line, but a range it is judged by is more than 10 points wide and reaches above the line, so growth past it could be in there. In the 30 comparisons made before this was settled those ranges were at most 9.4 wide, but for one of 36. It is not a pass: find the readings far from the rest and why, then measure anew as for **Measure again**. No reading is left out for how it came out.
 - **Grew a little**: the low end is above 0, but not above the line. It does not hold up a release; as agents work, its cause is looked for after.
 - **No growth found**: none is above 0.
 

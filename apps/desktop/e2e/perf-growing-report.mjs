@@ -37,6 +37,14 @@ export const SCENES = {
   busy: { title: 'A message a second', says: "Each conversation grows by a whole turn a second, a message of the person's in each.", stop: 10, sinceFixed: false },
 }
 
+/**
+ * How wide a judged range may be, from its low end to its high end in points, and still say that nothing grew
+ * past the line. Since only the low end stops a release, a wide one would let real growth through. In the 30
+ * comparisons made before this was settled the judged ranges were 2 to 5 wide in the middle and 9.4 at most, but for one of 36,
+ * which three readings far below the rest had made.
+ */
+export const WIDEST = 10
+
 /** Student's t for a range of 95%, from its usual expansion (within 1% from 4 degrees up). */
 function t95(degrees) {
   const z = 1.95996
@@ -88,8 +96,12 @@ export function judge(rounds, scene = 'working') {
   const same = difference(computers, ['previous'], ['again'])
   const sincePrevious = difference(computers, ['previous', 'again'], ['candidate'])
   const sinceFixed = difference(computers, ['fixed'], ['candidate'])
-  const low = SCENES[scene].sinceFixed ? Math.max(sincePrevious.low, sinceFixed.low) : sincePrevious.low
-  const verdict = same.low > 0 || same.high < 0 ? 'measure-again' : low > SCENES[scene].stop ? 'look' : low > 0 ? 'grew' : 'fine'
+  const { stop, sinceFixed: both } = SCENES[scene]
+  const judged = both ? [sincePrevious, sinceFixed] : [sincePrevious]
+  const low = Math.max(...judged.map((range) => range.low))
+  // One that is wide but wholly below the line still says that nothing grew past it.
+  const unclear = judged.some((range) => range.high - range.low > WIDEST && range.high > stop)
+  const verdict = same.low > 0 || same.high < 0 ? 'measure-again' : low > stop ? 'look' : unclear ? 'unclear' : low > 0 ? 'grew' : 'fine'
   return { same, sincePrevious, sinceFixed, verdict }
 }
 
@@ -100,6 +112,7 @@ function words(verdict, scene) {
   return {
     'measure-again': '**Measure again.** In this scene the same version measured twice differs by more than chance, so its other lines say nothing. Measure it again from the start and read this scene only; do not add to it. What the other scene says stands.',
     look: `**Stop and look.** Even the low end of ${a} is above +${stop}%.`,
+    unclear: `**Cannot tell.** A judged range is more than ${WIDEST} points wide and reaches above +${stop}%: growth past the line could be in it. This is not a pass. Find the readings that are far from the rest and why, then measure this scene again from the start.`,
     grew: `**Grew a little.** The low end of ${a} is above 0, but not above +${stop}%. This does not hold up a release${sinceFixed ? '; look for the cause after' : ''}.`,
     fine: `**No growth found.** The low end of ${none} is not above 0.`,
   }[verdict]
