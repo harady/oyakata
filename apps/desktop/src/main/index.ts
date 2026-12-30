@@ -117,6 +117,7 @@ import {
   attentionChanged,
   keepState,
   noteRanOn,
+  noteGoOnTurn,
   noteWorking,
   onWorkStarted,
   savedSettings,
@@ -755,6 +756,7 @@ app.whenReady().then(async () => {
     // What runs still is not known: nothing is cleared, and no session starts (see findHost).
   }, () => {})
   startAttention({
+    continued: (id) => noteGoOnTurn(id, true),
     looking: sessionLookedAt,
     notify: showNotification,
     turnShown: turnInFront,
