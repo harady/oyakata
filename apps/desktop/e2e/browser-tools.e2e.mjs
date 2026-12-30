@@ -170,6 +170,8 @@ const app = await electron.launch({
     OYAKATA_KEEP_SESSIONS: '0',
     // Short, for the page below that never answers.
     OYAKATA_BROWSER_CALL_MS: '15000',
+    // Short, for the window closed to its icon at the end.
+    OYAKATA_FOLD_AFTER_MS: '1000',
   },
 })
 
@@ -480,6 +482,22 @@ try {
     check(`${why}: Claude Code's own question shows`, await until(async () => (await prompt.count()) === 1 && (await card.count()) === 0, 10000))
     await prompt.getByRole('button', { name: 'No', exact: true }).click()
     check(`${why}: and is the person's to answer`, (await own).behavior === 'deny')
+  }
+
+  // Closed to its icon, the window is let go of after a while, with its tabs: not while an agent works in one.
+  if (process.platform !== 'linux') {
+    const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+    const onNews = call('open', news)
+    if (await shows('news.example.com')) await press('Allow in this chat')
+    const opened = await onNews
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    const answers = []
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, 1000))
+      answers.push(await call('snapshot'))
+    }
+    check('with the window closed to its icon, the agent goes on in its tab', opened.ok === true && answers.every((a) => a.ok === true) && (await windows()) === 1, JSON.stringify([opened, ...answers]).slice(0, 400))
+    check('and the window is let go of once it is done', await until(async () => (await windows()) === 0, 30000), `${await windows()} windows`)
   }
 } finally {
   site.close()

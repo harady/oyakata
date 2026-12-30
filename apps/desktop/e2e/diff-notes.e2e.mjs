@@ -156,6 +156,22 @@ try {
   }))
   check('refreshing the changes list keeps the unsaved note and its focus',
     editorAfterRefresh.same && editorAfterRefresh.focused && editorAfterRefresh.text === 'Use a named constant', JSON.stringify(editorAfterRefresh))
+  // The window let go (folded to its icon, or made anew) as the person types: words are written once typing
+  // rests, which is held back here, and a page let go is told of nothing. It is asked what it keeps first.
+  const keptNote = () => page.evaluate(() => localStorage.getItem('oyakata.noteDrafts') ?? '')
+  await page.evaluate(() => {
+    const later = globalThis.testLater = window.setTimeout
+    window.setTimeout = (run, ms, ...rest) => (ms === 300 ? 0 : later(run, ms, ...rest))
+  })
+  await box.fill('Use a named constant, please')
+  const typedOnly = !(await keptNote()).includes(', please')
+  await app.evaluate(({ BrowserWindow, ipcMain }) => new Promise((done) => {
+    ipcMain.once('app:folded', done)
+    BrowserWindow.getAllWindows()[0].webContents.send('app:fold')
+  }).then(() => {}))
+  check('a note half typed is written before the page is let go', typedOnly && (await keptNote()).includes(', please'), await keptNote())
+  await page.evaluate(() => { window.setTimeout = globalThis.testLater })
+  await box.fill('Use a named constant')
   await box.press(command('Control+Enter'))
   check('the note shows under its line', await until(page, async () => (await diff.locator('.diff-line', { hasText: 'const limit = 10' }).locator('.diff-note-body').innerText().catch(() => '')) === 'Use a named constant'))
   // Esc leaves a note unwritten, and reaches nothing else.

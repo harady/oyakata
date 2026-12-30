@@ -12,7 +12,6 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 
 ### Windows
 
-- Now and then the app's window opens empty and stays so. Close it with **×**, wait at least ten minutes, and open it from the Oyakata icon in the notification area (bottom right). If it is still empty, or you cannot wait, right-click the icon, choose **Quit completely** and start Oyakata again; this stops the agents that are running.
 - In a terminal session that starts PowerShell, a launch command that is a path with spaces needs PowerShell's call operator, for example `& 'C:\Tools\my agent\claude.exe'`. A chat starts the program directly: keep the path in double quotes and leave out the call operator.
 - The sign-in check runs through `cmd.exe` and gives up after 20 seconds.
 - In a terminal session, Claude Code's model, effort, fast mode and context chips come from its status line, which needs a POSIX shell (Git Bash, which Claude Code needs too). Without one, the chips show what the session started with. A chat gets the model and the context from the agent's own events; effort and fast mode are what it started with.

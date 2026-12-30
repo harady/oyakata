@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { keptWords } from './renderer/src/keptWords.ts'
+import { keptWords, writeKeptWords } from './renderer/src/keptWords.ts'
 
 const storage = new Map<string, string>()
 /** A window just opened, with nothing in its memory. */
@@ -28,6 +28,14 @@ test('words not sent are there after a restart; those sent or taken back are not
   after.delete('d')
   await rested()
   assert.equal(openWindow().has('d'), false)
+})
+
+test('words just typed are written at once when the page is about to go', () => {
+  storage.clear()
+  openWindow().set('a', 'half a rep')
+  assert.equal(openWindow().has('a'), false)
+  writeKeptWords()
+  assert.equal(openWindow().get('a'), 'half a rep')
 })
 
 test('windows keep each other\'s, the oldest are let go, and one too long is not cut', async () => {
