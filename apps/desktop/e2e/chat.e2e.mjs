@@ -1974,8 +1974,15 @@ try {
   const stepsText = (await steps.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
   check('a finished turn folds its work to one row before the answer', stepsText === '4 steps · Read 1 file · Edited 1 file · Ran 1 command', stepsText)
   check('the answer stays in view, the note is folded away', (await chat.getByText('Work done.').isVisible()) && !(await chat.getByText('Looked at the readme; now the tests.').isVisible()))
+  // Folded, it holds nothing on the page; what it opens to is there by the time it is open.
+  const inFolded = await steps.evaluate((el) => {
+    new MutationObserver(() => { el.dataset.testHeld ??= String(el.querySelector('.turn-steps-body').childElementCount) }).observe(el, { attributes: true, attributeFilter: ['open'] })
+    return el.querySelector('.turn-steps-body').childElementCount
+  })
   await steps.locator('summary').first().click()
   check('the row opens to show the work', await chat.getByText('Looked at the readme; now the tests.').isVisible())
+  const inOpened = Number(await steps.evaluate((el) => el.dataset.testHeld))
+  check('which is made only as it opens, and is there at once', inFolded === 0 && inOpened > 0, `${inFolded} folded, ${inOpened} as it opened`)
   // The read and the edit came one after the other, so they are one run; it opens to list them.
   await steps.locator('.chat-tool-run summary').first().click()
   const editRow = steps.locator('.chat-tool:not(.chat-tool-run)', { hasText: 'e2e-missing.md' })

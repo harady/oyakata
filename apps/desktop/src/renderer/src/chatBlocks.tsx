@@ -32,7 +32,7 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   const tools = toolsIn(blocks)
   const { kinds, failed, blocked } = summarizeToolRun(tools)
   const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
-  const remembered = useRememberedOpen(`turn-steps:${props.steps.id}`)
+  const { drawn, ...remembered } = useRememberedOpen(`turn-steps:${props.steps.id}`)
   return (
     <>
       <details className="turn-steps" {...remembered} open={remembered.open || showsMatch}>
@@ -44,7 +44,7 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
           <RowImages tools={tools} />
         </summary>
         <div className="turn-steps-body">
-          {blocks.map((block) => (
+          {(drawn || showsMatch) && blocks.map((block) => (
             <ShownBlock key={`${block.kind}:${block.id}`} block={block} language={currentLanguage()} />
           ))}
         </div>

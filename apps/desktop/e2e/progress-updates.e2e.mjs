@@ -219,7 +219,7 @@ try {
     for (const n of ['one', 'two', 'three', 'four']) if ((await count(page, `All tests pass, ${n}.`)) !== 1) return false
     return true
   }), await list(page).innerText())
-  const steps = page.locator('.chat-list details', { hasText: `${FIRST}one.` }).first()
+  const steps = page.locator('.chat-list .turn-steps').first()
   await steps.locator('summary').first().click()
   check('and what it told is in the work it folded with, once', await until(async () => (await count(page, `${FIRST}one.`)) === 1 && (await count(page, `${SECOND}one.`)) === 1), await list(page).innerText())
   await until(() => starts().length === 2)

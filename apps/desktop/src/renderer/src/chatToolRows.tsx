@@ -178,7 +178,7 @@ function autoModeWords({ kind, reason }: AutoModeBlock): string {
 function AskRow(props: { tool: ChatTool; asks: readonly ChatAsk[] }) {
   const { tool, asks } = props
   const { state, icon, label } = toolState(tool, useContext(ToolsStopped))
-  const remembered = useRememberedOpen(`tool:${tool.id}`)
+  const { drawn, ...remembered } = useRememberedOpen(`tool:${tool.id}`)
   const first = asks[0]!
   const unanswered = tool.result === undefined ? t('Waiting for an answer') : t('Not answered')
   return (
@@ -191,7 +191,7 @@ function AskRow(props: { tool: ChatTool; asks: readonly ChatAsk[] }) {
         {asks.length > 1 && <span className="ask-more">{t('and {n} more', { n: asks.length - 1 })}</span>}
         {first.answer !== undefined ? <span className="ask-answer">{first.answer}</span> : tool.result !== undefined && <span className="ask-answer none">{unanswered}</span>}
       </summary>
-      <div className="ask-list">
+      {drawn && <div className="ask-list">
         {asks.map((a, i) => (
           <div key={i} className="ask-item">
             <div className="ask-item-question" dir="auto">{a.question}</div>
@@ -199,7 +199,7 @@ function AskRow(props: { tool: ChatTool; asks: readonly ChatAsk[] }) {
           </div>
         ))}
         {tool.isError && tool.result && <pre className="tool-result">{tool.result}</pre>}
-      </div>
+      </div>}
     </details>
   )
 }
@@ -347,7 +347,7 @@ function PlainToolRow(props: { tool: ChatTool }) {
   const { state, icon, label } = toolState(tool, useContext(ToolsStopped))
   const inRun = useContext(InToolRun)
   const progress = useContext(ToolProgress)?.get(tool.id)
-  const remembered = useRememberedOpen(`tool:${tool.id}`)
+  const { drawn, ...remembered } = useRememberedOpen(`tool:${tool.id}`)
   const stopped = tool.autoMode && autoModeWords(tool.autoMode)
   useWholeWhenOpen(remembered.open, tool.cut ? [tool.id] : null)
   return (
@@ -367,9 +367,9 @@ function PlainToolRow(props: { tool: ChatTool }) {
           {stopped && <span className="tool-stopped" title={stopped}>{stopped}</span>}
         </summary>
         {/* An edit shows what it changed; a failed one also says why. */}
-        {tool.edits && !tool.cut && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
+        {drawn && tool.edits && !tool.cut && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
         {/* Kept short (an old call): read again from the file as it opens. */}
-        {tool.cut ? (
+        {!drawn ? null : tool.cut ? (
           <p className="tool-loading">{t(phoneCan('chat-parts') ? 'Loading…' : 'Update Oyakata on the computer to see this.')}</p>
         ) : (
           tool.result !== undefined && (!tool.edits || tool.isError) && (tool.result || !tool.images?.length) && <pre className="tool-result">{tool.result || t('(no output)')}</pre>
@@ -399,7 +399,7 @@ export function TurnChangesCard(props: { id: string; files: readonly ChangedFile
   const added = props.files.reduce((n, f) => n + f.added, 0)
   const removed = props.files.reduce((n, f) => n + f.removed, 0)
   const open = (path: string) => void openFile(path, folder, origin).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
-  const remembered = useRememberedOpen(`turn-changes:${props.id}`)
+  const { drawn, ...remembered } = useRememberedOpen(`turn-changes:${props.id}`)
   useWholeWhenOpen(remembered.open, props.cut ? props.toolIds : null)
   return (
     <details className="turn-changes" {...remembered}>
@@ -408,7 +408,7 @@ export function TurnChangesCard(props: { id: string; files: readonly ChangedFile
         <LineCounts added={added} removed={removed} />
       </summary>
       <ul className="changed-files">
-        {props.files.map((f) => (
+        {drawn && props.files.map((f) => (
           <li key={f.path} className={shown === f.path ? 'open' : ''}>
             <div className="changed-file">
               <button
@@ -437,7 +437,7 @@ export function TurnChangesCard(props: { id: string; files: readonly ChangedFile
 
 /** What the agent thought on the way, as one faint row that opens to show it. */
 export function ThinkingRow(props: { id: string; text: string }) {
-  const remembered = useRememberedOpen(`thinking:${props.id}`)
+  const { drawn, ...remembered } = useRememberedOpen(`thinking:${props.id}`)
   return (
     <details className="chat-thinking" {...remembered}>
       <summary>
@@ -447,7 +447,7 @@ export function ThinkingRow(props: { id: string; text: string }) {
         {t('Thought')}
       </summary>
       <div className="chat-thinking-body">
-        <MessageText text={props.text} />
+        {drawn && <MessageText text={props.text} />}
       </div>
     </details>
   )
@@ -465,7 +465,7 @@ export function ToolRunRow(props: { run: ChatToolRun }) {
   const stopped = !!running && (agentStopped || !!running.stopped)
   const state = stopped ? 'error' : running ? 'running' : failed ? 'error' : blocked ? 'blocked' : 'done'
   const icon = { running: '◐', error: '✕', blocked: '⊘', done: '✓' }[state]
-  const remembered = useRememberedOpen(`tool-run:${props.run.id}`)
+  const { drawn, ...remembered } = useRememberedOpen(`tool-run:${props.run.id}`)
   return (
     <>
       <details className={`chat-tool chat-tool-run ${state}`} {...remembered}>
@@ -488,7 +488,7 @@ export function ToolRunRow(props: { run: ChatToolRun }) {
         </summary>
         <div className="tool-run-calls">
           <InToolRun.Provider value>
-            {tools.map((tool) => (
+            {drawn && tools.map((tool) => (
               <ToolRow key={tool.id} tool={tool} />
             ))}
           </InToolRun.Provider>
