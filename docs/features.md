@@ -182,7 +182,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ## Status and notifications
 
-- Check the tab or sidebar to see who is working, needs approval or is waiting for you. A turn that did not finish says **Limit reached** (your plan's usage limit) or **Failed**, until the next one goes through. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
+- Check the tab or sidebar to see who is working, needs approval or is waiting for you. A turn that did not finish says **Limit reached** (your plan's usage limit) or **Failed**, until the next one goes through. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md). In a Claude Code session, or a Codex chat, a turn that failed because no reply could be got also has a line over it with **Continue**, which asks the agent to go on. Nothing is sent unless you press it.
 - An agent at work that has not moved for 30 minutes says for how long, such as **Quiet 34m**, in the sidebar and on your phone. It may only be busy with a long command, so nothing is stopped or announced, and time your computer slept is not counted.
 - Expand a session's subagents to see what each one did.
 - If an agent needs you or finishes while you're elsewhere, or away from the computer, you get a notification and the session turns bold.

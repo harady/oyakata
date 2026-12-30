@@ -409,6 +409,13 @@ process.stdin.on('data', (d) => {
         .then(() => say('The request failed.'))
       continue
     }
+    // The network is gone: the turn fails after the retries, and the hook says so.
+    if (text === 'Lose the connection') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('API Error: Connection error.')
+      void post('UserPromptSubmit', { prompt: text }).then(() => post('StopFailure', { error: 'unknown' }))
+      continue
+    }
     // The sign-in no longer works: the turn fails, and the hook says why.
     if (text === 'Try with an old sign-in') {
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
@@ -1417,6 +1424,13 @@ try {
   await showAs('Chat')
   await signInBar.getByRole('button', { name: 'Continue' }).click()
   check('Continue asks the agent to go on, and the bar goes', (await chat.getByText('Echo: Please continue from where you left off.').waitFor({ timeout: 10_000 }).then(() => true, () => false)) && (await signInBar.count()) === 0)
+
+  const unreached = page.locator('.pane .sign-in-bar.unreached')
+  await box.fill('Lose the connection')
+  await box.press('Enter')
+  check('a turn that got no reply says so, with a button to go on', await unreached.getByRole('button', { name: 'Continue' }).waitFor({ timeout: 10_000 }).then(() => true, () => false), await chat.innerText().catch(() => 'no chat'))
+  await unreached.getByRole('button', { name: 'Continue' }).click()
+  check('pressed, it asks the agent to go on, and the bar goes', (await chat.getByText('Echo: Please continue from where you left off.').nth(1).waitFor({ timeout: 10_000 }).then(() => true, () => false)) && (await unreached.count()) === 0)
 
   // A message that never shows in the conversation is not dropped without a word.
   await box.fill('This one is lost')
