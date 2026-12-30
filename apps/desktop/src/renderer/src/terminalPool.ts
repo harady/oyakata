@@ -190,10 +190,26 @@ export function signInBeside(session: Session, shellId: string, line: string): v
   sendWhenReady(shellId, line)
 }
 
-/** Asks a session whose turn failed on the sign-in to go on. */
-export function continueAfterSignIn(session: Session): void {
-  noteSignIn(session, 'tried-again')
+/**
+ * Asks a session to go on, from a bar's button. Words waiting in its terminal's box would be sent
+ * along with the asking, and a menu open there would take it: nothing is sent then, and the
+ * terminal takes the keys, for the person to see what is in the way.
+ */
+export function askToGoOn(session: Session): boolean {
+  const why = mailNotNow(session.id, session.vendor)
+  if (why === 'draft' || why === 'composing' || why === 'typing' || why === 'menu') {
+    focusSession(session.id)
+    return false
+  }
   sendMessage(session.id, t('Please continue from where you left off.'), session.vendor)
+  return true
+}
+
+/** Asks a session whose turn failed on the sign-in to go on. False when it was not asked. */
+export function continueAfterSignIn(session: Session): boolean {
+  if (!askToGoOn(session)) return false
+  noteSignIn(session, 'tried-again')
+  return true
 }
 
 /**

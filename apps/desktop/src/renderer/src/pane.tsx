@@ -1267,7 +1267,7 @@ export function Pane(props: {
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => props.onSignInContinue(session)} />
           )}
-          {!isDraft && !gone && <UnreachedBar key={`unreached:${session.id}`} session={session} status={props.status} onContinue={() => terminals.sendMessage(session.id, t('Please continue from where you left off.'), session.vendor)} />}
+          {!isDraft && !gone && <UnreachedBar key={`unreached:${session.id}`} session={session} status={props.status} onContinue={() => terminals.askToGoOn(session)} />}
           {!isDraft && !gone && session.vendor === 'claude' && (
             <LoginEndingBar key={`login-ending:${session.id}`} session={session} command={props.commandFor('claude')} onSignIn={() => props.onSignIn(session)} />
           )}
