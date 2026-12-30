@@ -6,10 +6,18 @@ import { useState, type SyntheticEvent } from 'react'
  * that leaves the page as the person reads elsewhere comes back as it was.
  */
 export const openRows = new Map<string, boolean>()
-export function useRememberedOpen(key: string): { open: boolean; onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => void } {
+/**
+ * `drawn` says if what the row opens to is to be on the page. A closed row's is not: a long turn has
+ * hundreds of calls and notes, each made anew as the turn folds. The click that opens a row draws it
+ * first, so it opens to what it holds at once.
+ */
+export function useRememberedOpen(key: string): { open: boolean; drawn: boolean; onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => void; onClick: () => void } {
   const [open, setOpen] = useState(() => openRows.get(key) ?? false)
+  const [clicked, setClicked] = useState(false)
   return {
     open,
+    drawn: open || clicked,
+    onClick: () => setClicked(true),
     onToggle: (e) => {
       const now = e.currentTarget.open
       if (now === open) return
