@@ -37,7 +37,7 @@ export function windowsToOpen(): KeptWindow[] {
   return restoreWindows(raw, screen.getAllDisplays().map((d) => d.workArea))
 }
 
-function placeOf(w: BrowserWindow): WindowPlace {
+export function placeOf(w: BrowserWindow): WindowPlace {
   // The size it returns to when un-maximized, so a maximized window still remembers it.
   const b = w.getNormalBounds()
   const place: WindowPlace = { x: b.x, y: b.y, width: b.width, height: b.height }

@@ -563,14 +563,9 @@ export function stopFolding(): void {
   foldTimer = null
 }
 
-/** The closed window's page is let go, once it has said what it keeps of its view. */
-async function fold(): Promise<void> {
-  foldTimer = null
-  // Only the last window is closed to the icon (others close); it is folded when it is the only one.
-  const open = openWindows()
-  const w = open.length === 1 ? open[0]!.win : null
-  if (!w || w.isVisible() || quitState.asked || terminalWindows.size) return
-  const { view, stay } = await new Promise<{ view: unknown; stay?: boolean }>((resolve) => {
+/** Asks a window's page what it keeps of its view as it goes, and whether something in it is to stay (`stay`). */
+export function askWhatIsKept(w: BrowserWindow): Promise<{ view: unknown; stay?: boolean }> {
+  return new Promise((resolve) => {
     const done = (v: unknown, stay = false) => {
       clearTimeout(timer)
       ipcMain.removeListener('app:folded', onAnswer)
@@ -583,16 +578,31 @@ async function fold(): Promise<void> {
     if (w.webContents.isCrashed()) done(null)
     else w.webContents.send('app:fold')
   })
-  // Opened again meanwhile (or another window), or quitting: not folded.
-  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitState.asked || terminalWindows.size) return
-  if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
-  // A message it keeps for an agent would go with it, as would a file it has come from another machine: asked again later.
-  if (stay || farDownloadsGoing()) return foldLater()
+}
+
+/** Keeps a page's view for the page that loads next. */
+export function keepView(view: unknown): void {
   try {
     foldState.view = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
   } catch {
     foldState.view = null
   }
+}
+
+/** The closed window's page is let go, once it has said what it keeps of its view. */
+async function fold(): Promise<void> {
+  foldTimer = null
+  // Only the last window is closed to the icon (others close); it is folded when it is the only one.
+  const open = openWindows()
+  const w = open.length === 1 ? open[0]!.win : null
+  if (!w || w.isVisible() || quitState.asked || terminalWindows.size) return
+  const { view, stay } = await askWhatIsKept(w)
+  // Opened again meanwhile (or another window), or quitting: not folded.
+  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitState.asked || terminalWindows.size) return
+  if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
+  // A message it keeps for an agent would go with it, as would a file it has come from another machine: asked again later.
+  if (stay || farDownloadsGoing()) return foldLater()
+  keepView(view)
   w.destroy()
 }
 

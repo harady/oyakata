@@ -4,6 +4,7 @@ import '@xterm/xterm/css/xterm.css'
 import './styles.css'
 import { App } from './App'
 import { ErrorBoundary } from './errorBoundary'
+import { watchFirstFrame } from './firstFrame'
 import { watchPageProblems } from './pageProblems'
 import { startSpinning } from './spin'
 import { onKept } from './storage'
@@ -30,6 +31,7 @@ if (params.get('test') === '1') {
 
 watchPageProblems()
 startSpinning()
+watchFirstFrame((drawn) => window.oyakata.pageDrawn(drawn))
 onKept(() => window.oyakata.pageStorageChanged())
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

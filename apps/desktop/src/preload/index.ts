@@ -234,6 +234,7 @@ const api: OyakataApi = {
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   previousPageStorage: () => ipcRenderer.invoke('page-storage:previous'),
   pageStorageChanged: () => ipcRenderer.send('page-storage:changed'),
+  pageDrawn: (drawn) => ipcRenderer.send('page:drawn', drawn),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   notePrompt: (id, source) => ipcRenderer.send('attention:prompt', id, source),
   replyShown: (sessionId) => ipcRenderer.invoke('attention:reply-shown', sessionId),
