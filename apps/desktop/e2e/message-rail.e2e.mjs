@@ -110,6 +110,22 @@ try {
   // A message just above the end, drawn or not: gone to, and left there as a reply is written.
   await rows.filter({ hasText: `Question number ${TURNS - 5}` }).click()
   assert.ok(await atTop(`Question number ${TURNS - 5}`), 'pressed, a message is gone to')
+  // The steps of its turn, folded, hold nothing on the page: gone to all the same, and opened, the message stays where it is.
+  const stepsBelow = () => page.evaluate((expected) => {
+    const view = document.querySelector('.pane .chat .chat-list')
+    const rows = [...view.children]
+    const at = rows.findIndex((el) => el.textContent.includes(expected))
+    const steps = rows.slice(at + 1, at + 3).find((el) => el.matches('details.turn-steps'))
+    if (!steps) return null
+    if (!steps.open) steps.dataset.testBelow = '1'
+    return { open: steps.open, held: steps.querySelector('.turn-steps-body')?.childElementCount ?? 0 }
+  }, `Question number ${TURNS - 5}`)
+  const folded = await stepsBelow()
+  assert.ok(folded && !folded.open && folded.held === 0, `its turn is folded and holds nothing: ${JSON.stringify(folded)}`)
+  await list.locator('details.turn-steps[data-test-below] > summary').click()
+  await page.waitForFunction(() => document.querySelector('details.turn-steps[data-test-below]')?.querySelector('.turn-steps-body')?.childElementCount > 0, null, { timeout: 5_000 })
+  assert.ok(await atTop(`Question number ${TURNS - 5}`), 'opened, its steps come below it and the message stays at the top')
+  await list.locator('details.turn-steps[data-test-below] > summary').click()
   appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 't-more', message: { content: [{ type: 'text', text: 'Written while reading above.' }] } }) + '\n')
   await staysAt(`Question number ${TURNS - 5}`, 'as a reply is written')
 
