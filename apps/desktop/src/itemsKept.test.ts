@@ -40,6 +40,43 @@ test('an interrupted restore leaves the next start a way to find the items and t
   }
 })
 
+test('a full disk during recovery does not block later edits or replace the good backup with damage', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
+  const file = join(dir, 'items.json')
+  const add = (title: string) => changeSavedItem(0, { kind: 'add', title }, 'person')
+  const open = fs.openSync
+  let full = false
+  const mock = t.mock.method(fs, 'openSync', (path: string, flags: string, mode?: number) => {
+    if (full && path === file + '.tmp') throw Object.assign(new Error('full'), { code: 'ENOSPC' })
+    return open(path, flags, mode)
+  })
+  syncBuiltinESMExports()
+  try {
+    startItems(dir, () => false)
+    assert.ok(add('First').ok)
+    assert.ok(add('Second').ok)
+    const before = readFileSync(file + '.bak', 'utf8')
+    writeFileSync(file, '{')
+    full = true
+    startItems(dir, () => false)
+    assert.deepEqual(allItems().map((i) => i.title), ['First'])
+    full = false
+    assert.ok(add('Third').ok)
+    assert.equal(readFileSync(file + '.bak', 'utf8'), before)
+    const saved = readFileSync(file, 'utf8')
+    assert.ok(add('Fourth').ok)
+    assert.equal(readFileSync(file + '.bak', 'utf8'), saved)
+    startItems(dir, () => false)
+    assert.deepEqual(allItems().map((i) => i.title), ['First', 'Third', 'Fourth'])
+    assert.equal(readFileSync(file + '.unreadable', 'utf8'), '{')
+  } finally {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+    writeDone(file)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('an answer and a command wait for a successful save, and a refused edit stays refused when space returns', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
   const file = join(dir, 'items.json')
