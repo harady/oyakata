@@ -384,10 +384,12 @@ function tellDraft(id: string, e: NonNullable<ReturnType<typeof entries.get>>, t
  * `midTurn`: into the turn under way, only Claude Code in a terminal at work: 'not-at-rest' says it
  * is not (its turn over, a question of its own asked).
  */
-export function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNotNow | null {
+export function mailNotNow(sessionId: string, vendor: string, midTurn = false, pressed = false): MailNotNow | null {
   const e = entries.get(sessionId)
   if (!e || !(midTurn ? e.status === 'working' && vendor === 'claude' && !e.stream : ['waiting', 'running', 'quiet', 'background'].includes(e.status))) return 'not-at-rest'
-  if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
+  // Not for a button the person presses: what they typed just before shows on the screen by then,
+  // and the Enter the app itself sends (a sign-in's command) counts as input too.
+  if (!pressed && inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
   if (composing.has(sessionId)) return 'composing'
   if (blocksMail(sessionId)) return 'first-message'
   if (e.stream) return null
