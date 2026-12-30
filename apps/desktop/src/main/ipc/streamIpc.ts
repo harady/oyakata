@@ -3,9 +3,9 @@ import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideReply, SideExchange } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
-import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
+import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions, acpStartsFresh } from '../acpSessions'
 import { agentHere } from '../agentHere'
-import { appState, savedSettings, sessionById } from '../appState'
+import { appState, noteGoOnTurn, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexOpenAgain, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStartAgainFirst, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
@@ -92,6 +92,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       if (codex) return codexServerSend(sessionId, text, clean, source, undefined, onceOpen)
       const sent = acp ? acpSend(sessionId, text, clean, source, onceOpen) : streamSend(sessionId, text, clean)
       if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
+      // Nothing in a new conversation can continue the old turn. Other failures can be retried.
+      if (!sent && acp && source === 'restart' && acpStartsFresh(sessionId)) noteGoOnTurn(sessionId, true)
       return sent
     }
     return opening && typeof whileOpening === 'number' ? sentOnceOpen(Math.min(Math.max(whileOpening, 0), 600_000), send) : send()
