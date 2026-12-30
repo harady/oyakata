@@ -87,6 +87,17 @@ export function scheduledTaskChanges(opened: ScheduledTask, draft: ScheduledTask
   for (const key of ['name', 'prompt', 'schedule', 'vendor', 'cwd', 'launch', 'account', 'botId', 'worktree', 'background', 'reuseSession', 'precheck', 'catchUpMinutes'] as const) {
     if (JSON.stringify(opened[key]) !== JSON.stringify(draft[key])) changes[key] = draft[key]
   }
+  // Keep settings with the agent or folder they were chosen for, including empty choices.
+  // A different window may have saved new settings for the old target since the form opened.
+  if (opened.vendor !== draft.vendor || opened.botId !== draft.botId) {
+    changes.launch = draft.launch
+    changes.account = draft.account
+  }
+  if (opened.cwd !== draft.cwd) {
+    changes.precheck = draft.precheck
+    changes.background = draft.background
+    changes.worktree = draft.worktree
+  }
   return { id: opened.id, vendor: opened.vendor, cwd: opened.cwd, botId: opened.botId, fields: changes as Partial<ScheduledTask> }
 }
 

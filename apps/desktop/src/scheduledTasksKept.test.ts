@@ -212,6 +212,48 @@ test('the form edits only its fields and a late resume cannot bring back a remov
   }
 })
 
+test('changing agents does not inherit launch options or an account saved in another window', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  startScheduledTasks(dir, async () => ({ ok: false, error: 'unused' }), () => false, () => {})
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const opened = saveScheduledTask({ id: 't1', enabled: false, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look' })
+    assert.ok(opened)
+    const launch = { model: 'opus', permission: 'bypassPermissions' }
+    const account = { name: 'Work', folder: join(dir, 'work') }
+    const changed = saveScheduledTask({ ...opened, launch, account }, true)
+    assert.deepEqual([changed?.launch, changed?.account], [launch, account])
+    const patch = scheduledTaskChanges(opened, { ...opened, vendor: 'codex' })
+    const saved = saveScheduledTask(structuredClone(patch), 'patch')
+    assert.deepEqual([saved?.vendor, saved?.launch, saved?.account], ['codex', undefined, undefined])
+    const bot = scheduledTaskChanges(opened, { ...opened, botId: 'helper' })
+    assert.deepEqual(bot.fields, { botId: 'helper', launch: undefined, account: undefined })
+  } finally {
+    stopScheduledTasks()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('moving a task does not pick up commands or run settings saved for the old folder', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  startScheduledTasks(dir, async () => ({ ok: false, error: 'unused' }), () => false, () => {})
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const opened = saveScheduledTask({ id: 't1', enabled: false, schedule: { kind: 'manual' }, vendor: 'shell', cwd: dir, prompt: 'Look' })
+    assert.ok(opened)
+    const changed = saveScheduledTask({ ...opened, precheck: 'echo ready', background: true }, true)
+    assert.deepEqual([changed?.precheck, changed?.background], ['echo ready', true])
+    const cwd = join(dir, 'next')
+    const patch = scheduledTaskChanges(opened, { ...opened, cwd })
+    const saved = saveScheduledTask(structuredClone(patch), 'patch')
+    assert.deepEqual([saved?.cwd, saved?.precheck, saved?.background], [cwd, undefined, undefined])
+    assert.ok(Object.hasOwn(patch.fields, 'worktree'))
+  } finally {
+    stopScheduledTasks()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('failed edits leave the schedule and pending prompts alone, even after disk space returns', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
   const file = join(dir, 'scheduled-tasks.json')
