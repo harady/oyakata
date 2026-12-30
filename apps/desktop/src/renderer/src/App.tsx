@@ -1554,7 +1554,11 @@ export function App() {
     },
     // The sign-in's own shell beside the chat goes with it, as one from a New session page does: archived, with Undo.
     onSignInContinue: (session: Session) => {
-      if (!terminals.continueAfterSignIn(session)) return
+      if (!terminals.continueAfterSignIn(session)) {
+        update((s) => setSessionView(s, session.id, 'terminal'))
+        setTimeout(() => terminals.focusSession(session.id), 0)
+        return
+      }
       const done = terminals.takeDoneSignInShells(session.id)
       const shells = stateRef.current?.sessions.filter((s) => done.includes(s.id) && !s.archived) ?? []
       if (!shells.length) return

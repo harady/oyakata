@@ -16,7 +16,7 @@ export function noteUnreached(sessionId: string, failed: boolean): void {
   tell()
 }
 
-export function UnreachedBar(props: { session: Session; status: SessionStatus; onContinue: () => void }) {
+export function UnreachedBar(props: { session: Session; status: SessionStatus; onContinue: () => boolean }) {
   const { session } = props
   const failed = useSyncExternalStore(subscribe, () => unreached.has(session.id))
   // Hidden while it works, and once its process is gone there is nothing to send to.
@@ -27,8 +27,8 @@ export function UnreachedBar(props: { session: Session; status: SessionStatus; o
       <button
         className="primary"
         onClick={() => {
-          noteUnreached(session.id, false)
-          props.onContinue()
+          // Not asked (something waits in the terminal's box): the bar stays, to be pressed again.
+          if (props.onContinue()) noteUnreached(session.id, false)
         }}
       >
         {t('Continue')}

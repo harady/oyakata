@@ -192,15 +192,12 @@ export function signInBeside(session: Session, shellId: string, line: string): v
 
 /**
  * Asks a session to go on, from a bar's button. Words waiting in its terminal's box would be sent
- * along with the asking, and a menu open there would take it: nothing is sent then, and the
- * terminal takes the keys, for the person to see what is in the way.
+ * along with the asking, and a menu open there would take it: nothing is sent then (false), for
+ * the caller to show the terminal, where the person sees what is in the way.
  */
 export function askToGoOn(session: Session): boolean {
-  const why = mailNotNow(session.id, session.vendor)
-  if (why === 'draft' || why === 'composing' || why === 'typing' || why === 'menu') {
-    focusSession(session.id)
-    return false
-  }
+  const why = mailNotNow(session.id, session.vendor, false, true)
+  if (why === 'draft' || why === 'composing' || why === 'menu') return false
   sendMessage(session.id, t('Please continue from where you left off.'), session.vendor)
   return true
 }
