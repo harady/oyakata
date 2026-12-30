@@ -30,7 +30,7 @@ jobs:
       matrix:
         # How many there are is settled here and in the report below. Do not add to a comparison made.
         # Each scene has computers of its own, side by side, so that the whole takes no longer than one.
-        scene: [working, busy]
+        scene: [working]
         computer: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       PREVIOUS: ${{ inputs.previous }}

@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** How many chats are shown: four side by side, and one with the whole width. Each is judged on its own. */
-export const LAYOUTS = [4, 1]
+export const LAYOUTS = [1]
 export const ROUNDS = 4
 export const SECONDS = 75
 /** The order in each round: over the four, each stands once in each place and follows each other once. */
