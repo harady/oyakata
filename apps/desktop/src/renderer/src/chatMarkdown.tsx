@@ -11,6 +11,7 @@ import { remarkWebAddresses } from './remarkWebAddresses'
 import { mayNameWindowsPath, remarkWindowsPaths } from './remarkWindowsPaths'
 import { appLinkScheme, shownAppLink } from '../../shared/appLinks'
 import { askAppLink } from './appLinkDialog'
+import { askLinkPlace } from './linkPlaceDialog'
 import { shownLinkAddress } from './linkAddress'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition, type TextPiece } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
@@ -389,6 +390,8 @@ function WebLink({ href, children }: { href: string | undefined; children?: Reac
         const open = chatTerminal().openWebLink
         if (!open) return
         e.preventDefault()
+        // A plain press asks where, the first time; Shift and the others say where themselves.
+        if (!e.shiftKey && !e.ctrlKey && !e.metaKey && askLinkPlace(webAddress, sessionId)) return
         open(webAddress, e.shiftKey, sessionId)
       } : undefined}
       onContextMenu={webAddress ? (e) => {

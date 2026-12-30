@@ -140,7 +140,9 @@ test('browser preferences remain opt-in and survive loading saved settings', () 
   assert.equal(restored.browserLinksInApp, true)
   assert.equal(restored.cleanBrowserUserAgent, true)
   const disabled = updateSettings(enabled, { browserLinksInApp: false, cleanBrowserUserAgent: false }).settings
-  assert.equal(disabled?.browserLinksInApp, undefined)
+  // The system browser is kept too: that it was chosen is why it is not asked again.
+  assert.equal(disabled?.browserLinksInApp, false)
+  assert.equal(parseSettings(disabled).browserLinksInApp, false)
   assert.equal(disabled?.cleanBrowserUserAgent, undefined)
   const invalid = parseSettings({ browserLinksInApp: 'true', cleanBrowserUserAgent: 'true' })
   assert.equal(invalid.browserLinksInApp, undefined)

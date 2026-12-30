@@ -228,7 +228,7 @@ Where a relay is set up on this computer (a `relay.json` in the app's data folde
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. To use the other one for one link, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal (Command+Shift+click on macOS). | System browser |
+| **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. Until you choose one here, the first press on a web link in a chat asks which. To use the other one for one link, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal (Command+Shift+click on macOS). | System browser |
 | **Browser user agent** | How the built-in browser names itself to sites: Native, or Chromium. | Native |
 | **Default zoom** | The zoom pages open at, from 25% to 500%. A page you zoom keeps its own, and Ctrl and `0` brings it back to this. | 100% |
 | **Memory Saver** | Free memory after a tab has been out of view for 1, 2, 4, 8, 12 or 24 hours, or choose Off. Tabs stay loaded if they have edits, data in session storage (`sessionStorage`), audio or video playing or paused partway through, downloads, an agent, developer tools or back and forward history. | 4 hours |

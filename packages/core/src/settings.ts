@@ -266,8 +266,8 @@ export interface AppSettings {
   hideDetachedWorktrees?: true
   /** Leave the Bots group out of the sidebar. It is shown otherwise, with no bot made yet too. Only `true` is stored. */
   hideBotsSection?: true
-  /** Open web links from desktop chats and terminals in the app by default. */
-  browserLinksInApp?: true
+  /** Where web links open. Kept either way once chosen: unchosen, the first press in a chat asks. */
+  browserLinksInApp?: boolean
   /** What an unmodified click on an HTTP(S) link in a terminal does. Omit for the actions menu. */
   terminalUrlClick?: 'open' | 'modifier'
   /** Use the Chromium user agent without the application and Electron version tokens. */
@@ -1275,10 +1275,13 @@ export function updateSettings(
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
     else delete next.terminalYenBackslash
   }
-  for (const key of ['browserLinksInApp', 'cleanBrowserUserAgent'] as const) {
-    if (!(key in patch)) continue
-    if (patch[key] === true) next[key] = true
-    else delete next[key]
+  if ('browserLinksInApp' in patch) {
+    if (typeof patch.browserLinksInApp === 'boolean') next.browserLinksInApp = patch.browserLinksInApp
+    else delete next.browserLinksInApp
+  }
+  if ('cleanBrowserUserAgent' in patch) {
+    if (patch.cleanBrowserUserAgent === true) next.cleanBrowserUserAgent = true
+    else delete next.cleanBrowserUserAgent
   }
   if ('browserIdleHours' in patch) {
     const hours = browserIdleHours(patch.browserIdleHours)
@@ -1718,7 +1721,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (shortcutKeys) settings.shortcutKeys = shortcutKeys
   const customAgents = validCustomAgents(r.customAgents)
   if (customAgents) settings.customAgents = customAgents
-  if (r.browserLinksInApp === true) settings.browserLinksInApp = true
+  if (typeof r.browserLinksInApp === 'boolean') settings.browserLinksInApp = r.browserLinksInApp
   if (r.terminalUrlClick === 'open' || r.terminalUrlClick === 'modifier') settings.terminalUrlClick = r.terminalUrlClick
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
   const hours = browserIdleHours(r.browserIdleHours)
