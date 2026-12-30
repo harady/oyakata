@@ -4,6 +4,12 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- Right-clicking an empty pane offers what right-clicking its **＋** does: a new session, a terminal or a browser tab.
+
+### Fixed
+- Choosing an empty pane, or one showing a page, no longer empties the **Files** panel: it keeps the folder shown before, until you go to another workbench or close the tab it came from.
+
 ## [0.5.2] - 2026-12-30
 
 ### Added

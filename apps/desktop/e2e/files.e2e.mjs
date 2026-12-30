@@ -58,6 +58,9 @@ writeFileSync(
     ],
     workbenches: [
       { id: 'wb', name: 'Main', layout: { kind: 'split', id: 'n', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_app', sessionId: 's_app' }, { kind: 'pane', id: 'p_plain', sessionId: 's_plain' }] } },
+      // A session beside an empty pane, and a workbench of nothing: the list of a pane with no folder of its own.
+      { id: 'wb_mixed', name: 'Mixed', layout: { kind: 'split', id: 'm', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_mixed', sessionId: 's_app' }, { kind: 'pane', id: 'p_blank', sessionId: null }] } },
+      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_other', sessionId: null } },
     ],
     activeWorkbenchId: 'wb',
   }),
@@ -164,6 +167,27 @@ try {
   check('with no marks outside git', (await tree.locator('.file-mark').count()) === 0)
   await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
   check('and back, the folders opened before are open again', await until(page, async () => (await side.locator('.right-side-folder').textContent()) === 'app' && (await row('src/main.ts').count()) === 1))
+
+  // A pane with no folder of its own, empty or a browser's, keeps the list of the pane used before; another workbench shows none.
+  const folderName = () => side.locator('.right-side-folder').textContent()
+  await page.locator('.workbench', { hasText: 'Mixed' }).click()
+  await page.locator('.pane[data-pane-id="p_mixed"]').click({ position: { x: 40, y: 80 } })
+  await until(page, async () => (await folderName()) === 'app')
+  const blank = page.locator('.pane[data-pane-id="p_blank"] .pane-empty')
+  await blank.click({ position: { x: 10, y: 10 } })
+  check('an empty pane in use keeps the files of the pane used before', await until(page, async () => (await page.locator('.pane[data-pane-id="p_blank"]').getAttribute('class')).includes('focused') && (await folderName()) === 'app' && (await row('src/main.ts').count()) === 1), await folderName())
+  await blank.click({ button: 'right', position: { x: 10, y: 10 } })
+  const newTab = page.getByRole('menu', { name: 'New tab options' })
+  check('right-clicked, an empty pane offers what the plus does', await newTab.getByRole('menuitem', { name: 'New browser tab' }).waitFor({ timeout: 3000 }).then(() => true, () => false))
+  await shot('files-empty-pane-menu.png')
+  await newTab.getByRole('menuitem', { name: 'New browser tab' }).click()
+  await page.locator('.pane[data-pane-id="p_blank"] .web-tab').waitFor()
+  check('and a browser opened there keeps them too', await until(page, async () => (await folderName()) === 'app'), await folderName())
+  await page.locator('.workbench', { hasText: 'Other' }).click()
+  check('another workbench shows no folder from this one', await until(page, async () => (await folderName()) === 'No folder'), await folderName())
+  await page.locator('.workbench', { hasText: 'Main' }).click()
+  await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
+  await until(page, async () => (await folderName()) === 'app')
 
   // The Changes tab is the other one.
   await side.getByRole('tab', { name: 'Changes' }).click()
