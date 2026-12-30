@@ -350,3 +350,6 @@
 .chat-sent-card.lost { border-color: var(--warn); }
 .chat-sent-card.lost .chat-sent-state { color: var(--warn); }
 .chat-sent-card.lost .mini { flex-shrink: 0; }
+
+/* Measuring only: a rule nothing matches, so that the build is another one. */
+.measuring-only-unused { color: inherit; }

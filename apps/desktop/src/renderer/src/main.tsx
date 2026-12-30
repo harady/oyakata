@@ -40,3 +40,6 @@ createRoot(document.getElementById('root')!).render(
     </ErrorBoundary>
   </StrictMode>,
 )
+
+// Measuring only: a line that changes the build and nothing else.
+;(globalThis as Record<string, unknown>).__measuringOnly = 1
