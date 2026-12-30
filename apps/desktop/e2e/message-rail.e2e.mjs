@@ -57,6 +57,8 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
   ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en',
   OYAKATA_CLI_URL: '', OYAKATA_SESSION_ID: '', CLAUDE_CONFIG_DIR: config,
+  // A part not read comes a moment later, as from a long file: another message can be picked meanwhile.
+  OYAKATA_TEST_CHAT_PART_MS: '2000',
 } })
 
 try {
@@ -141,6 +143,20 @@ try {
   assert.ok(await atTop('Question number 3'), 'a message in a part not read is read and gone to')
   await staysAt('Question number 3', 'once read')
   await captureWindow(app, join(shots, 'rail-2-gone-to.png'))
+
+  // Picked while one in a part not read is still being read: the last pick is gone to, and the part read for the first is let go.
+  const pick = async (text) => {
+    await page.mouse.move(5, 5)
+    await marks.hover()
+    await rows.filter({ hasText: text }).click()
+  }
+  assert.ok(await list.getByText('Question number 4', { exact: true }).count() > 0, 'the message picked second is read already')
+  await pick(`Question number ${TURNS - 5}`)
+  await pick(/^Question number 4(?!\d)/)
+  assert.ok(await atTop('Question number 4'), 'the message picked last is gone to')
+  await page.waitForTimeout(3000)
+  assert.ok(await atTop('Question number 4'), 'and stays at the top when the part read for the first comes')
+  assert.equal(await list.getByText(`Question number ${TURNS - 5}`, { exact: true }).count(), 0, 'the part read for the first does not replace what is shown')
 
   // With the keyboard: opened, moved, picked; and Esc closes it.
   await marks.focus()
