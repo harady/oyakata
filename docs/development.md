@@ -61,6 +61,16 @@ Through 1.x, data a version saved opens in every later version. It also opens wh
 - When a key goes, keep writing it until the next minor release.
 - Never add a version number to `state.json` (`STATE_VERSIONS` in `packages/core`, held by `stateVersion.test.ts`). A version that finds a number it does not know leaves the file as it is and saves nothing to it, so the newer version still finds it.
 
+### Two changes at once
+
+The same thing can be changed from two windows, or by a person and an agent, before either sees the other's change. Neither may be lost without a word:
+
+- Send what was changed, not all that was shown: the fields set and those taken away, or the act itself (this tab, from here to there). With it goes what the change relies on, such as that the thing is still there, or the version that was read.
+- The side that saves puts the change to what is saved now, not to what the sender saw. Changes to different things both stand.
+- When what the change relies on no longer holds, nothing of it is saved. The sender is told, and what was typed stays where it was typed.
+
+A test makes both changes from the same start and saves them in both orders. `bothStand` in `packages/core/src/bothOrders.ts` does this; `statePatch.test.ts` uses it for the settings. Look for each change by its value. That every window shows the same is not enough: they can all have lost it.
+
 ## Comparing performance
 
 `pnpm perf:compare --previous <release-tag>` builds the tag and `HEAD` in temporary Git working trees. Use `--candidate <ref>` to choose another commit or `--runs <count>` to change the default of two samples per build. Each sample measures the idle app once its agents have run for over 30 seconds, and starts the app 13 times, as a single start swings too much to compare. A start whose sessions are not there after 60 seconds is reported with what its window showed, and measured again once in a new data folder; the table counts such starts for each build, and marks more of them in the candidate. `--starts` measures starts alone, 18 in each run, and leaves out those that take over 1.5 times the ordinary one, counting them apart; `--candidate-first` begins each pair of runs with the candidate. One computer's difference in starts can be off by several percent, so `gh workflow run starts-comparison.yml -f previous=<release-tag> -f candidate=<release-tag or commit>` does this on four computers of GitHub's, two of them in each order, and reports the average. To compare unpacked Windows distributions, give `--previous-exe <path>` and `--candidate-exe <path>` instead, pointing to the two executables in their unpacked directories. The comparison drives them through Node's debugger, which release builds do not open, so pack both with `-c.electronFuses.enableNodeCliInspectArguments=true`.
