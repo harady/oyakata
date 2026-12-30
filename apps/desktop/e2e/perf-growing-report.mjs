@@ -33,7 +33,7 @@ export const orderOf = (computer, round) => ORDERS[(computer + round) % ORDERS.l
  * judged by, but stops one far heavier there, which would otherwise go unseen.
  */
 export const SCENES = {
-  working: { title: 'As agents work', says: "Each conversation grows by an answer a second, and by a message of the person's once a minute.", stop: 3, sinceFixed: true },
+  working: { title: 'As agents work', says: "Each conversation grows by an answer a second as its agent stays at work, and its turn ends once a minute, with a message of the person's.", stop: 3, sinceFixed: true },
   busy: { title: 'A message a second', says: "Each conversation grows by a whole turn a second, a message of the person's in each.", stop: 10, sinceFixed: false },
 }
 
