@@ -1856,7 +1856,7 @@ export function App() {
   }))]
   const historyProps = {
     workbenchFolders: shownProjects,
-    projectFolder: folderSession ? projectFolder(folderSession) : sideFolder,
+    projectFolder: folderSession && !folderSession.draft ? projectFolder(folderSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
     archived: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
     names: sessionNames(state.sessions, botSessionTest(bots, window.oyakata.platform)),
