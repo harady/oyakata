@@ -240,6 +240,9 @@ jobs:
           pnpm --filter @oyakata/desktop exec electron-builder --win --publish never
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item (Get-ChildItem apps/desktop/dist/Oyakata-Setup-*.exe | Select-Object -First 1).FullName "$env:CHECK_ROOT/new.exe"
+      # An app the installer starts by itself does not get this job's environment.
+      - name: Turn usage counts off for every program of this user
+        run: "[Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')"
       - name: Use the older version, install the newer one over it, and look for what was made
         run: node --experimental-strip-types apps/desktop/e2e/installed-upgrade.mjs
 
@@ -334,6 +337,10 @@ jobs:
       - name: Hide the window and turn usage counts off for every program of this user
         if: ${{ runner.os == 'macOS' }}
         run: for one in OYAKATA_HIDDEN OYAKATA_LANGUAGE DO_NOT_TRACK; do launchctl setenv "$one" "${!one}"; done
+      - name: Turn usage counts off for every program of this user (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: "[Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')"
       - name: Build this branch
         working-directory: apps/desktop
         run: |
