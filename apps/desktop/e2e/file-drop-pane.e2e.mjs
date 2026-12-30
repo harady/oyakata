@@ -105,6 +105,9 @@ try {
   check('and a terminal still offers to write its path', (await at('p', 0.5, 0.5)).says === 'Write the path')
   await end()
   check('once the drag leaves the window, the panes take nothing more', await until(page, async () => (await page.locator('.file-drop-target').count()) === 0))
+  // Taken out to another program and let go there, it leaves nothing over the panes: the next press reaches them.
+  await page.locator('.pane[data-pane-id="p_blank"] .pane-empty').click({ position: { x: 10, y: 10 } })
+  check('a pane is pressed as usual afterwards', await until(page, async () => (await page.locator('.pane[data-pane-id="p_blank"]').getAttribute('class')).includes('focused')))
 
   await start('notes.txt')
   const middle = await at('p', 0.5, 0.5)
@@ -121,7 +124,14 @@ try {
   check('the drag is over once dropped', await until(page, async () => (await page.locator('.file-drop-target').count()) === 0))
 
   await start('notes.txt')
+  // Moved from one pane to the next, as the system tells it: into the second, then out of the first.
+  await at('p', 0.5, 0.5)
+  await page.evaluate(() => {
+    const [from, to] = ['p', 'p_blank'].map((id) => document.querySelector(`.pane[data-pane-id="${id}"] .file-drop-target`))
+    from.dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: to, dataTransfer: new DataTransfer() }))
+  })
   const empty = await at('p_blank', 0.1, 0.5)
+  check('only the pane it is over says what it would do', (await page.locator('.file-drop-target .drop-zone, .file-drop-target .chat-drop').count()) === 1)
   check('an empty pane says it opens it there, edge or not', empty.taken && empty.says === 'Open in this pane', JSON.stringify(empty))
   await at('p_blank', 0.5, 0.5, 'drop')
   check('dropped there, it opens in that pane as a tab', await until(page, async () => (await tabIn('p_blank', 'notes.txt')) === 1 && (await panes()) === 2))
