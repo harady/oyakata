@@ -76,13 +76,14 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
         changedMeanwhile.current = true
         return
       }
+      const change = follower.current.heard(patch, n)
       // Worked out once, though React may ask again for the same state.
       let done: { from: AppState; to: AppState } | null = null
       setState((s) => {
         const f = follower.current
         if (!s || !f) return s
         if (done?.from === s) return done.to
-        const to = parseState(f.received(patch, n, savedState(s)), { drafts: true }) ?? s
+        const to = parseState(f.workedOut(change, savedState(s)), { drafts: true }) ?? s
         done = { from: s, to }
         // The follower counts on this from now on. The page may send before React has drawn it.
         shown.current = to

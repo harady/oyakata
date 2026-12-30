@@ -186,6 +186,34 @@ test('two windows changing at once end up showing the same state as the main pro
   assert.deepEqual(main.state.sessions.map((s) => s.title), ['A was here', 'B was here'])
 })
 
+test('a window that works a change out later still ends up as the main process, whatever it sent and heard meanwhile', () => {
+  const main = new Main(base)
+  const a = main.open()
+  const b = main.open()
+  const titled = (s: S, title: string) => rename(s, 's1', title)
+  // B's change is applied first. A hears of it, and sends its own to the same title before working that out.
+  b.shown = titled(b.shown, 'From B')
+  const fromB = b.follower.sending(b.shown)!
+  main.take(b, fromB)
+  a.inbox.length = 0
+  const change = a.follower.heard(fromB.patch, 0)
+  a.shown = titled(a.shown, 'From A')
+  const fromA = a.follower.sending(a.shown)!
+  main.take(a, fromA)
+  for (const heard of a.inbox.splice(0)) heard()
+  a.shown = a.follower.workedOut(change, a.shown)
+  for (const heard of b.inbox.splice(0)) heard()
+  assert.equal(main.state.sessions[0]!.title, 'From A')
+  assert.deepEqual(a.shown, main.state)
+  assert.deepEqual(b.shown, main.state)
+  assert.equal(a.follower.sending(a.shown), null)
+  // What comes next is worked out from the same.
+  b.shown = rename(b.shown, 's2', 'Next')
+  main.take(b, b.follower.sending(b.shown)!)
+  for (const w of [a, b]) for (const heard of w.inbox.splice(0)) heard()
+  assert.deepEqual(a.shown, main.state)
+})
+
 test('a trusted folder and the place it leads to are sent together', () => {
   const at = (settings: Record<string, unknown>) => ({ ...base, settings })
   const before = at({ trustedFolders: ['/a'], trustedPlaces: { '/a': '/one' } })
