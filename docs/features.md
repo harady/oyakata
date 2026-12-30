@@ -145,7 +145,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ## Terminal
 
-- Right-click **＋** to open a terminal in the folder. You can also start a shell session with your choice of shell and arguments.
+- Right-click **＋**, or an empty pane, to open a terminal in the folder or a browser tab. You can also start a shell session with your choice of shell and arguments.
 - For Claude Code or Codex started in a terminal, Ctrl+Shift+F11 switches between the terminal and chat views of the same session.
 - From a Claude Code or Codex chat started without a terminal, [Continue in terminal](chat.md#move-between-chat-and-terminal) opens a copy in a new tab.
 - Ctrl+F searches terminal output. Ctrl+click opens a URL, or a file path in the built-in editor at its line; right-click opens the file in another app.
@@ -214,6 +214,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Files and history
 
 - Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file, and Ctrl+Shift+F (or the magnifier beside the folder on the Files tab) searches project text when you press Enter, by case, whole word or regular expression too, and keeps the last results.
+- The right sidebar shows the folder of the pane in use. A pane with none of its own, empty or showing a page, keeps the folder shown before, until you go to another workbench or close the tab it came from.
 - A folder whose only content is another folder shows on one row, such as `src/main/java`, and splits again when something else comes into it.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
 - A file or page opened while a session is in use goes beside it: into a pane that already holds files or pages, or else a pane split off once. With no room to split, it opens in the same pane, never over another session.

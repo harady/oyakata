@@ -1390,7 +1390,8 @@ export function Pane(props: {
               </button>
             </header>
           )}
-          <div className="pane-empty">
+          {/* Right-clicked, the menu of the ＋'s right-click: a browser tab or a terminal can start here too. */}
+          <div className="pane-empty" onContextMenu={paneMenuEvents(null).onContextMenu}>
             <span>
               {props.focused
                 ? t('Pick a session in the sidebar, or drag one here.')

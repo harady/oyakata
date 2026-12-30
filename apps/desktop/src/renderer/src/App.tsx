@@ -208,6 +208,7 @@ import {
 } from '@oyakata/core'
 import { forgetFarConversation, formatChatQuote, formatFileQuote, isOverSsh, sessionRuns, setCustomAgents } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
+import { keptSideFolder, type SideFolderShown } from './keptSideFolder'
 import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, noteBotWork, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
@@ -434,6 +435,8 @@ export function App() {
   }, [overlay])
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
+  /** The folder the right sidebar last showed, and of which tab in which workbench (see sideFolder). */
+  const lastSideFolder = useRef<SideFolderShown | null>(null)
   // A session to show (a notification clicked, a conversation opened from the command line), until
   // the state has it: the main process may add it just before it asks, and the page shows the state
   // it has drawn.
@@ -1169,9 +1172,15 @@ export function App() {
   const sideChosen = shownSession ? sideFolders.get(shownSession.id) : undefined
   const chosenFolder = sideChoices.find((f) => f.path === sideChosen)?.path
   const shownFile = shownHere && isHtmlPreviewTab(shownHere) ? htmlPreviewPath(shownHere) : shownHere && isFileTab(shownHere) ? fileTabPath(shownHere) : null
-  const sideFolder =
+  const ownSideFolder =
     shownFile !== null ? ((side.tab === 'changes' ? repositoryOfFile(shownFile) : null) ?? folderOfFile(shownFile))
       : shownSession && !shownSession.draft && !folderGone(shownSession) ? (chosenFolder ?? shownSession.cwd) : null
+  if (ownSideFolder && shownHere) lastSideFolder.current = { workbenchId: wb.id, tabId: shownHere, folder: ownSideFolder }
+  // An empty pane, or a browser's, has no folder of its own: the sidebar keeps the one it showed (see keptSideFolder).
+  const sideFolder = ownSideFolder ?? (!shownSession && shownFile === null ? keptSideFolder(lastSideFolder.current, wb, (tabId) => {
+    const from = sessionsById.get(tabId)
+    return !!from && folderGone(from)
+  }) : null)
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const requestedChange = shownSession ? cliChanges.get(shownSession.id) : undefined
   const changeToShow = shownSession && requestedChange && requestedChange.folder === sideFolder ? {
