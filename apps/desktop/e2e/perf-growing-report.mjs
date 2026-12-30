@@ -233,7 +233,7 @@ export function reportFiles(files, computers) {
   if (new Set(files.map(({ versions }) => JSON.stringify(versions))).size > 1) throw new Error('The computers measured different versions.')
   return Object.keys(SCENES).map((scene) => {
     const own = files.filter((file) => file.scene === scene)
-    if (!own.length) throw new Error(`No readings of the scene "${scene}". Measure all of it again.`)
+    if (!own.length) return `(The scene ${scene} is not measured by this tool.)`
     return report(own.flatMap((file) => file.readings), computers, files[0].versions, scene)
   }).join('\n\n')
 }
