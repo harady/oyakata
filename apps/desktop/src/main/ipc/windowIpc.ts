@@ -2,10 +2,12 @@
 import { BrowserWindow, type IpcMain, nativeTheme } from 'electron'
 import { validShortcutKeyChoices } from '@oyakata/core'
 import { openWindows, ui, windowOf } from '../mainContext'
+import { registerNotDrawn } from '../notDrawn'
 import { setTrayWords } from '../tray'
 import { foldState, openWorkbenchWindow, pointerOutside, runMenuAction, setMenuBar, shownElsewhere, showWindow, tellTabDragged, trayWords } from '../windowManager'
 
 export function registerWindowIpc(ipcMain: IpcMain): void {
+  registerNotDrawn(ipcMain)
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
 

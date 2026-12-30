@@ -55,6 +55,10 @@ export interface AppWindow {
   applied: number
   /** The sessions whose terminal its page looks after (see owners). */
   owns: string[]
+  /** Its page said that it is not drawn (see notDrawn.ts). */
+  notDrawn?: boolean
+  /** Made in place of one that was never drawn. */
+  madeAnew?: boolean
 }
 export const appWindows = new Map<number, AppWindow>()
 /** A detached terminal stays in its original renderer. Its auxiliary window owns no workbench. */
