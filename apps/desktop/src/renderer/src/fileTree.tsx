@@ -7,8 +7,9 @@
 // written over (see copyIntoFolder).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { FILE_PATH_DRAG, markFor, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing, parsePlace } from '@oyakata/core'
-import { canDragOut, draggedFromList, dragOut } from './dragOut'
+import { FILE_PATH_DRAG, isHere, isPdfFile, markFor, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing, parsePlace } from '@oyakata/core'
+import { mediaType } from '../../shared/mediaType'
+import { canDragOut, draggedFromList, dragFromList, dragOut } from './dragOut'
 import { openFile, watchFolder } from './files'
 import { matchAppShortcut } from './shortcutChoices'
 import { FileTreeDialog, type FileTreeAction } from './fileTreeDialog'
@@ -193,6 +194,12 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     else props.onOpen(path, keep)
   }
 
+  /** The file a pane opens as a tab when this row is dropped on it (see Pane); null for one shown apart, as pressing it does. */
+  const opensInPane = (row: Row): string | null => {
+    const path = joinPath(folder, row.path)
+    return row.more || row.folder || IMAGE.test(path) || (isHere(path) && (mediaType(path) || isPdfFile(path))) ? null : path
+  }
+
   /** Whether other programs can be given this row by dragging it: a file, not a link, which may lead anywhere. */
   const goesOut = (row: Row) => !row.more && !row.folder && !row.link && canDragOut(joinPath(folder, row.path))
 
@@ -329,9 +336,10 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
               if (e.button === 0 && goesOut(row)) window.oyakata.readyDragOut(joinPath(folder, row.path))
             }}
             onDragStart={(e) => {
-              // To a terminal, which writes the path in (see the pane in App.tsx).
+              // To a terminal, which writes the path in, and to a pane, which opens the file (see Pane).
               e.dataTransfer.setData(FILE_PATH_DRAG, pathThere(joinPath(folder, row.path)))
               e.dataTransfer.effectAllowed = 'copy'
+              dragFromList({ opens: opensInPane(row) })
               if (!goesOut(row)) return
               e.preventDefault()
               dragOut(joinPath(folder, row.path))

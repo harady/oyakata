@@ -2176,6 +2176,55 @@ await page.evaluate(() => {
   check('the dropped file can be removed from the draft', await until(async () => (await savedAttachments(page)).length === 0))
   await box.fill('')
 
+  // A file of the file list dragged over the chat: attached in its middle and always over its message box,
+  // even at the pane's edge; opened in a pane split off only near another edge (see fileDrop.tsx).
+  writeFileSync(join(work, 'listed-note.txt'), 'From the list')
+  await page.keyboard.press(command('Control+Shift+L'))
+  const listedRow = page.locator('.right-side .file-row[data-path="listed-note.txt"]')
+  await listedRow.waitFor()
+  const chatPaneCount = await page.locator('.pane').count()
+  // The system hands the page the file itself, with its place on the disk: one picked here is such a file.
+  await page.evaluate(() => {
+    const input = document.createElement('input')
+    input.id = 'listed-drop-file'
+    input.type = 'file'
+    input.hidden = true
+    document.body.append(input)
+  })
+  await page.locator('#listed-drop-file').setInputFiles(join(work, 'listed-note.txt'))
+  await listedRow.evaluate((row) => {
+    row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))
+    row.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))
+  })
+  const chatDropTarget = page.locator('.pane:has(.chat[data-session-id="s_chat"]) .file-drop-target')
+  await chatDropTarget.waitFor()
+  /** Over the chat's pane at a point, in shares of the target (or, with `onBox`, of the message box); with `drop`, let go there. */
+  const overChat = (x, y, onBox = false, drop = false) => chatDropTarget.evaluate(async (target, [x, y, onBox, drop]) => {
+    const r = (onBox ? target.closest('.pane').querySelector('.chat .composer') : target).getBoundingClientRect()
+    const data = new DataTransfer()
+    data.items.add(document.querySelector('#listed-drop-file').files[0])
+    const event = (kind) => new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + r.width * x, clientY: r.top + r.height * y })
+    target.dispatchEvent(event('dragover'))
+    await new Promise((drawn) => setTimeout(drawn, 60))
+    const says = target.querySelector('.drop-zone, .chat-drop')?.textContent ?? null
+    if (drop) target.dispatchEvent(event('drop'))
+    return says
+  }, [x, y, onBox, drop])
+  check('a file of the list over the chat is attached in its middle', (await overChat(0.5, 0.4)) === 'Drop to attach')
+  check('near the chat’s edge it opens beside it instead', (await overChat(0.95, 0.4)) === 'Open here')
+  check('the chat’s edge is narrower than a tab’s', (await overChat(0.8, 0.4)) === 'Drop to attach')
+  check('over the message box it is attached, even at the pane’s edge', (await overChat(0.99, 0.95, true)) === 'Drop to attach')
+  await overChat(0.99, 0.95, true, true)
+  await page.locator('#listed-drop-file').evaluate((el) => el.remove())
+  const listedChip = page.getByRole('button', { name: 'Remove listed-note.txt', exact: true })
+  check('dropped on the message box at the edge, it is attached and no pane is split', await listedChip.waitFor({ timeout: 10_000 }).then(() => true, () => false) && (await page.locator('.pane').count()) === chatPaneCount)
+  check('and nothing is sent', await page.locator('.chat-user', { hasText: 'listed-note.txt' }).count() === 0)
+  await listedChip.click()
+  check('the attached file can be removed again', await until(async () => (await savedAttachments(page)).length === 0))
+  await page.keyboard.press(command('Control+Shift+L'))
+  await page.locator('.right-side').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {})
+  await box.fill('')
+
   // A locally attached file can disappear while the same composer is still open.
   const moved = join(work, 'moved-note.txt')
   writeFileSync(moved, 'Use the saved copy')

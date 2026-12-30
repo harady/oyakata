@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- A file dragged from the **Files** panel near the edge of a pane opens there, in a pane split off for it, as a tab does. In the middle of a page, a file or an empty pane, it opens there as a tab; a chat still attaches it, and a terminal still writes its path. Before you let go, the pane says which.
+
 ## [0.5.3] - 2026-12-30
 
 ### Added
