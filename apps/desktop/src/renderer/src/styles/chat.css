@@ -352,11 +352,12 @@
 .chat-sent-card.lost .mini { flex-shrink: 0; }
 /* The marks of the person's messages at the right of a chat (messageRail.tsx). */
 .chat-rail-anchor { position: relative; height: 0; z-index: 3; }
-.chat-rail { position: absolute; right: calc(var(--chat-scrollbar, 0px) - var(--chat-rail-gutter, 0px) + 2px); transform: translateY(-50%); contain: layout style; will-change: transform; }
-.chat-rail-marks { display: flex; flex-direction: column; align-items: center; width: 24px; padding: 2px 0; background: none; border: 0; cursor: pointer; }
-.chat-rail-marks > span { width: 24px; height: 9px; display: flex; align-items: center; justify-content: center; }
-.chat-rail-marks > span::before { content: ''; width: 8px; height: 2px; border-radius: 2px; background: var(--muted); opacity: .55; }
-.chat-rail-marks > span.on::before { width: 16px; background: var(--ink); opacity: 1; }
+.chat-rail { position: absolute; right: calc(var(--chat-scrollbar, 0px) - var(--chat-rail-gutter, 0px) + 2px); width: 24px; contain: layout style; }
+/* Its size is set where it is made: what is laid out in the chat around it leaves it as it is. */
+.chat-rail-marks { display: block; width: 24px; padding: 0; background: none; border: 0; cursor: pointer; contain: strict; }
+.chat-rail-marks > svg { display: block; shape-rendering: crispEdges; }
+.chat-rail-marks path { fill: var(--muted); opacity: .55; }
+.chat-rail-marks path.on { fill: var(--ink); opacity: 1; }
 .chat-rail-list { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0006; }
 .chat-rail-list > button { flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 6px 10px; background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; }
 .chat-rail-list > button > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }

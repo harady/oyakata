@@ -61,7 +61,7 @@ import { Composer, RUNNING } from './chatComposer'
 import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener, ClearedLine } from './chatMessage'
-import { MessageRail } from './messageRail'
+import { MessageRail, useMessageRail } from './messageRail'
 import { RAIL_MIN_WIDTH } from '../../shared/messageRail'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
@@ -419,6 +419,7 @@ export function ChatView(props: {
   // Wide enough for the marks of the person's messages: narrower, nothing of them is made, nor
   // worked out again as the conversation grows.
   const [railRoom, setRailRoom] = useState(false)
+  const rail = useMessageRail(railRoom, blocks, outline, before, after, topRow, goToMessage)
   // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
   useEffect(() => {
@@ -563,7 +564,7 @@ export function ChatView(props: {
           </p>
         </div>
       )}
-      {railRoom && <MessageRail blocks={blocks} outline={outline} before={before} after={after} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />}
+      {railRoom && <MessageRail {...rail} listRef={listRef} atEnd={atEnd} />}
       <div
         className={`chat-list${loaded ? '' : ' opening'}`}
         ref={listRef}

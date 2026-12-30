@@ -70,6 +70,17 @@ try {
   const marks = chat.getByRole('button', { name: 'Your messages' })
   await marks.waitFor({ timeout: 15_000 })
   const rows = chat.locator('.chat-rail-list > button')
+  const add = (entry) => appendFileSync(file, JSON.stringify(entry) + '\n')
+  // At the end, as a reply grows and no message of the person's comes: the marks are not drawn again.
+  await page.evaluate(() => {
+    window.railChanges = 0
+    new MutationObserver((changes) => { window.railChanges += changes.length }).observe(document.querySelector('.pane .chat .chat-rail'), { subtree: true, childList: true, attributes: true, characterData: true })
+  })
+  for (let i = 0; i < 5; i++) {
+    add({ type: 'assistant', uuid: `t-grow-${i}`, message: { content: [{ type: 'text', text: `Still at work, step ${i}.` }] } })
+    await list.getByText(`Still at work, step ${i}.`, { exact: true }).waitFor({ timeout: 15_000 })
+  }
+  assert.equal(await page.evaluate(() => window.railChanges), 0, 'the marks are not drawn again as a reply grows')
   // The list has the messages of the part not read too, once the file is outlined.
   // Passing over the marks, on the way to the scrollbar, opens nothing.
   await marks.hover()
@@ -84,7 +95,7 @@ try {
   })
   console.log(`message-rail: the list was whole ${Date.now() - opened} ms after the chat opened`)
   assert.equal(await rows.filter({ hasText: 'Mail that gets no mark' }).count(), 0, 'a message another session sent is not listed')
-  assert.ok(await chat.locator('.chat-rail-marks > span').count() <= 30, 'the marks fit the pane')
+  assert.ok(await chat.locator('.chat-rail-marks').evaluate((el) => el.offsetHeight <= 30 * 9 + 4 && el.offsetHeight <= el.closest('.chat').clientHeight), 'the marks fit the pane')
   assert.ok(await rows.last().evaluate((el) => el.getAttribute('aria-current') === 'true' && el.parentElement.scrollTop > 0), 'opened, the list shows the message being read')
   assert.equal(await page.locator('.chat-rail-list small:visible').count(), 1, 'one row alone shows the start of its answer')
   await captureWindow(app, join(shots, 'rail-1-list.png'))
@@ -102,7 +113,6 @@ try {
   }
 
   // Open, the list keeps up: an answer that goes on, then a message of the person's.
-  const add = (entry) => appendFileSync(file, JSON.stringify(entry) + '\n')
   add({ type: 'assistant', uuid: 't-live', message: { content: [{ type: 'text', text: 'The answer went on.' }] } })
   await rows.last().getByText('The answer went on.').waitFor({ timeout: 15_000 })
   add({ type: 'user', uuid: 'u-live', message: { role: 'user', content: 'Asked with the list open' } })
@@ -167,6 +177,26 @@ try {
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('.chat-rail-list').count(), 0, 'Esc closes the list')
   assert.ok(await page.evaluate(() => document.activeElement.classList.contains('chat-rail-marks')), 'and the keyboard is back on the marks')
+
+  // Each mark goes to its message: the first, in a part not read, and the last.
+  const pressMark = async (last) => {
+    await page.mouse.move(5, 5)
+    const box = await marks.boundingBox()
+    const count = Math.round((box.height - 4) / 9)
+    await page.mouse.click(box.x + 12, box.y + 2 + (last ? count - 1 : 0) * 9 + 4.5)
+  }
+  await pressMark(false)
+  assert.ok(await atTop('Question number 0'), 'the first mark goes to the first message')
+  await pressMark(true)
+  // The last is near the end, and cannot be scrolled to the top: in view, then.
+  assert.ok(await page.waitForFunction(() => {
+    const view = document.querySelector('.pane .chat .chat-list')
+    const row = [...view.children].find((el) => el.textContent.includes('Asked with the list open'))
+    if (!row) return false
+    const box = row.getBoundingClientRect()
+    const shown = view.getBoundingClientRect()
+    return box.top >= shown.top - 20 && box.bottom <= shown.bottom + 20
+  }, null, { timeout: 15_000 }).then(() => true, () => false), 'the last mark goes to the last message')
 
   // A narrow chat: no marks.
   await chat.evaluate((el) => { el.style.maxWidth = '480px' })

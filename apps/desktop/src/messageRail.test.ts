@@ -53,3 +53,27 @@ test('a block that changes is read again, and an answer is the last before the n
   assert.deepEqual(rows([second, reply('c')]), [['two', 'c', 0]])
   assert.deepEqual(read([], undefined, 0, null).loaded, [])
 })
+
+test('while only replies grow, the list given back is the one given before', () => {
+  const said = (id: string, text: string) => ({ kind: 'user' as const, id, text, images: [] })
+  const reply = (id: string, text: string) => ({ kind: 'text' as const, id, text })
+  const read = railReader()
+  const earlier = [said('1', 'one'), reply('a', 'Done.'), said('2', 'two')]
+  let lines = ''
+  let made = 0
+  let list = read([...earlier, said('3', 'three')], undefined, 0, null)
+  // The turn going on is made anew with each line: its message too, the same in all but the object.
+  for (let line = 0; line < 50; line++) {
+    lines += `Line ${line}. `
+    const next = read([...earlier, said('3', 'three'), reply('b', lines)], undefined, 0, null)
+    if (next !== list) made++
+    list = next
+  }
+  assert.equal(made, 0, 'the list is not made again as a reply grows')
+  assert.equal(railLength(list), 3)
+  // A message of the person's: made again, once.
+  const after = read([...earlier, said('3', 'three'), reply('b', lines), said('4', 'four')], undefined, 0, null)
+  assert.notEqual(after, list)
+  assert.equal(railItem(after, 3).text, 'four')
+  assert.equal(read([...earlier, said('3', 'three'), reply('b', lines), said('4', 'four')], undefined, 0, null), after)
+})

@@ -3,48 +3,59 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatShown } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
-import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, railMarks, railItem, railLength, railReader, railRows, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
+import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, railMarks, railItem, railLength, railReader, railRows, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
 import { t } from './i18n'
 
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
 const OPEN_DELAY_MS = 350
+/** Room above and below the marks. */
+const RAIL_PAD = 2
 
 const NONE: RailList = { own: new Int32Array(0), earlier: 0, loaded: [], later: 0 }
 
-export function MessageRail(props: {
-  blocks: readonly ChatShown[]
-  outline: ChatOutline | undefined
-  before: number
-  after: number | null
+/**
+ * What the marks of a chat are made from, worked out as it renders: what does not change while only
+ * replies grow, so that the marks are not drawn again with each line of one. Only the open list,
+ * which shows the start of each answer, is given the blocks.
+ */
+export function useMessageRail(room: boolean, blocks: readonly ChatShown[], outline: ChatOutline | undefined, before: number, after: number | null, topRow: () => number, onPick: (item: RailItem) => void) {
+  const [read] = useState(railReader)
+  const list = room ? read(blocks, outline, before, after) : NONE
+  const [open, setOpen] = useState(false)
+  const calls = useRef({ topRow, onPick })
+  calls.current = { topRow, onPick }
+  const [stable] = useState(() => ({ topRow: () => calls.current.topRow(), onPick: (item: RailItem) => calls.current.onPick(item) }))
+  const shownOpen = open && room
+  return { list, blocks: shownOpen ? blocks : null, open: shownOpen, setOpen, ...stable }
+}
+
+export const MessageRail = memo(function MessageRail(props: {
+  list: RailList
+  /** The chat's blocks while the list is open; null while it is closed. */
+  blocks: readonly ChatShown[] | null
+  open: boolean
+  setOpen: (open: boolean) => void
   listRef: RefObject<HTMLDivElement | null>
   /** The chat's row at the top of the view. */
   topRow: () => number
   atEnd: boolean
   onPick: (item: RailItem) => void
 }) {
-  const { listRef } = props
-  const [size, setSize] = useState({ width: 0, height: 0 })
+  const { list: items, blocks, open, setOpen, listRef, topRow, onPick } = props
+  const [height, setHeight] = useState(0)
   const [top, setTop] = useState(-1)
-  const [open, setOpen] = useState(false)
-  const topRow = useRef(props.topRow)
-  topRow.current = props.topRow
   // Not a layout effect: the list comes after this in the chat, and is not there yet at that time.
   useEffect(() => {
     const list = listRef.current
     if (!list) return
-    const measure = () => setSize((was) => (was.width === list.clientWidth && was.height === list.clientHeight ? was : { width: list.clientWidth, height: list.clientHeight }))
+    const measure = () => setHeight(list.clientHeight)
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(list)
     return () => observer.disconnect()
   }, [listRef])
-  const wide = size.width >= RAIL_MIN_WIDTH
-  // Only while the chat is wide enough for marks: a growing conversation changes its blocks with every line.
-  const [read] = useState(railReader)
-  const { blocks, outline, before, after } = props
-  const items = useMemo(() => (wide ? read(blocks, outline, before, after) : NONE), [read, wide, blocks, outline, before, after])
   const count = railLength(items)
-  const shown = wide && count >= RAIL_MIN_MESSAGES
+  const shown = count >= RAIL_MIN_MESSAGES
   useEffect(() => {
     const list = listRef.current
     // At the end, the last message is the one being read: the rows are not measured as a reply comes in.
@@ -52,7 +63,7 @@ export function MessageRail(props: {
     let frame = 0
     const read = () => {
       frame = 0
-      setTop(topRow.current())
+      setTop(topRow())
     }
     const heard = () => {
       frame ||= requestAnimationFrame(read)
@@ -63,25 +74,21 @@ export function MessageRail(props: {
       cancelAnimationFrame(frame)
       list.removeEventListener('scroll', heard)
     }
-  }, [listRef, shown, props.atEnd, count])
+  }, [listRef, shown, props.atEnd, count, topRow])
 
   let active = count - 1
   if (!props.atEnd) {
     const found = items.loaded.findLastIndex((item) => item.index <= top)
     active = found >= 0 ? items.earlier + found : Math.max(0, items.earlier - 1)
   }
-  // What a press needs, kept out of what the marks are drawn from: they are drawn again only when
-  // those change, not with each line of a reply.
-  const latest = useRef({ items, onPick: props.onPick })
-  latest.current = { items, onPick: props.onPick }
   const pick = useCallback((i: number) => {
     setOpen(false)
-    latest.current.onPick(railItem(latest.current.items, i))
-  }, [])
-  const rows = useMemo(() => (open && shown ? railRows(items, blocks) : null), [open, shown, items, blocks])
+    onPick(railItem(items, i))
+  }, [items, onPick, setOpen])
+  const rows = useMemo(() => (open && shown && blocks ? railRows(items, blocks) : null), [open, shown, items, blocks])
   if (!shown) return null
-  return <Marks count={count} active={active} height={size.height} rows={rows} setOpen={setOpen} pick={pick} />
-}
+  return <Marks count={count} active={active} height={height} rows={rows} setOpen={setOpen} pick={pick} />
+})
 
 const Marks = memo(function Marks({ count, active, height, rows, setOpen, pick }: {
   count: number
@@ -115,11 +122,16 @@ const Marks = memo(function Marks({ count, active, height, rows, setOpen, pick }
     pick(i)
   }
   const marks = railMarks(count, Math.floor((height * 0.7) / RAIL_MARK_PX), active)
+  const tall = marks.length * RAIL_MARK_PX + RAIL_PAD * 2
+  // All the marks in one path and the one being read in another: a few elements, however many marks,
+  // and edges kept on whole pixels at any zoom.
+  const line = (place: number, from: number, width: number) => `M${from} ${RAIL_PAD + place * RAIL_MARK_PX + (RAIL_MARK_PX - 2) / 2}h${width}v2h-${width}z`
+  const at = marks.indexOf(active)
   return (
     <div className="chat-rail-anchor">
       <div
         className="chat-rail"
-        style={{ top: height / 2 }}
+        style={{ top: Math.round((height - tall) / 2) }}
         onPointerEnter={() => {
           window.clearTimeout(resting.current)
           resting.current = window.setTimeout(() => setOpen(true), OPEN_DELAY_MS)
@@ -147,18 +159,24 @@ const Marks = memo(function Marks({ count, active, height, rows, setOpen, pick }
           }
         }}
       >
-        <button ref={button} className="chat-rail-marks" aria-label={t('Your messages')} aria-expanded={open} onClick={() => setOpen(true)}>
-          {/* Keyed by place: as messages are added, the marks stay the same elements. */}
-          {marks.map((i, place) => (
-            <span
-              key={place}
-              className={i === active ? 'on' : undefined}
-              onClick={(e) => {
-                e.stopPropagation()
-                picked(i)
-              }}
-            />
-          ))}
+        <button
+          ref={button}
+          className="chat-rail-marks"
+          style={{ height: tall }}
+          aria-label={t('Your messages')}
+          aria-expanded={open}
+          onClick={(e) => {
+            // Pressed on a mark, its message is gone to; from the keyboard, or between the marks, the list opens.
+            const place = e.detail === 0 ? -1 : Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top - RAIL_PAD) / RAIL_MARK_PX)
+            const i = marks[place]
+            if (i === undefined) setOpen(true)
+            else picked(i)
+          }}
+        >
+          <svg width="24" height={tall} viewBox={`0 0 24 ${tall}`} aria-hidden="true">
+            <path d={marks.map((_, place) => line(place, 8, 8)).join('')} />
+            {at >= 0 && <path className="on" d={line(at, 4, 16)} />}
+          </svg>
         </button>
         {rows && (
           <div className="chat-rail-list" ref={listBox} style={{ maxHeight: height * 0.8 }}>

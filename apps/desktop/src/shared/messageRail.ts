@@ -76,14 +76,17 @@ export function railRows(list: RailList, blocks: readonly ChatShown[]): RailRow[
 /**
  * Makes the list of the person's messages of a chat, again and again as its conversation grows.
  * The outline is gone through only when it changes. Of the loaded part, only what follows the first
- * block that is not the one it was is looked at.
+ * block that is not the one it was is looked at. While only replies grow, the list given back is the
+ * one given before, so that nothing made from it is made again.
  */
 export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutline | undefined, before: number, after: number | null) => RailList {
-  const heads = new WeakMap<ChatShown, string | null>()
+  // By the block's id: the blocks of the turn going on are made anew as it grows.
+  const heads = new Map<string, { said: string; text: string | null }>()
   let outlined: ChatOutline | undefined
   let own = new Int32Array(0)
   let seen: readonly ChatShown[] = []
-  const loaded: RailItem[] = []
+  let loaded: RailItem[] = []
+  let last: RailList | undefined
 
   const turnsOfTheirs = (outline: ChatOutline | undefined) => {
     const turns: number[] = []
@@ -109,14 +112,22 @@ export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutlin
     seen = blocks
     let keep = loaded.length
     while (keep > 0 && loaded[keep - 1]!.index >= same) keep--
-    loaded.length = keep
+    const found: RailItem[] = []
     for (let index = same; index < blocks.length; index++) {
       const block = blocks[index]!
       if (block.kind !== 'user') continue
-      let text = heads.get(block)
-      if (text === undefined) heads.set(block, (text = ownMessage(block.text)))
-      if (text !== null) loaded.push({ key: `user:${block.id}`, text, index })
+      let head = heads.get(block.id)
+      const said = block.text
+      if (!head || head.said !== said) {
+        head = { said, text: ownMessage(said) }
+        heads.set(block.id, head)
+      }
+      const at = keep + found.length
+      const was = loaded[at]
+      if (head.text !== null) found.push(was && was.key === `user:${block.id}` && was.text === head.text && was.index === index ? was : { key: `user:${block.id}`, text: head.text, index })
     }
+    if (keep + found.length === loaded.length && found.every((item, i) => item === loaded[keep + i])) return
+    loaded = [...loaded.slice(0, keep), ...found]
   }
   return (blocks, outline, before, after) => {
     if (outlined !== outline) {
@@ -124,7 +135,10 @@ export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutlin
       own = turnsOfTheirs(outline)
     }
     read(blocks)
-    return { outline, own, earlier: countBefore(before), loaded, later: after === null ? own.length : countBefore(after) }
+    const earlier = countBefore(before)
+    const later = after === null ? own.length : countBefore(after)
+    if (last && last.outline === outline && last.own === own && last.loaded === loaded && last.earlier === earlier && last.later === later) return last
+    return (last = { outline, own, earlier, loaded, later })
   }
 }
 
