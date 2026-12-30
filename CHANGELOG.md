@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- A file dragged from the **Files** panel near the edge of a pane opens there, in a pane split off for it, as a tab does. In the middle of a page, a file or an empty pane, it opens there as a tab; a chat still attaches it, and a terminal still writes its path. Before you let go, the pane says which.
+
 ### Fixed
 - A tab put back from its own window, or with **Undo** after moving it, gives every pane its place and size back, also with three panes or more.
 
