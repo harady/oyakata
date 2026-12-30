@@ -8,6 +8,7 @@ import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { register, syncBuiltinESMExports } from 'node:module'
+import { scheduledTaskChanges } from '@oyakata/core'
 
 // The app's files import each other without an extension (its bundler adds it): this test lets Node do the same.
 register(
@@ -179,6 +180,33 @@ test('a prompt that waits for its session: canceled, paused or never sent, its r
     assert.equal(scheduledTasks().runs.t1!.at(-1)!.detail, 'It was not started in time')
     removeScheduledTask('t1')
     assert.equal(held.size, 0)
+  } finally {
+    stopScheduledTasks()
+  }
+})
+
+test('the form edits only its fields and a late resume cannot bring back a removed task', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  startScheduledTasks(dir, async () => ({ ok: false, error: 'unused' }), () => false, () => {})
+  try {
+    const first = saveScheduledTask({ id: 't1', name: 'Look', enabled: false, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look', catchUpMinutes: 20, createdAt: 1 })
+    assert.ok(first)
+    const id = first.id
+    assert.ok(saveScheduledTask({ ...first, name: 'New name' }, true))
+    const patch = scheduledTaskChanges(first, { ...first, prompt: 'New prompt', catchUpMinutes: undefined })
+    assert.deepEqual(patch.fields, { prompt: 'New prompt', catchUpMinutes: undefined })
+    const edited = saveScheduledTask(structuredClone(patch), 'patch')
+    assert.ok(edited)
+    assert.deepEqual([edited.name, edited.prompt, edited.catchUpMinutes, edited.enabled], ['New name', 'New prompt', undefined, false])
+    const resumed = saveScheduledTask({ id, enabled: true }, 'enabled')
+    assert.ok(resumed)
+    assert.deepEqual([resumed.name, resumed.prompt, resumed.enabled], ['New name', 'New prompt', true])
+    assert.ok(saveScheduledTask({ ...resumed, vendor: 'shell' }, true))
+    assert.equal(saveScheduledTask(patch, 'patch'), null)
+    assert.ok(removeScheduledTask(id))
+    assert.equal(saveScheduledTask({ id, enabled: true }, 'enabled'), null)
+    assert.equal(saveScheduledTask(patch, 'patch'), null)
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')).tasks, [])
   } finally {
     stopScheduledTasks()
   }

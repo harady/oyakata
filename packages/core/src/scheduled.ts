@@ -79,6 +79,17 @@ export interface ScheduledTask {
   createdAt: number
 }
 
+export type ScheduledTaskEdit = Pick<ScheduledTask, 'id' | 'vendor' | 'cwd' | 'botId'> & { fields: Partial<ScheduledTask> }
+
+/** Changes relative to the form when opened. An explicit undefined clears an optional field. */
+export function scheduledTaskChanges(opened: ScheduledTask, draft: ScheduledTask): ScheduledTaskEdit {
+  const changes: Record<string, unknown> = {}
+  for (const key of ['name', 'prompt', 'schedule', 'vendor', 'cwd', 'launch', 'account', 'botId', 'worktree', 'background', 'reuseSession', 'precheck', 'catchUpMinutes'] as const) {
+    if (JSON.stringify(opened[key]) !== JSON.stringify(draft[key])) changes[key] = draft[key]
+  }
+  return { id: opened.id, vendor: opened.vendor, cwd: opened.cwd, botId: opened.botId, fields: changes as Partial<ScheduledTask> }
+}
+
 /** The chat a task goes on in. */
 export interface ScheduledChat {
   sessionId: string
