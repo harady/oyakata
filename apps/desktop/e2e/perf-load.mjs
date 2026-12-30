@@ -177,7 +177,7 @@ try {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
-if (!sample && result.moving < MOVING) throw new Error(`The agents' marks moved in only ${Math.round(result.moving * 100)}% of the looks: the page was not drawn, or they were out of view.`)
+if (!sample && result.moving < MOVING) throw new Error(`The agents' marks moved in only ${Math.round(result.moving * 100)}% of the looks: the page was not drawn, they were out of view, or the computer asks for less motion.`)
 if (sample) {
   console.log(`PERF-LOAD-SAMPLE\t${JSON.stringify(result)}`)
   process.exit(0)

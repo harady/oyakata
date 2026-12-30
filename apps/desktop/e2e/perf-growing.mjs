@@ -91,7 +91,7 @@ const measure = (app, chats) => {
     if (scene !== 'working' || reading.moving >= MOVING) return { ...reading, madeAgain }
     console.log(`Made again: the agents' marks moved in only ${Math.round(reading.moving * 100)}% of the looks (${reading.growingCpu.toFixed(2)}% of one core)`)
   }
-  throw new Error(`The agents' marks stood still in ${TRIES} readings in a row.`)
+  throw new Error(`The agents' marks stood still in ${TRIES} readings in a row: the page was not drawn, they were out of view, or the computer asks for less motion.`)
 }
 
 const monitor = values['wait-for-quiet'] ? watchOtherLoad() : null
