@@ -22,20 +22,11 @@ import { terminal } from './ja/terminal.ts'
 import { usage } from './ja/usage.ts'
 import { worktrees } from './ja/worktrees.ts'
 
-export const ja: Readonly<Record<string, string>> = {
-  ...app,
-  ...sessions,
-  ...chat,
-  ...terminal,
-  ...bots,
-  ...changes,
-  ...publish,
-  ...pullRequests,
-  ...worktrees,
-  ...files,
-  ...browser,
-  ...phone,
-  ...usage,
-  ...settings,
-  ...common,
+/** Put together one by one: thousands of words spread into one object take several times as long, at every start. */
+function together(...areas: readonly Readonly<Record<string, string>>[]): Readonly<Record<string, string>> {
+  const all: Record<string, string> = Object.create(null)
+  for (const words of areas) for (const text in words) all[text] = words[text]!
+  return all
 }
+
+export const ja = together(app, sessions, chat, terminal, bots, changes, publish, pullRequests, worktrees, files, browser, phone, usage, settings, common)

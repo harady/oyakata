@@ -27,7 +27,7 @@ import { connect, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { freemem } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
-import * as pty from 'node-pty'
+import type { IPty, IWindowsPtyForkOptions } from 'node-pty'
 import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
 import { HOST_NOT_KNOWN, HOST_NOT_STARTED, MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
@@ -743,6 +743,8 @@ function leaveUnanswered(socket: Duplex, message: ToHost, ms: number): Promise<v
  * host keeps to fewer. A change of the setting applies to those started next.
  */
 function inProcess(spawn: HostSpawn): Terminal {
+  // Loaded here: with a host running the app needs none of it, and its built part takes several ms to load.
+  const pty = require('node-pty') as typeof import('node-pty')
   let p = startAsSession(() => pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env }))
   const pid = p.pid
   let size = { cols: spawn.cols, rows: spawn.rows }
@@ -761,7 +763,7 @@ function inProcess(spawn: HostSpawn): Terminal {
     output.emit({ data: d, again: false })
   }
   // As in the host: a shell started after an agent that ended by itself (see HostSpawn.then).
-  const watch = (q: pty.IPty, first: boolean) => {
+  const watch = (q: IPty, first: boolean) => {
     q.onData(printed)
     q.onExit(({ exitCode }) => {
       if (first && spawn.then && !killed) {
@@ -769,7 +771,7 @@ function inProcess(spawn: HostSpawn): Terminal {
         try {
           // Going on from where the agent left the cursor (see spawnTerminal in the host).
           const then = spawn.then
-          const shell = startAsSession(() => pty.spawn(then.file, then.args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as pty.IWindowsPtyForkOptions))
+          const shell = startAsSession(() => pty.spawn(then.file, then.args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as IWindowsPtyForkOptions))
           p = shell
           cursorAsked = true
           setTimeout(() => {
