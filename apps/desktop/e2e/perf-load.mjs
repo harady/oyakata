@@ -17,8 +17,8 @@ import { _electron as electron } from 'playwright-core'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
-import { MOVING } from './perf-growing-report.mjs'
+import { appLogEnd, sayAppLogEnd, tempFolder } from './testData.mjs'
+import { MOVING, WINDOW_MADE_ANEW, WINDOW_MADE_ANEW_CODE } from './perf-growing-report.mjs'
 import { perfTarget } from './perf-target.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -112,9 +112,18 @@ const app = await electron.launch({ ...target, env: { ...target.env, CLAUDE_CONF
 const metrics = () => app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, cpu: m.cpu.cumulativeCPUUsage ?? 0, memoryKb: m.memory.workingSetSize })))
 let writer = null
 const result = {}
+let failure = null
+let windowMadeAnew = false
 try {
   const page = await app.firstWindow()
   for (let i = 0; i < CHATS; i++) await page.locator('.chat').getByText(`END-OF-LOAD-${i}`).waitFor({ timeout: 180_000 })
+  // A check of what follows a window that goes (OYAKATA_PERF_TEST_WINDOW_GOES): `anew` as the app makes one
+  // anew when it is never drawn (see main/notDrawn.ts), `other` for any other reason.
+  const goes = process.env.OYAKATA_PERF_TEST_WINDOW_GOES
+  if (goes) await app.evaluate(({ BrowserWindow }, anew) => {
+    if (anew) console.warn('A window that was never drawn is made anew')
+    BrowserWindow.getAllWindows()[0]?.destroy()
+  }, goes === 'anew')
   await page.waitForTimeout(4000)
   result.memoryMb = Math.round((await metrics()).reduce((n, m) => n + m.memoryKb, 0) / 1024)
   let t = 1_000_000
@@ -172,11 +181,25 @@ try {
   if (sample) result.parts = Object.fromEntries(Object.entries(partsAfter).map(([part, spent]) => [part, ((spent - partsBefore[part]) / secs) * 1000]))
   result.growingCpu =
     after.filter((m) => m.type === 'Tab').reduce((n, m) => n + Math.max(0, m.cpu - (before.find((b) => b.pid === m.pid)?.cpu ?? m.cpu)), 0) / secs * 100
+} catch (error) {
+  failure = error
 } finally {
   if (writer) clearInterval(writer)
-  await app.close()
+  await app.close().catch(() => {})
+  // Why it failed, as the app saw it: its log goes with its data folder.
+  if (failure) {
+    sayAppLogEnd(userData)
+    windowMadeAnew = (appLogEnd(userData, 100_000) ?? '').includes('A window that was never drawn is made anew')
+  }
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
+// The page measured went with a window the app made anew: not a reading, and no failure of the version either.
+if (failure && windowMadeAnew) {
+  console.log(`${failure.message ?? failure}`.split('\n')[0])
+  console.log(WINDOW_MADE_ANEW)
+  process.exit(WINDOW_MADE_ANEW_CODE)
+}
+if (failure) throw failure
 if (!sample && result.moving < MOVING) throw new Error(`The agents' marks moved in only ${Math.round(result.moving * 100)}% of the looks: the page was not drawn, they were out of view, or the computer asks for less motion.`)
 if (sample) {
   console.log(`PERF-LOAD-SAMPLE\t${JSON.stringify(result)}`)

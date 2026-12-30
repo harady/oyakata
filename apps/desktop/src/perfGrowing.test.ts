@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error The checks' scripts are plain JavaScript.
-import { completeRounds, difference, judge, LAYOUTS, madeAgainLines, ORDERS, orderOf, partLines, perComputer, report, reportFiles, reportLines, ROUNDS, WIDEST } from '../e2e/perf-growing-report.mjs'
+import { completeRounds, difference, judge, LAYOUTS, madeAgainLines, measureCounting, ORDERS, orderOf, outcomeOf, partLines, perComputer, report, reportFiles, reportLines, ROUNDS, WIDEST } from '../e2e/perf-growing-report.mjs'
 
 type Round = Record<'previous' | 'again' | 'candidate' | 'fixed', number> & { computer: number }
 /** Rounds of computers, four each, that swing by a few percent around `level`, evenly to both sides. */
@@ -163,4 +163,29 @@ test('each scene is reported on its own, under its name, and none is left out', 
   assert.match(said.split('## A message a second')[1]!, /Grew a little[^]*not above \+10%\. This does not hold up a release\./)
   assert.throws(() => reportFiles(files.filter(({ scene }) => scene === 'working'), 8), /No readings of the scene "busy"/)
   assert.throws(() => reportFiles(files.slice(1), 8), /Expected 32/)
+})
+
+test('a reading whose window the app made anew is made again and counted; a failure of any other kind is one', () => {
+  const sample = (reading: object) => ({ status: 0, stdout: `measuring\nPERF-LOAD-SAMPLE\t${JSON.stringify(reading)}\n` })
+  assert.deepEqual(outcomeOf(sample({ growingCpu: 5, moving: 1 })), { growingCpu: 5, moving: 1 })
+  assert.deepEqual(outcomeOf({ status: 3, stdout: 'page closed\r\nPERF-LOAD-WINDOW-MADE-ANEW\r\n' }), { windowMadeAnew: true })
+  // Another failure, the line or the code alone, is none of that.
+  assert.equal(outcomeOf({ status: 1, stdout: 'page closed\n' }), null)
+  assert.equal(outcomeOf({ status: 1, stdout: 'PERF-LOAD-WINDOW-MADE-ANEW\n' }), null)
+  assert.equal(outcomeOf({ status: 3, stdout: 'page closed\n' }), null)
+
+  const said: string[] = []
+  const runs = (...outcomes: object[]) => () => outcomes.shift()!
+  const counted = measureCounting(runs({ windowMadeAnew: true }, { growingCpu: 5, moving: 0.5 }, { growingCpu: 6, moving: 1 }), 'working', (line: string) => said.push(line))
+  assert.deepEqual(counted, { growingCpu: 6, moving: 1, madeAgain: 1, windowMadeAnew: 1 })
+  assert.match(said[0]!, /made its window anew/)
+  assert.throws(() => measureCounting(runs({ windowMadeAnew: true }, { windowMadeAnew: true }, { windowMadeAnew: true }), 'busy', () => {}), /made its window anew, as never drawn, in 3 readings/)
+  assert.throws(() => measureCounting(() => { throw new Error('Measuring failed: 1') }, 'working', () => {}), /Measuring failed/)
+
+  const versions = { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }
+  const none = readings(8).map((reading) => ({ ...reading, chats: 4, madeAgain: 0, windowMadeAnew: 0 }))
+  const anew = none.map((reading, i) => ({ ...reading, windowMadeAnew: reading.name === 'candidate' && i < 8 ? 1 : 0 }))
+  const lines = madeAgainLines(anew, versions).join('\n')
+  assert.match(lines, /made its window anew as never drawn: v1\.1\.0 0, v1\.2\.0 2, v1\.0\.0 0\./)
+  assert.doesNotMatch(lines, /stood still/)
 })
