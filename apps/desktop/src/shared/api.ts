@@ -801,8 +801,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   previousPageStorage(): Promise<[string, string][]>
   /** The page kept something in its storage: written to disk a moment later (see main/pageStorage.ts). */
   pageStorageChanged(): void
-  /** The page is seen and has not been drawn for a while (see main/notDrawn.ts). */
-  pageNotDrawn(): void
+  /** The page is seen and has not been drawn for a while (false), or was drawn after all (see main/notDrawn.ts). */
+  pageDrawn(drawn: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
   notePrompt(sessionId: string, source: TurnSource): void
   setUnread(sessionId: string, on: boolean, agentStart?: boolean): void

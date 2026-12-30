@@ -31,7 +31,7 @@ if (params.get('test') === '1') {
 
 watchPageProblems()
 startSpinning()
-watchFirstFrame(() => window.oyakata.pageNotDrawn())
+watchFirstFrame((drawn) => window.oyakata.pageDrawn(drawn))
 onKept(() => window.oyakata.pageStorageChanged())
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

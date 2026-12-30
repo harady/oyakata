@@ -38,7 +38,8 @@ if (args[0] === 'auth' || args.includes('--version')) {
   console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.351 (Claude Code)')
   process.exit(0)
 }
-appendFileSync(${JSON.stringify(starts)}, 'x')
+// Not a question of the app's own, such as how much is used.
+if (args.includes('--input-format')) appendFileSync(${JSON.stringify(starts)}, 'x')
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
 let rest = ''
@@ -100,10 +101,24 @@ try {
   await sleep(1500)
   const [first] = await windows()
   const startsBefore = readFileSync(starts, 'utf8').length
-  await sleep(6000)
+  await sleep(8000)
   check('a window that is drawn stays', (await windows())[0]?.id === first.id && times('made anew') === 0)
 
+  // As on a computer that has only just started: no window is drawn yet, so a new one would not be either.
+  await app.evaluate(({ app }) => {
+    globalThis.oyakataTestTried = 0
+    globalThis.oyakataTestNoneDrawn = true
+    app.on('browser-window-created', (_event, w) => {
+      const emit = w.emit
+      globalThis.oyakataTestTried++
+      w.emit = (name, ...args) => name === 'ready-to-show' && globalThis.oyakataTestNoneDrawn ? false : emit.call(w, name, ...args)
+    })
+  })
   await loadWithoutFrames('once')
+  const tried = await until(() => app.evaluate(() => globalThis.oyakataTestTried > 0))
+  await sleep(5000)
+  check('a window is left as it is while no other is drawn either', tried && (await windows()).some((w) => w.id === first.id) && times('made anew') === 0, JSON.stringify([tried, ...(await windows())]))
+  await app.evaluate(() => { globalThis.oyakataTestNoneDrawn = false })
   check('a window that is not drawn is made anew', await until(async () => { const all = await windows(); return all.length === 1 && all[0].id !== first.id }), JSON.stringify(await windows()))
   const [second] = await windows()
   check('it shows the workbench of the one before', await until(async () => (await windows())[0].title === first.title) && first.title.startsWith('Two'), JSON.stringify([first, ...(await windows())]))
@@ -115,7 +130,7 @@ try {
   check('and the terminal that ran on', await until(async () => (await screen()).includes('still same shell')), (await screen()).slice(-300))
   check('no agent was started again', readFileSync(starts, 'utf8').length === startsBefore, `${startsBefore} then ${readFileSync(starts, 'utf8').length}`)
   check('the log says so in one line', times('A window that was never drawn is made anew') === 1)
-  await sleep(6000)
+  await sleep(8000)
   check('the new one is drawn, and stays', (await windows())[0]?.id === second.id)
 
   // Should the new one not be drawn either, it is left as it is.
@@ -127,6 +142,7 @@ try {
   failed++
   console.log(`FAIL the check stopped: ${error instanceof Error ? error.stack : error}`)
 } finally {
+  if (failed) console.log(readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').slice(-30).join('\n'))
   await app.close().catch(() => {})
 }
 process.exit(failed ? 1 : 0)

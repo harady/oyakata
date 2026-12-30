@@ -2,7 +2,10 @@
 // never given a frame: its window stays empty (seen with Electron 45 on Windows).
 // The page is the one that can tell, as its clock runs on; the app then sees to it (see main/notDrawn.ts).
 
-/** Seconds in a row a page that is seen goes without its first frame. The slowest one measured took 0.7 s. */
+/**
+ * Seconds in a row a page that is seen goes without its first frame. Not proof by itself: on a computer
+ * just started, the first frame of any window can take as long.
+ */
 export const SECONDS_WITHOUT_A_FRAME = 5
 const SECOND = 1000
 /** A second that took longer: the computer slept, or is too busy to say that no frame will come. */
@@ -28,9 +31,13 @@ const browser: PageClock = {
   },
 }
 
-/** Calls `tell` when the page is not drawn though it is seen and the computer keeps up, and again as long as it is not. */
-export function watchFirstFrame(tell: () => void, page: PageClock = browser): void {
+/**
+ * Calls `tell(false)` when the page is not drawn though it is seen and the computer keeps up, again as long
+ * as it is not, and `tell(true)` should it be drawn after that.
+ */
+export function watchFirstFrame(tell: (drawn: boolean) => void, page: PageClock = browser): void {
   let seconds = 0
+  let told = false
   let last = page.now()
   const stop = page.every(SECOND, () => {
     const now = page.now()
@@ -39,7 +46,11 @@ export function watchFirstFrame(tell: () => void, page: PageClock = browser): vo
     seconds = late || !page.seen() ? 0 : seconds + 1
     if (seconds < SECONDS_WITHOUT_A_FRAME) return
     seconds = 0
-    tell()
+    told = true
+    tell(false)
   })
-  page.onFrame(stop)
+  page.onFrame(() => {
+    stop()
+    if (told) tell(true)
+  })
 }

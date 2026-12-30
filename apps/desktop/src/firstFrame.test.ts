@@ -9,7 +9,8 @@ function page() {
   let frame = () => {}
   let tick: (() => void) | null = null
   let told = 0
-  watchFirstFrame(() => { told++ }, {
+  let drawnAfterAll = 0
+  watchFirstFrame((drawn) => { if (drawn) drawnAfterAll++; else told++ }, {
     onFrame: (callback) => { frame = callback },
     seen: () => seen,
     now: () => time,
@@ -20,6 +21,7 @@ function page() {
     see: (now: boolean) => { seen = now },
     draw: () => frame(),
     told: () => told,
+    drawnAfterAll: () => drawnAfterAll,
     watching: () => tick !== null,
   }
 }
@@ -35,6 +37,7 @@ test('a page that is seen and never drawn is told of, and again as long as it is
   p.draw()
   p.seconds(60)
   assert.equal(p.told(), 2)
+  assert.equal(p.drawnAfterAll(), 1)
 })
 
 test('a page that is drawn is watched no more', () => {
@@ -42,7 +45,7 @@ test('a page that is drawn is watched no more', () => {
   p.seconds(3)
   p.draw()
   p.seconds(60)
-  assert.equal(p.told(), 0)
+  assert.equal(p.told() + p.drawnAfterAll(), 0)
   assert.equal(p.watching(), false)
 })
 
