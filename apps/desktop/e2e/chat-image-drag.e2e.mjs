@@ -230,8 +230,8 @@ try {
   await page.waitForSelector(`${chatOf('s_other')} .composer textarea`, { timeout: 40_000 })
   const named = (id) => page.locator(`${chatOf(id)} .composer-attachments li.named`)
 
-  // The run's row shows the three images; each call's own row (folded inside it) shows its one.
-  const thumbs = page.locator(`${chatOf('s_read')} .chat-tool-run > summary .row-image`)
+  // The row of the turn's steps shows the three images. Opened, the run's row does too, and each call's own its one.
+  const thumbs = page.locator(`${chatOf('s_read')} .turn-steps > summary .row-image`)
   const draggable = page.locator(`${chatOf('s_read')} .row-image[draggable="true"]`)
   const every = page.locator(`${chatOf('s_read')} .row-image`)
   check('every image a tool gave can be dragged', await until(async () => (await thumbs.count()) === 3 && (await draggable.count()) === (await every.count())), `${await thumbs.count()} ${await draggable.count()} ${await every.count()}`)

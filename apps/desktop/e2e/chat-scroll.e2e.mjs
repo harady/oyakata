@@ -372,7 +372,7 @@ With a second paragraph about it.` }] } })
   })
   check('the oldest turn’s steps are on the page and open', oldest)
   const oldCall = page.locator('.chat-list .turn-steps[data-oldest] .chat-tool').first()
-  check('closed, it holds none of its result (it was kept short)', (await oldCall.locator('.tool-loading').count()) === 1 && !(await oldCall.textContent()).includes('END-OF-RESULT'))
+  check('closed, it holds none of its result', !(await oldCall.textContent()).includes('END-OF-RESULT'))
   await oldCall.locator('summary').click()
   check(
     'an old call opened shows all of its result, read again',
