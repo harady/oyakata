@@ -79,7 +79,7 @@ export function MessageRail(props: {
     latest.current.onPick(railItem(latest.current.items, i))
   }, [])
   const rows = useMemo(() => (open && shown ? railRows(items, blocks) : null), [open, shown, items, blocks])
-  if (!shown) return null
+  if (!shown || shown) return null
   return <Marks count={count} active={active} height={size.height} rows={rows} setOpen={setOpen} pick={pick} />
 }
 
