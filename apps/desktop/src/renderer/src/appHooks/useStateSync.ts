@@ -23,6 +23,8 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
   // windows make come from it (see core's StateFollower). A page loaded after one was folded (its
   // window closed to its icon a while) first takes back where each chat was being read.
   const follower = useRef<StateFollower<unknown> | null>(null)
+  /** The state changes are sent from: what the page shows, or is about to with another window's change. */
+  const shown = useRef<AppState | null>(null)
   /** The trusted folders as the main process last had them from here (undefined for none). */
   const trustSent = useRef<string | undefined | null>(null)
   // The workbenches other windows show: choosing one brings that window to the front.
@@ -67,6 +69,8 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
         if (done?.from === s) return done.to
         const to = parseState(f.received(patch, n, savedState(s)), { drafts: true }) ?? s
         done = { from: s, to }
+        // The follower counts on this from now on. The page may send before React has drawn it.
+        shown.current = to
         return to
       })
     })
@@ -80,7 +84,6 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
     refreshChangesElsewhere()
     window.dispatchEvent(new Event(HEAD_CHANGED_EVENT))
   }), [])
-  const shown = useRef<AppState | null>(null)
   // What is shown and not sent yet, sent now: for a change the main process must know before what
   // comes next (a folder trusted, before the agent given it is started again).
   const sendStateNow = useCallback(() => {

@@ -281,6 +281,51 @@ try {
   }
   check('two changes made at once in two windows both stand, in each window', await until(async () => (await both(first)) && (await both(second))))
   check('and in the state written', await until(async () => saved().sessions.map((s) => s.title).sort().join('|') === 'Both at once|Renamed in the first|Three'), saved().sessions.map((s) => s.title).join('|'))
+  // So does a change that comes to a window just as that one is about to send its own, or has nothing to send:
+  // its timer to send is held, and is due the moment the change is there.
+  const hold = (page) => page.evaluate(() => {
+    const { setTimeout: set, clearTimeout: clear } = window
+    let held = null
+    window.setTimeout = (fn, ms, ...rest) => {
+      const id = set(fn, ms === 50 ? 20_000 : ms, ...rest)
+      if (ms === 50) held = { id, fn }
+      return id
+    }
+    window.clearTimeout = (id) => {
+      if (held?.id === id) held = null
+      clear(id)
+    }
+    const due = () => {
+      const now = held
+      if (now) window.clearTimeout(now.id)
+      now?.fn()
+    }
+    const off = window.oyakata.onStatePatched(due)
+    globalThis.testLetGo = () => {
+      off()
+      Object.assign(window, { setTimeout: set, clearTimeout: clear })
+      due()
+    }
+  })
+  const rename = async (page, name) => {
+    await page.locator('.pane .tab-title').first().dblclick()
+    const box = page.getByRole('textbox', { name: 'Session name' })
+    await box.fill(name)
+    await box.press('Enter')
+  }
+  const titlesSaved = (...names) => until(async () => names.every((name) => saved().sessions.some((s) => s.title === name)), 5000)
+  for (const [page, own, from, other, which] of [[second, 'Both at once', first, 'Renamed in the first', 'second'], [first, 'Renamed in the first', second, 'Both at once', 'first']]) {
+    await hold(page)
+    await rename(page, `${own}, held`)
+    await rename(from, `${other}, anew`)
+    check(`a change that comes as the ${which} window sends its own stands, and so does its own`, await titlesSaved(`${own}, held`, `${other}, anew`), saved().sessions.map((s) => s.title).join('|'))
+    await rename(from, `${other}, once more`)
+    check('and one that comes while it only looks on', await titlesSaved(`${own}, held`, `${other}, once more`), saved().sessions.map((s) => s.title).join('|'))
+    await page.evaluate(() => globalThis.testLetGo())
+    await rename(page, own)
+    await rename(from, other)
+    await titlesSaved(own, other)
+  }
   // So do two settings, each changed in another window.
   const boxes = { archiveFinishedPullRequests: 'Archive when the pull request is finished', hideDetachedWorktrees: 'Hide detached worktrees' }
   for (const page of [first, second]) {
