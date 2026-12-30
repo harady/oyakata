@@ -909,6 +909,7 @@ export function useChatWindow(props: {
   }
   // Taken to a message the person picked (see messageRail.tsx): its row at the top, or, in a part not
   // read, that part read and gone to. The view no longer follows the end, a reply coming in or not.
+  // The last pick is gone to: a part asked for by an earlier one, still being read, is let go.
   const goToMessage = (to: { index: number; at?: number }) => {
     const el = listRef.current
     if (!el) return
@@ -919,6 +920,14 @@ export function useChatWindow(props: {
     setAtEnd(false)
     reading.current = []
     jump.current = null
+    if (goingTimer.current) {
+      clearTimeout(goingTimer.current)
+      goingTimer.current = null
+    }
+    if (landing.current) {
+      dropPart(conversationFor(session), landing.current.at)
+      landing.current = null
+    }
     if (to.index < 0) {
       if (to.at === undefined) return
       landing.current = { at: to.at, inset: -8 }
