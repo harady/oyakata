@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error The checks' scripts are plain JavaScript.
-import { comparisonRow } from '../e2e/perf-comparison.mjs'
+import { comparisonRow, hungStartsRow } from '../e2e/perf-comparison.mjs'
 
 const idle = (previous: number[], candidate: number[]) => {
   const samples = (values: number[]) => values.map((idleCpu) => ({ idleCpu }))
@@ -24,6 +24,12 @@ test('idle CPU above 0.2% at the median is marked even with overlapping ranges',
   const previous = [0.15, 0.16, 0.17, 0.18, 0.22]
   assert.match(idle(previous, [0.3, 0.19, 0.201, 0.18, 0.25]), /Heavier/)
   assert.doesNotMatch(idle(previous, [0.3, 0.19, 0.2, 0.18, 0.25]), /Heavier/)
+})
+
+test('starts that hung are counted for each build, and marked when the candidate has more', () => {
+  assert.equal(hungStartsRow(0, 0), '| Starts that hung, made again | 0 | 0 | 0 |  |')
+  assert.equal(hungStartsRow(2, 1), '| Starts that hung, made again | 2 | 1 | -1 |  |')
+  assert.equal(hungStartsRow(1, 3), '| Starts that hung, made again | 1 | 3 | +2 | **More in the candidate** |')
 })
 
 test('other metrics still mark only changes beyond twenty percent and preserve zero baselines', () => {

@@ -22,6 +22,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { perfTarget } from './perf-target.mjs'
+import { HungStart, onceMoreIfHung, whatItShows } from './perf-starts.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -268,8 +269,8 @@ async function measureTabSwitch(page, pane) {
   return performance.now() - started
 }
 
-/** Starts the app, and says how long until its sessions and a terminal are there. */
-async function startApp(userData, { claudeConfig, codexHome }) {
+/** Starts the app (`which` start of its data folder it is), and says how long until its sessions and a terminal are there. */
+async function startApp(userData, { claudeConfig, codexHome }, which = 'first') {
   const started = Date.now()
   const target = perfTarget(appDir, userData)
   const app = await electron.launch({
@@ -278,7 +279,10 @@ async function startApp(userData, { claudeConfig, codexHome }) {
   })
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 })
+    await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 }).catch(async (error) => {
+      if (error.name !== 'TimeoutError') throw error
+      throw new HungStart({ start: which, ...(await whatItShows(app, page)) })
+    })
     return { app, page, startMs: Date.now() - started }
   } catch (err) {
     await app.close()
@@ -286,16 +290,18 @@ async function startApp(userData, { claudeConfig, codexHome }) {
   }
 }
 
+/** Tells the comparison of a start that hung (see perf-compare.mjs), whose folder is then measured again. */
+const noteHung = (seen) => console.log(`PERF-HUNG-START\t${JSON.stringify(seen)}`)
+
 /** Starts alone, in new data folders: the first start of each, and the two after it. */
 async function measureStarts(history) {
-  const first = []
-  const later = []
-  for (let i = 0; i < START_FOLDERS; i++) {
+  const inNewFolder = async () => {
+    const times = []
     const userData = tempFolder('perf-')
     try {
       setUp(userData, history.work)
-      for (const times of [first, later, later]) {
-        const { app, page, startMs } = await startApp(userData, history)
+      for (const which of ['first', 'later', 'later']) {
+        const { app, page, startMs } = await startApp(userData, history, which)
         times.push(startMs)
         await page.waitForTimeout(3000)
         await app.close()
@@ -304,8 +310,11 @@ async function measureStarts(history) {
     } finally {
       rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     }
+    return times
   }
-  return { first, later }
+  const folders = []
+  for (let i = 0; i < START_FOLDERS; i++) folders.push(await onceMoreIfHung(inNewFolder, noteHung))
+  return { first: folders.map(([first]) => first), later: folders.flatMap(([, ...later]) => later) }
 }
 
 async function measureOnce(history) {
@@ -453,7 +462,7 @@ try {
   const history = setUpHistory(fixture)
   for (let round_ = 1; round_ <= (sample ? 1 : ROUNDS); round_++) {
     for (let i = 0; i < (sample ? 1 : RUNS); i++) {
-      const r = await measureOnce(history)
+      const r = sample ? await onceMoreIfHung(() => measureOnce(history), noteHung) : await measureOnce(history)
       runs.push(r)
       console.log(`run ${runs.length}: ${JSON.stringify(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, round(v, k === 'idleCpu' ? 2 : 0)])))}`)
     }

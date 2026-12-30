@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { BUSY_PERCENT, watchOtherLoad } from './other-load.mjs'
-import { comparisonRow } from './perf-comparison.mjs'
+import { comparisonRow, hungStartsRow } from './perf-comparison.mjs'
 import { wrapHeavy } from './turn.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -21,6 +21,7 @@ const WAIT_ONE_MS = 15 * 60_000
 const WAIT_ALL_MS = 45 * 60_000
 const MAIN_SAMPLE = 'PERF-SAMPLE\t'
 const LOAD_SAMPLE = 'PERF-LOAD-SAMPLE\t'
+const HUNG_START = 'PERF-HUNG-START\t'
 const METRICS = [
   ['startMs', 'First startup of a data folder', 'ms'],
   ['laterStartMs', 'Later startup', 'ms'],
@@ -51,6 +52,8 @@ the turn gate waits for at least 30 seconds below 35% CPU with enough free memor
 Idle CPU is marked Heavier if its median exceeds 0.2% or, with at least five runs per build,
 every candidate reading exceeds the previous maximum. Other metrics mark changes over 20%.
 Startup is the middle of several starts in each run. Baseline files are left as they are.
+A start whose sessions are not there after 60 seconds is said, with what its window showed, and
+its data folder measured again, once: the table counts them for each build.
 
 On Windows it also records how much of the processors other programs used during each run.
 A run where they used more than ${BUSY_PERCENT}% for over a quarter of the time is measured again once they
@@ -126,7 +129,7 @@ function buildTargets(previous, candidate) {
   })
 }
 
-async function measure(target) {
+async function measure(target, name) {
   const configuredCpu = Number(process.env.OYAKATA_CPU_MAX)
   const cpuLimit = configuredCpu > 0 && configuredCpu < MAX_CPU ? configuredCpu : MAX_CPU
   const child = spawn(process.execPath, [join(here, 'perf.mjs'), '--sample'], {
@@ -151,6 +154,10 @@ async function measure(target) {
   for await (const line of createInterface({ input: child.stdout })) {
     if (line.startsWith(MAIN_SAMPLE)) main = line.slice(MAIN_SAMPLE.length)
     else if (line.startsWith(LOAD_SAMPLE)) load = line.slice(LOAD_SAMPLE.length)
+    else if (line.startsWith(HUNG_START)) {
+      target.hungStarts++
+      console.log(`${name}: a start hung: ${line.slice(HUNG_START.length)}`)
+    }
     else console.log(line)
   }
   const { status, signal } = await finished
@@ -164,10 +171,11 @@ async function measure(target) {
   return sample
 }
 
-function report(previous, candidate) {
+function report({ samples: previous, hungStarts: previousHung }, { samples: candidate, hungStarts: candidateHung }) {
   console.log('\n| Metric | Previous median | Candidate median | Change | Result |')
   console.log('| --- | ---: | ---: | ---: | --- |')
   for (const metric of METRICS) console.log(comparisonRow(metric, previous, candidate))
+  console.log(hungStartsRow(previousHung, candidateHung))
 }
 
 /**
@@ -183,7 +191,7 @@ async function measureQuietly(target, name, monitor, budget, loads) {
       if (!quiet) console.log(`${name}: measuring without a quiet moment from other programs`)
     }
     const stop = monitor?.record()
-    const sample = await measure(target)
+    const sample = await measure(target, name)
     const load = stop?.() ?? null
     const again = load?.busy && attempt < ATTEMPTS
     loads.push({ name, load, again })
@@ -233,7 +241,7 @@ async function main() {
   const targets = useExe
     ? [unpackedExe(values['previous-exe']), unpackedExe(values['candidate-exe'])]
     : buildTargets(values.previous, values.candidate ?? 'HEAD')
-  const measurements = targets.map((target, index) => ({ ...target, side: index === 0 ? 'Previous' : 'Candidate', samples: [] }))
+  const measurements = targets.map((target, index) => ({ ...target, side: index === 0 ? 'Previous' : 'Candidate', samples: [], hungStarts: 0 }))
   const monitor = watchOtherLoad()
   const budget = { left: WAIT_ALL_MS }
   const loads = []
@@ -249,7 +257,7 @@ async function main() {
     monitor?.stop()
   }
   console.log(`\nPrevious: ${targets[0].label}\nCandidate: ${targets[1].label}`)
-  report(measurements[0].samples, measurements[1].samples)
+  report(measurements[0], measurements[1])
   reportLoad(loads)
 }
 
