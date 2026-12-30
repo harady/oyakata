@@ -32,7 +32,7 @@ test('its session may do more now: nothing is sent, the task is paused and says 
     assert.deepEqual(it.dropped, ['t1'])
     // The person reads why, in their words.
     const t = (s: string) => `«${s}»`
-    assert.equal(runDetail(REUSED_LOOSER, t), t(REUSED_LOOSER))
+    assert.equal(runDetail(REUSED_LOOSER, t), t('Paused: the session it continues in now has more permissions than this task starts with'))
   } finally {
     stopScheduledTasks()
   }

@@ -82,11 +82,11 @@ export const finishItem = (n: number): Promise<string | null | undefined> =>
 
 /** The same, marked done by `finish` (a phone asks the computer to). */
 export const finishWith = (finish: (anyway?: boolean) => ReturnType<typeof window.oyakata.finishItem>): Promise<string | null | undefined> =>
-  closeItem(finish, 'A session linked to this item is at work now, and is not stopped. Mark the item done anyway?')
+  closeItem(finish, 'A session linked to this item is at work now, and will keep running. Mark the item done anyway?')
 
 /** Cancels an item as the person, asking in the same way. */
 export const cancelItem = (n: number): Promise<string | null | undefined> =>
-  closeItem((anyway) => window.oyakata.cancelItem(n, anyway), 'A session linked to this item is at work now, and is not stopped. Cancel the item anyway?')
+  closeItem((anyway) => window.oyakata.cancelItem(n, anyway), 'A session linked to this item is at work now, and will keep running. Cancel the item anyway?')
 
 async function closeItem(close: (anyway?: boolean) => ReturnType<typeof window.oyakata.finishItem>, question: string): Promise<string | null | undefined> {
   const failed = () => ({ ok: false as const, error: 'It could not be saved.' })

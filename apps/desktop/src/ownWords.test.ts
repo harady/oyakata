@@ -149,3 +149,9 @@ test('why a run did not start on another machine is shown in the words of the ap
   assert.equal(runDetail('Codex was not found on box, so nothing was started', inJapanese), 'box に Codex が見つかりません')
   assert.equal(runDetail("box has nothing of the app's yet; the person connects to it once, from the New session page", en), 'Oyakata’s parts are not on box. Connect to it once from the New session page.')
 })
+
+test('a line saved before its shown wording changed is shown with the new words', () => {
+  const t = (text: string) => text
+  assert.equal(runDetail('Paused: its session may do more now than this task starts with', t), 'Paused: the session it continues in now has more permissions than this task starts with')
+  assert.equal(itemLogLines([{ at: 1, by: 'you', what: 'Canceled: the person canceled it' }], t)[0]!.what, 'Canceled by you')
+})

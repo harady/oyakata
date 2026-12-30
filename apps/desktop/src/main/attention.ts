@@ -644,7 +644,7 @@ export function notifyTaskUntrusted(task: { id: string; name: string; cwd: strin
   hooks.notify({
     sessionId: taskNoteId(task.id),
     title: `${task.name} - ${ja ? '実行されませんでした' : 'did not run'}`,
-    body: ja ? `${machine} のフォルダーを信頼するか、確認が必要です。スケジュールを保存すると確認できます` : `Its folder on ${machine} is not trusted now. Save the task to be asked about it`,
+    body: ja ? `${machine} のフォルダーを信頼するか、確認が必要です。スケジュールを保存すると確認できます` : `Its folder on ${machine} is not trusted now. Save the task to be asked whether to trust the folder`,
   })
 }
 

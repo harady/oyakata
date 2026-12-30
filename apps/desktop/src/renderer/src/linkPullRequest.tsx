@@ -53,7 +53,7 @@ export function LinkPullRequestDialog({ root, links, onLinked, onClose }: {
   }
   return <dialog ref={dialog} className="modal link-pr" aria-labelledby={title} onCancel={(event) => { event.preventDefault(); close() }}>
     <header className="modal-head"><h1 id={title}>{t('Link an issue or pull request')}</h1></header>
-    <p className="hint">{t('An issue shows beside the session. A pull request shows instead of the one its branch finds.')}</p>
+    <p className="hint">{t('An issue shows beside the session. A pull request shows in place of the one found from the branch.')}</p>
     {links.length > 0 && <ul className="link-pr-list" aria-label={t('Linked now')}>{links.map(({ name, onUnlink }) => <li key={name}>
       <span>{name}</span>
       <button type="button" className="mini" aria-label={t('Unlink {name}', { name })} onClick={onUnlink}>{t('Unlink')}</button>

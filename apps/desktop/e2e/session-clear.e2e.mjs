@@ -191,7 +191,7 @@ try {
   check('/clear first, then the message', await until(() => heard('s_chat').length === 2) && heard('s_chat')[0] === '/clear' && heard('s_chat')[1].includes('the next work'), read('s_chat', 'heard'))
   check('who it was cleared for, and the conversation it left, are saved', await until(() => saved('s_chat').clearedBy?.title === 'Lead' && saved('s_chat').clearedBy.previous === uuid(1)), JSON.stringify(saved('s_chat')))
   check('the note of the old work is gone', await until(() => !saved('s_chat').note), saved('s_chat').note)
-  check('the chat says who it was cleared for', await until(async () => (await chat('Worker').getByText('Cleared for a message from “Lead”').count()) === 1), await chat('Worker').innerText())
+  check('the chat says who it was cleared for', await until(async () => (await chat('Worker').getByText('Conversation cleared to start on a message from “Lead”').count()) === 1), await chat('Worker').innerText())
   await captureWindow(app, join(shots, 'session-clear.png'))
 
   const term = await send('Terminal worker', 'work for the terminal', '--clear')

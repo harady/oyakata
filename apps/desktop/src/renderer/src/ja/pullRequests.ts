@@ -17,7 +17,7 @@ export const pullRequests: Readonly<Record<string, string>> = {
   'There is no pull request #{number} in this repository.': '#{number} のプルリクエストはこのリポジトリにありません。',
   'There is no issue or pull request #{number} in this repository.': '#{number} の Issue やプルリクエストはこのリポジトリにありません。',
   'Link an issue or pull request': 'Issue かプルリクエストをリンク',
-  'An issue shows beside the session. A pull request shows instead of the one its branch finds.': 'Issue はセッションの横に表示します。プルリクエストは、ブランチから見つかるものの代わりに表示します。',
+  'An issue shows beside the session. A pull request shows in place of the one found from the branch.': 'Issue はセッションの横に表示します。プルリクエストは、ブランチから見つかるものの代わりに表示します。',
   'Linked now': '今のリンク',
   'Unlink': 'リンクを解除',
   'Issue or pull request number or address': 'Issue かプルリクエストの番号またはアドレス',

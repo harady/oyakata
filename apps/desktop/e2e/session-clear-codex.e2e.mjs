@@ -123,7 +123,7 @@ try {
   check('a Codex chat at rest is begun anew and sent to', done.ok && await until(() => turns('s_same').some((t) => t.includes('the next work'))), `${JSON.stringify(done)} ${read('sent.s_same').slice(-1500)}`)
   check('into a new conversation', sent('s_same').some((m) => m.method === 'thread/start') && await until(() => saved('s_same').vendorSessionId && saved('s_same').vendorSessionId !== uuid(2)), JSON.stringify(saved('s_same')))
   check('who it was cleared for, and the one it left, are saved', await until(() => saved('s_same').clearedBy?.title === 'Lead' && saved('s_same').clearedBy.previous === uuid(2)), JSON.stringify(saved('s_same')))
-  check('the chat says who it was cleared for', await until(async () => (await chat('Same').getByText('Cleared for a message from “Lead”').count()) === 1), await chat('Same').innerText())
+  check('the chat says who it was cleared for', await until(async () => (await chat('Same').getByText('Conversation cleared to start on a message from “Lead”').count()) === 1), await chat('Same').innerText())
 
   const wider = await send('Wider', 'work not to run there')
   check('one that would then do more: its sender is told', await until(() => turns('s_lead').some((t) => t.includes('no more permission than before')), 60_000), JSON.stringify(wider))

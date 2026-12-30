@@ -23,7 +23,7 @@ function linesOf(concerns: ArchiveConcerns | null, typed: readonly string[]): { 
     ...(working.length ? [{ about: working.map((s) => `stop:${s.id}`), line: t('Working, and will stop: {sessions}', { sessions: named(working) }) }] : []),
     ...(asking.length ? [{ about: asking.map((s) => `stop:${s.id}`), line: t('Waiting for your answer, and will stop: {sessions}', { sessions: named(asking) }) }] : []),
     ...(unread.length ? [{ about: unread.map((s) => `hide:${s.id}`), line: t('Answers you have not read yet. They leave “Your turn”: {sessions}', { sessions: named(unread) }) }] : []),
-    ...(schedules.length ? [{ about: schedules.map((s) => `task:${s.id}`), line: t('Scheduled tasks that go on in its chats stop, and stay stopped once it is restored: {tasks}', { tasks: fileList(schedules.map((s) => s.name)) }) }] : []),
+    ...(schedules.length ? [{ about: schedules.map((s) => `task:${s.id}`), line: t('Scheduled tasks that go on in its chats stop, and stay stopped even after you restore it: {tasks}', { tasks: fileList(schedules.map((s) => s.name)) }) }] : []),
     ...(typed.length ? [{ about: typed.map((id) => `typed:${id}`), line: t('What you typed on its New session page is not kept.') }] : []),
   ]
 }

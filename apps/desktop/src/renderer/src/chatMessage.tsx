@@ -256,7 +256,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
                 ))}
               </ul>
               {!allFiles && <p className="chat-rewind-note">{t('Other files may go back too.')}</p>}
-              <p className="chat-rewind-note">{t('Files only a command (Bash) or a subagent changed, and folders made, removed or moved, are not put back.')}</p>
+              <p className="chat-rewind-note">{t('Files that only a command (Bash) or a subagent changed, and folders made, removed or moved, are not put back.')}</p>
             </div>
           )}
           {files.length > 0 && choice('both', t('Restore code and conversation'), !late)}
@@ -319,7 +319,7 @@ export function ClearedLine() {
   const by = useContext(ClearedFor)
   return (
     <p className="chat-compaction">
-      {by ? t('Cleared for a message from “{name}”', { name: by.title }) : t('Context cleared')}
+      {by ? t('Conversation cleared to start on a message from “{name}”', { name: by.title }) : t('Context cleared')}
       {by && <button className="link-button chat-undo-clear" onClick={by.open}>{t('Open the previous conversation')}</button>}
       {undo && <button className="link-button chat-undo-clear" title={t('Go back to the conversation before /clear')} onClick={undo}>{t('Undo')}</button>}
     </p>
