@@ -3,7 +3,7 @@
 // and nothing left for it to do, it is put to sleep as a worktree's sessions are (see
 // sleepHiddenWorktree): its process is stopped, its conversation kept, and opened it goes on.
 
-import { continuesConversation, isHere, parseState, sessionsInLayout, type SessionStatus } from '@oyakata/core'
+import { continuesConversation, isHere, parseState, runsChatOnly, sessionsInLayout, type SessionStatus } from '@oyakata/core'
 import { appState, sessionById } from './appState'
 import { openWindows, send, statuses, terminalWindows } from './mainContext'
 import { pullRequestWatches } from './pullRequestWatching'
@@ -73,5 +73,7 @@ function mayStop(id: string): boolean {
   // Open: in a workbench that is not asleep, a window of its own, or on a phone.
   if (state.workbenches.some((w) => !w.asleep && sessionsInLayout(w.layout).includes(id)) || terminalWindows.has(id)) return false
   if (openWindows().some((w) => w.chats.includes(id)) || [...phoneChats.values()].some((ids) => ids.includes(id))) return false
-  return !watchedSubagents.get(id)?.running.size && archiveBlock(id) === null
+  // A terminal reports its idle state through the host. For a chat we need the stream
+  // taken up first to know about background tasks and follow-ups.
+  return !watchedSubagents.get(id)?.running.size && archiveBlock(id, runsChatOnly(session) ? 'archive' : 'sleep-terminal') === null
 }
