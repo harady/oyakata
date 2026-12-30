@@ -485,22 +485,25 @@ export function readJsonKeepingUnreadable(file: string, judge: (data: unknown) =
   const kept = readBackup(file, judge)
   const aside = asideName(file)
   try {
-    renameSync(file, aside)
+    if (!kept) {
+      renameSync(file, aside)
+      noteProblem(file, 'lost', `was damaged, and is kept as ${aside}`)
+      return null
+    }
+    // Leave the original name in place until the atomic replacement. A start in between
+    // must find the damaged file to know to use its backup. A missing file can be intentional.
+    try {
+      linkSync(file, aside)
+    } catch {
+      copyFileSync(file, aside, constants.COPYFILE_EXCL)
+    }
+    writeFileInPlaceSync(file, kept.text, { backup: false, retry: false })
+    noteProblem(file, 'restored', `was damaged: the copy before it is used, and the damaged one is kept as ${aside}`)
+    return kept.data
   } catch {
+    // A normal save now would put the damaged file over the only good backup.
     unread.add(file)
-    noteProblem(file, 'held', 'is damaged and could not be put aside; it is not written over until the next start')
+    noteProblem(file, 'held', 'is damaged and could not be recovered in place; it is not written over until the next start')
     return kept?.data ?? null
   }
-  if (!kept) {
-    noteProblem(file, 'lost', `was damaged, and is kept as ${aside}`)
-    return null
-  }
-  noteProblem(file, 'restored', `was damaged: the copy before it is used, and the damaged one is kept as ${aside}`)
-  try {
-    // In place at once: nothing may be written before the next start, which must find it.
-    writeFileInPlaceSync(file, kept.text, { backup: false })
-  } catch {
-    // The next save writes it.
-  }
-  return kept.data
 }

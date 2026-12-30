@@ -16,6 +16,30 @@ import { loadAsBuilt } from './mainImports.ts'
 loadAsBuilt({ './appState': 'export const appState = () => null', './bots': 'export const listBots = () => []; export const botOfSession = () => null' })
 const { itemCommand } = await import('./main/cliItems.ts')
 
+test('an interrupted restore leaves the next start a way to find the items and their numbers', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
+  const file = join(dir, 'items.json')
+  try {
+    startItems(dir, () => false)
+    const add = (title: string) => changeSavedItem(0, { kind: 'add', title }, 'person')
+    assert.ok(add('First').ok)
+    assert.ok(add('Second').ok)
+    const before = readFileSync(file + '.bak', 'utf8')
+    writeFileSync(file, '{"items":[')
+    // Stop the restore after keeping the damaged file, before the replacement is written.
+    mkdirSync(file + '.tmp')
+    startItems(dir, () => false)
+    assert.equal(readFileSync(file + '.unreadable', 'utf8'), '{"items":[')
+    assert.equal(readFileSync(file + '.bak', 'utf8'), before)
+    rmSync(file + '.tmp', { recursive: true })
+    startItems(dir, () => false)
+    assert.deepEqual(allItems().map((i) => [i.n, i.title]), [[1, 'First']])
+    assert.equal(readFileSync(file + '.bak', 'utf8'), before)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('an answer and a command wait for a successful save, and a refused edit stays refused when space returns', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
   const file = join(dir, 'items.json')
