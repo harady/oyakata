@@ -54,7 +54,7 @@ const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 function fresh(): Outlining {
   return {
-    outline: { size: 0, at: [], askHead: [], ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [], replyAt: [] },
+    outline: { size: 0, at: [], ownTurns: [], ownHeads: '', ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [], replyAt: [] },
     replies: [],
     reading: null,
   }
@@ -63,7 +63,11 @@ function fresh(): Outlining {
 function startTurn(o: Outlining, at: number, ask: number, askBreaks: number, pictures: number, head: string | null): void {
   const t = o.outline
   t.at.push(at)
-  t.askHead.push(head)
+  if (head !== null) {
+    // What ownMessage gives has no line breaks.
+    t.ownHeads += t.ownTurns.length ? `\n${head}` : head
+    t.ownTurns.push(t.at.length - 1)
+  }
   t.ask.push(ask)
   t.askBreaks.push(askBreaks)
   t.pictures.push(pictures)

@@ -25,7 +25,7 @@ test('all messages get a mark while they fit, else some from the first to the la
 })
 
 test('a growing conversation does not make the unread list again, nor look at a message twice', () => {
-  const outline = { size: 30, at: [0, 10, 20], askHead: ['one', 'two', 'three'], ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [], replyAt: [] }
+  const outline = { size: 30, at: [0, 10, 20], ownTurns: [0, 1, 2], ownHeads: 'one\ntwo\nthree', ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [], replyAt: [] }
   let looked = 0
   const asked = { kind: 'user' as const, id: 'u', images: [], get text() { looked++; return 'four' } }
   const read = railReader()

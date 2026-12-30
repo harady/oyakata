@@ -48,12 +48,15 @@ export interface RailList {
 
 export const railLength = ({ own, earlier, loaded, later }: RailList): number => earlier + loaded.length + own.length - later
 
-/** The message at `i` of them all, `i` within railLength. */
-export function railItem({ outline, own, earlier, loaded, later }: RailList, i: number): RailItem {
+/** The starts of the person's questions in the outline (see ChatOutline.ownHeads), made only when asked for. */
+const headsOf = (outline: ChatOutline | undefined): string[] => outline?.ownHeads.split('\n') ?? []
+
+/** The message at `i` of them all, `i` within railLength; `heads` from headsOf, when many are made. */
+export function railItem({ outline, own, earlier, loaded, later }: RailList, i: number, heads?: readonly string[]): RailItem {
   if (i >= earlier && i - earlier < loaded.length) return loaded[i - earlier]!
-  const turn = own[i < earlier ? i : later + i - earlier - loaded.length]!
-  const at = outline!.at[turn]!
-  return { key: `at:${at}`, text: outline!.askHead[turn]!, index: -1, at }
+  const k = i < earlier ? i : later + i - earlier - loaded.length
+  const at = outline!.at[own[k]!]!
+  return { key: `at:${at}`, text: (heads ?? headsOf(outline))[k]!, index: -1, at }
 }
 
 /** A message as the open list shows it, with the start of its answer where the chat has it. */
@@ -61,8 +64,9 @@ export type RailRow = RailItem & { reply?: string }
 
 /** All of them as the list shows them. Made when it is open: nothing else shows the answers. */
 export function railRows(list: RailList, blocks: readonly ChatShown[]): RailRow[] {
+  const heads = headsOf(list.outline)
   return Array.from({ length: railLength(list) }, (_, i) => {
-    const item = railItem(list, i)
+    const item = railItem(list, i, heads)
     let reply: string | undefined
     for (let index = item.index + 1; item.index >= 0 && index < blocks.length; index++) {
       const block = blocks[index]!
@@ -88,13 +92,7 @@ export function railReader(): (blocks: readonly ChatShown[], outline: ChatOutlin
   let loaded: RailItem[] = []
   let last: RailList | undefined
 
-  const turnsOfTheirs = (outline: ChatOutline | undefined) => {
-    const turns: number[] = []
-    outline?.askHead.forEach((text, turn) => {
-      if (text !== null) turns.push(turn)
-    })
-    return Int32Array.from(turns)
-  }
+  const turnsOfTheirs = (outline: ChatOutline | undefined) => Int32Array.from(outline?.ownTurns ?? [])
   /** How many of their turns start before `at`. */
   const countBefore = (at: number) => {
     let low = 0
