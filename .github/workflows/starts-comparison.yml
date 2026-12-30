@@ -1,0 +1,73 @@
+name: Compare release starts
+
+# Starts alone, on four computers: two begin with the previous version and two with the candidate.
+# About 40 minutes. See docs/development.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Previous release tag (vX.Y.Z)
+        required: true
+        type: string
+      candidate:
+        description: Candidate release tag, or a commit's full ID (use the same tag to measure variation)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [1, 2, 3, 4]
+    env:
+      PREVIOUS: ${{ inputs.previous }}
+      CANDIDATE: ${{ inputs.candidate }}
+      COMPUTER: ${{ matrix.computer }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check what is compared
+        run: |
+          if ($env:PREVIOUS -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Expected a release tag like v1.2.3' }
+          if ($env:CANDIDATE -cnotmatch '\A(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})\z') { throw 'Expected a release tag or the full ID of a commit' }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Start each version 90 times
+        run: |
+          $candidate = if ($env:CANDIDATE.StartsWith('v')) { "refs/tags/$env:CANDIDATE" } else { $env:CANDIDATE }
+          $order = @(if ([int]$env:COMPUTER -gt 2) { '--candidate-first' })
+          pnpm.cmd perf:compare --starts --previous "refs/tags/$env:PREVIOUS" --candidate $candidate --runs 5 --out "$env:GITHUB_WORKSPACE\starts.json" @order
+          if ($LASTEXITCODE) { throw 'The comparison of starts failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: starts-${{ matrix.computer }}
+          path: starts.json
+          if-no-files-found: error
+
+  report:
+    needs: measure
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: readings
+          pattern: starts-*
+      - name: Say what the starts of all computers show
+        shell: bash
+        run: node apps/desktop/e2e/perf-starts-report.mjs readings 4 | tee -a "$GITHUB_STEP_SUMMARY"
