@@ -4,11 +4,26 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-30
+
 ### Added
+- A window that opens empty, as can happen now and then, is opened again by the app: in its place, with its sessions running on.
+- A session can be moved behind **Show more** until a time: for 1 hour, until tomorrow morning, until next Monday, or until one you pick. It then comes back to the list by itself.
+- When a turn ends without a reply, a line over the session says so and offers **Continue**.
+- The first web link pressed in a chat asks whether to open links in the app or in the system's browser, and keeps the answer.
+- An agent that reads its browser tab is also given the errors the page printed.
 - Right-clicking an empty pane offers what right-clicking its **＋** does: a new session, a terminal or a browser tab.
 
+### Changed
+- A turn you stop reads **Idle**, not **Done**: it is not marked unread, listed in **Your turn** or notified.
+- When Codex asks to run a command through a shell, the card is headed with that command. The whole call stays below it.
+- While a Codex chat waits for its sandbox to be set up, **Workspace** in the permission menu says that it only reads until then.
+- Several English texts say more clearly what happens.
+
 ### Fixed
+- Codex signed in with an API key is read as signed in with its newer versions too.
 - Choosing an empty pane, or one showing a page, no longer empties the **Files** panel: it keeps the folder shown before, until you go to another workbench or close the tab it came from.
+- **Continue** no longer sends words waiting in a terminal's box.
 
 ## [0.5.2] - 2026-12-30
 
