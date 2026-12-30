@@ -14,6 +14,9 @@ type ListName = (typeof LISTS)[number]
 /** Those a state always has, also when empty; any other is not there when it has no items. */
 const ALWAYS: readonly ListName[] = ['sessions', 'workbenches']
 
+/** Settings that are read together: when one changes, all of them are sent as they are now. */
+const TOGETHER: readonly (readonly string[])[] = [['trustedFolders', 'trustedPlaces']]
+
 /** What changed in an object's fields: those set (whole), and those taken away. */
 interface FieldsPatch {
   set?: Record<string, unknown>
@@ -73,6 +76,20 @@ function diffFields(was: Obj, now: Obj): FieldsPatch | null {
   return { ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) }
 }
 
+function diffSettings(was: Obj, now: Obj): FieldsPatch | null {
+  const patch = diffFields(was, now)
+  if (!patch) return null
+  const set = { ...patch.set }
+  const unset = new Set(patch.unset)
+  for (const names of TOGETHER) {
+    if (!names.some((name) => name in set || unset.has(name))) continue
+    // Taken away also where this one never had it: another window may have set it meanwhile.
+    for (const name of names) if (name in now) set[name] = now[name]
+    else unset.add(name)
+  }
+  return { ...(Object.keys(set).length ? { set } : {}), ...(unset.size ? { unset: [...unset] } : {}) }
+}
+
 function applyFields(to: Obj, patch: FieldsPatch): Obj {
   const next: Obj = { ...to, ...(patch.set ?? {}) }
   for (const k of patch.unset ?? []) delete next[k]
@@ -127,7 +144,7 @@ export function diffState(from: unknown, to: unknown): StatePatch | null {
       const list = diffList(a[k], v)
       if (list) patch[k] = list
     } else if (k === 'settings' && isObj(a[k]) && isObj(v)) {
-      const fields = diffFields(a[k], v)
+      const fields = diffSettings(a[k], v)
       if (fields) patch.settings = fields
     } else if (!(k in a) || !same(a[k], v)) set[k] = v
   }

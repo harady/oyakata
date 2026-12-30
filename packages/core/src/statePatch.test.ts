@@ -186,6 +186,21 @@ test('two windows changing at once end up showing the same state as the main pro
   assert.deepEqual(main.state.sessions.map((s) => s.title), ['A was here', 'B was here'])
 })
 
+test('a trusted folder and the place it leads to are sent together', () => {
+  const at = (settings: Record<string, unknown>) => ({ ...base, settings })
+  const before = at({ trustedFolders: ['/a'], trustedPlaces: { '/a': '/one' } })
+  const placed = at({ trustedFolders: ['/a'], trustedPlaces: { '/a': '/two' } })
+  const more = at({ trustedFolders: ['/a', '/b'], trustedPlaces: { '/a': '/one', '/b': '/three' } })
+  assert.deepEqual(diffState(before, placed), { settings: { set: placed.settings } })
+  assert.deepEqual(diffState(at({}), at({ trustedFolders: ['/a'] })), { settings: { set: { trustedFolders: ['/a'] }, unset: ['trustedPlaces'] } })
+  assert.deepEqual(diffState(before, at({})), { settings: { unset: ['trustedFolders', 'trustedPlaces'] } })
+  // Both changed at once: the folders and the places are of the same one.
+  for (const [first, last] of [[placed, more], [more, placed]] as const) {
+    assert.deepEqual(applyStatePatch(applyStatePatch(before, diffState(before, first)!), diffState(before, last)!).settings, last.settings)
+  }
+  assert.deepEqual(diffState(before, at({ ...before.settings, theme: 'dark' })), { settings: { set: { theme: 'dark' } } })
+})
+
 test('two windows that change other settings at once show both', () => {
   const main = new Main({ ...base, settings: { theme: 'light' } })
   const a = main.open()
