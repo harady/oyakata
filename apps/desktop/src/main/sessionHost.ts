@@ -680,7 +680,15 @@ class HostConnection {
     // run on there too: only the connection went, and they are told so.
     if (this.machine && !this.left && !machinesLeft) machineLost?.(this.machine, this.sessions())
     // One the app ends or leaves is let go of first (see onClose where it is made): this one went by itself.
-    if (!this.machine && !this.left && connection === this) hostStoppedListener?.([...new Set([...this.sessions(), ...this.justEnded.filter((e) => e.code !== 0 && !e.asked && Date.now() - e.at < WITH_IT_MS).map((e) => e.id)])])
+    if (!this.machine && !this.left && connection === this) {
+      // A stop counts as soon as it is requested, even when the host never
+      // acknowledges it. A replacement with the same session ID has its own PID.
+      const stopped = new Set<string>()
+      for (const t of this.running.values()) if (!t.ended && !this.askedToEnd.has(t.pid)) stopped.add(t.id)
+      for (const t of this.found.values()) if (!this.askedToEnd.has(t.pid)) stopped.add(t.id)
+      for (const e of this.justEnded) if (e.code !== 0 && !e.asked && Date.now() - e.at < WITH_IT_MS) stopped.add(e.id)
+      hostStoppedListener?.([...stopped])
+    }
     // No `exit` comes for these any more, and Windows gives their process IDs to other programs later.
     if (!this.machine) for (const terminal of this.running.values()) agentRunsListener?.(terminal.pid, false)
     if (!this.left) for (const terminal of this.running.values()) terminal.end(-1, this.machine ? MACHINE_CONNECTION_LOST : undefined)
