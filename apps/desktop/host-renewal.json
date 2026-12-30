@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host loads the file with the script of the oyakata command, and reads only session send from it, which is the same. What changed there is how a secret is asked for: the lines of its reason, and asking again about one still waited for. The app answers that before an earlier host gives a command up, and the host passes the reply on whole. The timing of a program waited for says running instead of starting, which nothing reads in the host. So running sessions stay in the hosts they are in.",
-  "script": "0a84f7b4972ce696",
+  "why": "The host reads from Codex's lines only that a turn began or ended, how it ended, and that an approval is waited for, and that is the same. The code it shares with the app also gained two things it does not use: whether a turn got no reply, and the command inside a shell call. The app reads those lines itself, so both work with an earlier host too. Some patterns are made later than before, or not at all, with the same results. So running sessions stay in the hosts they are in.",
+  "script": "5a824b5c7a989792",
   "terminalLibrary": "1.1.0, patch 1ff2283527047958, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
