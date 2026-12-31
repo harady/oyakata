@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.
+- A session cut off mid-turn stays one to be asked to go on until that request is sent, also when the session host stops right before it.
 
 ## [0.5.4] - 2026-12-31
 
