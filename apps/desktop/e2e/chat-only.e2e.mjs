@@ -1083,6 +1083,8 @@ await page.evaluate(() => {
   await buildRow.locator('summary .tool-name').evaluate((el) => el.click())
   await until(async () => (await live.count()) === 0)
   await chatList.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  // As a person would: once the chat takes it to be at its end, its button to go there gone.
+  await until(async () => (await page.locator('.chat-latest-dock').count()) === 0)
   await buildRow.locator('summary .tool-name').evaluate((el) => el.click())
   const wholeAboveBox = () => live.evaluate((el) => {
     const box = el.getBoundingClientRect()
