@@ -462,12 +462,18 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
         setSaid((result && 'said' in result && result.said) || '')
+        const diverging = !!result && 'why' in result && result.why === 'diverged'
         if (result && 'why' in result && result.why === 'diverged') {
           setDiverged('canMerge' in result && result.canMerge ? 'merge' : 'ask')
         }
         // Stopped part way, the branch is read again before it is pushed or committed again.
         if (write.stopAsked.current) {
           const now = await window.oyakata.changesPublishState(folder, pushing ? 'push' : 'commit').catch(() => null)
+          if (now) setState(now)
+        }
+        // Origin is asked whether history was rewritten only in a trusted folder, which this one may only now be.
+        else if (action === 'push' && diverging && !history) {
+          const now = await window.oyakata.changesPublishState(folder, 'push').catch(() => null)
           if (now) setState(now)
         }
         // The list may be another by now, or all of it staged (a hook refused the commit): shown as it is before it is pressed again.

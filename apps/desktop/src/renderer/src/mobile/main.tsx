@@ -148,11 +148,18 @@ function App() {
   // The turns and done items told to the computer as read: the list may still have them, so a note
   // tapped since is of something newer. One that could not be marked is let go of.
   const [readSent, setReadSent] = useState<ReadonlySet<string>>(new Set())
-  /** Marks a row (`key`) as read; once it is, it is no longer the one picked (as `id`), and whatever was picked meanwhile stays. */
+  // Counts the rows picked by hand or by a note.
+  const picks = useRef(0)
+  const pickRow = (id: string | null) => {
+    picks.current += 1
+    setPicked(id)
+  }
+  /** Marks a row (`key`) as read; once it is, it is no longer the one picked (as `id`), and whatever was picked meanwhile stays, the same session waiting again too. */
   const readRow = async (key: string, id: string, mark: () => Promise<boolean>): Promise<boolean> => {
     setReadSent((all) => new Set(all).add(key))
+    const at = picks.current
     const ok = await mark()
-    if (ok) setPicked((now) => (now === id ? null : now))
+    if (ok && picks.current === at) setPicked((now) => (now === id ? null : now))
     else setReadSent((all) => new Set([...all].filter((k) => k !== key)))
     return ok
   }
@@ -383,7 +390,7 @@ function App() {
     setNoted(null)
     const item = notedItemOf(noted)
     if (item !== null) setWantedItem(takeItem(item) ? null : item)
-    else if (turns.some((s) => s.id === noted && !readSent.has(turnKey(s)))) setPicked(noted)
+    else if (turns.some((s) => s.id === noted && !readSent.has(turnKey(s)))) pickRow(noted)
     else return show(noted)
     // Your turn takes the place of a chat, or opens over an unfinished first message.
     if (starting) {
@@ -523,7 +530,7 @@ function App() {
           merged={merged}
           onStart={startSession}
           picked={picked}
-          onPick={setPicked}
+          onPick={pickRow}
           onRead={readRow}
           onOpen={show}
           onSent={(s) => {

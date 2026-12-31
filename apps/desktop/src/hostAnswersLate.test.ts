@@ -140,6 +140,24 @@ test('one that never answers is waited for until it goes, or the person ends it'
 /** The module on its own: an app that has quit uses no host after. */
 const another = (name: string) => import(`./main/sessionHost.ts?${name}`) as Promise<typeof import('./main/sessionHost.ts')>
 
+test('a stop still awaiting its exit is left out of resume all when the host goes', async (t) => {
+  const app = await another('stop-in-flight')
+  const { p, got } = await left('stopping', 10, 0, app.initSessionHost)
+  endAfter(t, p)
+  const stopped: string[][] = []
+  app.onHostStopped((ids) => stopped.push([...ids]))
+  assert.deepEqual(await app.prepareSessionHost(), ['s_1'])
+  const taken = await app.adoptTerminal('s_1', 'hooks')
+  assert.ok(taken)
+  taken.terminal.kill()
+  await until(() => got().some((m) => m.t === 'kill'))
+  assert.ok(got().some((m) => m.t === 'kill'))
+  // The host received the stop, but never sent the corresponding exit.
+  p.kill()
+  await until(() => stopped.length > 0)
+  assert.deepEqual(stopped, [[]])
+})
+
 test('one that has not answered ends as the app quits', async () => {
   const app = await another('quits')
   const { p, note } = await left('quits', 0, 0, app.initSessionHost)

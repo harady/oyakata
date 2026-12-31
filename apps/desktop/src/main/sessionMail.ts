@@ -633,6 +633,27 @@ const waitsForStart = new Set<string>()
  * again, so nothing held for them is lost, and their watchers keep watching.
  */
 const restarting = new Set<string>()
+
+// An agent may exit just before its host. Keep a queue containing a task prompt
+// intact for the same interval the host uses to decide which sessions to resume.
+const awaitingHost = new Map<string, ReturnType<typeof setTimeout>>()
+
+function endHostWait(id: string): boolean {
+  clearTimeout(awaitingHost.get(id))
+  return awaitingHost.delete(id)
+}
+
+export function mailMayEndWithHost(id: string, ms: number): void {
+  endHostWait(id)
+  if (!ms || going || restarting.has(id) || !taskPromptHeld(id)) return
+  const timer = setTimeout(() => {
+    awaitingHost.delete(id)
+    if (held.has(id) && !typing.has(id)) lost(id)
+  }, ms)
+  timer.unref?.()
+  awaitingHost.set(id, timer)
+}
+
 /**
  * Sessions the app stopped only to start them again (moved to a worktree, rewound, restarted), till
  * they run: nothing held for them is lost, what they watch is told them once they do, and their
@@ -1101,7 +1122,7 @@ function waitingFor(status: SessionStatus | undefined, justTyped: boolean, notNo
  */
 async function deliver(sessionId: string): Promise<boolean> {
   // Ending with the session host, to start again: what is held waits for it (see mailHostRestarted).
-  if (restarting.has(sessionId)) return false
+  if (restarting.has(sessionId) || awaitingHost.has(sessionId)) return false
   const p = parts
   const all = held.get(sessionId)
   // Nothing held, or a compaction asked to go first (`session send --compact`): it may go now; what
@@ -1393,6 +1414,8 @@ function later(sessionId: string, ms: number): void {
 
 /** A session's status changed where it runs: a message held for it may go now, and it may have something to report. */
 export function mailStatusChanged(sessionId: string, status: SessionStatus, turnFailed?: boolean): void {
+  // A different start before the host went away is an ordinary exit.
+  if (status !== 'exited' && endHostWait(sessionId) && !typing.has(sessionId)) lost(sessionId)
   // A bot whose work conversation was at a turn may be given what came in for it.
   botWakesStatusChanged(sessionId, status)
   const before = lastStatus.get(sessionId)
@@ -1614,7 +1637,10 @@ export function mailNotStartedAgain(sessionId: string): void {
 
 /** The session host is about to be restarted, ending these sessions, which start again (see restarting). */
 export function mailHostRestarting(sessionIds: readonly string[]): void {
-  for (const id of sessionIds) restarting.add(id)
+  for (const id of sessionIds) {
+    endHostWait(id)
+    restarting.add(id)
+  }
 }
 
 /**
@@ -1635,7 +1661,7 @@ export function mailHostRestarted(): void {
 
 /** Drops what was held for a session that stopped, and tells each sender, the same way. */
 function lost(sessionId: string): void {
-  if (going) return
+  if (going || awaitingHost.has(sessionId)) return
   const queue = held.get(sessionId) ?? []
   held.delete(sessionId)
   machineWaits.delete(sessionId)

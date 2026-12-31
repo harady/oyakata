@@ -283,14 +283,14 @@ export function waitsToGoOn(sessionId: string): 'turn' | 'background' | null {
   return cut?.waits ? (cut.background ? 'background' : 'turn') : null
 }
 /**
- * A session asked for its turn to be asked to go on: it waits on, or was given it. Only one cut off
+ * A session asked for its turn to be asked to go on: it waits on until asked or dismissed. Only one cut off
  * is kept: a chat waiting for its usage limit asks for the same turns (its choice is saved with the
  * session), and one that got to work without it may still ask.
  */
-export function noteGoOnTurn(sessionId: string, given: boolean): void {
+export function noteGoOnTurn(sessionId: string, done: boolean): void {
   const cut = cutOffSessions().get(sessionId)
-  if (!cut || (cut.waits && !given)) return
-  if (given) cutOffSessions().delete(sessionId)
+  if (!cut || (cut.waits && !done)) return
+  if (done) cutOffSessions().delete(sessionId)
   else cut.waits = true
   saveWorking()
 }

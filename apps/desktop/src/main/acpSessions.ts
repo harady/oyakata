@@ -181,6 +181,11 @@ export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
 }
 
+/** The agent cannot load the previous conversation, so a restart prompt can never apply. */
+export function acpStartsFresh(sessionId: string): boolean {
+  return sessions.get(sessionId)?.fresh === true
+}
+
 /** An open conversation with no prompt, side request or option change still to handle. */
 export function acpAtRest(sessionId: string): boolean {
   const s = sessions.get(sessionId)
