@@ -4,8 +4,12 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.5.5] - 2027-01-01
+
 ### Added
 - In a Claude Code or Codex chat, open the row of a command while it runs to see what it has written so far, and more as it comes.
+- What **/code-review** found shows in the chat like a reply. A path with a line number in plain words, such as `src/app.ts:12`, opens at that line, in replies too.
+- In a card asking to allow an edit, removed and added lines have the colors of the diffs in the chat, on the phone too.
 
 ### Fixed
 - After **Resume all**, a session put to sleep or archived while it waits to be started stays as it is: only the others start.
@@ -21,8 +25,10 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A damaged data file is restored from its backup copy, also when Oyakata stops partway through restoring it.
 - Saving a scheduled task changes only what you edited, so changes made meanwhile in another window or by a command stay. **Pause** and **Resume** leave a removed task removed.
 - A reply you are writing in **Your turn** in one window stays when an earlier reply is sent from another.
-- Saving an item’s title or details changes only what you edited, so an edit made meanwhile in another window stays.
+- Saving an item's title or details changes only what you edited, so an edit made meanwhile in another window stays.
 - On an iPhone or iPad, and in Safari on a Mac, a notification now shows also while the phone page is in front, so that the browser keeps the subscription.
+- A push refused right after you trusted the folder in its dialog offers **Force push with lease…** when the history was rewritten.
+- When a restart to update does not begin its installer, other computers can be reached, and **Restart** can be pressed again.
 
 ## [0.5.4] - 2026-12-31
 
