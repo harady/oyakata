@@ -144,8 +144,7 @@ function wireIpc(): void {
   window.oyakata.onHostStopped((ids, working, background) => {
     noteInterrupted(working, background)
     // Those whose turn to start again had not come wait to be asked for again, as the others do.
-    for (const id of ids) calledOff.add(id)
-    for (let i = inTurn.length - 1; i >= 0; i--) if (calledOff.has(inTurn[i]!.id)) inTurn.splice(i, 1)
+    for (const id of ids) pendingStarts.delete(id)
   })
   let heardSlow = false
   window.oyakata.onHostSlow((slow) => {
@@ -1025,10 +1024,10 @@ const START_TURN_LOOK_MS = 250
  * again on a replaced session host, held the computer up. False when the session went or was
  * started (shown, say) meanwhile.
  */
-async function startTurnFor(id: string, e: Entry): Promise<boolean> {
+async function startTurnFor(id: string, passedOver: () => boolean): Promise<boolean> {
   const since = Date.now()
   for (;;) {
-    if (!sessionsSource().some((s) => s.id === id) || e.status !== 'not-started' || e.starting) return false
+    if (passedOver()) return false
     // With no answer (the main process going away), it starts as before.
     if (await window.oyakata.startTurn(id, since).catch(() => true)) return true
     await new Promise((r) => setTimeout(r, START_TURN_LOOK_MS))
@@ -1036,10 +1035,11 @@ async function startTurnFor(id: string, e: Entry): Promise<boolean> {
 }
 
 /** Sessions waiting to be started in turn, and whether the turn is going. */
-const inTurn: Session[] = []
+type StartRequest = { id: string; vendor: Session['vendor'] }
+const inTurn: StartRequest[] = []
 let inTurnRunning = false
-/** Those that ended with a session host that went by itself, till they are asked for again: one waiting for its turn then does not start. */
-const calledOff = new Set<string>()
+// Disposing a session cancels even a request still asking the host. Waking it makes a new request.
+const pendingStarts = new Map<string, StartRequest>()
 
 /**
  * Starts these sessions one after another, in the hidden pool, each once the one before has
@@ -1052,24 +1052,44 @@ const calledOff = new Set<string>()
 export function startInTurn(sessions: readonly Session[]): void {
   // Each window comes here as it opens: with no session shown in it, it still hears how they all are.
   wireIpc()
-  for (const s of sessions) calledOff.delete(s.id)
+  const requests = sessions.map(({ id, vendor }) => ({ id, vendor }))
+  for (const request of requests) pendingStarts.set(request.id, request)
   void (async () => {
     const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).then(async (left) => left && !(await window.oyakata.waitsToGoOn(s.id))).catch(() => false)))
-    const next = sessions.filter((_, i) => !runs[i])
-    for (const [i, s] of sessions.entries()) if (runs[i]) hostRestartOver(s.id)
+    const next = requests.filter((request, i) => {
+      if (pendingStarts.get(request.id) !== request) return false
+      if (!runs[i]) return true
+      pendingStarts.delete(request.id)
+      hostRestartOver(request.id)
+      return false
+    })
     inTurn.unshift(...next.filter((s) => s.vendor === 'shell'))
     inTurn.push(...next.filter((s) => s.vendor !== 'shell'))
     if (inTurnRunning) return
     inTurnRunning = true
-    for (let s = inTurn.shift(); s; s = inTurn.shift()) {
-      const e = ensure(s)
-      const passedOver = () => e.status !== 'not-started' || e.starting || held.has(s.id) || calledOff.has(s.id)
-      // An agent waits for its turn (see startTurn in the main process); a shell starts quickly.
-      if (passedOver() || reconnectingTo(s.id) || (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) || passedOver()) {
-        hostRestartOver(s.id)
+    while (inTurn.length) {
+      const request = inTurn.shift()!
+      const { id } = request
+      if (pendingStarts.get(id) !== request) continue
+      const current = () => sessionsSource().find((s) => s.id === id && !s.archived && !s.draft)
+      const session = current()
+      if (!session) {
+        pendingStarts.delete(id)
+        hostRestartOver(id)
         continue
       }
-      await start(s, e, openHiddenDrawing(s, e))
+      const e = ensure(session)
+      const passedOver = () => pendingStarts.get(id) !== request || !current() || e.status !== 'not-started' || !!e.starting || held.has(id)
+      // An agent waits for its turn (see startTurn in the main process); a shell starts quickly.
+      const ready = !reconnectingTo(id) && (session.vendor === 'shell' || await startTurnFor(id, passedOver))
+      if (pendingStarts.get(id) !== request) continue
+      const latest = ready && !passedOver() && current()
+      pendingStarts.delete(id)
+      if (!latest) {
+        hostRestartOver(id)
+        continue
+      }
+      await start(latest, e, openHiddenDrawing(latest, e))
       await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
     }
     inTurnRunning = false
@@ -1498,6 +1518,7 @@ export function dispose(sessionId: string): void {
 
 /** Lets go of cached terminal state after a process has been told to stop. */
 function forgetTerminal(sessionId: string): void {
+  pendingStarts.delete(sessionId)
   const e = entries.get(sessionId)
   const drewElsewhere = forgetDrawnElsewhere(sessionId)
   forgetWorking(sessionId)
