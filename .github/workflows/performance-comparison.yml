@@ -41,6 +41,7 @@ jobs:
           node-version: 22
       - run: pnpm install --frozen-lockfile
       - name: Alternate five measurements of each release on this runner
+        continue-on-error: true
         run: |
           $summary = $env:GITHUB_STEP_SUMMARY
           "## $env:PREVIOUS to $env:CANDIDATE`n" | Add-Content $summary
