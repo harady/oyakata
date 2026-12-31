@@ -4,7 +4,7 @@
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
 import type { HistoryFind } from '../../shared/api'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import {
   beginCompaction,
   usesAcp,
@@ -51,7 +51,7 @@ import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, ClearedFor, type RewindRequest } from './chatContexts'
+import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, LiveOutput, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, ClearedFor, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -61,10 +61,12 @@ import { Composer, RUNNING } from './chatComposer'
 import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener, ClearedLine } from './chatMessage'
+import { ChatRail } from './messageRail'
+import { RAIL_MIN_WIDTH } from '../../shared/messageRail'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
-import { blockKey, useChatWindow } from './chatWindow'
+import { blockKey, columnLimit, useChatWindow } from './chatWindow'
 import { chatOnPage, settleKept, useEndedBefore } from './sentBefore'
 import { isGoOnWords } from './goOnWords'
 import { keepSentCards, ofConversation, onPhoneSent, restoredSentCards, sentCards } from './sentCards'
@@ -104,6 +106,13 @@ function focusOnceEnabled(box: HTMLTextAreaElement): void {
   window.addEventListener('pointerdown', stop, true)
   window.addEventListener('focusin', stop, true)
 }
+
+/**
+ * The room beside each chat's text as last measured, and that of the chat measured last. A chat shown
+ * again starts with its own, so that its rows are laid out once, not again when the same is measured.
+ */
+const sidesOf = new Map<string, { gutter: number; scrollbar: number }>()
+let lastSides = { gutter: 0, scrollbar: 0 }
 
 export function ChatView(props: {
   session: Session
@@ -405,7 +414,7 @@ export function ChatView(props: {
   // What the CI of this session's pull request has just come to, until the conversation moves on.
   const ciResult = useCiResult(session.id, session.vendorSessionId ?? '', loaded && after === null ? items : undefined)
   const allowed = !!streaming.allowed
-  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
+  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow, topRow, goToMessage } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
@@ -416,16 +425,39 @@ export function ChatView(props: {
   })
   // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
-  useEffect(() => {
+  const [firstSides] = useState(() => sidesOf.get(session.id) ?? lastSides)
+  const [firstStyle] = useState(() => ({ '--chat-rail-gutter': `${firstSides.gutter}px`, '--chat-scrollbar': `${firstSides.scrollbar}px` }) as CSSProperties)
+  const sides = useRef(firstSides)
+  // Before anything is drawn: where what was known is not so here, the text does not move in sight.
+  useLayoutEffect(() => {
     const list = listRef.current
     const chat = chatRef.current
     if (!list || !chat) return
-    const measure = () => chat.style.setProperty('--chat-scrollbar', `${Math.max(0, list.offsetWidth - list.clientWidth)}px`)
+    // Room for the marks of the person's messages where the text leaves none beside it. By the width
+    // alone, so that marks coming with a third message move nothing that is being read. At the full
+    // width the text reaches the edge, so it is always made.
+    const measure = () => {
+      const column = columnLimit() ?? 760
+      const narrow = list.clientWidth >= RAIL_MIN_WIDTH && (list.clientWidth - column) / 2 < 30
+      const gutter = narrow ? 14 : 0
+      const scrollbar = Math.max(0, list.offsetWidth - list.clientWidth) + gutter
+      if (gutter !== sides.current.gutter) chat.style.setProperty('--chat-rail-gutter', `${gutter}px`)
+      if (scrollbar !== sides.current.scrollbar) chat.style.setProperty('--chat-scrollbar', `${scrollbar}px`)
+      sides.current = { gutter, scrollbar }
+      // A pane folded away has no width, and says nothing of when it is seen again.
+      if (list.clientWidth) sidesOf.set(session.id, (lastSides = sides.current))
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(list)
-    return () => observer.disconnect()
-  }, [listRef])
+    // The Chat width setting changes the column on the page's root (see appearance.ts), not the list's size.
+    const setting = new MutationObserver(measure)
+    setting.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    return () => {
+      observer.disconnect()
+      setting.disconnect()
+    }
+  }, [listRef, session.id])
   useLayoutEffect(() => {
     if (!props.historyFind) return
     matchShown.current = null
@@ -522,6 +554,7 @@ export function ChatView(props: {
     <ToolProgress.Provider value={progress}>
     <ToolsStopped.Provider value={toolsStopped}>
     <BackgroundTools.Provider value={session.vendor === 'claude' && chatOnly && !chatTerminal().remote && !toolsStopped ? session.id : null}>
+    <LiveOutput.Provider value={(session.vendor === 'claude' || usesCodexAppServer(session)) && chatOnly && !chatTerminal().remote && !toolsStopped ? session.id : null}>
     <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
     <ReplyTo.Provider value={replyTo}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
@@ -530,6 +563,7 @@ export function ChatView(props: {
       className={`chat${dropping ? ' dropping' : ''}${takingImage ? ' taking-image' : ''}`}
       // Esc here stops this session's agent, and a key that shows this session puts the keyboard in its box.
       data-session-id={session.id}
+      style={firstStyle}
       {...dropHandlers}
     >
       {props.searchRequest && props.onCloseSearch ? (
@@ -549,6 +583,7 @@ export function ChatView(props: {
           </p>
         </div>
       )}
+      <ChatRail blocks={blocks} outline={outline} before={before} after={after} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />
       <div
         className={`chat-list${loaded ? '' : ' opening'}`}
         ref={listRef}
@@ -633,6 +668,7 @@ export function ChatView(props: {
     </ChatFindTarget.Provider>
     </ReplyTo.Provider>
     </SenderOpener.Provider>
+    </LiveOutput.Provider>
     </BackgroundTools.Provider>
     </ToolsStopped.Provider>
     </ToolProgress.Provider>

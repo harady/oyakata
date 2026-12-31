@@ -14,6 +14,14 @@ export interface ChatOutline {
   /** Its question's width in characters (one as wide as two counts two), and its line breaks; -1: none. */
   ask: number[]
   askBreaks: number[]
+  /** The turns whose question the person wrote (not another session or the app), in order. */
+  ownTurns: number[]
+  /**
+   * The start of each of those questions, in the same order, one to a line. One string, not one for
+   * each: a page keeps the outline of a long conversation, and thousands of them would be gone
+   * through each time it frees memory. Split when the list of them is shown.
+   */
+  ownHeads: string
   /** Pictures given with its question. */
   pictures: number[]
   /** 1 when it has steps (calls, or replies before its last), shown folded in one row. */

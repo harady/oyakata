@@ -57,6 +57,7 @@ const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prom
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
 const hooksKnown = join(userData, 'hooks-known.json')
 const finishHelper = join(userData, 'finish-helper')
+const finishLongTests = join(userData, 'finish-long-tests')
 const finishRest = join(userData, 'finish-rest')
 const recordSlow = join(userData, 'record-slow')
 const sendThirdApproval = join(userData, 'send-third-approval')
@@ -374,6 +375,18 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         turn = null
         recordEvent({ type: 'task_complete', turn_id: done })
         out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'failed', error } } })
+      } else if (text === 'long tests') {
+        // A command the turn waits for, printing as it runs, as codex-cli 0.177.3 sends it: its call
+        // is in the conversation's file, its item has the call's ID.
+        record({ type: 'function_call', name: 'shell_command', call_id: 'exec-long', arguments: JSON.stringify({ command: 'npm test', workdir: process.cwd() }) })
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'commandExecution', id: 'exec-long', processId: 'p-long', source: 'agent', command: 'npm test', commandActions: [{ type: 'unknown', command: 'npm test' }], status: 'inProgress', cwd: process.cwd(), aggregatedOutput: null, exitCode: null, durationMs: null } } })
+        let ran = 0
+        const ticking = setInterval(() => out({ method: 'item/commandExecution/outputDelta', params: { threadId, turnId: turn, itemId: 'exec-long', delta: 'test ' + ++ran + ' passed\\n' } }), 300)
+        await waitForSignal(${JSON.stringify(finishLongTests)})
+        clearInterval(ticking)
+        out({ method: 'item/completed', params: { threadId, turnId: turn, item: { type: 'commandExecution', id: 'exec-long', processId: 'p-long', source: 'agent', command: 'npm test', commandActions: [{ type: 'unknown', command: 'npm test' }], status: 'completed', aggregatedOutput: 'all ' + ran + ' passed', exitCode: 0 } } })
+        record({ type: 'function_call_output', call_id: 'exec-long', output: 'Exit code: 0\\nOutput:\\nall ' + ran + ' passed' })
+        await reply('The tests pass.')
       } else if (text === 'background') {
         // As codex-cli 0.173.0 sends them: a command left running, and an agent it starts, whose
         // turn names the turn it came from and whose words are not the chat's.
@@ -1058,6 +1071,22 @@ try {
       (await page.locator('.chat-list').innerText()).includes('Retry decision: ' + decision + '.')))
     await settled(page)
   }
+
+  // A command the turn waits for: its row, opened while it runs, shows what it printed so far.
+  await box.fill('long tests')
+  await box.press('Enter')
+  const testsRow = page.locator('.chat-tool', { hasText: 'npm test' }).last()
+  check('a command the turn waits for shows as running', await until(async () => (await testsRow.count()) === 1 && (await testsRow.getAttribute('class')).includes('running')))
+  const liveTests = testsRow.locator('.tool-live .tool-result')
+  check('closed, its row shows nothing of what it prints', (await liveTests.count()) === 0)
+  await testsRow.locator('summary .tool-name').click()
+  check('opened while it runs, it shows what the command printed so far', await until(async () => /test \d+ passed/.test(await liveTests.innerText().catch(() => ''))))
+  const testsSeen = await liveTests.innerText()
+  check('and more as it comes', await until(async () => (await liveTests.innerText()).length > testsSeen.length, 10_000))
+  writeFileSync(finishLongTests, '')
+  check('once it ends, its result takes the place of what it printed', await until(async () =>
+    (await liveTests.count()) === 0 && (await testsRow.innerText()).includes('passed') && !(await testsRow.getAttribute('class')).includes('running')))
+  await settled(page)
 
   await box.fill('background')
   await box.press('Enter')

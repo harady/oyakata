@@ -7,8 +7,8 @@ import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../
 import { agentHere } from '../agentHere'
 import { appState, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexOpenAgain, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStartAgainFirst, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamLiveOutput, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexLiveOutput, codexOpenAgain, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStartAgainFirst, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
@@ -107,6 +107,12 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.handle('stream:task-output', (_e, sessionId: unknown, taskId: unknown) =>
     typeof sessionId !== 'string' || typeof taskId !== 'string' ? null
       : chatKind(sessionId) === 'codex' ? codexTaskOutput(sessionId, taskId) : streamTaskOutput(sessionId, taskId))
+  // Asked only for a row opened while its command runs, in a chat on screen (chatToolRows.tsx).
+  ipcMain.handle('stream:live-output', (_e, sessionId: unknown, toolId: unknown) => {
+    if (typeof sessionId !== 'string' || typeof toolId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(toolId)) return null
+    const kind = chatKind(sessionId)
+    return kind === 'codex' ? codexLiveOutput(sessionId, toolId) : kind === 'stream' ? streamLiveOutput(sessionId, toolId) : null
+  })
   ipcMain.handle('stream:stop-task', (_e, sessionId: unknown, taskId: unknown) =>
     typeof sessionId === 'string' && typeof taskId === 'string' &&
     (chatKind(sessionId) === 'codex' ? codexStopTask(sessionId, taskId) : streamStopTask(sessionId, taskId)))

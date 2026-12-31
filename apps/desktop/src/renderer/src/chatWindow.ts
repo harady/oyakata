@@ -76,7 +76,7 @@ interface HeldView {
 }
 
 /** The chat's column limit as the Chat width setting put it on the page (see appearance.ts); none at full width. */
-function columnLimit(): number | undefined {
+export function columnLimit(): number | undefined {
   const set = document.documentElement.style.getPropertyValue('--chat-width')
   return set === '100%' ? Infinity : parseFloat(set) || undefined
 }
@@ -897,5 +897,46 @@ export function useChatWindow(props: {
     }
     readGlimpses(heldView.current, heldView.current.turns)
   }
-  return { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
+  /** The row at the top of the view, -1 while none is drawn there. */
+  const topRow = () => {
+    const el = listRef.current
+    if (!el) return -1
+    for (let i = 0; i < onPage.length; i++) {
+      const row = blockElement(i)
+      if (row && row.offsetTop + row.offsetHeight > el.scrollTop + 24) return start + i
+    }
+    return -1
+  }
+  // Taken to a message the person picked (see messageRail.tsx): its row at the top, or, in a part not
+  // read, that part read and gone to. The view no longer follows the end, a reply coming in or not.
+  // The last pick is gone to: a part asked for by an earlier one, still being read, is let go.
+  const goToMessage = (to: { index: number; at?: number }) => {
+    const el = listRef.current
+    if (!el) return
+    held.current?.()
+    endGlide.stop()
+    closePeek()
+    stick.current = false
+    setAtEnd(false)
+    reading.current = []
+    jump.current = null
+    if (goingTimer.current) {
+      clearTimeout(goingTimer.current)
+      goingTimer.current = null
+    }
+    if (landing.current) {
+      dropPart(conversationFor(session), landing.current.at)
+      landing.current = null
+    }
+    if (to.index < 0) {
+      if (to.at === undefined) return
+      landing.current = { at: to.at, inset: -8 }
+      readWanted()
+      return
+    }
+    jump.current = { index: to.index, inset: -8 }
+    flushSync(() => setRange(windowAround(to.index)))
+    keepViewNow.current()
+  }
+  return { topRow, goToMessage, listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
 }
