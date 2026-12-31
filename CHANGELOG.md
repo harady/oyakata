@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - After **Resume all**, a session put to sleep or archived while it waits to be started stays as it is: only the others start.
+- A message that waits for another machine to be connected stays in the queue while you change it, and through a second press of **Restart**. What you typed is kept.
 - Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.
 - After an update, a scheduled task's session in a terminal is put to sleep an hour after its work is done, also when nobody opens it.
 - An update that installs by itself waits until terminals have stayed idle for ten minutes, and until Oyakata can read its record of earlier updates.

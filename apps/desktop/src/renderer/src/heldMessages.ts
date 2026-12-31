@@ -324,11 +324,23 @@ export function releaseHeld(sessionId: string, status: SessionStatus): void {
 /** Sessions one of whose kept messages is being changed: the turn's end hands none over until that is done. */
 const changing = new Set<string>()
 
+/** What waits for that, by session: at most one thing each. */
+const afterChange = new Map<string, () => void>()
+
+/** Does this once none of a session's kept messages is being changed: at once when none is. */
+export function onceNotChanging(sessionId: string, then: () => void): void {
+  if (changing.has(sessionId)) afterChange.set(sessionId, then)
+  else then()
+}
+
 /** Keeps a session's messages back while one is changed; the returned function ends that. */
 export function keepWhileChanging(sessionId: string): () => void {
   changing.add(sessionId)
   return () => {
     changing.delete(sessionId)
+    const then = afterChange.get(sessionId)
+    afterChange.delete(sessionId)
+    then?.()
     releaseHeld(sessionId, chatTerminal().statusOf(sessionId))
   }
 }
