@@ -84,6 +84,8 @@ try {
       return res
     }
   })
+  // A tap just after the rows have changed is not taken: it may have been aimed at another row.
+  await phone.waitForTimeout(600)
   await bravo.getByRole('button', { name: 'Mark as read' }).click()
   check('marked as read, it leaves the list', await until(async () => (await phone.evaluate(() => window.lateRead.asked)) && (await bravo.count()) === 0), await said())
   await page.evaluate(() => window.oyakata.setUnread('s_b', true))
