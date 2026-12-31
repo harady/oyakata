@@ -127,7 +127,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - In a chat, the marks at the right stand for the messages you sent: point at them for the list, and press one to go back to it, however far.
 - Read tables, diagrams, formulas and folded `<details>` sections in replies. Expand a group of tool calls to see the steps behind an answer.
 - In a Codex [chat](chat.md), an MCP tool that reports progress shows its latest update while it runs.
-- Open the row of a command while it runs in a Claude Code or Codex chat to see what it has written so far. See [Reply to part of an answer](chat.md#reply-to-part-of-an-answer).
+- Open the row of a command while it runs in a Claude Code or Codex chat to see what it has written so far. See [the chat guide](chat.md#reply-to-part-of-an-answer).
 - An MCP tool that needs your permission asks in a Codex chat too, with the server, the tool and what it is given. Allow it once, or for the rest of the session.
 - Inspect each turn's changed files and diffs, including edits an ACP agent reports with a diff. Press F7 or Shift+F7 to move between changes.
 - Hover over a local PNG or JPEG path in a reply for a preview when the file is small enough and inside the session folder.
