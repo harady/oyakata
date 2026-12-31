@@ -4,6 +4,8 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-31
+
 ### Added
 - A file dragged from the **Files** panel near the edge of a pane opens there, in a pane split off for it, as a tab does. In the middle of a page, a file or an empty pane, it opens there as a tab; a chat still attaches it, and a terminal still writes its path. Before you let go, the pane says which.
 - In a chat wide enough for them, marks at the right stand for the messages you sent: point at them for the list, and press one to go back to it, however far.
