@@ -84,6 +84,22 @@ test('with the page in front nothing is shown, and what is done with still goes'
   assert.deepEqual(phone.shown(), [])
 })
 
+test("with the page in front, Apple's browsers still show the note: a push that shows none ends their subscription", async () => {
+  const webkit = 'AppleWebKit/605.1.15 (KHTML, like Gecko)'
+  const chromium = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0'
+  const agents: [string, boolean][] = [
+    [`Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) ${webkit} Mobile/15E148`, true],
+    [`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${webkit} Version/18.0 Safari/605.1.15`, true],
+    [`Mozilla/5.0 (Linux; Android 10; K) ${chromium} Mobile Safari/537.36`, false],
+    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chromium} Safari/537.36 Edg/140.0.0.0`, false],
+  ]
+  for (const [userAgent, shows] of agents) {
+    const phone = browser({ inFront: true, navigator: { userAgent } })
+    await phone.push({ session: 'a', title: 'Docs', body: 'In docs' })
+    assert.deepEqual(phone.shown(), shows ? ['Docs | In docs'] : [], userAgent)
+  }
+})
+
 test('a phone that hides what notes are about shows only that an agent waits', async () => {
   const note = { session: 'a', title: 'Secret plan - Claude needs you', body: 'In secret' }
   for (const options of [{ words: '{"body":"An agent is waiting for you."}' }, { unreadable: true }]) {
