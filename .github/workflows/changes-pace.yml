@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repo: [microsoft/TypeScript]
+        repo: [small, microsoft/TypeScript]
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
