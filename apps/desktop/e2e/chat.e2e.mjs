@@ -1574,7 +1574,7 @@ try {
     await pathMenu.getByText(`Open in ${editor.label}`, { exact: true }).click()
     check(`Open in ${editor.label} opens it there`, await soon(async () => {
       const edited = await app.evaluate(() => globalThis.oyakataTestOpened)
-      return edited?.how === `opened in ${editor.label}` && /chat\.ts$/.test(edited.path)
+      return edited?.how === `opened in ${editor.label} at 12:1` && /chat\.ts$/.test(edited.path)
     }))
   }
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
