@@ -1079,6 +1079,7 @@ await page.evaluate(() => {
   await until(async () => (await live.innerText()).length > sawUp.length, 10_000)
   check('scrolled up in it to read, it stays there as more comes', await live.evaluate((el) => el.scrollTop) === 0)
   await live.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await buildRow.evaluate((el) => el.scrollIntoView({ block: 'end' }))
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme })
     await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === scheme)
