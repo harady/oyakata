@@ -138,11 +138,13 @@ export function onFoundStatus(listener: (id: string, status: TrackedStatus, stop
   foundStatusListener = listener
 }
 
+let mayEndWithHost: ((id: string, ms: number) => void) | undefined
 let hostStoppedListener: ((sessions: readonly string[]) => void) | null = null
 
 /** Told when this computer's host goes by itself, with the sessions it ran, before they are said to have ended (see hostStopped.ts). */
-export function onHostStopped(listener: (sessions: readonly string[]) => void): void {
+export function onHostStopped(listener: (sessions: readonly string[]) => void, ending?: (id: string, ms: number) => void): void {
   hostStoppedListener = listener
+  mayEndWithHost = ending
 }
 
 /** Told of an agent's program on this computer as it runs from now on (started, or found running), and as it ends. */
@@ -580,11 +582,14 @@ class HostConnection {
       case 'exit': {
         const key = `${m.id}\n${m.pid}`
         const terminal = this.running.get(key)
+        const untaken = this.found.get(m.id)?.pid === m.pid
+        if ((terminal || untaken) && !this.machine && connection === this && !this.askedToEnd.has(m.pid)) {
+          mayEndWithHost?.(m.id, m.exitCode === 0 ? 0 : WITH_IT_MS)
+        }
         this.running.delete(key)
         this.justEnded = [...this.justEnded.filter((e) => Date.now() - e.at < JUST_BEFORE_MS), { at: Date.now(), code: m.exitCode, id: m.id, asked: this.askedToEnd.delete(m.pid) }]
         endedNow(this, m.pid)
         if (this.machine === null) agentRunsListener?.(m.pid, false)
-        const untaken = this.found.get(m.id)?.pid === m.pid
         if (untaken) this.found.delete(m.id)
         if (untaken && !terminal) foundStatusListener?.(m.id, { status: 'exited', source: 'none' })
         terminal?.end(m.exitCode, typeof m.error === 'string' ? m.error.slice(0, 4096) : undefined, typeof m.tail === 'string' ? m.tail : undefined)
@@ -594,6 +599,11 @@ class HostConnection {
         if (typeof m.status !== 'string' || typeof m.source !== 'string') return
         const status: TrackedStatus = { status: m.status, source: m.source, ...(m.turnFailed ? { turnFailed: true } : {}), ...(m.end ? { end: m.end } : {}), ...(typeof m.resetsAt === 'number' ? { resetsAt: m.resetsAt } : {}) }
         const terminal = this.running.get(`${m.id}\n${m.pid}`)
+        // The final status can precede the exit code, which tells us whether it
+        // counts with the host if the connection goes next.
+        if (status.status === 'exited' && (terminal || this.found.get(m.id)?.pid === m.pid) && !this.machine && connection === this && !this.askedToEnd.has(m.pid)) {
+          mayEndWithHost?.(m.id, WITH_IT_MS)
+        }
         if (terminal) return terminal.setStatus(status)
         // Not taken up yet: kept with it, for when it is, and told on.
         const t = this.found.get(m.id)

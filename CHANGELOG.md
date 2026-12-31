@@ -8,8 +8,17 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - In a Claude Code or Codex chat, open the row of a command while it runs to see what it has written so far, and more as it comes.
 
 ### Fixed
+- After **Resume all**, a session put to sleep or archived while it waits to be started stays as it is: only the others start.
 - Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.
 - **Resume all** leaves out sessions you stopped, also those the session host had not yet said had ended.
+- A session cut off mid-turn stays one to be asked to go on until that request is sent, also when the session host stops right before it.
+- A scheduled task's prompt that waits for its session is kept when that session ends right before the session host does. It goes once the session runs again.
+- After an update, a scheduled task's session in a terminal is put to sleep an hour after its work is done, also when nobody opens it.
+- An update that installs by itself waits until terminals have stayed idle for ten minutes, and until Oyakata can read its record of earlier updates.
+- A damaged data file is restored from its backup copy, also when Oyakata stops partway through restoring it.
+- Saving a scheduled task changes only what you edited, so changes made meanwhile in another window or by a command stay. **Pause** and **Resume** leave a removed task removed.
+- A reply you are writing in **Your turn** in one window stays when an earlier reply is sent from another.
+- Saving an item’s title or details changes only what you edited, so an edit made meanwhile in another window stays.
 
 ## [0.5.4] - 2026-12-31
 

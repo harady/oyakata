@@ -21,7 +21,7 @@ test('one cut off is asked as it is started; one that got to work by itself is n
   // Started by a message of the person's: at work, it is none of those cut off any more.
   cutOff.delete('given-a-message')
   assert.equal(await wasInterrupted('given-a-message'), null)
-  // Given its turn to be asked, as the main process has it: asked once.
+  // Asked to go on, as the main process has it: asked once.
   cutOff.delete('resumed')
   assert.equal(await wasInterrupted('resumed'), null, 'each is asked once')
 })

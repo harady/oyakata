@@ -87,6 +87,9 @@ function CodeBlock(props: { children?: ReactNode }) {
   )
 }
 
+/** The line a path was written with, as kept on its element. */
+const writtenPosition = (kept: unknown): FileLinkPosition | undefined => (typeof kept === 'string' ? (JSON.parse(kept) as FileLinkPosition) : undefined)
+
 /** A Markdown tree node, as far as the file-path pass reads it. */
 interface MdNode {
   type: string
@@ -100,12 +103,13 @@ interface MdNode {
  * nothing else, so they can be opened. Code blocks and links are left as they are.
  */
 function remarkFilePaths() {
+  const lineOf = (p: TextPiece) => (p.position ? { dataPosition: JSON.stringify(p.position) } : {})
   const visit = (node: MdNode): void => {
     if (node.type === 'code' || node.type === 'link' || node.type === 'linkReference' || !node.children) return
     node.children = node.children.flatMap((child): MdNode[] => {
       if (child.type === 'inlineCode') {
         const [only, ...rest] = pathPieces(child.value ?? '')
-        if (only?.path && !rest.length) child.data = { ...child.data, hProperties: { ...child.data?.hProperties, dataPath: only.path } }
+        if (only?.path && !rest.length) child.data = { ...child.data, hProperties: { ...child.data?.hProperties, dataPath: only.path, ...lineOf(only) } }
         return [child]
       }
       if (child.type !== 'text') {
@@ -116,7 +120,7 @@ function remarkFilePaths() {
       if (!pieces.some((p) => p.path)) return [child]
       return pieces.map((p) =>
         p.path
-          ? { type: 'filePath', data: { hName: 'span', hProperties: { dataPath: p.path, ...(p.others ? { dataOthers: JSON.stringify(p.others) } : {}) }, hChildren: [{ type: 'text', value: p.text }] } }
+          ? { type: 'filePath', data: { hName: 'span', hProperties: { dataPath: p.path, ...lineOf(p), ...(p.others ? { dataOthers: JSON.stringify(p.others) } : {}) }, hChildren: [{ type: 'text', value: p.text }] } }
           : { type: 'text', value: p.text },
       )
     })
@@ -417,16 +421,16 @@ const MARKDOWN: Components = {
     return <WebLink href={href}>{inside}</WebLink>
   },
   span: ({ node: _node, children, ...rest }) => {
-    const { 'data-path': path, 'data-others': others } = rest as Record<string, unknown>
+    const { 'data-path': path, 'data-others': others, 'data-position': at } = rest as Record<string, unknown>
     if (typeof path === 'string' && typeof others === 'string' && typeof children === 'string') return <PathReadings text={children} path={path} others={JSON.parse(others)} />
-    return typeof path === 'string' ? <FilePath path={path}>{children}</FilePath> : <span {...rest}>{children}</span>
+    return typeof path === 'string' ? <FilePath path={path} position={writtenPosition(at)}>{children}</FilePath> : <span {...rest}>{children}</span>
   },
   code: ({ node: _node, children, ...rest }) => {
     const tex = typeof children === 'string' && /\bmath-inline\b/.test(String(rest.className ?? '')) ? children : null
     if (tex !== null) return looksLikeMath(tex) ? <Formula tex={tex} display={false} source={`$${tex}$`} /> : <>{`$${tex}$`}</>
-    const path = (rest as Record<string, unknown>)['data-path']
+    const { 'data-path': path, 'data-position': at } = rest as Record<string, unknown>
     return typeof path === 'string' ? (
-      <FilePath path={path} code>
+      <FilePath path={path} position={writtenPosition(at)} code>
         {children}
       </FilePath>
     ) : (

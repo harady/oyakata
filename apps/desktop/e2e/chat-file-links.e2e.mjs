@@ -24,6 +24,8 @@ mkdirSync(cwd, { recursive: true })
 const linked = join(userData, 'linked')
 symlinkSync(cwd, linked, 'junction')
 writeFileSync(file, contents)
+mkdirSync(join(cwd, 'src'))
+writeFileSync(join(cwd, 'src', 'long.txt'), contents)
 writeFileSync(join(userData, 'plan.md'), contents)
 // Four seconds of silent 8-bit PCM. The small VP8 fixture contains generated test bars.
 writeFileSync(join(cwd, 'voice.wav'), Buffer.concat([
@@ -76,7 +78,11 @@ const messages = [
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
-})).join('\n') + '\n')
+})).join('\n') + '\n' + JSON.stringify({
+  // What a command that ran apart from the conversation printed (/code-review), recorded with no name.
+  type: 'system', subtype: 'local_command', uuid: 'found', sessionId: id, cwd,
+  content: '<local-command-stdout>src/long.txt:60 — important — a finding at a line</local-command-stdout>',
+}) + '\n')
 const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(standIn, 'process.stdin.resume()\n')
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
@@ -458,6 +464,11 @@ try {
   await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })
   console.log('PASS the chat link shows the requested line and column, scrolling it into view')
   await closeTab()
+
+  await page.locator('.chat-command-output .file-link', { hasText: 'src/long.txt:60' }).click({ timeout: 15_000 })
+  await page.waitForFunction(position, { prefix: 'Line 60:', column: 1 }, { timeout: 10_000 })
+  console.log('PASS what a review command printed shows in the chat, and its file and line open there')
+  await page.locator('.pane .tab.file-tab', { hasText: 'long.txt' }).locator('.tab-x').click()
 
   await app.evaluate(({ ipcMain }, text) => {
     ipcMain.removeHandler('files:read')

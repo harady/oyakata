@@ -797,3 +797,23 @@ test('/compact is told from other messages, with or without words for the summar
   assert.equal(isCompactCommand('/compactor'), false)
   assert.equal(isCompactCommand('please /compact'), false)
 })
+
+test('what a command that ran apart from the conversation printed is shown, in Markdown', () => {
+  const read = (entry: unknown) => parseClaudeTranscriptLine(JSON.stringify(entry))
+  const line = (content: string, more: Record<string, unknown> = {}) => read({ type: 'system', uuid: 'o', subtype: 'local_command', content, ...more })
+  const findings = 'src/cart.js:3 — important — the loop runs one past the end.\nsrc/cart.js:8 — nit — no case for an empty cart.'
+  assert.deepEqual(line(`<local-command-stdout>${findings}</local-command-stdout>`), [{ kind: 'command-output', id: 'o', text: findings, isError: false, markdown: true }])
+  // With nothing found, it says so.
+  assert.equal(line('<local-command-stdout>(none)</local-command-stdout>').length, 1)
+  // One that failed says why, rather than leave the turn looking done with nothing in it.
+  assert.deepEqual(line('<local-command-stderr>The review could not finish</local-command-stderr>'), [{ kind: 'command-output', id: 'o', text: 'The review could not finish', isError: true }])
+  // Claude Code's own commands name themselves or say how they ended, and their short notices stay out.
+  for (const [command, text] of [['model', 'Set model to Sonnet'], ['rename', 'Session renamed to: docs'], ['clear', 'Cleared'], ['compact', 'Compacted']] as const)
+    assert.deepEqual(line(`<local-command-stdout>${text}</local-command-stdout>`, { commandRun: { command, args: '' } }), [])
+  assert.equal((line('<local-command-stdout>/btw isn\'t available in this environment.</local-command-stdout>', { commandOutcome: { kind: 'unavailable_headless' } })[0] as { markdown?: boolean }).markdown, undefined)
+  // Older versions recorded a command's output as the user's turn: it stays out, as does the name line.
+  assert.deepEqual(read({ type: 'user', uuid: 'u', message: { content: '<local-command-stdout>Set model to Sonnet</local-command-stdout>' } }), [])
+  assert.deepEqual(line('<command-name>/code-review</command-name>\n<command-message>code-review</command-message>').filter((e) => e.kind === 'command-output'), [])
+  // The findings come once: not from the command's own agent as well.
+  assert.deepEqual(read({ type: 'assistant', uuid: 'a', isSidechain: true, message: { content: [{ type: 'text', text: findings }] } }), [])
+})
