@@ -149,7 +149,7 @@ function withWords(text: string, words: string) {
     <>
       {from > 0 && '…'}
       {text.slice(from, at)}
-      <mark>{text.slice(at, at + words.length)}</mark>
+      <mark className="chat-rail-found">{text.slice(at, at + words.length)}</mark>
       {text.slice(at + words.length)}
     </>
   )
@@ -373,13 +373,13 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
           <div className="chat-rail-card" ref={card}>
             {Array.from({ length: NEAR }, (_, k) => at - NEAR + k).filter((i) => i >= 0).map(near)}
             <button className="here" onClick={() => picked(clamp(at))}>
-              <span>{shownText(shownRow.text)}</span>
-              {shownRow.reply && <small>{shownRow.reply}</small>}
+              <span className="chat-rail-said">{shownText(shownRow.text)}</span>
+              {shownRow.reply && <small className="chat-rail-reply">{shownRow.reply}</small>}
             </button>
             {Array.from({ length: NEAR }, (_, k) => at + 1 + k).filter((i) => i < count).map(near)}
             <div className="chat-rail-card-foot">
               <span>{t('{n} of {total}', { n: clamp(at) + 1, total: count })}</span>
-              <button tabIndex={-1} onClick={() => showList()}>{t('Find in your messages')}</button>
+              <button className="chat-rail-find" tabIndex={-1} onClick={() => showList()}>{t('Find in your messages')}</button>
             </div>
           </div>
         )}
@@ -403,9 +403,9 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
               {listed.map((i) => {
                 const item = rowAt!(i)
                 return (
-                  <button key={item.key} aria-current={!words && i === active ? 'true' : undefined} data-chosen={words && i === chosen ? '' : undefined} title={fullText(item.text)} onClick={() => picked(i)}>
-                    <span>{listedText(item.text, words)}</span>
-                    {item.reply && <small>{item.reply}</small>}
+                  <button key={item.key} className="chat-rail-row" aria-current={!words && i === active ? 'true' : undefined} data-chosen={words && i === chosen ? '' : undefined} title={fullText(item.text)} onClick={() => picked(i)}>
+                    <span className="chat-rail-said">{listedText(item.text, words)}</span>
+                    {item.reply && <small className="chat-rail-reply">{item.reply}</small>}
                   </button>
                 )
               })}
