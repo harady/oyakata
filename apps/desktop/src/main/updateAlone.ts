@@ -10,6 +10,7 @@
 // What was decided is kept in a file, as it has to outlast the app.
 
 import { readFileSync } from 'node:fs'
+import { argsBesideLink } from '@oyakata/core'
 import { writeFileInPlaceSync } from './fileInPlace'
 
 /** Tests give shorter times. */
@@ -31,6 +32,20 @@ const LATER_MS = 60 * 60_000
 const BACK_WITHIN_MS = 15 * 60_000
 /** Set for the installer, which then starts the app again where it would ask (scripts/installer.nsh). */
 export const ALONE_VAR = 'OYAKATA_UPDATE_ALONE'
+/** Given, with the version, to the app started again because that version's installer did not begin (see startAgain). */
+export const NOT_BEGUN = '--update-not-begun='
+/** Options that tell how one start came about. `--opened-at-login` (see openAtLogin.ts) would start it with no window. */
+const FOR_ONE_START = ['--resume-claude', '--updated', '--opened-at-login']
+/**
+ * What of the arguments goes along when the app starts again by itself: the options. A folder, a link
+ * or a conversation to resume was for that one start.
+ * `ownFolder`: run from source, where the first is the app's own.
+ */
+export function argsToStartAgain(argv: readonly string[], ownFolder: boolean): string[] {
+  const own = ownFolder ? 2 : 1
+  const options = argsBesideLink(argv).slice(own).filter((arg) => arg.startsWith('-') && !FOR_ONE_START.includes(arg) && !arg.startsWith(NOT_BEGUN))
+  return [...argv.slice(1, own), ...options]
+}
 
 interface Kept {
   /** It closed to install `version`: over once the app starts. */

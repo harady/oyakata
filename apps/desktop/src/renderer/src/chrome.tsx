@@ -149,6 +149,8 @@ function Brand() {
           className="update-ready"
           title={update.missingRoom
             ? t('Oyakata did not restart: there is not enough disk space to install the update.')
+            : update.notBegun
+            ? t('The update could not be installed, so Oyakata started again in the same version. Press to try again.')
             : t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
           onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}
         >
@@ -156,6 +158,8 @@ function Brand() {
             ? update.missingOn
               ? t('Free up {size} on {drive} to update · Restart', { size: roomText(update.missingRoom), drive: update.missingOn })
               : t('Free up {size} to update · Restart', { size: roomText(update.missingRoom) })
+            : update.notBegun
+            ? t('Update not installed · Restart')
             : t('Update {version} ready · Restart', { version: update.version })}
         </button>
       )}

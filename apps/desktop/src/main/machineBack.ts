@@ -277,15 +277,6 @@ export function stopReconnecting(): void {
   for (const line of lines.values()) line.link.stop()
 }
 
-/** The app did not quit after all: what was being reconnected is tried again. */
-export function resumeReconnecting(): void {
-  for (const line of lines.values()) {
-    line.link = linkOf(line)
-    if (line.connection) line.link.connected()
-    else if (line.automatic && [...line.away.values()].some((a) => !a.told)) line.link.lost()
-  }
-}
-
 export function startMachineBack(given: Parts): void {
   parts = given
   onMachineReached(reached)
