@@ -16,20 +16,20 @@ const git = (...a) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', '
 if (what === 'small') {
   mkdirSync(repo)
   git('init', '-q', '-b', 'main')
-  writeFileSync(join(repo, 'a.txt'), 'one\n')
-  writeFileSync(join(repo, 'b.txt'), 'one\n')
+  writeFileSync(join(repo, 'pace-one.txt'), 'one\n')
+  writeFileSync(join(repo, 'pace-two.txt'), 'one\n')
   git('add', '.')
   git('commit', '-q', '-m', 'first')
 } else {
   git('checkout', '-q', '--', '.')
   git('clean', '-qfd')
-  writeFileSync(join(repo, 'a.txt'), 'one\n')
-  writeFileSync(join(repo, 'b.txt'), 'one\n')
-  git('add', 'a.txt', 'b.txt')
+  writeFileSync(join(repo, 'pace-one.txt'), 'one\n')
+  writeFileSync(join(repo, 'pace-two.txt'), 'one\n')
+  git('add', 'pace-one.txt', 'pace-two.txt')
   git('commit', '-q', '--allow-empty', '-m', 'two files to write')
 }
-writeFileSync(join(repo, 'a.txt'), 'start\n')
-writeFileSync(join(repo, 'b.txt'), 'start\n')
+writeFileSync(join(repo, 'pace-one.txt'), 'start\n')
+writeFileSync(join(repo, 'pace-two.txt'), 'start\n')
 writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2,
   sessions: [{ id: 's', vendor: 'shell', cwd: repo, title: 'S', createdAt: 1, lastActiveAt: Date.now() - 3600000 }],
   workbenches: [{ id: 'w', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's', tabs: ['s'] } }], activeWorkbenchId: 'w' }))
@@ -40,7 +40,7 @@ await page.waitForSelector('.pane .xterm')
 const side = page.locator('.right-side')
 if (!await side.count()) await page.locator('.topbar .side-toggle').click()
 await side.getByRole('tab', { name: 'Changes' }).click()
-await side.locator('.changes-file-row', { hasText: 'a.txt' }).click({ timeout: 60000 })
+await side.locator('.changes-file-row', { hasText: 'pace-one.txt' }).click({ timeout: 60000 })
 await side.locator('.changes-file.open .diff-box').waitFor({ timeout: 60000 })
 
 const say = (line) => {
@@ -52,14 +52,14 @@ let n = 0
 const edit = async () => {
   const word = `w${n++}x`
   const at = Date.now()
-  writeFileSync(join(repo, 'a.txt'), `${word}\n`)
+  writeFileSync(join(repo, 'pace-one.txt'), `${word}\n`)
   await page.waitForFunction((w) => document.querySelector('.right-side .changes-file.open .diff-box')?.textContent.includes(w), word, { timeout: 60000, polling: 20 })
   return Date.now() - at
 }
 const writeEvery = async (ms, forMs) => {
   const end = Date.now() + forMs
   for (let k = 0; Date.now() < end; k++) {
-    writeFileSync(join(repo, 'b.txt'), `busy ${k}\n`)
+    writeFileSync(join(repo, 'pace-two.txt'), `busy ${k}\n`)
     await wait(ms)
   }
 }
