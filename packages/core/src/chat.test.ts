@@ -805,6 +805,8 @@ test('what a command that ran apart from the conversation printed is shown, in M
   assert.deepEqual(line(`<local-command-stdout>${findings}</local-command-stdout>`), [{ kind: 'command-output', id: 'o', text: findings, isError: false, markdown: true }])
   // With nothing found, it says so.
   assert.equal(line('<local-command-stdout>(none)</local-command-stdout>').length, 1)
+  // One that failed says why, rather than leave the turn looking done with nothing in it.
+  assert.deepEqual(line('<local-command-stderr>The review could not finish</local-command-stderr>'), [{ kind: 'command-output', id: 'o', text: 'The review could not finish', isError: true }])
   // Claude Code's own commands name themselves or say how they ended, and their short notices stay out.
   for (const [command, text] of [['model', 'Set model to Sonnet'], ['rename', 'Session renamed to: docs'], ['clear', 'Cleared'], ['compact', 'Compacted']] as const)
     assert.deepEqual(line(`<local-command-stdout>${text}</local-command-stdout>`, { commandRun: { command, args: '' } }), [])

@@ -664,7 +664,9 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       if (!output) return []
       // A command that ran apart from the conversation, such as /code-review, is recorded with neither
       // its name nor an outcome, unlike Claude Code's own commands: what it printed is its answer.
-      if (!entry.commandRun && !entry.commandOutcome && !output.isError) {
+      if (!entry.commandRun && !entry.commandOutcome) {
+        // One that failed says why; that stays as printed, not read as Markdown.
+        if (output.isError) return [output]
         const said = (COMMAND_OUTPUT.exec(content)?.[2] ?? '').replace(TERMINAL_CODES, '').trim()
         return [{ ...output, text: truncate(said, REPORT_LIMIT), markdown: true }]
       }
