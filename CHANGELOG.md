@@ -7,6 +7,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Added
 - In a Claude Code or Codex chat, open the row of a command while it runs to see what it has written so far, and more as it comes.
 
+### Changed
+- In a chat, the marks at the right show the message you point at beside the pointer, with the start of its answer; the wheel steps one message at a time, and **Find in your messages** filters them by words.
+
 ### Fixed
 - After **Resume all**, a session put to sleep or archived while it waits to be started stays as it is: only the others start.
 - A message that waits for another machine to be connected stays in the queue while you change it, and through a second press of **Restart**. What you typed is kept.
