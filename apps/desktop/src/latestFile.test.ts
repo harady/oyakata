@@ -5,7 +5,7 @@ import { link, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { diskIsFull, tryWaiting, writeWhole } from './main/fileInPlace.ts'
+import { diskIsFull, readJsonKeepingUnreadable, tryWaiting, writeWhole } from './main/fileInPlace.ts'
 import { LatestFile } from './main/latestFile.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-latest-'))
@@ -184,6 +184,34 @@ test('a full disk is no longer said once what waited is not to be written any mo
   await kept.onItsWay()
   assert.equal(diskIsFull(), false)
   assert.equal(read(), 'F')
+})
+
+test('after a failed restore, the old backup stays until a replacement has landed', async () => {
+  let refuse = true
+  const { path, kept, read } = newFile({
+    backup: true,
+    rename: async (from, to) => {
+      if (refuse && to === path) throw failure('EIO')
+      await rename(from, to)
+    },
+  })
+  writeFileSync(path, '{')
+  writeFileSync(path + '.bak', '1')
+  mkdirSync(path + '.tmp')
+  assert.equal(readJsonKeepingUnreadable(path), 1)
+  rmdirSync(path + '.tmp')
+  kept.save('2')
+  await kept.onItsWay()
+  assert.equal(read(), '{')
+  assert.equal(readFileSync(path + '.bak', 'utf8'), '1')
+  refuse = false
+  kept.save('3')
+  await kept.onItsWay()
+  assert.equal(read(), '3')
+  assert.equal(readFileSync(path + '.bak', 'utf8'), '1')
+  kept.save('4')
+  await kept.onItsWay()
+  assert.equal(readFileSync(path + '.bak', 'utf8'), '3')
 })
 
 test('with a backup, the file and the one before it are both kept, also as the app ends', async () => {

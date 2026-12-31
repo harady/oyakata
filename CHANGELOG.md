@@ -11,6 +11,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - After **Resume all**, a session put to sleep or archived while it waits to be started stays as it is: only the others start.
 - Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.
 - An update that installs by itself waits until terminals have stayed idle for ten minutes, and until Oyakata can read its record of earlier updates.
+- A damaged data file is restored from its backup copy, also when Oyakata stops partway through restoring it.
 
 ## [0.5.4] - 2026-12-31
 
