@@ -16,6 +16,9 @@ const app = {
   restarts: 0,
   /** Whether the update's installer can do its work. */
   installable: true,
+  /** Whether the installer begins, and how often the app was told it did not. */
+  begins: true,
+  stayed: 0,
 }
 Object.assign(globalThis, { standInRestart: app })
 
@@ -51,17 +54,18 @@ loadAsBuilt({
   '../updater': `
     export const updateReady = () => true
     export const readyToInstall = async () => globalThis.standInRestart.installable
-    export const restartToUpdate = () => { globalThis.standInRestart.restarts++ }
+    export const restartToUpdate = () => { globalThis.standInRestart.restarts++; return globalThis.standInRestart.begins }
     export const checkForUpdates = () => {}, downloadUpdate = () => {}, setInstallOnQuit = () => {}, setUpdateChannel = () => {}
     export const setUpdateFolder = () => {}, setUpdateMode = () => {}, updateStatus = () => null`,
 })
-const { quitState, quitAfterFileSaves, restartOnceEnded } = await import('./main/quit.ts')
+const { hostState, notQuittingAfterAll, quitState, quitAfterFileSaves, restartOnceEnded } = await import('./main/quit.ts')
 const { registerUpdateIpc } = await import('./main/ipc/updateIpc.ts')
 const { delegated, notePrompt, noteState, noteStatus, startAttention } = await import('./main/attention.ts')
 
 const asked = new Map<string, () => void>()
 registerUpdateIpc({ on: (name: string, listener: () => void) => asked.set(name, listener), handle: () => {} } as never, {
-  quitAfterFileSaves, restartOnceEnded, hostStays: () => {}, farHostsStay: () => {}, HOST_END_WAIT_MS: 1,
+  quitAfterFileSaves, restartOnceEnded, hostStays: () => { hostState.left = true }, farHostsStay: () => { hostState.farHostsStay = true },
+  notRestarted: () => { app.stayed++; notQuittingAfterAll() }, HOST_END_WAIT_MS: 1,
 })
 const settled = () => new Promise((done) => setTimeout(done, 20))
 
@@ -116,3 +120,18 @@ for (const how of ['stopped', 'left'] as const) {
     assert.ok(delegated.pendingIds().includes('stopped'))
   })
 }
+
+test('an installer that does not begin leaves the app going on, to be asked again', async () => {
+  quitState.agreed = false
+  app.hostOutlives = true
+  app.sessionsGo = () => {}
+  app.restarts = 0
+  app.begins = false
+  asked.get('update:restart')!()
+  await settled()
+  assert.deepEqual([app.restarts, app.stayed, quitState.agreed, hostState.left, hostState.farHostsStay], [1, 1, false, false, false])
+  app.begins = true
+  asked.get('update:restart')!()
+  await settled()
+  assert.deepEqual([app.restarts, app.stayed, quitState.agreed], [2, 1, true])
+})

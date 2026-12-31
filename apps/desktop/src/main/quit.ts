@@ -278,6 +278,13 @@ export function restartOnceEnded(ending: Promise<unknown>, restart: () => void):
   holdQuit(all(), restart)
 }
 
+/** The restart it was agreed to quit for did not begin: the app is not quitting, and can be asked again. */
+export function notQuittingAfterAll(): void {
+  quitState.agreed = false
+  hostState.left = false
+  hostState.farHostsStay = false
+}
+
 /**
  * The session host on quitting: tests leave it running with its terminals, to be found again
  * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).

@@ -24,7 +24,7 @@ registerHooks({
     return { format: 'module', source: outputText, shortCircuit: true }
   },
 })
-const { connectToMachine, sessionsGoOnWith } = await import('./main/sessionHost.ts')
+const { connectToMachine, leaveMachineHosts, rejoinMachineHosts, sessionsGoOnWith } = await import('./main/sessionHost.ts')
 
 /** A machine is reached whose host says `renewal`, and runs this many sessions; what it gives cuts it off. */
 async function reach(name: string, renewal: unknown, sessions: number): Promise<() => Promise<void>> {
@@ -68,4 +68,14 @@ test('what runs on a machine that is not connected is not known, which counts on
   assert.equal(sessionsGoOnWith(HOST_RENEWAL, ['ssh:away']), true)
   assert.equal(sessionsGoOnWith(NEXT, ['ssh:away']), false)
   assert.equal(sessionsGoOnWith(null, ['wsl:Away']), false)
+})
+
+// Last: it leaves the machines and comes back to them.
+test('a machine is reached again when the restart it was left for did not begin', async () => {
+  leaveMachineHosts()
+  const quitting = await connectToMachine({ kind: 'ssh', name: 'later' }, [], { fingerprint: '', taken: (all) => all } as Parameters<typeof connectToMachine>[2])
+  assert.equal(quitting.ok, false)
+  rejoinMachineHosts()
+  const cut = await reach('later', HOST_RENEWAL, 0)
+  await cut()
 })

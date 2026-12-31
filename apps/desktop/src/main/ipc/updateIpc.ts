@@ -18,10 +18,12 @@ export interface UpdateIpcDeps {
   hostStays: () => void
   /** The hosts of other machines stay, with their sessions, for the new version to take up. */
   farHostsStay: () => void
+  /** The restart did not begin, and the app goes on: what was let go of for it is taken back. */
+  notRestarted: () => void
   HOST_END_WAIT_MS: number
 }
 
-export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restartOnceEnded, hostStays, farHostsStay, HOST_END_WAIT_MS }: UpdateIpcDeps): void {
+export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restartOnceEnded, hostStays, farHostsStay, notRestarted, HOST_END_WAIT_MS }: UpdateIpcDeps): void {
   let looking = false
   ipcMain.handle('update:status', () => updateStatus())
   // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
@@ -35,6 +37,9 @@ export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restar
       if (can && updateReady()) restart()
     })
   })
+  const install = () => {
+    if (restartToUpdate() === false) notRestarted()
+  }
   const restart = () => {
     quitAfterFileSaves(() => {
       // Before the sessions are let go: what is held for them waits for the new version.
@@ -46,10 +51,10 @@ export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restar
       // installer starts.
       if (sessionHostOutlivesUpdate()) {
         hostStays()
-        restartOnceEnded(leaveSessionHost(UPDATE_HOST_WAIT_MS), restartToUpdate)
+        restartOnceEnded(leaveSessionHost(UPDATE_HOST_WAIT_MS), install)
         return
       }
-      restartOnceEnded(stopSessionHostAndWait(HOST_END_WAIT_MS), restartToUpdate)
+      restartOnceEnded(stopSessionHostAndWait(HOST_END_WAIT_MS), install)
     })
   }
   startUpdateAlone(restart)

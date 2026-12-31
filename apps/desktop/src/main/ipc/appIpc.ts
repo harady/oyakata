@@ -46,9 +46,9 @@ import { isFullPath } from '../pathChecks'
 import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, quitState, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { readProcessUsage } from '../processUsage'
-import { networkIsBack, reconnectingNow, reconnectNow, stopReconnecting } from '../machineBack'
+import { networkIsBack, reconnectingNow, reconnectNow, resumeReconnecting, stopReconnecting } from '../machineBack'
 import { machinePlace } from '../machineSessions'
-import { foundTerminalPids, hostIsSlow, leaveMachineHosts, machineConnection, onHostSlow } from '../sessionHost'
+import { foundTerminalPids, hostIsSlow, leaveMachineHosts, machineConnection, onHostSlow, rejoinMachineHosts } from '../sessionHost'
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
@@ -153,6 +153,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     hostState.farHostsStay = true
     stopReconnecting()
     leaveMachineHosts()
+  }, notRestarted: () => {
+    notQuittingAfterAll()
+    rejoinMachineHosts()
+    resumeReconnecting()
   }, HOST_END_WAIT_MS })
   registerWindowIpc(ipcMain)
   registerPageStorage()
