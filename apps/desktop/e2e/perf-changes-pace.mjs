@@ -53,7 +53,11 @@ const edit = async () => {
   const word = `w${n++}x`
   const at = Date.now()
   writeFileSync(join(repo, 'pace-one.txt'), `${word}\n`)
-  await page.waitForFunction((w) => document.querySelector('.right-side .changes-file.open .diff-box')?.textContent.includes(w), word, { timeout: 60000, polling: 20 })
+  await page.waitForFunction((w) => document.querySelector('.right-side .changes-file.open .diff-box')?.textContent.includes(w), word, { timeout: 60000, polling: 100 }).catch(async (error) => {
+    console.log(await side.innerText().then((t) => t.slice(0, 1500), String))
+    throw error
+  })
+  console.log(`${label} edit ${n}: ${Date.now() - at} ms`)
   return Date.now() - at
 }
 const writeEvery = async (ms, forMs) => {
