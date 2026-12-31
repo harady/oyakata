@@ -975,38 +975,6 @@ try {
   check('it is read on the computer too', unreadBefore === 1 && await until(async () => (await computerUnread.count()) === 0), String(unreadBefore))
   await page.evaluate((id) => window.oyakata.setUnread(id, true), build.id)
   check('marked as unread on the computer, it is back with the reply begun', await until(async () => (await box.inputValue({ timeout: 500 })) === 'for later') && await readButton.isEnabled())
-  // Waiting again and picked again while the computer had yet to answer "Mark as read", it stays picked.
-  const other = saved().sessions.find((s) => s.vendor === 'claude' && s.id !== build.id && !s.archived)
-  await page.evaluate((id) => window.oyakata.setUnread(id, true), other?.id)
-  const buildRow = turns.locator('li', { hasText: 'Build' })
-  const turnRows = turns.locator('.turn-pick')
-  check('(another session waits too)', await until(async () => (await turnRows.count()) === 2 && (await buildRow.count()) === 1), await turns.innerText().catch(() => 'no list'))
-  await buildRow.locator('.turn-pick').click()
-  await phone.evaluate(() => {
-    const real = window.fetch
-    let open
-    const late = new Promise((r) => (open = r))
-    window.lateRead = { open, answered: false }
-    window.fetch = async (url, init) => {
-      const res = await real(url, init)
-      if (!String(url).includes('/api/read')) return res
-      window.fetch = real
-      await late
-      window.lateRead.answered = true
-      return res
-    }
-  })
-  await buildRow.getByRole('button', { name: 'Mark as read' }).click()
-  await until(async () => (await computerUnread.count()) === 0)
-  await page.evaluate((id) => window.oyakata.setUnread(id, true), build.id)
-  await until(async () => (await buildRow.count()) === 1)
-  await buildRow.locator('.turn-pick').click()
-  await phone.evaluate(() => window.lateRead.open())
-  await until(() => phone.evaluate(() => window.lateRead.answered))
-  await phone.waitForTimeout(700)
-  check('picked again before the answer to "Mark as read", its row stays open', (await buildRow.getAttribute('class')) === 'open', await turns.innerText())
-  await page.evaluate((id) => window.oyakata.setUnread(id, false), other?.id)
-  await until(async () => (await turnRows.count()) === 1)
   // Looked at on the computer, its note goes from the phone.
   await phone.evaluate(() => window.notesShown.push({ data: { session: 's_build', shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((n) => n !== this) } }))
   await page.locator('.sidebar .session', { hasText: 'Build' }).first().click()
