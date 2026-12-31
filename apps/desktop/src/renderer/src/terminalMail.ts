@@ -53,8 +53,42 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
 function typedUnseen(sessionId: string, vendor: string): boolean {
   const e = entries.get(sessionId)
   if (!e || e.stream || vendor === 'claude' || vendor === 'codex') return false
-  const typed = e.drawing?.typedLength
-  return typed !== undefined && typed !== 0
+  return e.typedLength !== undefined && e.typedLength !== 0
+}
+
+/** How long a terminal just taken up may take to draw its screen again (see nothingUnsent). */
+const SCREEN_DRAWN_MS = 8000
+
+/**
+ * Whether nothing typed waits unsent in a session's terminal, whose agent is at rest: looked at
+ * before the agent of a finished run is stopped, as the words would go with it. 'unsure': its
+ * screen did not come. A menu left open in place of the input box holds no words.
+ */
+export async function nothingUnsent(sessionId: string, vendor: string): Promise<boolean | 'unsure'> {
+  let seen: 'words' | 'none' | 'no-input-box' | 'unseen' = 'unseen'
+  for (const until = Date.now() + SCREEN_DRAWN_MS; Date.now() < until; await new Promise((r) => setTimeout(r, 200))) {
+    seen = unsentThere(sessionId, vendor)
+    if (seen === 'words' || seen === 'none') break
+  }
+  if (seen === 'words') mailNotTyped.set(sessionId, { why: 'draft', at: Date.now() })
+  return seen === 'unseen' ? 'unsure' : seen !== 'words'
+}
+
+function unsentThere(sessionId: string, vendor: string): 'words' | 'none' | 'no-input-box' | 'unseen' {
+  const e = entries.get(sessionId)
+  if (!e) return 'unseen'
+  if (composing.has(sessionId) || blocksMail(sessionId) || typedUnseen(sessionId, vendor)) return 'words'
+  // What is written in a chat's box is kept by the app.
+  if (e.stream) return 'none'
+  const d = e.drawing
+  if (!d?.opened || replaying(d)) return 'unseen'
+  if (vendor !== 'claude' && vendor !== 'codex') return 'none'
+  const lines = screenLines(sessionId, 40, { currentScreen: true })
+  if (!lines.some((line) => line.trim()) || Date.now() - (outputAt.get(sessionId) ?? 0) < PROMPT_SETTLE_MS) return 'unseen'
+  if (selectorOpen(lines)) return 'no-input-box'
+  const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+  const empty = vendor === 'claude' ? claudeInputEmpty(text, claudeCursorAtPromptStart(d)) : codexInputEmpty(text, lines)
+  return empty === null ? 'no-input-box' : empty ? 'none' : 'words'
 }
 
 /** Keys that take a message out of Claude Code's input box again (see typeMailAtRest). */

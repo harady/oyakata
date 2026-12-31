@@ -548,6 +548,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   }
   e.claudeDraftEdited = undefined
   e.claudeEnterPending = undefined
+  e.typedLength = undefined
   e.goingOn = undefined
   // Started no looser than chosen: what it really starts with becomes its options (and its chip).
   const options = startLaunchOptions(session)
