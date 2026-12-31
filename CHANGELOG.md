@@ -19,6 +19,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - Saving a scheduled task changes only what you edited, so changes made meanwhile in another window or by a command stay. **Pause** and **Resume** leave a removed task removed.
 - A reply you are writing in **Your turn** in one window stays when an earlier reply is sent from another.
 - Saving an item’s title or details changes only what you edited, so an edit made meanwhile in another window stays.
+- On an iPhone or iPad, and in Safari on a Mac, a notification now shows also while the phone page is in front, so that the browser keeps the subscription.
 
 ## [0.5.4] - 2026-12-31
 
