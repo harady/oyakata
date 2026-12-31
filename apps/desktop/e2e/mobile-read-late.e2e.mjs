@@ -12,8 +12,7 @@ import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { closeApp } from './closeApp.mjs'
-import { tempFolder } from './testData.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
 
 const RECENT = Date.now() - 3_600_000
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
