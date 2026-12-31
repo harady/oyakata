@@ -4,7 +4,7 @@
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
 import type { HistoryFind } from '../../shared/api'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import {
   beginCompaction,
   usesAcp,
@@ -61,7 +61,7 @@ import { Composer, RUNNING } from './chatComposer'
 import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener, ClearedLine } from './chatMessage'
-import { MessageRail, useMessageRail } from './messageRail'
+import { ChatRail } from './messageRail'
 import { RAIL_MIN_WIDTH } from '../../shared/messageRail'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
@@ -106,6 +106,13 @@ function focusOnceEnabled(box: HTMLTextAreaElement): void {
   window.addEventListener('pointerdown', stop, true)
   window.addEventListener('focusin', stop, true)
 }
+
+/**
+ * The room beside each chat's text as last measured, and that of the chat measured last. A chat shown
+ * again starts with its own, so that its rows are laid out once, not again when the same is measured.
+ */
+const sidesOf = new Map<string, { gutter: number; scrollbar: number }>()
+let lastSides = { gutter: 0, scrollbar: 0 }
 
 export function ChatView(props: {
   session: Session
@@ -416,13 +423,13 @@ export function ChatView(props: {
     searchMatch,
     matchShown,
   })
-  // Wide enough for the marks of the person's messages: narrower, nothing of them is made, nor
-  // worked out again as the conversation grows.
-  const [railRoom, setRailRoom] = useState(false)
-  const rail = useMessageRail(railRoom, blocks, outline, before, after, topRow, goToMessage)
   // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
-  useEffect(() => {
+  const [firstSides] = useState(() => sidesOf.get(session.id) ?? lastSides)
+  const [firstStyle] = useState(() => ({ '--chat-rail-gutter': `${firstSides.gutter}px`, '--chat-scrollbar': `${firstSides.scrollbar}px` }) as CSSProperties)
+  const sides = useRef(firstSides)
+  // Before anything is drawn: where what was known is not so here, the text does not move in sight.
+  useLayoutEffect(() => {
     const list = listRef.current
     const chat = chatRef.current
     if (!list || !chat) return
@@ -433,9 +440,12 @@ export function ChatView(props: {
       const column = columnLimit() ?? 760
       const narrow = list.clientWidth >= RAIL_MIN_WIDTH && (list.clientWidth - column) / 2 < 30
       const gutter = narrow ? 14 : 0
-      chat.style.setProperty('--chat-rail-gutter', `${gutter}px`)
-      chat.style.setProperty('--chat-scrollbar', `${Math.max(0, list.offsetWidth - list.clientWidth) + gutter}px`)
-      setRailRoom(list.clientWidth >= RAIL_MIN_WIDTH)
+      const scrollbar = Math.max(0, list.offsetWidth - list.clientWidth) + gutter
+      if (gutter !== sides.current.gutter) chat.style.setProperty('--chat-rail-gutter', `${gutter}px`)
+      if (scrollbar !== sides.current.scrollbar) chat.style.setProperty('--chat-scrollbar', `${scrollbar}px`)
+      sides.current = { gutter, scrollbar }
+      // A pane folded away has no width, and says nothing of when it is seen again.
+      if (list.clientWidth) sidesOf.set(session.id, (lastSides = sides.current))
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -447,7 +457,7 @@ export function ChatView(props: {
       observer.disconnect()
       setting.disconnect()
     }
-  }, [listRef])
+  }, [listRef, session.id])
   useLayoutEffect(() => {
     if (!props.historyFind) return
     matchShown.current = null
@@ -552,6 +562,7 @@ export function ChatView(props: {
       className={`chat${dropping ? ' dropping' : ''}${takingImage ? ' taking-image' : ''}`}
       // Esc here stops this session's agent, and a key that shows this session puts the keyboard in its box.
       data-session-id={session.id}
+      style={firstStyle}
       {...dropHandlers}
     >
       {props.searchRequest && props.onCloseSearch ? (
@@ -571,7 +582,7 @@ export function ChatView(props: {
           </p>
         </div>
       )}
-      {railRoom && <MessageRail {...rail} listRef={listRef} atEnd={atEnd} />}
+      <ChatRail blocks={blocks} outline={outline} before={before} after={after} listRef={listRef} topRow={topRow} atEnd={atEnd} onPick={goToMessage} />
       <div
         className={`chat-list${loaded ? '' : ' opening'}`}
         ref={listRef}
