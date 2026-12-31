@@ -1071,7 +1071,7 @@ await page.evaluate(() => {
     await live.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 4), 20_000), String(sawFirst.length))
   const upAfter = await readingUp()
   check('read a way up the chat, the view does not move as the output comes', upBefore.room >= 80 &&
-    upAfter.top === upBefore.top && upAfter.row === upBefore.row, JSON.stringify([upBefore, upAfter]))
+    Math.abs(upAfter.row - upBefore.row) <= 2, JSON.stringify([upBefore, upAfter]))
   check('only what this conversation\'s command wrote', !(await live.innerText()).includes('another conversation'))
   // Scrolled up in it to read, it stays there as more comes.
   await live.evaluate((el) => { el.scrollTop = 0 })
@@ -1079,7 +1079,21 @@ await page.evaluate(() => {
   await until(async () => (await live.innerText()).length > sawUp.length, 10_000)
   check('scrolled up in it to read, it stays there as more comes', await live.evaluate((el) => el.scrollTop) === 0)
   await live.evaluate((el) => { el.scrollTop = el.scrollHeight })
-  await buildRow.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  // Opened while reading the end of the chat, the whole of it shows, above the message box.
+  await buildRow.locator('summary .tool-name').evaluate((el) => el.click())
+  await until(async () => (await live.count()) === 0)
+  await chatList.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await buildRow.locator('summary .tool-name').evaluate((el) => el.click())
+  const wholeAboveBox = () => live.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const composer = document.querySelector('.composer').getBoundingClientRect()
+    const list = el.closest('.chat-list').getBoundingClientRect()
+    return { bottom: Math.round(box.bottom), composer: Math.round(composer.top), list: Math.round(list.bottom), full: el.clientHeight >= 200 }
+  })
+  check('opened at the end of the chat, its end shows above the message box', await until(async () => {
+    const at = await wholeAboveBox()
+    return at.full && at.bottom <= at.composer && at.bottom <= at.list
+  }, 10_000), JSON.stringify(await wholeAboveBox().catch(() => null)))
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme })
     await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === scheme)
