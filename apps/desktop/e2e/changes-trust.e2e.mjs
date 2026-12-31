@@ -41,6 +41,10 @@ const repository = (name) => {
 const shop = repository('shop')
 const site = repository('site')
 const pulled = repository('pulled')
+const redone = repository('redone')
+// Pushed, then its last commit written again here: origin takes it by force only.
+git(redone.root, 'push', '-q', 'origin', 'next')
+git(redone.root, 'commit', '-q', '--amend', '--allow-empty', '-m', 'Second, again')
 writeFileSync(join(shop.root, 'list.txt'), 'two\n')
 // A commit on origin that this checkout does not have, already seen.
 git(pulled.root, 'push', '-q', 'origin', 'next')
@@ -49,8 +53,8 @@ const at = Date.now() - 3_600_000
 const stateFile = join(userData, 'state.json')
 writeFileSync(stateFile, JSON.stringify({
   version: 2, chosenPermissions: true,
-  sessions: [['s_shop', shop, 'Shop work'], ['s_site', site, 'Site work'], ['s_pulled', pulled, 'Pulled work']].map(([id, { root }, title]) => ({ id, vendor: 'shell', cwd: root, title, createdAt: 1, lastActiveAt: at })),
-  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shop', tabs: ['s_shop', 's_site', 's_pulled'] } }],
+  sessions: [['s_shop', shop, 'Shop work'], ['s_site', site, 'Site work'], ['s_pulled', pulled, 'Pulled work'], ['s_redone', redone, 'Redone work']].map(([id, { root }, title]) => ({ id, vendor: 'shell', cwd: root, title, createdAt: 1, lastActiveAt: at })),
+  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shop', tabs: ['s_shop', 's_site', 's_pulled', 's_redone'] } }],
   activeWorkbenchId: 'wb',
   settings: { mobile: true },
 }))
@@ -156,6 +160,16 @@ try {
   check('Pull asks too', await until(() => question.isVisible()), await side.innerText())
   await answer('Trust this folder')
   check('trusted, it brings the commit in', await until(() => pulled.last() === 'Second'), pulled.last())
+
+  // Whether history was rewritten is asked of origin only in a trusted folder: asked again once it is.
+  await page.locator('.pane .tab-title', { hasText: /^Redone work$/ }).click()
+  await side.locator('.changes-branch-name', { hasText: 'next' }).waitFor()
+  await side.locator('[data-publish-action="push"], [data-publish-next="push"]').first().click()
+  const push = page.getByRole('dialog', { name: 'Push', exact: true })
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  check('a push of rewritten history asks about the folder too', await until(() => question.isVisible()), await push.innerText())
+  await answer('Trust this folder')
+  check('trusted and refused, the same dialog offers the force push', await until(() => push.getByRole('button', { name: 'Force push with lease…' }).isEnabled()), await push.innerText().catch(() => 'no dialog'))
 } finally {
   if (!(await closeApp(app))) failed++
 }
