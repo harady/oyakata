@@ -9,7 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - After **Resume all**, a session put to sleep or archived while it waits to be started stays as it is: only the others start.
-- What you type while changing a queued message is kept: if you leave the chat without saving, it goes into the message box, and if you send the queue yourself, the message goes with it.
+- What you type while changing a queued message is kept: if you leave the change without saving it, by going to another tab for example, it goes into the message box.
 - A message that waits for another machine to be connected stays in the queue while you change it, and through a second press of **Restart**. What you typed is kept.
 - Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.
 - **Resume all** leaves out sessions you stopped, also those the session host had not yet said had ended.
