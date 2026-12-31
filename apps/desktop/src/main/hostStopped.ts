@@ -10,7 +10,7 @@ import { sendToOwners, startAgainInWindows, tellRestarting } from './hostRestart
 import { ptys, send, starting } from './mainContext'
 import { quitState } from './quit'
 import { onHostStopped } from './sessionHost'
-import { mailHostRestarted, mailHostRestarting } from './sessionMail'
+import { mailHostRestarted, mailHostRestarting, mailMayEndWithHost } from './sessionMail'
 
 /** Those that ended with it and have not been started since. */
 const stopped = new Set<string>()
@@ -62,7 +62,7 @@ function hostStopped(ids: readonly string[]): void {
 }
 
 export function watchHostStopped(): void {
-  onHostStopped(hostStopped)
+  onHostStopped(hostStopped, mailMayEndWithHost)
 }
 
 /** One is being started, by hand or in its turn, or runs now. */

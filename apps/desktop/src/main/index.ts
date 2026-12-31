@@ -34,7 +34,7 @@ import { machineReplaced } from './machineReplaced'
 import { onMachineKnown } from './machineReady'
 import { startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
-import { runPlanned, runPlans } from './finishedRuns'
+import { runPlanned, runPlans, runStatus } from './finishedRuns'
 import { conversationGone } from './conversationGone'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
@@ -621,6 +621,7 @@ app.whenReady().then(async () => {
     const end = endAsKept(id, status.status, status.end, status.turnFailed)
     if (end !== status.end) status = { ...status, end }
     statuses.set(id, status)
+    runStatus(id, status.status)
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
     send('agent:status', id, status.status, status.source, false, status.end, status.resetsAt)
     // Only more is known of the turn that ended: it is not over once more.
