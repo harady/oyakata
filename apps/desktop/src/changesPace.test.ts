@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, mock, test } from 'node:test'
-import { changesRestMs, readingChanges } from './renderer/src/changesPace.ts'
+import { changesRestMs, readBesideList, readingChanges } from './renderer/src/changesPace.ts'
 
 beforeEach(() => mock.timers.enable({ apis: ['Date'], now: 1_000_000 }))
 afterEach(() => mock.timers.reset())
@@ -73,17 +73,35 @@ test('a slow reading, or one that never ends, holds the next up for ten seconds 
   assert.equal(changesRestMs('e'), 0)
 })
 
-test('the last writing is read without the rest, once in ten seconds', async () => {
+test('what is read beside the list counts as if it had been read after it', async () => {
   const list = reading('g', true)
-  assert.equal(changesRestMs('g', true), 250)
-  pass(1000)
+  const staged = reading('g')
+  readBesideList('g')
+  pass(300)
+  await staged()
+  pass(100)
   await list()
-  assert.equal(changesRestMs('g'), 4000)
-  assert.equal(changesRestMs('g', true), 0)
-  assert.equal(changesRestMs('g', true), 4000)
-  pass(10_000)
-  const again = reading('g', true)
+  assert.equal(changesRestMs('g'), 3200)
+})
+
+test('the last writing is read without the rest, which the next one then makes up', async () => {
+  const read = async () => {
+    const list = reading('h', true)
+    pass(1000)
+    await list()
+  }
+  await read()
+  assert.equal(changesRestMs('h'), 4000)
   pass(1000)
-  await again()
-  assert.equal(changesRestMs('g', true), 0)
+  assert.equal(changesRestMs('h', true), 0)
+  await read()
+  assert.equal(changesRestMs('h'), 7000)
+  assert.equal(changesRestMs('h', true), 7000)
+  pass(7000)
+  await read()
+  assert.equal(changesRestMs('h'), 4000)
+  assert.equal(changesRestMs('h', true), 4000)
+  pass(30_000)
+  await read()
+  assert.equal(changesRestMs('h', true), 0)
 })

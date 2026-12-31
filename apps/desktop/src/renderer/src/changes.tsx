@@ -19,7 +19,7 @@ import { shortPath } from './chatFormat'
 import { FilesBeforeNote } from './filesBeforeNote'
 import { changesOwner, FILES_KEPT_DAYS, type FilesBefore, type Unkept } from '../../shared/filesBefore'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
-import { changesRestMs, readingChanges } from './changesPace'
+import { changesRestMs, readBesideList, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
 import { SubmoduleFiles } from './changesSubmodule'
 import type { BranchTree } from './branchRecovery'
@@ -106,6 +106,7 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
  */
 function lookAtChanges(folder: string, unlessWithin = 0): void {
   for (const scope of ['all', 'staged', 'unstaged'] as const) refreshChanges(folder, unlessWithin, scope)
+  if (readers.has(`${folder}\0staged`)) readBesideList(folder)
 }
 
 function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChanges {
