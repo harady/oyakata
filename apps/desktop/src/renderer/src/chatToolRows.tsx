@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { summarizeToolRun, type AutoModeBlock, type ChangedFile, type ChatAsk, type ChatTool, type ChatToolRun } from '@oyakata/core'
 import { dragChatImage } from './attachments'
-import { BackgroundTools, ChatLocation, ToolProgress, ToolsStopped, useWholeWhenOpen } from './chatContexts'
+import { BackgroundTools, ChatLocation, LiveOutput, ToolProgress, ToolsStopped, useWholeWhenOpen } from './chatContexts'
 import { DiffView } from './chatDiff'
 import { runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { MessageText, showPathMenu } from './chatMarkdown'
@@ -340,6 +340,57 @@ function BackgroundButton(props: { toolId: string }) {
   )
 }
 
+/** The tools of Claude Code and of Codex that run a command, whose output can be read as it runs. */
+const COMMAND_TOOLS = new Set(['Bash', 'Shell'])
+/** How often an opened row reads its command's output again. */
+const LIVE_EVERY_MS = 2_000
+
+/**
+ * What a running command has written so far, in its opened row: read again while the row is on
+ * screen, and nothing read once it is not (the chat in a tab not shown, the window hidden). Its end,
+ * and so the next lines, stay in view, unless the box was scrolled up to read. Nothing shows while
+ * none can be read; the result takes its place once the command ends.
+ */
+function LiveOutputView(props: { sessionId: string; toolId: string }) {
+  const { sessionId, toolId } = props
+  const [output, setOutput] = useState('')
+  const place = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLPreElement>(null)
+  const atEnd = useRef(true)
+  useEffect(() => {
+    let gone = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const read = async () => {
+      const here = place.current
+      if (document.visibilityState === 'visible' && here?.isConnected && here.getClientRects().length) {
+        const now = await window.oyakata.streamLiveOutput(sessionId, toolId).catch(() => null)
+        if (gone) return
+        setOutput(now ?? '')
+      }
+      if (!gone) timer = setTimeout(() => void read(), LIVE_EVERY_MS)
+    }
+    void read()
+    return () => {
+      gone = true
+      clearTimeout(timer)
+    }
+  }, [sessionId, toolId])
+  useLayoutEffect(() => {
+    const el = box.current
+    if (el && atEnd.current) el.scrollTop = el.scrollHeight
+  }, [output])
+  return (
+    <div ref={place} className="tool-live">
+      {output && (
+        <pre ref={box} className="tool-result" onScroll={(e) => {
+          const el = e.currentTarget
+          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4
+        }}>{output}</pre>
+      )}
+    </div>
+  )
+}
+
 function PlainToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const { folder } = useContext(ChatLocation)
@@ -349,6 +400,9 @@ function PlainToolRow(props: { tool: ChatTool }) {
   const progress = useContext(ToolProgress)?.get(tool.id)
   const { drawn, ...remembered } = useRememberedOpen(`tool:${tool.id}`)
   const stopped = tool.autoMode && autoModeWords(tool.autoMode)
+  const liveSession = useContext(LiveOutput)
+  // Only while the row is open: once closed, nothing of it is read.
+  const live = remembered.open && state === 'running' && !!liveSession && COMMAND_TOOLS.has(tool.name)
   useWholeWhenOpen(remembered.open, tool.cut ? [tool.id] : null)
   return (
     <>
@@ -368,6 +422,7 @@ function PlainToolRow(props: { tool: ChatTool }) {
         </summary>
         {/* An edit shows what it changed; a failed one also says why. */}
         {drawn && tool.edits && !tool.cut && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
+        {live && liveSession && <LiveOutputView sessionId={liveSession} toolId={tool.id} />}
         {/* Kept short (an old call): read again from the file as it opens. */}
         {!drawn ? null : tool.cut ? (
           <p className="tool-loading">{t(phoneCan('chat-parts') ? 'Loading…' : 'Update Oyakata on the computer to see this.')}</p>

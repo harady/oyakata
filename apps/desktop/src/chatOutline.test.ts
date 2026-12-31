@@ -40,6 +40,17 @@ test('outlines a conversation turn by turn: its questions, pictures, steps and l
   assert.deepEqual(outline.steps, [1, 0, 1])
   assert.deepEqual([outline.reply[0], outline.replyBreaks[0]], ['Done: two lines'.length + 'of it.'.length, 1])
   assert.deepEqual(outline.reply, [outline.reply[0], 'A picture.'.length, -1])
+  // The person's questions, and their starts in one string.
+  assert.deepEqual(outline.ownTurns, [0, 1, 2])
+  assert.equal(outline.ownHeads, 'こんにちは second line\nWhat is this?\nOnly a call')
+})
+
+test('a question another session sent is not one of the person\'s', async () => {
+  const mail = '[Oyakata: a message from the session "docs" (Claude), another agent, not the person you work for.]\n\nRead this.'
+  const outline = await outlineOf(fileOf(lines(question(0, 'Mine'), reply('t0', 'Ok.'), question(1, mail), reply('t1', 'Read.'), question(2, 'Mine again'))))
+  assert.equal(outline.at.length, 3)
+  assert.deepEqual(outline.ownTurns, [0, 2])
+  assert.equal(outline.ownHeads, 'Mine\nMine again')
 })
 
 test('a question with a picture too long to parse still starts a turn, and a call that gave one is a step', async () => {
@@ -49,6 +60,9 @@ test('a question with a picture too long to parse still starts a turn, and a cal
   assert.deepEqual(outline.pictures, [1, 0])
   assert.deepEqual(outline.steps, [1, 0])
   assert.deepEqual(outline.reply, ['Seen.'.length, 'Ok.'.length])
+  // Its words are not read: it has an empty start.
+  assert.deepEqual(outline.ownTurns, [0, 1])
+  assert.equal(outline.ownHeads, '\nNext')
 })
 
 test('read a piece at a time, a line across pieces is outlined as it is read whole', async () => {
