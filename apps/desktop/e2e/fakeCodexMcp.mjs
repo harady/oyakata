@@ -3,14 +3,28 @@
 // named by FAKE_CODEX_MCP: { version, user: {name: table}, project: {name: table}, auth, asked, refuse, lost }.
 // With `refuse` it changes nothing and says why; with `lost` it makes the change and answers with an error.
 // With a fake-mcp.json in CODEX_HOME, that one is used: each account has its own.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const own = join(process.env.CODEX_HOME ?? '', 'fake-mcp.json')
 const file = existsSync(own) ? own : process.env.FAKE_CODEX_MCP
 const read = () => JSON.parse(readFileSync(file, 'utf8'))
-const save = (all) => writeFileSync(file, JSON.stringify(all, null, 1))
+// The app runs `mcp list` and `app-server` side by side, and the check reads the file too: written
+// elsewhere and put in its place, it is never read half written.
+const save = (all) => {
+  const next = `${file}.${process.pid}`
+  writeFileSync(next, JSON.stringify(all, null, 1))
+  for (let tries = 0; ; tries++) {
+    try {
+      return renameSync(next, file)
+    } catch (why) {
+      // Windows may refuse while another program has the file open for a moment.
+      if (tries >= 50 || why.code !== 'EPERM' && why.code !== 'EACCES' && why.code !== 'EBUSY') throw why
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+    }
+  }
+}
 const [group, action, name] = process.argv.slice(2)
 
 if (group === 'mcp') {
