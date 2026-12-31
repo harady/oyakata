@@ -758,7 +758,24 @@ function forEdit(): Saved {
  * does not bring back a task removed meanwhile: Pause, Resume and Remove may have happened while the
  * form was being saved.
  */
-export function saveScheduledTask(value: unknown, editing = false): ScheduledTask | null {
+export function saveScheduledTask(value: unknown, editing: boolean | 'patch' | 'enabled' = false): ScheduledTask | null {
+  // A window can stay on the form while another window or a command changes the task.
+  // Apply its changes to the current task, including explicit clears, before validating the result.
+  if (editing === 'patch' || editing === 'enabled') {
+    if (!value || typeof value !== 'object' || !('id' in value)) return null
+    const id = value.id
+    const current = saved.tasks.find((t) => t.id === id)
+    if (!current) return null
+    if (editing === 'enabled') {
+      if (!('enabled' in value) || typeof value.enabled !== 'boolean') return null
+      return saveScheduledTask({ ...current, enabled: value.enabled })
+    }
+    // Never apply a prompt or launch options intended for one agent to a different one.
+    if (!('fields' in value) || !value.fields || typeof value.fields !== 'object') return null
+    if (!('vendor' in value) || !('cwd' in value) || value.vendor !== current.vendor || value.cwd !== current.cwd) return null
+    if (('botId' in value ? value.botId : undefined) !== current.botId) return null
+    return saveScheduledTask({ ...current, ...value.fields, id }, true)
+  }
   const parsed = parseTask(value)
   if (!parsed) return null
   const at = saved.tasks.findIndex((t) => t.id === parsed.id)
