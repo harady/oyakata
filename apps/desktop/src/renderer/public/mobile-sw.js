@@ -77,6 +77,16 @@ async function wordsInstead() {
   }
 }
 
+/**
+ * Apple's browsers take back a subscription whose pushes show no note, the page in front or not
+ * (https://webkit.org/blog/12945/meet-web-push/), so there every push shows one. They are told by
+ * their user agent: an iPad's reads as a Mac's, and Chrome's and Edge's name Chrome.
+ */
+function mustShow() {
+  const agent = self.navigator.userAgent || ''
+  return /AppleWebKit/.test(agent) && !/Chrome\/|Chromium|Android/.test(agent)
+}
+
 self.addEventListener('push', (event) => {
   let note = {}
   try {
@@ -103,7 +113,7 @@ self.addEventListener('push', (event) => {
       if (clearItems.length) for (const n of await self.registration.getNotifications()) if (n.data && clearItems.includes(n.data.item)) n.close()
       // The page is in front: it shows the session already.
       const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-      if (pages.some((p) => p.visibilityState === 'visible' && p.focused)) return
+      if (!mustShow() && pages.some((p) => p.visibilityState === 'visible' && p.focused)) return
       const instead = await wordsInstead()
       await self.registration.showNotification(!instead && typeof note.title === 'string' && note.title ? note.title : 'Oyakata', {
         body: instead ? String(instead.body || '') : typeof note.body === 'string' ? note.body : '',

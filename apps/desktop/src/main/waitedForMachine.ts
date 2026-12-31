@@ -28,6 +28,8 @@ export function waitedFor(id: string, since: number): 'this' | 'another' | 'unkn
 export function turnToGoOn(id: string, shown: boolean, since?: number): boolean | 'never' {
   const on = waitedFor(id, since ?? Date.now())
   const given = on === 'this' && goOnTurn(id, shown, Date.now(), since)
-  noteGoOnTurn(id, given || on === 'another')
+  // The page may lose the host before its next poll takes the grant. Keep waiting
+  // until the restart prompt is submitted (see notePrompt).
+  noteGoOnTurn(id, on === 'another')
   return on === 'another' ? 'never' : given
 }

@@ -11,7 +11,10 @@ import type { AppState } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-go-on-there-'))
-after(() => rmSync(dir, { recursive: true, force: true }))
+after(async () => {
+  await workingWriteOnItsWay()
+  rmSync(dir, { recursive: true, force: true })
+})
 const said = new Set<string>()
 ;(globalThis as unknown as { said: Set<string> }).said = said
 loadAsBuilt({
@@ -26,7 +29,7 @@ loadAsBuilt({
 const file = join(dir, 'working-sessions.json')
 const ids = ['s_same', 's_other', 's_silent', 's_later']
 writeFileSync(file, JSON.stringify(ids))
-const { cutOffNow, hasUnfinishedWork, keepState, waitsToGoOn, workingWriteOnItsWay } = await import('./main/appState.ts')
+const { cutOffNow, noteGoOnTurn, noteWorking, hasUnfinishedWork, keepState, waitsToGoOn, workingWriteOnItsWay } = await import('./main/appState.ts')
 const { noteMachineIdentity, noteStartedThere, startMachineIdentities } = await import('./main/machineIdentity.ts')
 const { turnToGoOn } = await import('./main/waitedForMachine.ts')
 
@@ -52,6 +55,17 @@ test('one cut off on another machine is asked there once, waits on till then, an
   noteMachineIdentity('ssh:s_other', 'two')
   for (const id of ['s_same', 's_other', 's_later']) said.add(`ssh:${id}`)
   assert.equal(turnToGoOn('s_same', false, since), true)
+  // The host stops between the grant and the next poll in the window. No prompt went in.
+  noteWorking('s_same', 'exited')
+  assert.equal(waitsToGoOn('s_same'), 'turn')
+  assert.deepEqual(await kept(), ids.map((id) => `${id} waits`))
+  const { startAttention, notePrompt } = await import('./main/attention.ts')
+  startAttention({
+    looking: () => false, notify() {}, sound() {}, changed() {}, language: () => 'en',
+    continued: (id) => noteGoOnTurn(id, true),
+  })
+  assert.equal(turnToGoOn('s_same', false, since), true)
+  notePrompt('s_same', 'restart')
   assert.equal(hasUnfinishedWork('s_same'), false)
   assert.equal(turnToGoOn('s_other', false, since), 'never')
   assert.equal(turnToGoOn('s_silent', false, since), false)

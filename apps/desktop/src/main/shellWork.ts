@@ -1,6 +1,6 @@
 // Whether a plain terminal has something running in it: a program its shell started. A shell at its
-// prompt has none. Asked only before Oyakata updates by itself (see updateAlone.ts), so the processes
-// are listed once, by a program of its own at low priority.
+// prompt has none. While waiting to update by itself (see updateAlone.ts), Oyakata checks all the
+// shells together with one process list at low priority.
 
 import { execFileHidden } from '../shared/hiddenChild.ts'
 import { startBelowNormal } from '../shared/sessionPriority.ts'

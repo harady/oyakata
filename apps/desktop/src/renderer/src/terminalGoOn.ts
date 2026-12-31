@@ -18,8 +18,8 @@ const interrupted = () =>
 const stillCut = new Set<string>()
 /**
  * What cut a session's turn short when it last stopped, if anything did and it is to be asked to go on
- * still. The main process has them for every window: one is off its list as it is given its turn to be
- * asked, or gets to work before that (given a message, or in another window). One that ends while it
+ * still. The main process has them for every window: one is off its list once the prompt is
+ * submitted, or gets to work before that (given a message, or in another window). One that ends while it
  * waits for its turn, with its session host or by itself, is asked once it is started again.
  */
 export async function wasInterrupted(sessionId: string): Promise<GoOnCause | null> {

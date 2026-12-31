@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about bots, items and scheduled tasks.
 
-import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ItemMergedFound, ScheduledRun, ScheduledTask, ScheduleHereAsk } from '@oyakata/core'
+import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ItemMergedFound, ScheduledRun, ScheduledTask, ScheduledTaskEdit, ScheduleHereAsk } from '@oyakata/core'
 
 export interface BotMemoryHistory {
   current: string
@@ -104,9 +104,8 @@ export interface BotsApi {
   dismissItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** The folder the person is asked to trust before a task is saved, if any. */
   scheduledTaskTrust(task: ScheduledTask): Promise<string | null>
-  /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
-  /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
-  saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>
+  /** Only a new task is sent whole. A form edit and a pause or resume require an existing task. */
+  saveScheduledTask(task: ScheduledTask | ScheduledTaskEdit | Pick<ScheduledTask, 'id' | 'enabled'>, editing?: 'patch' | 'enabled'): Promise<ScheduledTask | null>
   removeScheduledTask(id: string): Promise<boolean>
   /** Runs a task now, apart from its schedule. */
   runScheduledTaskNow(id: string): Promise<ScheduledRun | null>

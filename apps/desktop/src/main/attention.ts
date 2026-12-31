@@ -99,6 +99,8 @@ let known = false
 let hooks: {
   /** Whether the person can see the session now (shown, with the window in front, and at the computer). */
   looking: (sessionId: string) => boolean
+  /** A restart prompt was submitted after the window took its turn. */
+  continued?: (sessionId: string) => void
   notify: (note: AttentionNote) => void
   /** Whether the person has Your turn open in a window in front: an item's question is in sight there. */
   turnShown?: () => boolean
@@ -304,6 +306,7 @@ export const personSpokeAt = (id: string): number | undefined => person.get(id)?
 
 /** Called on submission, never inferred from the words a vendor reports back. */
 export function notePrompt(id: string, source: unknown): (() => void) | undefined {
+  if (source === 'restart') hooks?.continued?.(id)
   messagesFrom.submitted(id, source as TurnSource | undefined)
   // Even if the agent then refuses it: taken as a person's words either way.
   if (PERSONS.has(source)) notePersonSpoke(id)
