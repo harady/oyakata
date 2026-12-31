@@ -108,10 +108,22 @@ try {
   // The panel goes as the key is pressed, and the page, on its way to another, may never say that it was let go of.
   const escape = () => Promise.race([page.keyboard.press('Escape').catch(() => {}), rest(1000)])
   const gone = () => until(async () => (await panel.count()) === 0)
+  // A press made the moment the panel appears can still go to the page under it (seen on a Mac, where it
+  // never reaches the window's own page): a button is pressed until it hears it.
+  const press = async (button) => {
+    await button.evaluate((el) => {
+      window.pressed = false
+      el.addEventListener('click', () => { window.pressed = true }, { once: true })
+    })
+    await until(async () => {
+      await button.click()
+      return until(() => page.evaluate(() => window.pressed), 1000)
+    })
+  }
   const sendIn = async (name, password) => {
     await panel.getByLabel('User name').fill(name)
     await panel.getByLabel('Password').fill(password)
-    await panel.getByRole('button', { name: 'Sign in' }).click()
+    await press(panel.getByRole('button', { name: 'Sign in' }))
   }
   check('the first page loads', await until(async () => (await text()).includes('Page /start'), 30000))
 
@@ -173,7 +185,7 @@ try {
   check('the cookies are cleared', (await page.evaluate(() => window.oyakata.clearBrowserStorage('all', ['cookies']))) === 'cleared')
   await go(`http://${site}/parts`)
   check('parts of the page itself ask, once for both', await named(site))
-  await panel.getByRole('button', { name: 'Cancel' }).click()
+  await press(panel.getByRole('button', { name: 'Cancel' }))
   check('cancelled, neither asks again', await gone() && await until(async () => JSON.stringify(await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview').executeJavaScript('window.got'))) === '[401,401]'))
   await rest(500)
   check('and the panel stays away', (await panel.count()) === 0)
@@ -185,7 +197,7 @@ try {
   await go('http://intranet.example/locked')
   check('of a site elsewhere, not encrypted, that is said', await named('intranet.example') && (await panel.innerText()).includes('not encrypted'))
   await captureWindow(app, join(shotsDir, 'page-sign-in-2-open.png'))
-  await panel.getByRole('button', { name: 'Cancel' }).click()
+  await press(panel.getByRole('button', { name: 'Cancel' }))
   check('cancelled there too', await until(async () => (await text()).includes('Refused by first')) && await gone())
 
   // A page that asks by itself, as one an agent opens, while the person writes elsewhere in the window.
@@ -198,7 +210,7 @@ try {
   check('it asks again', await named('intranet.example'))
   await rest(300)
   check('and the keyboard stays where the person writes', await page.evaluate(() => document.activeElement?.id === 'writing'))
-  await panel.getByRole('button', { name: 'Cancel' }).click()
+  await press(panel.getByRole('button', { name: 'Cancel' }))
   await until(async () => (await text()).includes('Refused by first'))
   // The page's address is kept a moment later.
   await rest(1500)
