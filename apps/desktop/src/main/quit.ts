@@ -281,15 +281,16 @@ export function restartOnceEnded(ending: Promise<unknown>, restart: () => void):
 /** The restart it was agreed to quit for did not begin: the app is not quitting, and can be asked again. */
 export function notQuittingAfterAll(): void {
   quitState.agreed = false
-  hostState.left = false
+  // This computer's host, once left, stays left; those of other computers are used again, and stop with a later quit.
   hostState.farHostsStay = false
+  hostState.wentOn = true
 }
 
 /**
  * The session host on quitting: tests leave it running with its terminals, to be found again
  * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).
  */
-export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false, farHostsStay: false }
+export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false, farHostsStay: false, wentOn: false }
 
 /** Windows is shutting down or signing out, and ends the app next: what waits to be written is written at once. */
 export function writeAsSessionEnds(): void {
@@ -400,6 +401,12 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     const ending = quitState.sessionEnds ? null : endHiddenCommands()
     if (ending) return waitFor(ending)
     if (hostState.left) {
+      // Left for a restart that did not begin: other computers were reached again, and their hosts stop.
+      if (hostState.wentOn && !hostState.farHostsStay && !quitState.farHostsStopped) {
+        quitState.farHostsStopped = true
+        stopReconnecting()
+        return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))
+      }
       // The host's endpoint stays with it: the Grok relay's note of it too.
       writeStateNow()
       writeWorkingNow()

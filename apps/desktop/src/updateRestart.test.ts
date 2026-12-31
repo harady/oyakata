@@ -19,6 +19,9 @@ const app = {
   /** Whether the installer begins, and how often the app was told it did not. */
   begins: true,
   stayed: 0,
+  /** The app's own events, and what quitting did with the sessions. */
+  on: {} as Record<string, (event: { preventDefault(): void }) => void>,
+  did: [] as string[],
 }
 Object.assign(globalThis, { standInRestart: app })
 
@@ -32,7 +35,13 @@ function standInsForQuit(): Record<string, string> {
     for (const name of list!.split(',').map((n) => n.trim())) if (name && !name.startsWith('type ')) taken.add(name)
   }
   const own: Record<string, string> = {
-    app: '{ on() {}, quit() {} }',
+    app: '{ on(name, run) { globalThis.standInRestart.on[name] = run }, quit() {} }',
+    powerMonitor: '{ on() {} }',
+    ptys: 'new Map()',
+    hookSetup: '{}',
+    leaveAll: "() => { globalThis.standInRestart.did.push('left') }",
+    releaseAll: "() => { globalThis.standInRestart.did.push('released') }",
+    stopMachineHostsAndWait: "async () => { globalThis.standInRestart.did.push('others stopped') }",
     ipcMain: '{ on() {}, handle() {} }',
     hiddenWindow: 'true',
     openWindows: "() => [{ win: { isDestroyed: () => false }, hasFileEdits: globalThis.standInRestart.edits }]",
@@ -58,7 +67,7 @@ loadAsBuilt({
     export const checkForUpdates = () => {}, downloadUpdate = () => {}, setInstallOnQuit = () => {}, setUpdateChannel = () => {}
     export const setUpdateFolder = () => {}, setUpdateMode = () => {}, updateStatus = () => null`,
 })
-const { hostState, notQuittingAfterAll, quitState, quitAfterFileSaves, restartOnceEnded } = await import('./main/quit.ts')
+const { hostState, notQuittingAfterAll, quitState, quitAfterFileSaves, registerQuitCleanup, restartOnceEnded } = await import('./main/quit.ts')
 const { registerUpdateIpc } = await import('./main/ipc/updateIpc.ts')
 const { delegated, notePrompt, noteState, noteStatus, startAttention } = await import('./main/attention.ts')
 
@@ -129,9 +138,29 @@ test('an installer that does not begin leaves the app going on, to be asked agai
   app.begins = false
   asked.get('update:restart')!()
   await settled()
-  assert.deepEqual([app.restarts, app.stayed, quitState.agreed, hostState.left, hostState.farHostsStay], [1, 1, false, false, false])
+  assert.deepEqual([app.restarts, app.stayed, quitState.agreed, hostState.farHostsStay], [1, 1, false, false])
   app.begins = true
   asked.get('update:restart')!()
   await settled()
   assert.deepEqual([app.restarts, app.stayed, quitState.agreed], [2, 1, true])
+})
+
+test('quitting after an installer that did not begin leaves the host as it was left, and stops those of other computers', async () => {
+  Object.assign(quitState, { agreed: false, farHostsStopped: false })
+  Object.assign(hostState, { left: false, farHostsStay: false })
+  app.hostOutlives = true
+  app.sessionsGo = () => {}
+  app.begins = false
+  asked.get('update:restart')!()
+  await settled()
+  app.begins = true
+  registerQuitCleanup(true, { flushing: () => null } as never)
+  app.did.length = 0
+  quitState.agreed = true
+  for (let held = true; held;) {
+    held = false
+    app.on['before-quit']!({ preventDefault: () => { held = true } })
+    await settled()
+  }
+  assert.deepEqual(app.did, ['others stopped', 'left'])
 })
