@@ -57,7 +57,7 @@ import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteUnreached } from './unreachedBar'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { noteConnecting } from './heldUntilConnected'
+import { giveWaitingBack, noteConnecting, noteConnectingAgain } from './heldUntilConnected'
 import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
 import { setStartAgain } from './codexStartAgain'
@@ -1406,11 +1406,18 @@ async function startedAgain(session: Session, options: { fresh?: boolean } = {})
   const e = ensure(session)
   if (!options.fresh && reconnectingTo(session.id)) return reconnectFirst(session, e)
   const d = openHiddenDrawing(session, e)
+  // Said before the start under way ends of it. What was written to the conversation left behind is not for the new one.
+  if (options.fresh) giveWaitingBack(session.id)
+  const over = noteConnectingAgain(session.id)
   window.oyakata.kill(session.id, !options.fresh)
   d.term.reset()
   screenChanged(session.id)
   const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
-  await start(options.fresh ? withoutId : session, e, d)
+  try {
+    await start(options.fresh ? withoutId : session, e, d)
+  } finally {
+    over(entries.get(session.id) === e && e.status !== 'exited' && e.status !== 'not-started')
+  }
 }
 
 /** A turn under way, or a question it asked: started again now, it would be cut off. */

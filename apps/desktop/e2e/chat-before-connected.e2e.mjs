@@ -1,6 +1,6 @@
 // End-to-end check of messages sent to a chat on another machine right after the app was opened again (an update),
 // while that machine is still being connected to: they wait in the queue, go once each and in order when it is
-// there, and are put back in the box when it is not in time. Hidden like layout.e2e.mjs; no real agent is started.
+// there, and are put back in the box when it is not in time, though not while one is being changed. Hidden like layout.e2e.mjs; no real agent is started.
 //
 //   pnpm build && node e2e/chat-before-connected.e2e.mjs
 //
@@ -112,6 +112,8 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
   settings: { trustedFolders: [there.place(folder)] },
 }))
 
+/** The message box, and not the one a message in the queue is changed in. */
+const BOX = '.composer textarea:not([aria-label="Edit queued message"])'
 let failed = 0
 const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
@@ -138,7 +140,7 @@ const open = async () => {
   let page = null
   await until(() => Promise.resolve(!!(page = browser?.contexts()[0]?.pages().find((p) => !p.url().endsWith('previous.html')))), 30_000)
   now = { proc, browser, page }
-  await page.waitForSelector('.composer textarea')
+  await page.waitForSelector(BOX)
   return page
 }
 const quit = async () => {
@@ -156,14 +158,14 @@ const received = () => {
   }
 }
 const send = async (page, text) => {
-  const box = page.locator('.composer textarea')
+  const box = page.locator(BOX)
   await until(() => box.isEnabled(), 240_000)
   await box.fill(text)
   await box.press('Enter')
 }
 const cards = async (page) => (await page.locator('.chat-sent-card').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())
 const chat = (page) => page.locator('.chat-list').innerText()
-const boxed = (page) => page.locator('.composer textarea').inputValue()
+const boxed = (page) => page.locator(BOX).inputValue()
 const got = (...texts) => received().filter((l) => texts.includes(l)).join()
 
 try {
@@ -187,15 +189,15 @@ try {
     }
     await page.screenshot({ path: join(shots, 'chat-before-connected-command.png'), timeout: 10_000 }).catch(() => {})
     // A long text that is pasted is attached as a file. Where the box holds one, it is sent with it, or stays with it.
-    await page.locator('.composer textarea').evaluate((el, text) => {
+    await page.locator(BOX).evaluate((el, text) => {
       const clipboardData = new DataTransfer()
       clipboardData.setData('text/plain', text)
       el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
     }, 'A long line of notes.\n'.repeat(3000))
     const files = page.locator('.composer-attachments .attachment')
     await until(async () => (await files.count()) === 1)
-    await page.locator('.composer textarea').fill('see the notes')
-    await page.locator('.composer textarea').press('Enter')
+    await page.locator(BOX).fill('see the notes')
+    await page.locator(BOX).press('Enter')
     // What was said of the command is there until it is sent: looked at once that is over.
     await sleep(1500)
     check('one with a file does not wait either: it stays in the box with its file, and the same is said', await until(async () => (await refused.count()) === 1 && (await boxed(page)) === 'see the notes' && (await files.count()) === 1 && (await cards(page)).length === 2, 10_000), JSON.stringify([await boxed(page), await files.count(), await cards(page), await refused.count()]))
@@ -207,7 +209,7 @@ try {
   check('with none left waiting', await until(async () => !(await cards(page)).length), JSON.stringify(await cards(page)))
   if (holds) {
     check('the one with a file did not go by itself, and is still in the box', !received().some((l) => l.includes('see the notes')) && (await boxed(page)) === 'see the notes' && (await page.locator('.composer-attachments .attachment').count()) === 1, JSON.stringify([received(), await boxed(page)]))
-    await page.locator('.composer textarea').press('Enter')
+    await page.locator(BOX).press('Enter')
     check('sent again, it goes with its file, once', await until(async () => received().filter((l) => l.includes('see the notes')).length === 1 && !(await boxed(page)) && !(await page.locator('.composer-attachments .attachment').count()), 60_000), JSON.stringify([received(), await boxed(page)]))
     await until(async () => /Answer to [^]*see the notes/.test(await chat(page)))
   }
@@ -236,16 +238,24 @@ try {
     await until(async () => (await cards(page)).length === 2)
     await page.locator('.chat-sent-card', { hasText: 'taken back' }).getByRole('button', { name: 'Cancel queued message' }).click()
     check('one can be cancelled as any in the queue', await until(async () => (await cards(page)).length === 1), JSON.stringify(await cards(page)))
-    await page.locator('.composer textarea').fill('half written')
-    await page.locator('.composer textarea').blur()
-    check('not connected in time, it is back in the box, before what was being written', await until(async () => (await boxed(page)) === 'too early\n\nhalf written' && !(await cards(page)).length, 45_000), JSON.stringify([await cards(page), await boxed(page)]))
-    check('without taking the keyboard', !(await page.locator('.composer textarea').evaluate((e) => e === document.activeElement)))
-    await page.locator('.composer textarea').fill('too early')
+    await page.locator(BOX).fill('half written')
+    await page.locator(BOX).blur()
+    await page.locator('.chat-sent-card').getByRole('button', { name: 'Edit', exact: true }).click()
+    const editor = page.getByRole('textbox', { name: 'Edit queued message' })
+    await editor.fill('too early, changed')
+    await sleep(33_000)
+    const edited = async () => ((await editor.count()) ? await editor.inputValue() : null)
+    check('not connected in time while it is being changed, what is typed there stays', (await edited()) === 'too early, changed' && (await boxed(page)) === 'half written', JSON.stringify([await edited(), await boxed(page)]))
+    await page.screenshot({ path: join(shots, 'chat-before-connected-changed.png'), timeout: 10_000 }).catch(() => {})
+    if (await editor.count()) await page.getByRole('button', { name: 'Save', exact: true }).click()
+    check('saved, it is back in the box, before what was being written', await until(async () => (await boxed(page)) === 'too early, changed\n\nhalf written' && !(await cards(page)).length, 5000), JSON.stringify([await cards(page), await boxed(page)]))
+    check('without taking the keyboard', !(await page.locator(BOX).evaluate((e) => e === document.activeElement)))
+    await page.locator(BOX).fill('too early')
     rmSync(held)
     await until(async () => !(await page.locator('.sidebar .status', { hasText: 'Reconnecting…' }).count()), 60_000)
     await sleep(5000)
     check('and it does not go by itself', got('too early', 'taken back') === '', got('too early', 'taken back'))
-    await page.locator('.composer textarea').press('Enter')
+    await page.locator(BOX).press('Enter')
     check('sent again by the person, it goes once', await until(async () => (await chat(page)).includes('Answer to too early'), 60_000) && got('too early') === 'too early', JSON.stringify([received(), await cards(page), await boxed(page)]))
     await quit()
 
@@ -255,15 +265,27 @@ try {
     page = await open()
     await send(page, 'while down')
     await until(async () => (await cards(page)).length === 1)
-    await page.locator('.composer textarea').fill('half written')
+    await page.locator(BOX).fill('half written')
     rmSync(held)
-    const box = page.locator('.composer textarea')
+    const box = page.locator(BOX)
     const restart = page.locator('.pane').getByRole('button', { name: 'Restart', exact: true }).locator('visible=true').first()
     check('not reached, the box is closed and Restart is offered', await until(async () => await box.isDisabled() && await restart.isVisible(), 60_000), JSON.stringify([await box.isDisabled(), await restart.count()]))
     check('with both the message and what was being written in the box', (await boxed(page)) === 'while down\n\nhalf written' && !(await cards(page)).length, JSON.stringify([await boxed(page), await cards(page)]))
     await page.screenshot({ path: join(shots, 'chat-before-connected-down.png'), timeout: 10_000 }).catch(() => {})
+    // Restart pressed twice, the second time with a message waiting for the first.
     rmSync(cut)
+    writeFileSync(held, '')
     await restart.click()
+    await until(() => box.isEnabled(), 60_000)
+    await box.fill('sent between')
+    await box.press('Enter')
+    await until(async () => (await cards(page)).length === 1)
+    check('a message sent after Restart waits, and Restart can be pressed again', (await cards(page)).length === 1 && await restart.isVisible(), JSON.stringify([await cards(page), await restart.count()]))
+    await restart.click()
+    await sleep(2000)
+    check('pressed again, it goes on waiting', (await cards(page)).length === 1 && (await boxed(page)) === '', JSON.stringify([await cards(page), await boxed(page)]))
+    rmSync(held)
+    check('and goes once connected, once', await until(async () => (await chat(page)).includes('Answer to sent between'), 60_000) && got('sent between') === 'sent between', JSON.stringify([received(), await cards(page), await boxed(page)]))
     await until(() => box.isEnabled(), 60_000)
     await box.fill('while down')
     await box.press('Enter')
