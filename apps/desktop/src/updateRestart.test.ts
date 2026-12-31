@@ -31,14 +31,12 @@ function standInsForQuit(): Record<string, string> {
   const source = readFileSync(new URL('./main/quit.ts', import.meta.url), 'utf8')
   const names: Record<string, Set<string>> = {}
   for (const [, list, from] of source.matchAll(/^import \{([^}]+)\} from '([^']+)'/gm)) {
-    if (from === '@oyakata/core' || from === './quitHold' || from!.startsWith('node:')) continue
+    if (from === '@oyakata/core' || from === './quitHold' || from === './updateAlone' || from!.startsWith('node:')) continue
     const taken = (names[from!] ??= new Set())
     for (const name of list!.split(',').map((n) => n.trim())) if (name && !name.startsWith('type ')) taken.add(name)
   }
   const own: Record<string, string> = {
     app: "{ on(name, run) { globalThis.standInRestart.on[name] = run }, relaunch(how) { globalThis.standInRestart.again.push('relaunch'); globalThis.standInRestart.args = how.args }, quit() { globalThis.standInRestart.again.push('quit') } }",
-    ALONE_VAR: "'OYAKATA_UPDATE_ALONE'",
-    NOT_BEGUN: "'--update-not-begun='",
     powerMonitor: '{ on() {} }',
     ptys: 'new Map()',
     hookSetup: '{}',
@@ -147,8 +145,12 @@ test('an installer that does not begin starts the app again once, which leaves t
   assert.deepEqual(await restart(true), [])
   // Taken with nobody there: it comes back as after an update, with no window.
   process.env.OYAKATA_UPDATE_ALONE = '1'
+  // What this start was for is not done again.
+  const argv = process.argv
+  process.argv = [argv[0]!, '--resume-claude', '00000000-0000-0000-0000-000000000000', 'some folder', '--enable-logging', '--updated', '--update-not-begun=98.0.0']
   assert.deepEqual(await restart(false), ['relaunch', 'quit'])
-  assert.deepEqual(app.args.slice(-2), ['--update-not-begun=99.0.0', '--updated'])
+  assert.deepEqual(app.args, ['--enable-logging', '--update-not-begun=99.0.0', '--updated'])
+  process.argv = argv
   delete process.env.OYAKATA_UPDATE_ALONE
   assert.deepEqual(await restart(false), [])
 

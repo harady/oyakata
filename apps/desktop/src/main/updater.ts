@@ -111,8 +111,7 @@ function macUnpackOn(event: MacUnpackEvent): boolean {
 /** Sets the first check, or puts it off by as long again. */
 function scheduleFirstCheck(): void {
   clearTimeout(firstCheck)
-  // An installer that did not begin is told of whatever the mode.
-  if (mode === 'off' && !notBegun) return
+  if (mode === 'off' && !tellNotBegun) return
   firstCheck = setTimeout(() => {
     firstCheck = undefined
     void checkForUpdates(true)
@@ -177,6 +176,8 @@ export function updateStatus(): UpdateStatus {
 
 /** The version whose installer did not begin, for which the app was started again (see startAgain). */
 const notBegun = process.argv.find((arg) => arg.startsWith(NOT_BEGUN))?.slice(NOT_BEGUN.length)
+/** Until that version has been looked for again, which it is whatever the update mode. */
+let tellNotBegun = notBegun !== undefined
 
 function set(next: UpdateStatus): void {
   status = next.kind === 'ready' && next.version === notBegun ? { ...next, notBegun: true } : next
@@ -342,7 +343,8 @@ async function useSource(autoUpdater: AppUpdater): Promise<LatestFound | null> {
  * The result arrives as a status.
  */
 export async function checkForUpdates(automatic = false): Promise<void> {
-  if (!started || (automatic && mode === 'off') || !mayCheck(current()) || checking) return
+  if (!started || (automatic && mode === 'off' && !tellNotBegun) || !mayCheck(current()) || checking) return
+  tellNotBegun = false
   checking = automatic ? 'automatic' : 'manual'
   set(whileChecking(current()))
   try {

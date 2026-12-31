@@ -7,7 +7,14 @@ import { loadAsBuilt } from './mainImports.ts'
 import { HOST_RENEWAL } from './shared/hostRenewal.ts'
 
 loadAsBuilt()
-const { LOOK_EVERY_MS, QUIET_MS, TELL_AFTER_MS, UpdateAlone } = await import('./main/updateAlone.ts')
+const { argsToStartAgain, LOOK_EVERY_MS, QUIET_MS, TELL_AFTER_MS, UpdateAlone } = await import('./main/updateAlone.ts')
+
+test('starting again by itself passes on the options only, and none at all beside a link', () => {
+  assert.deepEqual(argsToStartAgain(['app', '--enable-logging', 'some folder', '--resume-claude', 'an id'], false), ['--enable-logging'])
+  assert.deepEqual(argsToStartAgain(['app', '--updated', 'oyakata://new?message=hi', '--stop-the-sessions'], false), [])
+  // From source the app's own folder comes first and stays.
+  assert.deepEqual(argsToStartAgain(['electron', '.', 'some folder'], true), ['.'])
+})
 
 const DAY = 24 * 60 * 60_000
 const START = 1_800_000_000_000

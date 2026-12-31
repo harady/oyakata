@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor } from 
 import { existsSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { join } from 'node:path'
-import { ALONE_VAR, NOT_BEGUN } from './updateAlone'
+import { ALONE_VAR, argsToStartAgain, NOT_BEGUN } from './updateAlone'
 import { leaveAll, releaseAll } from './approvals'
 import { stateWriteOnItsWay, workingWriteOnItsWay, writeStateNow, writeWorkingNow } from './appState'
 import { stopAsks } from './ask'
@@ -288,9 +288,8 @@ export function startAgain(version: string): void {
   const appImage = process.env.APPIMAGE
   if (startingAgain || (appImage && !existsSync(appImage))) return
   startingAgain = true
-  const args = process.argv.slice(1).filter((arg) => arg !== '--updated' && !arg.startsWith(NOT_BEGUN))
   // One taken with nobody there comes back with no window, as after an update (see backFromUpdateAlone).
-  args.push(NOT_BEGUN + version, ...(process.env[ALONE_VAR] === '1' ? ['--updated'] : []))
+  const args = [...argsToStartAgain(process.argv, process.defaultApp === true), NOT_BEGUN + version, ...(process.env[ALONE_VAR] === '1' ? ['--updated'] : [])]
   app.relaunch({ args, ...(appImage ? { execPath: appImage } : {}) })
   app.quit()
 }
