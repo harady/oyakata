@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.
+- Saving a scheduled task changes only what you edited, so changes made meanwhile in another window or by a command stay. **Pause** and **Resume** leave a removed task removed.
 
 ## [0.5.4] - 2026-12-31
 
