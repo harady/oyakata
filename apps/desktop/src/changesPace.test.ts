@@ -104,4 +104,8 @@ test('the last writing is read without the rest, which the next one then makes u
   pass(30_000)
   await read()
   assert.equal(changesRestMs('h', true), 0)
+  // Left unread for long, it owes nothing any more.
+  pass(12_000)
+  await read()
+  assert.equal(changesRestMs('h'), 4000)
 })
