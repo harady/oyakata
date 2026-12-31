@@ -84,7 +84,7 @@ test('what is read beside the list counts as if it had been read after it', asyn
   assert.equal(changesRestMs('g'), 3200)
 })
 
-test('the last writing is read without the rest, which the next one then makes up', async () => {
+test('the last writing is read without the rest, once in ten seconds', async () => {
   const read = async () => {
     const list = reading('h', true)
     pass(1000)
@@ -92,20 +92,12 @@ test('the last writing is read without the rest, which the next one then makes u
   }
   await read()
   assert.equal(changesRestMs('h'), 4000)
-  pass(1000)
   assert.equal(changesRestMs('h', true), 0)
-  await read()
-  assert.equal(changesRestMs('h'), 7000)
-  assert.equal(changesRestMs('h', true), 7000)
-  pass(7000)
-  await read()
-  assert.equal(changesRestMs('h'), 4000)
   assert.equal(changesRestMs('h', true), 4000)
-  pass(30_000)
+  pass(5000)
+  await read()
+  assert.equal(changesRestMs('h', true), 4000)
+  pass(5000)
   await read()
   assert.equal(changesRestMs('h', true), 0)
-  // Left unread for long, it owes nothing any more.
-  pass(12_000)
-  await read()
-  assert.equal(changesRestMs('h'), 4000)
 })
