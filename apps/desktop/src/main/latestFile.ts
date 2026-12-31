@@ -1,7 +1,7 @@
 import { mkdirSync, unlinkSync } from 'node:fs'
 import { mkdir, rename, unlink } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
-import { backupOf, isDiskFull, isUnread, prepareBackup, renameInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole } from './fileInPlace.ts'
+import { backupOf, fileReplaced, isDiskFull, isUnread, prepareBackup, renameInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole } from './fileInPlace.ts'
 
 /** How it writes and renames; other ones in tests, which stop between two steps. */
 interface Steps {
@@ -137,7 +137,7 @@ export class LatestFile {
           continue
         }
         this.holds(text, asked)
-        writeDone(file)
+        fileReplaced(file)
       } catch (err) {
         // Its file was taken away by writeNow, which wrote the newest text itself.
         if (!mine()) continue
