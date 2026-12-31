@@ -314,7 +314,9 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
           window.clearTimeout(resting.current)
           resting.current = undefined
           pointer.current = null
-          setOpen(false)
+          // The card goes with the pointer. The list was asked for, and gets smaller as it is filtered,
+          // away from where the pointer was: it stays until Esc, a pick or a press elsewhere.
+          if (!now.current.listing) setOpen(false)
         }}
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)

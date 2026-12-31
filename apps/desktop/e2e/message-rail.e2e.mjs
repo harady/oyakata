@@ -238,17 +238,17 @@ try {
   add({ type: 'user', uuid: 'u-quote', message: { role: 'user', content: '> Answer number 7. Some words of the answer.\n\nWhat did you mean by that?' } })
   await openList()
   await rows.last().locator('span', { hasText: /^What did you mean by that\?$/ }).waitFor({ timeout: 15_000 })
+  // Asked for, the list stays as the pointer goes off it: filtered, it gets smaller, away from the pointer.
+  await page.mouse.move(5, 5)
   await page.keyboard.type('answer number 7')
-  await page.waitForFunction(() => document.querySelector('.pane .chat .chat-rail-list > button .quoted mark')?.textContent.toLowerCase() === 'answer number 7', null, { timeout: 5_000 }).catch(async (e) => {
-    const seen = await page.evaluate(() => ({
-      filter: document.querySelector('.pane .chat .chat-rail-filter')?.value,
-      focused: document.activeElement?.className,
-      rows: [...document.querySelectorAll('.pane .chat .chat-rail-list > button')].map((b) => b.innerHTML.slice(0, 200)),
-    }))
-    throw new Error(`the quote shows the words looked for: ${JSON.stringify(seen)}\n${e.message}`)
-  })
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.querySelector('.pane .chat .chat-rail-list > button .quoted mark')?.textContent.toLowerCase() === 'answer number 7', null, { timeout: 5_000 })
+  await page.mouse.move(20, 20)
+  await page.waitForTimeout(200)
+  assert.equal(await page.locator('.pane .chat .chat-rail-filter').inputValue(), 'answer number 7', 'the list stays as the pointer moves elsewhere')
+  // A press elsewhere closes it.
+  const view = await chat.locator('.chat-list').boundingBox()
+  await page.mouse.click(view.x + view.width / 3, view.y + view.height / 2)
+  await page.waitForFunction(() => !document.querySelector('.pane .chat .chat-rail-list'), null, { timeout: 5_000 })
 
   // Each mark goes to its message: the first, in a part not read, and the last.
   const pressMark = async (last) => {
