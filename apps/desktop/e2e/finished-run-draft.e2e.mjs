@@ -105,13 +105,16 @@ try {
     await page.keyboard.press('Enter')
     check(`${name} answers`, await until(() => !!pidOf(text)), JSON.stringify(sent()))
   }
-  const close = (name) => page.getByRole('button', { name: `Close tab ${name}` }).click()
+  // Only the tab in front shows its button.
+  const close = async (name) => {
+    await open(name)
+    await page.getByRole('button', { name: `Close tab ${name}` }).click()
+  }
 
   await say('Plain run', 'hello plain')
   await say('Typed run', 'hello typed')
   await page.keyboard.type('not sent yet')
   check('words are typed there', await until(async () => (await screen()).includes('not sent yet')), await screen())
-  await open('By hand')
   await close('Plain run')
   await close('Typed run')
   const [plain, typed] = [pidOf('hello plain'), pidOf('hello typed')]
@@ -130,7 +133,8 @@ try {
 
   await page.keyboard.press('Enter')
   check('they are sent', await until(() => pidOf('not sent yet') === typed), JSON.stringify(sent()))
-  await open('By hand')
+  // Its turn is over while it is open: the row of one with an answer nobody saw says so instead.
+  await sleep(2000)
   await close('Typed run')
   check('and it is stopped then', await until(() => !runs(typed), RESTS_MS * 2 + 15_000))
   check('and its row says it sleeps too', await until(() => sleeping('Typed run'), 5000))
