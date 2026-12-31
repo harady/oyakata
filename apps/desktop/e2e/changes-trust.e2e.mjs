@@ -165,7 +165,7 @@ try {
   await page.locator('.pane .tab-title', { hasText: /^Redone work$/ }).click()
   await side.locator('.changes-branch-name', { hasText: 'next' }).waitFor()
   await side.locator('[data-publish-action="push"], [data-publish-next="push"]').first().click()
-  const push = page.getByRole('dialog', { name: 'Push', exact: true })
+  const push = page.getByRole('dialog', { name: 'Push branch to origin' })
   await push.getByRole('button', { name: 'Push to origin' }).click()
   check('a push of rewritten history asks about the folder too', await until(() => question.isVisible()), await push.innerText())
   await answer('Trust this folder')
