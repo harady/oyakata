@@ -65,10 +65,12 @@ try {
   const unsettled = () => readFileSync(logFile, 'utf8').split('\n').filter((l) => l.includes('rows did not settle'))
   assert.equal(unsettled().length, 0, 'a chat as ever settles')
 
-  // Each time it is read, the width is the next of three that rows wrap differently at.
+  // Each time it is read, the width is the next of three that rows wrap differently at. All three are
+  // wide enough for the marks of the person's messages, which read it too: were one not, they would come
+  // and go with each reading, and their coming lay the chat out once more than this is about.
   await list.evaluate((el) => {
     let reads = 0
-    Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => [320, 480, 640][reads++ % 3] })
+    Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => [540, 620, 700][reads++ % 3] })
   })
   // The rows in view, and whether any of the view is room of rows not drawn.
   const inView = (l) => l.evaluate((el) => {
