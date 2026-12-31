@@ -34,6 +34,8 @@ const BACK_WITHIN_MS = 15 * 60_000
 export const ALONE_VAR = 'OYAKATA_UPDATE_ALONE'
 /** Given, with the version, to the app started again because that version's installer did not begin (see startAgain). */
 export const NOT_BEGUN = '--update-not-begun='
+/** Options that tell how one start came about. `--opened-at-login` (see openAtLogin.ts) would start it with no window. */
+const FOR_ONE_START = ['--resume-claude', '--updated', '--opened-at-login']
 /**
  * What of the arguments goes along when the app starts again by itself: the options. A folder, a link
  * or a conversation to resume was for that one start.
@@ -41,7 +43,7 @@ export const NOT_BEGUN = '--update-not-begun='
  */
 export function argsToStartAgain(argv: readonly string[], ownFolder: boolean): string[] {
   const own = ownFolder ? 2 : 1
-  const options = argsBesideLink(argv).slice(own).filter((arg) => arg.startsWith('-') && arg !== '--resume-claude' && arg !== '--updated' && !arg.startsWith(NOT_BEGUN))
+  const options = argsBesideLink(argv).slice(own).filter((arg) => arg.startsWith('-') && !FOR_ONE_START.includes(arg) && !arg.startsWith(NOT_BEGUN))
   return [...argv.slice(1, own), ...options]
 }
 

@@ -12,6 +12,7 @@ const { argsToStartAgain, LOOK_EVERY_MS, QUIET_MS, TELL_AFTER_MS, UpdateAlone } 
 test('starting again by itself passes on the options only, and none at all beside a link', () => {
   assert.deepEqual(argsToStartAgain(['app', '--enable-logging', 'some folder', '--resume-claude', 'an id'], false), ['--enable-logging'])
   assert.deepEqual(argsToStartAgain(['app', '--updated', 'oyakata://new?message=hi', '--stop-the-sessions'], false), [])
+  assert.deepEqual(argsToStartAgain(['app', '--opened-at-login', '--enable-logging'], false), ['--enable-logging'])
   // From source the app's own folder comes first and stays.
   assert.deepEqual(argsToStartAgain(['electron', '.', 'some folder'], true), ['.'])
 })
