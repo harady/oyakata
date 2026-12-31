@@ -1,7 +1,7 @@
 // The cards a chat shows for what the agent asks or lays out: a question, a plan to approve, a
 // permission, the model choice its terminal shows, and its list of tasks. Answered by keys typed
 // into its terminal, step by step, or through its approval hook.
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   askAnswerKeys,
   codexModelSwitchMenu,
@@ -562,6 +562,18 @@ function approvalDetail(request: ApprovalRequest): string {
 }
 
 /**
+ * The detail of an edit, its removed and added lines colored as in the chat's diffs. The text is
+ * the same to the character, as it is what is read before allowing; every other detail stays plain.
+ */
+function detailLines(request: ApprovalRequest, detail: string): ReactNode {
+  if (request.toolName !== 'Edit' || request.diffUnavailable) return detail
+  return detail.split('\n').flatMap((line, i) => {
+    const kind = line.startsWith('- ') ? 'del' : line.startsWith('+ ') ? 'add' : null
+    return [i ? '\n' : '', kind ? <span key={i} className={`diff-line ${kind}`}>{line}</span> : line]
+  })
+}
+
+/**
  * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
  * the same prompt in its terminal, and whichever is answered first counts; Codex shows
  * its own only once the chat lets the question go (see main/approvals.ts).
@@ -612,7 +624,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
             <PromptSource name={item.subagent} />
             <b>{standIn(item.toolName, t)}</b>
             {item.toolName === 'Edit' && item.detail !== item.summary && <span className="approval-summary" title={item.file}> — {approvalSummary(item)}</span>}
-            <pre className="approval-detail">{approvalDetail(item) || standIn(item.summary, t)}</pre>
+            <pre className="approval-detail">{detailLines(item, approvalDetail(item) || standIn(item.summary, t))}</pre>
           </li>)}
         </ol>
         <div className="approval-actions">
@@ -638,7 +650,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {approvalSummary(request)}</span>}
         </span>}
       </div>
-      {detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detail}</pre>}
+      {detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detailLines(request, detail)}</pre>}
       {reason !== null ? (
         <div className="approval-reason" onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return

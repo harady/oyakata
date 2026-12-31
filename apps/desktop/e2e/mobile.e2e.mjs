@@ -104,7 +104,11 @@ process.stdin.on('data', (d) => {
       await post('UserPromptSubmit', { prompt: text })
       line({ type: 'user', message: { role: 'user', content: text } })
       const write = /^write (\\S+)$/.exec(text)
-      if (write) {
+      if (text === 'change a list') {
+        const res = await post('PermissionRequest', { tool_name: 'Edit', tool_input: { file_path: 'list.md', old_string: '- milk\\n- eggs', new_string: '- oat milk, the long kind that does not fit on one line of a phone' } })
+        const reply = res ? await res.text() : ''
+        say('Decision for list.md: ' + ((reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined)?.behavior ?? 'none'))
+      } else if (write) {
         const child = { agent_id: 'notes-helper', agent_type: 'Notes helper' }
         const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' }, ...(write[1] === 'notes.txt' && { permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }] }), ...child })
         const reply = res ? await res.text() : ''
@@ -553,6 +557,26 @@ try {
   await card.getByRole('button', { name: 'Yes', exact: true }).click()
   check('answered on the phone, it reaches the agent', await until(async () => (await chat.innerText()).includes('Decision for notes.txt: allow'), 20_000), (await chat.innerText()).slice(-200))
   check('and the prompt goes', await until(async () => (await card.count()) === 0))
+  await phoneBox.fill('change a list')
+  await phoneBox.press('Enter')
+  await card.waitFor({ timeout: 20_000 })
+  const lines = await card.locator('.approval-detail').evaluate((pre) => ({
+    text: pre.textContent,
+    colored: [...pre.querySelectorAll('.diff-line')].map((e) => [e.className, getComputedStyle(e).backgroundColor, Math.round(e.getBoundingClientRect().width - pre.clientWidth)]),
+  }))
+  check('on the phone, an edit’s lines are colored apart and the text is the same', lines.text === '- - milk\n- - eggs\n+ - oat milk, the long kind that does not fit on one line of a phone' &&
+    lines.colored.map((c) => c[0]).join() === 'diff-line del,diff-line del,diff-line add' && lines.colored[0][1] !== lines.colored[2][1] && lines.colored.every((c) => Math.abs(c[2]) <= 1), JSON.stringify(lines))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-4b-phone-approval-edit.png'), Buffer.from(png, 'base64'))
+  }
+  await card.getByRole('button', { name: 'No', exact: true }).click()
+  check('the edit’s card goes once answered', await until(async () => (await card.count()) === 0))
   await phoneBox.fill('write review.txt')
   await phoneBox.press('Enter')
   const explainDenial = card.getByRole('button', { name: 'Decline with reason' })

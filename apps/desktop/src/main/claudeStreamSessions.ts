@@ -512,6 +512,11 @@ export function streamTaskOutput(sessionId: string, id: string) {
   return sessions.get(sessionId)?.tasks.shellOutput(id) ?? null
 }
 
+/** What the command a tool call runs in the foreground has written so far (claudeTasks.ts). */
+export function streamLiveOutput(sessionId: string, toolUseId: string) {
+  return sessions.get(sessionId)?.tasks.foregroundOutput(toolUseId) ?? null
+}
+
 export function streamStopTask(sessionId: string, id: string) {
   return sessions.get(sessionId)?.tasks.stop(id) ?? false
 }
