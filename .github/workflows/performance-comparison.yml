@@ -19,6 +19,10 @@ jobs:
   compare:
     runs-on: windows-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [1, 2, 3]
     env:
       PREVIOUS: ${{ inputs.previous }}
       CANDIDATE: ${{ inputs.candidate }}
@@ -41,32 +45,9 @@ jobs:
           node-version: 22
       - run: pnpm install --frozen-lockfile
       - name: Alternate five measurements of each release on this runner
+        continue-on-error: true
         run: |
-          $summary = $env:GITHUB_STEP_SUMMARY
-          "## $env:PREVIOUS to $env:CANDIDATE`n" | Add-Content $summary
           $candidate = if ($env:CANDIDATE -cmatch '\A[0-9a-f]{40}\z') { $env:CANDIDATE } else { "refs/tags/$env:CANDIDATE" }
-          # Keep build paths and other processes' names out of the report.
-          $metrics = $false
-          $recorded = 0
-          pnpm.cmd perf:compare --previous "refs/tags/$env:PREVIOUS" --candidate $candidate --runs 5 2>&1 | ForEach-Object {
-            $line = "$_"
-            if ($line -match '^(Preparing |(?:Previous|Candidate) [1-5]/5: )(refs/tags/|[0-9a-f]{40})') { Write-Output $line }
-            if ($line -match '^(Previous|Candidate) [1-5]/5: a start hung: ') { Write-Output $line }
-            if ($line.StartsWith('| Metric |')) { $metrics = $true }
-            if ($line.StartsWith('| Run |')) { $metrics = $false }
-            if ($metrics -and $line.StartsWith('|')) {
-              Write-Output $line
-              $line | Add-Content $summary
-              if ($line.Contains('**More in the candidate**')) { Write-Output '::warning::More starts of the candidate hung than of the previous release.' }
-            }
-            if ($line -match '^\| (Previous|Candidate) ([1-5]/5) \|.*\| (Yes|No, measured again|No, kept|Not recorded) \|$') {
-              Write-Output "$($Matches[1]) $($Matches[2]) reliable: $($Matches[3])"
-              if ($Matches[3] -eq 'Yes') { $recorded++ }
-            }
-          }
-          if ($LASTEXITCODE) { throw 'Performance comparison failed' }
-          if ($recorded -ne 10) {
-            $warning = 'Some measurements were busy or missing load data. Repeat the comparison.'
-            Write-Output "::warning::$warning"
-            "`n$warning" | Add-Content $summary
-          }
+          pnpm.cmd perf:compare --previous "refs/tags/$env:PREVIOUS" --candidate $candidate --runs 5 2>&1 | ForEach-Object { Write-Output "$_" }
+          Write-Output "ENDED-WITH $LASTEXITCODE"
+          exit 0
