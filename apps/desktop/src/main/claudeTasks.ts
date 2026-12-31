@@ -12,21 +12,29 @@ const STOP_TIMEOUT = 5_000
 const WORK_FOLDER = /^[0-9a-f]{16}$/i
 /** A task's ID, as it names its output file: nothing that could reach another folder. */
 const TASK_ID = /^[A-Za-z0-9_-]{1,100}$/
-/** Folders under `claude` looked in at most, for one file. */
-const MAX_WORK_FOLDERS = 64
+/** Folders under `claude` looked in at most: far more than years of use leave there. */
+const MAX_WORK_FOLDERS = 100_000
+/** How long, once not found, before the conversation's folder is looked for again. */
+const SEARCH_AGAIN_MS = 10_000
 
 /**
- * Where Claude Code writes a task's output: `claude/<16 hex digits>/<conversation>/tasks/<task>.output`
- * in the temporary folder. Only folders of that shape are looked in, and only for that one file; no
- * link is followed (tail() checks the real path again before it reads).
+ * The folders Claude Code writes this conversation's tasks' output in, one as a rule:
+ * `claude/<16 hex digits>/<conversation>` in the temporary folder. Only folders of that shape are
+ * looked in, and only for this conversation's; no link is followed (tail() checks the real path again
+ * before it reads).
  */
-async function taskFile(sessionId: string, id: string): Promise<string | undefined> {
+async function conversationFolders(sessionId: string): Promise<string[]> {
   const root = join(tmpdir(), 'claude')
   const folders = await readdir(root, { withFileTypes: true }).catch(() => [])
-  for (const folder of folders.filter((f) => f.isDirectory() && WORK_FOLDER.test(f.name)).slice(0, MAX_WORK_FOLDERS)) {
-    const file = join(root, folder.name, sessionId, 'tasks', id + '.output')
-    if ((await lstat(file).catch(() => null))?.isFile()) return file
+  const found: string[] = []
+  let looked = 0
+  for (const folder of folders) {
+    if (!folder.isDirectory() || !WORK_FOLDER.test(folder.name)) continue
+    if (++looked > MAX_WORK_FOLDERS) break
+    const conversation = join(root, folder.name, sessionId)
+    if ((await lstat(conversation).catch(() => null))?.isDirectory()) found.push(conversation)
   }
+  return found
 }
 
 interface TaskRow {
@@ -49,6 +57,9 @@ export class ClaudeTasks {
   private readonly foregroundWaits = new Map<string, Set<() => void>>()
   /** Where a foreground task's output was found, once looked for. */
   private readonly foregroundFiles = new Map<string, string>()
+  /** This conversation's folders of task output, once found; and when they were last looked for. */
+  private conversationFolders: string[] = []
+  private searched = Number.NEGATIVE_INFINITY
 
   private readonly write: (line: string) => void
   private readonly publish: (tasks: ClaudeTask[]) => void
@@ -59,7 +70,10 @@ export class ClaudeTasks {
   }
 
   setVendorSession(id: unknown): void {
-    if (isValidVendorSessionId(id)) this.vendorSessionId = id
+    if (!isValidVendorSessionId(id) || id === this.vendorSessionId) return
+    this.vendorSessionId = id
+    this.conversationFolders = []
+    this.searched = Number.NEGATIVE_INFINITY
   }
 
   list(): ClaudeTask[] {
@@ -204,12 +218,40 @@ export class ClaudeTasks {
     if (!id || !sessionId || !TASK_ID.test(id)) return null
     let file = this.foregroundFiles.get(id)
     if (!file) {
-      file = await taskFile(sessionId, id)
+      const found = await this.findTaskFile(sessionId, id)
+      if (!found) return null
       // Ended or moved meanwhile: no longer the one asked about.
-      if (!file || this.foreground.get(toolUseId) !== id) return null
-      this.foregroundFiles.set(id, file)
+      if (this.foreground.get(toolUseId) !== id || this.vendorSessionId !== sessionId) return null
+      this.foregroundFiles.set(id, (file = found))
     }
     return this.tail(id, file)
+  }
+
+  /**
+   * The conversation's folders are found once, then kept: a background task's output tells where one
+   * is, or else the folders are looked through, at most once in SEARCH_AGAIN_MS while the file is in
+   * none of them yet.
+   */
+  private async findTaskFile(sessionId: string, id: string): Promise<string | undefined> {
+    const inKept = async () => {
+      for (const folder of this.conversationFolders) {
+        const file = join(folder, 'tasks', id + '.output')
+        if ((await lstat(file).catch(() => null))?.isFile()) return file
+      }
+    }
+    const root = join(tmpdir(), 'claude')
+    for (const row of this.tasks.values()) {
+      const [work, session] = row.outputFile && isAbsolute(row.outputFile) ? relative(root, row.outputFile).split(sep) : []
+      const folder = work && WORK_FOLDER.test(work) && session === sessionId ? join(root, work, session) : undefined
+      if (folder && !this.conversationFolders.includes(folder)) this.conversationFolders.push(folder)
+    }
+    const kept = await inKept()
+    if (kept || Date.now() - this.searched < SEARCH_AGAIN_MS) return kept
+    this.searched = Date.now()
+    const folders = await conversationFolders(sessionId)
+    if (this.vendorSessionId !== sessionId) return
+    this.conversationFolders = folders
+    return inKept()
   }
 
   private async tail(id: string, file: string | undefined): Promise<string | null> {

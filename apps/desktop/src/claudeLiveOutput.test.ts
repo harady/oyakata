@@ -26,17 +26,36 @@ const running = (toolUseId: string, id: string) => {
 
 test.after(() => rmSync(temp, { recursive: true, force: true }))
 
-test('a command the turn waits for shows what it wrote, from its own conversation only', async () => {
+test('a command the turn waits for shows what it wrote, from its own conversation only', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   write('0123456789abcdef', OTHER, 'b1', 'not this conversation')
   write('not-a-work-folder', MINE, 'b1', 'not where Claude Code writes')
   const tasks = running('toolu_1', 'b1')
   assert.equal(await tasks.foregroundOutput('toolu_1'), null)
   write('fedcba9876543210', MINE, 'b1', 'Compiling 1 of 3\n')
+  // Not found, the folders are looked through again only after a while.
+  t.mock.timers.tick(9_000)
+  assert.equal(await tasks.foregroundOutput('toolu_1'), null)
+  t.mock.timers.tick(1_000)
   assert.equal(await tasks.foregroundOutput('toolu_1'), 'Compiling 1 of 3\n')
   write('fedcba9876543210', MINE, 'b1', 'Compiling 1 of 3\nCompiling 2 of 3\n')
   assert.equal(await tasks.foregroundOutput('toolu_1'), 'Compiling 1 of 3\nCompiling 2 of 3\n')
   // Another call, or none of a task, has nothing.
   assert.equal(await tasks.foregroundOutput('toolu_2'), null)
+})
+
+test('found among many folders, however far down', async () => {
+  const THIRD = '33333333-2222-4333-8444-555555555555'
+  for (let i = 0; i < 400; i++) mkdirSync(join(temp, 'claude', i.toString(16).padStart(16, '0'), OTHER), { recursive: true })
+  write('ffffffffffff0000', THIRD, 'b9', 'built')
+  const tasks = new ClaudeTasks(() => {}, () => {})
+  tasks.setVendorSession(THIRD)
+  tasks.accept({ kind: 'task-foreground', id: 'b9', toolUseId: 'toolu_9' })
+  assert.equal(await tasks.foregroundOutput('toolu_9'), 'built')
+  // Its next command is found in the folder already found.
+  write('ffffffffffff0000', THIRD, 'b10', 'tested')
+  tasks.accept({ kind: 'task-foreground', id: 'b10', toolUseId: 'toolu_10' })
+  assert.equal(await tasks.foregroundOutput('toolu_10'), 'tested')
 })
 
 test('only the end of a long output is read', async () => {
