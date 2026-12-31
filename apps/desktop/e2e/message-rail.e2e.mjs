@@ -1,6 +1,8 @@
-// The marks at the right of a long chat, one for each message the person sent: listed, gone to (also
-// in a part of the conversation not read yet), with the view left there as a reply comes in, worked
-// with the keyboard, and not there in a narrow window. A message another session sent gets no mark.
+// The marks at the right of a long chat, one for each message the person sent: pointed at, the
+// message shows in a card beside the pointer, the wheel steps from one to the next and a press goes to
+// it; listed and filtered, gone to (also in a part of the conversation not read yet), with the view
+// left there as a reply comes in, worked with the keyboard, and not there in a narrow window. A
+// message another session sent gets no mark; one that quotes is listed by its own words.
 //
 //   pnpm build && node e2e/message-rail.e2e.mjs
 import assert from 'node:assert/strict'
@@ -70,6 +72,15 @@ try {
   const marks = chat.getByRole('button', { name: 'Your messages' })
   await marks.waitFor({ timeout: 15_000 })
   const rows = chat.locator('.chat-rail-list > button')
+  const card = chat.locator('.chat-rail-card')
+  /** The whole list, opened from the card. */
+  const openList = async () => {
+    await page.mouse.move(5, 5)
+    await marks.hover()
+    await card.waitFor({ timeout: 5_000 })
+    await chat.getByRole('button', { name: 'Find in your messages' }).click()
+    await rows.first().waitFor({ timeout: 15_000 })
+  }
   const add = (entry) => appendFileSync(file, JSON.stringify(entry) + '\n')
   // At the end, as a reply grows and no message of the person's comes: the marks are not drawn again.
   await page.evaluate(() => {
@@ -81,13 +92,18 @@ try {
     await list.getByText(`Still at work, step ${i}.`, { exact: true }).waitFor({ timeout: 15_000 })
   }
   assert.equal(await page.evaluate(() => window.railChanges), 0, 'the marks are not drawn again as a reply grows')
-  // The list has the messages of the part not read too, once the file is outlined.
-  // Passing over the marks, on the way to the scrollbar, opens nothing.
+  // Passing over the marks, on the way to the scrollbar, opens nothing. The list has the messages of
+  // the part not read too, once the file is outlined.
   await marks.hover()
   await page.mouse.move(5, 5)
   await page.waitForTimeout(700)
-  assert.equal(await page.locator('.chat-rail-list').count(), 0, 'passing over the marks opens nothing')
+  assert.equal(await page.locator('.chat-rail-card, .chat-rail-list').count(), 0, 'passing over the marks opens nothing')
+  // Resting on them, the card opens, after the wait and not before.
+  const entered = Date.now()
   await marks.hover()
+  await card.waitFor({ timeout: 5_000 })
+  assert.ok(Date.now() - entered >= 300, 'the card waits for the pointer to rest')
+  await chat.getByRole('button', { name: 'Find in your messages' }).click()
   await page.waitForFunction((n) => document.querySelectorAll('.chat-rail-list > button').length === n, TURNS + 1, { timeout: 30_000 }).catch(async (error) => {
     const seen = await rows.locator('span').allInnerTexts()
     console.log('message-rail: listed', seen.length, seen.slice(0, 4), seen.slice(-4), await page.locator('.chat-rail-list').count())
@@ -114,7 +130,8 @@ try {
 
   // Open, the list keeps up: an answer that goes on, then a message of the person's.
   add({ type: 'assistant', uuid: 't-live', message: { content: [{ type: 'text', text: 'The answer went on.' }] } })
-  await rows.last().getByText('The answer went on.').waitFor({ timeout: 15_000 })
+  // (The pointer is on the list, on the row it opened at: the start of an answer shows under that row alone.)
+  await rows.last().getByText('The answer went on.').waitFor({ state: 'attached', timeout: 15_000 })
   add({ type: 'user', uuid: 'u-live', message: { role: 'user', content: 'Asked with the list open' } })
   await rows.last().getByText('Asked with the list open').waitFor({ timeout: 15_000 })
   assert.equal(await rows.count(), TURNS + 2, 'the list has the new message')
@@ -142,9 +159,7 @@ try {
   await staysAt(`Question number ${TURNS - 5}`, 'as a reply is written')
 
   // One far back, in a part not read. More read above with the list open leaves it whole.
-  await page.mouse.move(5, 5)
-  await marks.hover()
-  await rows.first().waitFor()
+  await openList()
   const all = await rows.count()
   await list.evaluate((el) => { el.scrollTop = 0 })
   await page.waitForTimeout(1500)
@@ -156,8 +171,7 @@ try {
 
   // Picked while one in a part not read is still being read: the last pick is gone to, and the part read for the first is let go.
   const pick = async (text) => {
-    await page.mouse.move(5, 5)
-    await marks.hover()
+    await openList()
     await rows.filter({ hasText: text }).click()
   }
   assert.ok(await list.getByText('Question number 4', { exact: true }).count() > 0, 'the message picked second is read already')
@@ -178,6 +192,64 @@ try {
   assert.equal(await page.locator('.chat-rail-list').count(), 0, 'Esc closes the list')
   assert.ok(await page.evaluate(() => document.activeElement.classList.contains('chat-rail-marks')), 'and the keyboard is back on the marks')
 
+  // Pointed at, the card beside the pointer shows a message; a notch of the wheel steps to the one
+  // before, and a press goes to the one it shows. Still on the marks, the pointer opens it again.
+  await page.mouse.move(5, 5)
+  const railBox = await marks.boundingBox()
+  await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2)
+  await card.waitFor({ timeout: 5_000 })
+  const shownAt = async () => Number((await card.locator('.chat-rail-card-foot > span').innerText()).split(' of ')[0])
+  const pointed = await shownAt()
+  assert.ok(pointed > 50 && pointed < TURNS - 50, `the middle of the marks points at a message in the middle: ${pointed}`)
+  await page.mouse.wheel(0, -100)
+  await page.waitForFunction((n) => document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.startsWith(`${n} of`), pointed - 1, { timeout: 5_000 })
+  const stepped = await card.locator('.here > span').innerText()
+  assert.equal(stepped, `Question number ${pointed - 2}`, 'the wheel steps to the message before')
+  await page.mouse.down()
+  await page.mouse.up()
+  assert.ok(await atTop(stepped), 'pressed, the message the card shows is gone to')
+  await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2 + 4)
+  await card.waitFor({ timeout: 5_000 })
+  // The wheel opens it too, without the wait: the first notch right after coming onto the marks is
+  // not lost, and the chat behind does not scroll.
+  await page.mouse.move(5, 5)
+  await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2)
+  const under = await page.evaluate(() => document.querySelector('.pane .chat .chat-list')?.scrollTop ?? -1)
+  await page.mouse.wheel(0, 100)
+  await card.waitFor({ timeout: 1_000 })
+  assert.equal(await shownAt(), pointed + 1, 'the first notch opens the card one past the message pointed at')
+  assert.equal(await page.evaluate(() => document.querySelector('.pane .chat .chat-list')?.scrollTop ?? -1), under, 'the chat does not scroll under the marks')
+  // On the card, the wheel steps too.
+  const cardBox = await card.boundingBox()
+  await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2)
+  await page.mouse.wheel(0, 100)
+  await page.waitForFunction((n) => document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.startsWith(`${n} of`), pointed + 2, { timeout: 5_000 })
+  await page.mouse.move(5, 5)
+
+  // Filtered, the list has the messages with the words in them; Enter goes to the latest of them.
+  await openList()
+  await page.keyboard.type('number 13')
+  await page.waitForFunction(() => document.querySelectorAll('.pane .chat .chat-rail-list > button').length === 11, null, { timeout: 5_000 })
+  assert.equal(await chat.locator('.chat-rail-list > button[data-chosen]').getAttribute('title'), 'Question number 139', 'Enter is to go to the latest that matches')
+  await page.keyboard.press('Enter')
+  assert.ok(await atTop('Question number 139'), 'Enter goes to it')
+
+  // A message that quotes is listed by its own words; filtered by words of the quote alone, the quote shows.
+  add({ type: 'user', uuid: 'u-quote', message: { role: 'user', content: '> Answer number 7. Some words of the answer.\n\nWhat did you mean by that?' } })
+  await openList()
+  await rows.last().locator('span', { hasText: /^What did you mean by that\?$/ }).waitFor({ timeout: 15_000 })
+  // Asked for, the list stays as the pointer goes off it: filtered, it gets smaller, away from the pointer.
+  await page.mouse.move(5, 5)
+  await page.keyboard.type('answer number 7')
+  await page.waitForFunction(() => document.querySelector('.pane .chat .chat-rail-list > button .quoted mark')?.textContent.toLowerCase() === 'answer number 7', null, { timeout: 5_000 })
+  await page.mouse.move(20, 20)
+  await page.waitForTimeout(200)
+  assert.equal(await page.locator('.pane .chat .chat-rail-filter').inputValue(), 'answer number 7', 'the list stays as the pointer moves elsewhere')
+  // A press elsewhere closes it.
+  const view = await chat.locator('.chat-list').boundingBox()
+  await page.mouse.click(view.x + view.width / 3, view.y + view.height / 2)
+  await page.waitForFunction(() => !document.querySelector('.pane .chat .chat-rail-list'), null, { timeout: 5_000 })
+
   // Each mark goes to its message: the first, in a part not read, and the last.
   const pressMark = async (last) => {
     await page.mouse.move(5, 5)
@@ -191,7 +263,7 @@ try {
   // The last is near the end, and cannot be scrolled to the top: in view, then.
   assert.ok(await page.waitForFunction(() => {
     const view = document.querySelector('.pane .chat .chat-list')
-    const row = [...view.children].find((el) => el.textContent.includes('Asked with the list open'))
+    const row = [...view.children].find((el) => el.textContent.includes('What did you mean by that?'))
     if (!row) return false
     const box = row.getBoundingClientRect()
     const shown = view.getBoundingClientRect()

@@ -124,7 +124,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Review the answer
 
 - Drag the scrollbar to jump to a different part of a long conversation. Ctrl+F searches the chat.
-- In a chat, the marks at the right stand for the messages you sent: point at them for the list, and press one to go back to it, however far.
+- In a chat, the marks at the right stand for the messages you sent: point at them and the message pointed at shows beside the pointer, the wheel steps to the next one, and a press goes back to it, however far. See [chat](chat.md).
 - Read tables, diagrams, formulas and folded `<details>` sections in replies. Expand a group of tool calls to see the steps behind an answer.
 - In a Codex [chat](chat.md), an MCP tool that reports progress shows its latest update while it runs.
 - Open the row of a command while it runs in a Claude Code or Codex chat to see what it has written so far. See [the chat guide](chat.md#reply-to-part-of-an-answer).
