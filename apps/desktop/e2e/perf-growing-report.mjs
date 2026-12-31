@@ -53,6 +53,42 @@ export const WIDEST = 10
 export const MOVING = 0.85
 export const TRIES = 3
 
+/**
+ * What perf-load.mjs says, in a line of its own, when the app made its window anew as never drawn (see
+ * main/notDrawn.ts) and the page measured went with it: no reading, and not of what is measured either.
+ */
+export const WINDOW_MADE_ANEW = 'PERF-LOAD-WINDOW-MADE-ANEW'
+/** The exit code it ends with then. */
+export const WINDOW_MADE_ANEW_CODE = 3
+
+/** What a run of perf-load.mjs gave: a reading, its window made anew, or (null) a failure. */
+export function outcomeOf({ status, stdout = '' }) {
+  if (status === WINDOW_MADE_ANEW_CODE && stdout.split(/\r?\n/).includes(WINDOW_MADE_ANEW)) return { windowMadeAnew: true }
+  const sample = /^PERF-LOAD-SAMPLE\t(.*)$/m.exec(stdout)
+  return status === 0 && sample ? JSON.parse(sample[1]) : null
+}
+
+/**
+ * A reading that counts, with how many before it were made again: `madeAgain` as the agents' marks stood still
+ * (see MOVING), `windowMadeAnew` as the app made its window anew. Each at most `TRIES` times in all; a failure of
+ * any other kind is one. `once` gives an outcome (see outcomeOf), or throws.
+ */
+export function measureCounting(once, scene, say = console.log) {
+  let madeAgain = 0
+  let windowMadeAnew = 0
+  for (;;) {
+    const reading = once()
+    if (reading.windowMadeAnew) {
+      if (++windowMadeAnew >= TRIES) throw new Error(`The app made its window anew, as never drawn, in ${TRIES} readings: the page measured went with it each time.`)
+      say('Made again: the app made its window anew, as never drawn, and the page measured went with it')
+      continue
+    }
+    if (scene !== 'working' || reading.moving >= MOVING) return { ...reading, madeAgain, windowMadeAnew }
+    say(`Made again: the agents' marks moved in only ${Math.round(reading.moving * 100)}% of the looks (${reading.growingCpu.toFixed(2)}% of one core)`)
+    if (++madeAgain >= TRIES) throw new Error(`The agents' marks stood still in ${TRIES} readings in a row: the page was not drawn, they were out of view, or the computer asks for less motion.`)
+  }
+}
+
 /** Student's t for a range of 95%, from its usual expansion (within 1% from 4 degrees up). */
 function t95(degrees) {
   const z = 1.95996
@@ -176,8 +212,11 @@ export function reportLines(rounds, versions, chats = 4, scene = 'working') {
 export function madeAgainLines(readings, versions) {
   const names = { previous: [versions.previous, 'previous', 'again'], candidate: [versions.candidate, 'candidate'], fixed: [versions.fixed, 'fixed'] }
   const counts = Object.values(names).map(([ref, ...of]) => [short(ref), readings.filter(({ name }) => of.includes(name)).reduce((sum, { madeAgain = 0 }) => sum + madeAgain, 0)])
-  if (counts.every(([, count]) => count === 0)) return []
-  return ['', `Readings made again, as the agents' marks stood still on the page: ${counts.map(([ref, count]) => `${ref} ${count}`).join(', ')}. If it is only one version, look for why.`]
+  const anew = Object.values(names).map(([ref, ...of]) => [short(ref), readings.filter(({ name }) => of.includes(name)).reduce((sum, { windowMadeAnew = 0 }) => sum + windowMadeAnew, 0)])
+  return [
+    ...(counts.every(([, count]) => count === 0) ? [] : ['', `Readings made again, as the agents' marks stood still on the page: ${counts.map(([ref, count]) => `${ref} ${count}`).join(', ')}. If it is only one version, look for why.`]),
+    ...(anew.every(([, count]) => count === 0) ? [] : ['', `Readings made again, as the app made its window anew as never drawn: ${anew.map(([ref, count]) => `${ref} ${count}`).join(', ')}. A version without that never does; if one with it does often, look for why.`]),
+  ]
 }
 
 /** The whole report of a scene: each layout on its own, and none of them missing. */

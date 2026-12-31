@@ -4,6 +4,23 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- In a Claude Code or Codex chat, open the row of a command while it runs to see what it has written so far, and more as it comes.
+
+### Fixed
+- Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.
+
+## [0.5.4] - 2026-12-31
+
+### Added
+- A file dragged from the **Files** panel near the edge of a pane opens there, in a pane split off for it, as a tab does. In the middle of a page, a file or an empty pane, it opens there as a tab; a chat still attaches it, and a terminal still writes its path. Before you let go, the pane says which.
+- In a chat wide enough for them, marks at the right stand for the messages you sent: point at them for the list, and press one to go back to it, however far.
+
+### Fixed
+- A tab put back from its own window, or with **Undo** after moving it, gives every pane its place and size back, also with three panes or more.
+- Settings changed in two windows at the same moment both stay.
+- A change made in one window stays when another window sends a change of its own at that very moment: a tab moved to a window of its own, a pane, a session's name. Every window ends up showing the same, one still opening too.
+
 ## [0.5.3] - 2026-12-30
 
 ### Added

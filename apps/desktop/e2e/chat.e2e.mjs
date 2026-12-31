@@ -119,12 +119,11 @@ const box = (typed) => {
 if (!fresh) box('')
 // 'write <name>' asks for permission like Claude Code: the terminal prompt and the hook at the same time.
 let asking = false
-async function ask(name) {
+async function ask(name, asked = { tool_name: 'Write', tool_input: { file_path: name, content: 'hello' } }) {
   asking = true
   process.stdout.write('Do you want to create ' + name + '? 1. Yes 2. No\\r\\n')
   const res = await post('PermissionRequest', {
-    tool_name: 'Write',
-    tool_input: { file_path: name, content: 'hello' },
+    ...asked,
     permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
   })
   const text = await res.text()
@@ -479,7 +478,13 @@ process.stdin.on('data', (d) => {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
     }
-    if (text.startsWith('write ')) {
+    if (text === 'change a list') {
+      void ask('list.md', { tool_name: 'Edit', tool_input: { file_path: 'list.md', old_string: '- milk\\n+1 to eggs', new_string: '- oat milk\\n  unchanged indent' } })
+      continue
+    } else if (text === 'run dashes') {
+      void ask('dashes', { tool_name: 'Bash', tool_input: { command: 'cat <<END\\n- not a removal\\n+ not an addition\\nEND' } })
+      continue
+    } else if (text.startsWith('write ')) {
       void ask(text.slice(6))
       continue
     }
@@ -923,6 +928,26 @@ try {
   await box.fill('half typed')
   await queuedCard('Cancel me too').getByRole('button', { name: 'Cancel queued message' }).click()
   check('what was typed since stays, after the message taken back', await soon(async () => (await box.inputValue()) === 'Cancel me too\nhalf typed' && (await caret()) === 'Cancel me too'.length), JSON.stringify(await box.inputValue()))
+  // The next frame can come late (a window drawn seldom): all of the message taken back chosen before
+  // it, what is typed then takes its place.
+  await box.fill('Cancel me late')
+  await box.press('Enter')
+  await queuedCard('Cancel me late').waitFor({ timeout: 5_000 })
+  await box.fill('')
+  await page.evaluate(() => {
+    window.heldFrames = []
+    window.ownFrame = window.requestAnimationFrame
+    window.requestAnimationFrame = (frame) => window.heldFrames.push(frame)
+  })
+  await queuedCard('Cancel me late').getByRole('button', { name: 'Cancel queued message' }).click()
+  await soon(async () => (await box.inputValue()) === 'Cancel me late')
+  await box.evaluate((el) => { el.focus(); el.select() })
+  await page.evaluate(() => {
+    window.requestAnimationFrame = window.ownFrame
+    for (const frame of window.heldFrames.splice(0)) frame(performance.now())
+  })
+  await page.keyboard.insertText('Typed over')
+  check('chosen before a late frame, the message taken back is typed over', await box.inputValue() === 'Typed over', JSON.stringify(await box.inputValue()))
   // Up takes the last queued message back from the first line only.
   await box.fill('Cancel me by key')
   await box.press('Enter')
@@ -1130,7 +1155,7 @@ try {
   await shot('chat-wide-column.png')
   // The Chat width setting widens that column, rows and input box together.
   const chooseWidth = async (name) => {
-    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
     await page.getByRole('radiogroup', { name: 'Chat width' }).getByRole('radio', { name, exact: true }).click()
     await page.keyboard.press('Escape')
@@ -1932,6 +1957,36 @@ try {
   await chat.getByText('Decision for draft.md: deny').waitFor({ timeout: 10_000 })
   check('No declines it', (await card.count()) === 0)
 
+  // An edit's lines are colored as in the chat's diffs, its text kept to the character. A command is not.
+  await box.fill('change a list')
+  await box.press('Enter')
+  await card.waitFor({ timeout: 15_000 })
+  const detailOfCard = () => card.locator('.approval-detail').evaluate((pre) => ({
+    text: pre.textContent,
+    seen: pre.innerText,
+    colored: [...pre.querySelectorAll('.diff-line')].map((e) => [e.className, e.textContent, getComputedStyle(e).backgroundColor, Math.round(e.getBoundingClientRect().width - pre.clientWidth)]),
+  }))
+  const edit = await detailOfCard()
+  const editLines = '- - milk\n- +1 to eggs\n+ - oat milk\n+   unchanged indent'
+  check('an edit asked for shows the same text as before', edit.text === editLines && edit.seen === editLines, JSON.stringify(edit))
+  check('its removed and added lines are colored apart, across the box', edit.colored.map((c) => c[0]).join() === 'diff-line del,diff-line del,diff-line add,diff-line add' &&
+    edit.colored[0][2] !== edit.colored[2][2] && edit.colored.every((c) => Math.abs(c[3]) <= 1), JSON.stringify(edit.colored))
+  await shot('chat-4b-approval-edit.png')
+  await page.evaluate(() => { document.documentElement.dataset.themeWas = document.documentElement.dataset.theme ?? ''; document.documentElement.dataset.theme = 'dark' })
+  await shot('chat-4b-approval-edit-dark.png')
+  await page.evaluate(() => { document.documentElement.dataset.theme = document.documentElement.dataset.themeWas })
+  await forcedLook('chat-4b-approval-edit-forced.png', ['.approval-detail', '.approval-detail .diff-line.del', '.approval-detail .diff-line.add'])
+  await card.getByRole('button', { name: 'No', exact: true }).click()
+  await chat.getByText('Decision for list.md: deny').waitFor({ timeout: 10_000 })
+
+  await box.fill('run dashes')
+  await box.press('Enter')
+  await card.waitFor({ timeout: 15_000 })
+  const dashes = await detailOfCard()
+  check('a command whose lines start with - or + stays one color', dashes.text === 'cat <<END\n- not a removal\n+ not an addition\nEND' && dashes.colored.length === 0, JSON.stringify(dashes))
+  await card.getByRole('button', { name: 'No', exact: true }).click()
+  await chat.getByText('Decision for dashes: deny').waitFor({ timeout: 10_000 })
+
   await box.fill('write review.md')
   await box.press('Enter')
   await card.getByRole('button', { name: 'Decline with reason' }).click()
@@ -2229,7 +2284,7 @@ try {
   // The chat text size setting: standard, or large.
   const proseSize = () => chat.locator('.md p').last().evaluate((el) => getComputedStyle(el).fontSize)
   check('chat text is 13px by default', (await proseSize()) === '13px', await proseSize())
-  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Large' }).click()
   await page.keyboard.press('Escape')
@@ -2237,7 +2292,7 @@ try {
   check('and spaces its lines more widely', (await chat.locator('.md').last().evaluate((el) => getComputedStyle(el).lineHeight)) === '23.8px')
   check('the message box grows with the larger text instead of scrolling', await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
   await shot('chat-9-large.png')
-  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Standard' }).click()
   await page.keyboard.press('Escape')
@@ -2270,7 +2325,7 @@ try {
 
   // Dark theme, for the report.
   await showAs('Chat')
-  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.locator('.modal.settings').locator('.settings-nav').getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('radio', { name: 'Dark' }).click()
   await page.keyboard.press('Escape')
