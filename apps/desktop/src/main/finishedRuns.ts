@@ -1,5 +1,5 @@
 // A scheduled task that starts a new session each time would leave one more agent running after every
-// run, though nobody is at it. An hour after such a session came to rest, with nobody having it open
+// run, though nobody is at it. An hour after such a session came to rest, with nobody having it open,
 // nothing left for it to do and no words typed and not sent in its terminal, it is put to sleep as a
 // worktree's sessions are (see sleepHiddenWorktree): its process is stopped, its conversation kept,
 // and opened it goes on.
