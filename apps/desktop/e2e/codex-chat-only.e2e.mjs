@@ -1576,8 +1576,8 @@ try {
   await records.filter({ hasText: 'left follow-up' }).getByRole('button', { name: 'Edit', exact: true }).click()
   await pending.getByRole('textbox', { name: 'Edit queued message' }).fill('left follow-up, changed')
   await records.first().getByRole('button', { name: 'Edit', exact: true }).click()
-  check('a change of a follow-up that is left goes into the box', await until(async () => (await box.inputValue()) === 'left follow-up, changed' && (await records.count()) === 2), `${await box.inputValue()} / ${(await records.allInnerTexts()).join(' | ')}`)
   await pending.getByRole('button', { name: 'Cancel', exact: true }).click()
+  check('a change of a follow-up that is left goes into the box', await until(async () => (await box.inputValue()) === 'left follow-up, changed' && (await records.count()) === 2), `${await box.inputValue()} / ${(await records.allInnerTexts()).join(' | ')}`)
   await box.fill('')
   // Ctrl+Enter in an empty box sends the first follow-up as its Steer button does, and only that one.
   await box.fill('key follow-up')
