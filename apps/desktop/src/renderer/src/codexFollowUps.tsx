@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { CodexFollowUp, CodexFollowUpEdit } from '../../shared/api'
 import { t } from './i18n'
-import { QueuedMessageRows } from './queuedMessageRows'
+import { QueuedMessageRows, type OpenEdit } from './queuedMessageRows'
 
 export function useCodexFollowUps(sessionId: string, enabled: boolean): CodexFollowUp[] {
   const [entries, setEntries] = useState<CodexFollowUp[]>([])
@@ -22,12 +22,13 @@ export function useCodexFollowUps(sessionId: string, enabled: boolean): CodexFol
   return entries
 }
 
-export function CodexFollowUpList({ sessionId, entries, working, sendDisabled, onEdit }: {
+export function CodexFollowUpList({ sessionId, entries, working, sendDisabled, onEdit, onLeft }: {
   sessionId: string
   entries: readonly CodexFollowUp[]
   working: boolean
   sendDisabled: boolean
   onEdit: (edit: CodexFollowUpEdit) => Promise<boolean>
+  onLeft: (edit: OpenEdit) => void
 }) {
   if (!entries.length) return null
   const hold = (on: boolean) => void window.oyakata.editCodexFollowUp(sessionId, { kind: 'hold', on }).catch(() => {})
@@ -36,7 +37,7 @@ export function CodexFollowUpList({ sessionId, entries, working, sendDisabled, o
       <QueuedMessageRows entries={entries} onEditing={() => {
         hold(true)
         return () => hold(false)
-      }} onChange={onEdit} actions={({ id }) => (
+      }} onLeft={onLeft} onChange={onEdit} actions={({ id }) => (
         <>
           <button className="mini" onClick={() => void onEdit({ kind: 'send', id })} disabled={sendDisabled}>{working ? t('Steer') : t('Send')}</button>
           <button className="mini" onClick={() => void onEdit({ kind: 'delete', id })}>{t('Delete')}</button>

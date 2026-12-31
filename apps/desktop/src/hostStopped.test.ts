@@ -13,7 +13,7 @@ loadAsBuilt({
   './mainContext': 'export const ptys = new Map(), starting = new Map(), send = () => {}',
   './quit': 'export const quitState = { agreed: false }',
   './sessionHost': 'export let goes; export const onHostStopped = (listener) => { goes = listener }',
-  './sessionMail': 'export const mailHostRestarted = () => {}, mailHostRestarting = () => {}',
+  './sessionMail': 'export const mailHostRestarted = () => {}, mailHostRestarting = () => {}, mailMayEndWithHost = () => {}',
 })
 
 test('one being started as the host goes waits with the others, until it runs', async () => {

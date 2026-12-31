@@ -163,7 +163,7 @@ test('a very long line of such text is read quickly', () => {
 test('a chat message is cut into plain words and the file paths it names', () => {
   assert.deepEqual(pathPieces('See src/app.ts:12 and docs/notes.md.'), [
     { text: 'See ' },
-    { text: 'src/app.ts:12', path: 'src/app.ts' },
+    { text: 'src/app.ts:12', path: 'src/app.ts', position: { line: 12, column: 1 } },
     { text: ' and ' },
     { text: 'docs/notes.md', path: 'docs/notes.md' },
     { text: '.' },

@@ -18,8 +18,8 @@ export interface KeptWords {
   left(name: string): boolean
   names(): string[]
   set(name: string, words: string): void
-  /** Sent, or taken back: gone from the storage at once. */
-  delete(name: string): void
+  /** After sending, only discard the draft that was sent. Omit the text to discard unconditionally. */
+  delete(name: string, sent?: string): void
   /** Everything is let go. */
   clear(): void
 }
@@ -32,7 +32,8 @@ export function writeKeptWords(): void {
 
 export function keptWords(key: string, load: (key: string) => unknown = loadJson, save: (key: string, value: unknown) => void = saveJson): KeptWords {
   const here = new Map<string, string>()
-  const unsaved = new Set<string>()
+  // Keep the text being replaced until the pending write, in case the reply is sent first.
+  const unsaved = new Map<string, string | undefined>()
   let timer: ReturnType<typeof setTimeout> | undefined
   // Read each time: another window keeps its own there too.
   const stored = (): Map<string, string> => {
@@ -44,7 +45,7 @@ export function keptWords(key: string, load: (key: string) => unknown = loadJson
     timer = undefined
     if (!unsaved.size) return
     const all = stored()
-    for (const name of unsaved) {
+    for (const name of unsaved.keys()) {
       const words = here.get(name)
       // Again last, so the oldest are the first let go.
       all.delete(name)
@@ -61,13 +62,23 @@ export function keptWords(key: string, load: (key: string) => unknown = loadJson
     left: (name) => !here.has(name) && stored().has(name),
     names: () => [...new Set([...stored().keys(), ...here.keys()])],
     set(name, words) {
+      if (!unsaved.has(name)) unsaved.set(name, here.get(name) ?? stored().get(name))
       here.set(name, words)
-      unsaved.add(name)
       timer ??= setTimeout(write, WRITE_AFTER_MS)
     },
-    delete(name) {
+    delete(name, sent) {
+      if (sent !== undefined) {
+        if (here.has(name) && here.get(name) !== sent) return
+        const saved = stored().get(name)
+        if (saved !== sent && saved !== unsaved.get(name)) {
+          // Another window saved a different reply. Drop only this window's copy and pending write.
+          here.delete(name)
+          unsaved.delete(name)
+          return
+        }
+      }
       here.delete(name)
-      unsaved.add(name)
+      unsaved.set(name, undefined)
       write()
     },
     clear() {

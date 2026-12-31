@@ -43,7 +43,7 @@ export { statusOf, onStatus, limitResetOf, shownStatusOf, useQuietMinutes, useSh
 export { noteShownSessions } from './terminalGoOn'
 export { onScreenChange, holdTerminalSizes, TERMINAL_MENU_EVENT } from './terminalDrawing'
 export { sendWhenReady } from './terminalFirstMessage'
-export { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
+export { typeMail, mailNotTypedWhy, mailNotNow, nothingUnsent } from './terminalMail'
 export { looksAfter, inputWithin } from './terminalState'
 export type { Appearance } from './terminalAppearance'
 import { dispose, terminalInWindow } from './terminalLifecycle'

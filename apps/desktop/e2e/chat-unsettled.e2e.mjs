@@ -65,10 +65,12 @@ try {
   const unsettled = () => readFileSync(logFile, 'utf8').split('\n').filter((l) => l.includes('rows did not settle'))
   assert.equal(unsettled().length, 0, 'a chat as ever settles')
 
-  // Each time it is read, the width is the next of three that rows wrap differently at.
+  // Each time it is read, the width is the next of three that rows wrap differently at. All three are
+  // wide enough for the marks of the person's messages, which read it too: were one not, they would come
+  // and go with each reading, and their coming lay the chat out once more than this is about.
   await list.evaluate((el) => {
     let reads = 0
-    Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => [320, 480, 640][reads++ % 3] })
+    Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => [540, 620, 700][reads++ % 3] })
   })
   // The rows in view, and whether any of the view is room of rows not drawn.
   const inView = (l) => l.evaluate((el) => {
@@ -91,6 +93,10 @@ try {
   const taller = (px) => page.evaluate((px) => { document.querySelector('.app').style.height = `calc(100% - ${px}px)` }, px)
   await taller(1)
   await readable('a pixel of height')
+  // The page's line goes to the log through the app, a moment later on a slow computer: it is waited
+  // for, and then a while longer, so that a second one would be there too.
+  for (const until = Date.now() + 10_000; unsettled().length === 0 && Date.now() < until; ) await page.waitForTimeout(100)
+  await page.waitForTimeout(500)
   const lines = unsettled()
   assert.equal(lines.length, 1, 'the log says so in one line')
   assert.ok(!/question|answer|words/i.test(lines[0]), lines[0])
@@ -113,6 +119,8 @@ try {
   await readable('settled again')
   assert.ok((await inView(list)).atEnd, 'back at the end')
   assert.ok((await list.locator(':scope > .chat-user').count()) < TURNS / 2, 'only the rows near the view are drawn')
+  // A line comes to the log a moment late: as long as for a second one above.
+  await page.waitForTimeout(500)
   assert.equal(unsettled().length, before, 'nothing more in the log')
   assert.deepEqual(errors, [])
   console.log('chat-unsettled: ok')

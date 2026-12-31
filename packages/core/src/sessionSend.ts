@@ -68,6 +68,8 @@ export interface SessionMailAct {
   scheduled?: true
   /** Asked before its conversation is cleared: words waiting in its input box, typed or not, hold it. */
   clearing?: true
+  /** Asked before a finished run is put to sleep: whether nothing typed waits unsent in its terminal ('unsure': it could not be seen). */
+  unsent?: true
 }
 
 /** The longest message `oyakata session send` takes. */

@@ -138,11 +138,13 @@ export function onFoundStatus(listener: (id: string, status: TrackedStatus, stop
   foundStatusListener = listener
 }
 
+let mayEndWithHost: ((id: string, ms: number) => void) | undefined
 let hostStoppedListener: ((sessions: readonly string[]) => void) | null = null
 
 /** Told when this computer's host goes by itself, with the sessions it ran, before they are said to have ended (see hostStopped.ts). */
-export function onHostStopped(listener: (sessions: readonly string[]) => void): void {
+export function onHostStopped(listener: (sessions: readonly string[]) => void, ending?: (id: string, ms: number) => void): void {
   hostStoppedListener = listener
+  mayEndWithHost = ending
 }
 
 /** Told of an agent's program on this computer as it runs from now on (started, or found running), and as it ends. */
@@ -580,11 +582,14 @@ class HostConnection {
       case 'exit': {
         const key = `${m.id}\n${m.pid}`
         const terminal = this.running.get(key)
+        const untaken = this.found.get(m.id)?.pid === m.pid
+        if ((terminal || untaken) && !this.machine && connection === this && !this.askedToEnd.has(m.pid)) {
+          mayEndWithHost?.(m.id, m.exitCode === 0 ? 0 : WITH_IT_MS)
+        }
         this.running.delete(key)
         this.justEnded = [...this.justEnded.filter((e) => Date.now() - e.at < JUST_BEFORE_MS), { at: Date.now(), code: m.exitCode, id: m.id, asked: this.askedToEnd.delete(m.pid) }]
         endedNow(this, m.pid)
         if (this.machine === null) agentRunsListener?.(m.pid, false)
-        const untaken = this.found.get(m.id)?.pid === m.pid
         if (untaken) this.found.delete(m.id)
         if (untaken && !terminal) foundStatusListener?.(m.id, { status: 'exited', source: 'none' })
         terminal?.end(m.exitCode, typeof m.error === 'string' ? m.error.slice(0, 4096) : undefined, typeof m.tail === 'string' ? m.tail : undefined)
@@ -594,6 +599,11 @@ class HostConnection {
         if (typeof m.status !== 'string' || typeof m.source !== 'string') return
         const status: TrackedStatus = { status: m.status, source: m.source, ...(m.turnFailed ? { turnFailed: true } : {}), ...(m.end ? { end: m.end } : {}), ...(typeof m.resetsAt === 'number' ? { resetsAt: m.resetsAt } : {}) }
         const terminal = this.running.get(`${m.id}\n${m.pid}`)
+        // The final status can precede the exit code, which tells us whether it
+        // counts with the host if the connection goes next.
+        if (status.status === 'exited' && (terminal || this.found.get(m.id)?.pid === m.pid) && !this.machine && connection === this && !this.askedToEnd.has(m.pid)) {
+          mayEndWithHost?.(m.id, WITH_IT_MS)
+        }
         if (terminal) return terminal.setStatus(status)
         // Not taken up yet: kept with it, for when it is, and told on.
         const t = this.found.get(m.id)
@@ -680,7 +690,15 @@ class HostConnection {
     // run on there too: only the connection went, and they are told so.
     if (this.machine && !this.left && !machinesLeft) machineLost?.(this.machine, this.sessions())
     // One the app ends or leaves is let go of first (see onClose where it is made): this one went by itself.
-    if (!this.machine && !this.left && connection === this) hostStoppedListener?.([...new Set([...this.sessions(), ...this.justEnded.filter((e) => e.code !== 0 && !e.asked && Date.now() - e.at < WITH_IT_MS).map((e) => e.id)])])
+    if (!this.machine && !this.left && connection === this) {
+      // A stop counts as soon as it is requested, even when the host never
+      // acknowledges it. A replacement with the same session ID has its own PID.
+      const stopped = new Set<string>()
+      for (const t of this.running.values()) if (!t.ended && !this.askedToEnd.has(t.pid)) stopped.add(t.id)
+      for (const t of this.found.values()) if (!this.askedToEnd.has(t.pid)) stopped.add(t.id)
+      for (const e of this.justEnded) if (e.code !== 0 && !e.asked && Date.now() - e.at < WITH_IT_MS) stopped.add(e.id)
+      hostStoppedListener?.([...stopped])
+    }
     // No `exit` comes for these any more, and Windows gives their process IDs to other programs later.
     if (!this.machine) for (const terminal of this.running.values()) agentRunsListener?.(terminal.pid, false)
     if (!this.left) for (const terminal of this.running.values()) terminal.end(-1, this.machine ? MACHINE_CONNECTION_LOST : undefined)
@@ -1114,6 +1132,11 @@ export function stopMachineHostsAndWait(ms: number): Promise<void> {
 /** An update: the hosts of other machines are left running, and none is reached or used after this. */
 export function leaveMachineHosts(): void {
   machinesLeft ??= 'stay'
+}
+
+/** The restart an update left them for did not begin, and the app goes on: they are reached again. */
+export function rejoinMachineHosts(): void {
+  if (machinesLeft === 'stay') machinesLeft = null
 }
 
 // The settings changed: the host changes its sessions at once, and those of the WSL distributions do.

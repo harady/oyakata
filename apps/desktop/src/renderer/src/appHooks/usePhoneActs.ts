@@ -35,7 +35,8 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
             // One typed into Claude Code's turn under way is done once seen sent, which may take
             // minutes (a screen of its own over its input box): the acts after it go meanwhile.
             // So does one sent once the agent it starts is ready, told whether it went (an item's answer).
-            if ((a.act.kind === 'mail' && a.act.midTurn) || (a.act.kind === 'message' && a.act.untilSent)) void doing.then(report)
+            // And one that waits for a hidden terminal to be drawn again.
+            if ((a.act.kind === 'mail' && (a.act.midTurn || a.act.unsent)) || (a.act.kind === 'message' && a.act.untilSent)) void doing.then(report)
             else report(await doing)
           }
         }
@@ -121,6 +122,7 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
     // (Claude Code at work) into the turn under way, its input box free.
     // A terminal's input box is read off its screen: what else holds a message now does not hold the clear.
     if (act.kind === 'mail' && act.clearing) return terminals.mailNotNow(sessionId, session.vendor) !== 'draft'
+    if (act.kind === 'mail' && act.unsent) return terminals.nothingUnsent(sessionId, session.vendor)
     if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true, act.scheduled === true)
     // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
