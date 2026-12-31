@@ -1194,6 +1194,11 @@ export function codexTaskOutput(sessionId: string, id: string) {
   return sessions.get(sessionId)?.tasks.shellOutput(id) ?? null
 }
 
+/** What a command still running has printed so far (codexTasks.ts). */
+export function codexLiveOutput(sessionId: string, itemId: string) {
+  return sessions.get(sessionId)?.tasks.liveOutput(itemId) ?? null
+}
+
 export function codexStopTask(sessionId: string, id: string) {
   return sessions.get(sessionId)?.tasks.stop(id) ?? false
 }

@@ -68,6 +68,8 @@ Select text in the agent's reply and choose **Add to chat**. The selection is qu
 
 In a Claude chat with no terminal, a command or subagent that has run for two seconds shows **Run in background** at the end of its row. The turn then goes on without waiting for it.
 
+In a Claude Code or Codex chat with no terminal, on this computer, open the row of a command while it runs to see what it has written so far. More comes every two seconds, and scrolling up in it keeps your place. Once the command ends, its result takes the place of this. A closed row reads nothing.
+
 Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 
 ## Choose the model, effort and permission mode

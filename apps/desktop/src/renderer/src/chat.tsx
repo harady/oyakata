@@ -51,7 +51,7 @@ import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, ClearedFor, type RewindRequest } from './chatContexts'
+import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, LiveOutput, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, ClearedFor, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -554,6 +554,7 @@ export function ChatView(props: {
     <ToolProgress.Provider value={progress}>
     <ToolsStopped.Provider value={toolsStopped}>
     <BackgroundTools.Provider value={session.vendor === 'claude' && chatOnly && !chatTerminal().remote && !toolsStopped ? session.id : null}>
+    <LiveOutput.Provider value={(session.vendor === 'claude' || usesCodexAppServer(session)) && chatOnly && !chatTerminal().remote && !toolsStopped ? session.id : null}>
     <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
     <ReplyTo.Provider value={replyTo}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
@@ -667,6 +668,7 @@ export function ChatView(props: {
     </ChatFindTarget.Provider>
     </ReplyTo.Provider>
     </SenderOpener.Provider>
+    </LiveOutput.Provider>
     </BackgroundTools.Provider>
     </ToolsStopped.Provider>
     </ToolProgress.Provider>
