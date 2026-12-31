@@ -923,6 +923,26 @@ try {
   await box.fill('half typed')
   await queuedCard('Cancel me too').getByRole('button', { name: 'Cancel queued message' }).click()
   check('what was typed since stays, after the message taken back', await soon(async () => (await box.inputValue()) === 'Cancel me too\nhalf typed' && (await caret()) === 'Cancel me too'.length), JSON.stringify(await box.inputValue()))
+  // The next frame can come late (a window drawn seldom): all of the message taken back chosen before
+  // it, what is typed then takes its place.
+  await box.fill('Cancel me late')
+  await box.press('Enter')
+  await queuedCard('Cancel me late').waitFor({ timeout: 5_000 })
+  await box.fill('')
+  await page.evaluate(() => {
+    window.heldFrames = []
+    window.ownFrame = window.requestAnimationFrame
+    window.requestAnimationFrame = (frame) => window.heldFrames.push(frame)
+  })
+  await queuedCard('Cancel me late').getByRole('button', { name: 'Cancel queued message' }).click()
+  await soon(async () => (await box.inputValue()) === 'Cancel me late')
+  await box.evaluate((el) => { el.focus(); el.select() })
+  await page.evaluate(() => {
+    window.requestAnimationFrame = window.ownFrame
+    for (const frame of window.heldFrames.splice(0)) frame(performance.now())
+  })
+  await page.keyboard.insertText('Typed over')
+  check('chosen before a late frame, the message taken back is typed over', await box.inputValue() === 'Typed over', JSON.stringify(await box.inputValue()))
   // Up takes the last queued message back from the first line only.
   await box.fill('Cancel me by key')
   await box.press('Enter')
