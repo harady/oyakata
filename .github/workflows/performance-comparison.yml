@@ -46,10 +46,14 @@ jobs:
           "## $env:PREVIOUS to $env:CANDIDATE`n" | Add-Content $summary
           $candidate = if ($env:CANDIDATE -cmatch '\A[0-9a-f]{40}\z') { $env:CANDIDATE } else { "refs/tags/$env:CANDIDATE" }
           # Keep build paths and other processes' names out of the report.
+          # When the comparison fails, the log gets the last lines, which say why.
+          $last = [System.Collections.Generic.Queue[string]]::new()
           $metrics = $false
           $recorded = 0
           pnpm.cmd perf:compare --previous "refs/tags/$env:PREVIOUS" --candidate $candidate --runs 5 2>&1 | ForEach-Object {
             $line = "$_"
+            $last.Enqueue($line)
+            if ($last.Count -gt 60) { [void]$last.Dequeue() }
             if ($line -match '^(Preparing |(?:Previous|Candidate) [1-5]/5: )(refs/tags/|[0-9a-f]{40})') { Write-Output $line }
             if ($line -match '^(Previous|Candidate) [1-5]/5: a start hung: ') { Write-Output $line }
             if ($line.StartsWith('| Metric |')) { $metrics = $true }
@@ -64,7 +68,11 @@ jobs:
               if ($Matches[3] -eq 'Yes') { $recorded++ }
             }
           }
-          if ($LASTEXITCODE) { throw 'Performance comparison failed' }
+          if ($LASTEXITCODE) {
+            Write-Output "The last $($last.Count) lines of the comparison:"
+            $last | Write-Output
+            throw 'Performance comparison failed'
+          }
           if ($recorded -ne 10) {
             $warning = 'Some measurements were busy or missing load data. Repeat the comparison.'
             Write-Output "::warning::$warning"

@@ -363,6 +363,16 @@ if (args.includes('--no-session-persistence')) {
       if (text === 'long build') {
         record({ type: 'assistant', uuid: 'lb' + ++n, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_build', name: 'Bash', input: { command: 'npm run build', description: 'Long build of every package, then the app, its installer and the checks that run after it' } }] } })
         out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: false })
+        // As Claude Code does, it writes what the command prints to the task's file as it runs; a task
+        // of the same ID in another conversation has a file of its own.
+        mkdirSync(taskDir, { recursive: true })
+        const elsewhere = join(${JSON.stringify(appTemp)}, 'claude', '0123456789abcdef', 'another-conversation', 'tasks')
+        mkdirSync(elsewhere, { recursive: true })
+        writeFileSync(join(elsewhere, 'build-proof.output'), 'Output of another conversation')
+        const buildFile = join(taskDir, 'build-proof.output')
+        writeFileSync(buildFile, '')
+        let built = 0
+        const building = setInterval(() => built < 80 ? appendFileSync(buildFile, 'Compiling package ' + ++built + ' of 80\\n') : clearInterval(building), 300)
         held = setTimeout(() => {}, 600_000)
         continue
       }
@@ -1041,6 +1051,72 @@ await page.evaluate(() => {
   }
   await page.emulateMedia({ colorScheme: null })
   await buildRow.evaluate((el, was) => { el.closest('.pane').style.cssText = was }, paneStyle)
+  // Opened while it runs, the row shows what the command has written so far, and more as it comes.
+  const live = buildRow.locator('.tool-live .tool-result')
+  check('closed, the row shows nothing of what the command writes', (await live.count()) === 0)
+  // Read a little way up the chat: what comes in the opened row moves nothing in view.
+  const chatList = page.locator('.chat-list')
+  const readingUp = () => chatList.evaluate((el) => ({
+    top: el.scrollTop,
+    row: Math.round([...el.querySelectorAll('.chat-tool')].find((r) => r.textContent.includes('Long build'))?.getBoundingClientRect().top ?? NaN),
+    room: el.scrollHeight - el.clientHeight,
+  }))
+  await chatList.evaluate((el) => { el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - 80) })
+  const upBefore = await readingUp()
+  // Clicked in the page, so that only the app could move the view.
+  await buildRow.locator('summary .tool-name').evaluate((el) => el.click())
+  check('opened while it runs, it shows what the command has written so far', await until(async () => /Compiling package \d+ of 80/.test(await live.innerText().catch(() => ''))))
+  const sawFirst = await live.innerText()
+  check('and more as it comes, with its end in view', await until(async () => (await live.innerText()).length > sawFirst.length &&
+    await live.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 4), 20_000), String(sawFirst.length))
+  const upAfter = await readingUp()
+  check('read a way up the chat, the view does not move as the output comes', upBefore.room >= 80 &&
+    Math.abs(upAfter.row - upBefore.row) <= 2, JSON.stringify([upBefore, upAfter]))
+  check('only what this conversation\'s command wrote', !(await live.innerText()).includes('another conversation'))
+  // Scrolled up in it to read, it stays there as more comes.
+  await live.evaluate((el) => { el.scrollTop = 0 })
+  const sawUp = await live.innerText()
+  await until(async () => (await live.innerText()).length > sawUp.length, 10_000)
+  check('scrolled up in it to read, it stays there as more comes', await live.evaluate((el) => el.scrollTop) === 0)
+  await live.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  // Opened while reading the end of the chat, the whole of it shows, above the message box.
+  await buildRow.locator('summary .tool-name').evaluate((el) => el.click())
+  await until(async () => (await live.count()) === 0)
+  await chatList.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  // As a person would: once the chat takes it to be at its end, its button to go there gone.
+  await until(async () => (await page.locator('.chat-latest-dock').count()) === 0)
+  await buildRow.locator('summary .tool-name').evaluate((el) => el.click())
+  const wholeAboveBox = () => live.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const composer = document.querySelector('.composer').getBoundingClientRect()
+    const list = el.closest('.chat-list').getBoundingClientRect()
+    return { bottom: Math.round(box.bottom), composer: Math.round(composer.top), list: Math.round(list.bottom), full: el.clientHeight >= 200 }
+  })
+  check('opened at the end of the chat, its end shows above the message box', await until(async () => {
+    const at = await wholeAboveBox()
+    return at.full && at.bottom <= at.composer && at.bottom <= at.list
+  }, 10_000), JSON.stringify(await wholeAboveBox().catch(() => null)))
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === scheme)
+    await captureWindow(app, join(shotsDir, 'chat-live-output-' + scheme + '.png'))
+  }
+  await page.emulateMedia({ colorScheme: null })
+  const widePane = await buildRow.evaluate((el) => {
+    const pane = el.closest('.pane')
+    const was = pane.style.cssText
+    pane.style.cssText += ';width:380px;max-width:380px;flex:0 0 380px'
+    return was
+  })
+  check('in a pane 380 wide, the output stays within the row', await until(async () => await live.evaluate((el) => {
+    const row = el.closest('.chat-tool').getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    return Math.round(el.closest('.pane').getBoundingClientRect().width) === 380 && box.right <= row.right + 0.5
+  })))
+  await captureWindow(app, join(shotsDir, 'chat-live-output-narrow.png'))
+  await buildRow.evaluate((el, was) => { el.closest('.pane').style.cssText = was }, widePane)
+  await buildRow.locator('summary .tool-name').click()
+  check('closed again, what it wrote goes from the row', await until(async () => (await live.count()) === 0))
   await toBackground.click()
   check('pressed, it asks Claude Code to move the very call that runs', await until(() => controls().some((c) => c.subtype === 'background_tasks' && c.tool_use_id === 'toolu_build')))
   const refused = buildRow.getByRole('alert')
@@ -2174,6 +2250,55 @@ await page.evaluate(() => {
     await page.locator('.chat-user', { hasText: 'Keep this draft' }).count() === 0)
   await dropped.click()
   check('the dropped file can be removed from the draft', await until(async () => (await savedAttachments(page)).length === 0))
+  await box.fill('')
+
+  // A file of the file list dragged over the chat: attached in its middle and always over its message box,
+  // even at the pane's edge; opened in a pane split off only near another edge (see fileDrop.tsx).
+  writeFileSync(join(work, 'listed-note.txt'), 'From the list')
+  await page.keyboard.press(command('Control+Shift+L'))
+  const listedRow = page.locator('.right-side .file-row[data-path="listed-note.txt"]')
+  await listedRow.waitFor()
+  const chatPaneCount = await page.locator('.pane').count()
+  // The system hands the page the file itself, with its place on the disk: one picked here is such a file.
+  await page.evaluate(() => {
+    const input = document.createElement('input')
+    input.id = 'listed-drop-file'
+    input.type = 'file'
+    input.hidden = true
+    document.body.append(input)
+  })
+  await page.locator('#listed-drop-file').setInputFiles(join(work, 'listed-note.txt'))
+  await listedRow.evaluate((row) => {
+    row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))
+    row.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))
+  })
+  const chatDropTarget = page.locator('.pane:has(.chat[data-session-id="s_chat"]) .file-drop-target')
+  await chatDropTarget.waitFor()
+  /** Over the chat's pane at a point, in shares of the target (or, with `onBox`, of the message box); with `drop`, let go there. */
+  const overChat = (x, y, onBox = false, drop = false) => chatDropTarget.evaluate(async (target, [x, y, onBox, drop]) => {
+    const r = (onBox ? target.closest('.pane').querySelector('.chat .composer') : target).getBoundingClientRect()
+    const data = new DataTransfer()
+    data.items.add(document.querySelector('#listed-drop-file').files[0])
+    const event = (kind) => new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + r.width * x, clientY: r.top + r.height * y })
+    target.dispatchEvent(event('dragover'))
+    await new Promise((drawn) => setTimeout(drawn, 60))
+    const says = target.querySelector('.drop-zone, .chat-drop')?.textContent ?? null
+    if (drop) target.dispatchEvent(event('drop'))
+    return says
+  }, [x, y, onBox, drop])
+  check('a file of the list over the chat is attached in its middle', (await overChat(0.5, 0.4)) === 'Drop to attach')
+  check('near the chat’s edge it opens beside it instead', (await overChat(0.95, 0.4)) === 'Open here')
+  check('the chat’s edge is narrower than a tab’s', (await overChat(0.8, 0.4)) === 'Drop to attach')
+  check('over the message box it is attached, even at the pane’s edge', (await overChat(0.99, 0.95, true)) === 'Drop to attach')
+  await overChat(0.99, 0.95, true, true)
+  await page.locator('#listed-drop-file').evaluate((el) => el.remove())
+  const listedChip = page.getByRole('button', { name: 'Remove listed-note.txt', exact: true })
+  check('dropped on the message box at the edge, it is attached and no pane is split', await listedChip.waitFor({ timeout: 10_000 }).then(() => true, () => false) && (await page.locator('.pane').count()) === chatPaneCount)
+  check('and nothing is sent', await page.locator('.chat-user', { hasText: 'listed-note.txt' }).count() === 0)
+  await listedChip.click()
+  check('the attached file can be removed again', await until(async () => (await savedAttachments(page)).length === 0))
+  await page.keyboard.press(command('Control+Shift+L'))
+  await page.locator('.right-side').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {})
   await box.fill('')
 
   // A locally attached file can disappear while the same composer is still open.

@@ -71,9 +71,23 @@ try {
   await pressed.hover()
   const placed = await pressed.boundingBox()
   await page.mouse.down()
+  // This worktree cannot be made, and git may say so at once: the page is watched for the moment it is
+  // being made, which can be over before a look from here comes.
+  const whileMade = page.evaluate(() => new Promise((done) => {
+    const look = () => {
+      if (!document.querySelector('.new-page.worktree-creating')) return
+      observer.disconnect()
+      const row = [...document.querySelectorAll('.sidebar .session')].find((el) => el.textContent.includes('Repository shell'))
+      const { x, y, width, height } = row.getBoundingClientRect()
+      done({ x, y, width, height })
+    }
+    const observer = new MutationObserver(look)
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+    look()
+  }))
   await page.locator('.new-page .start').evaluate((button) => button.click())
-  await page.locator('.new-page.worktree-creating').waitFor()
-  assert.deepEqual(await pressed.boundingBox(), placed)
+  const atThen = await Promise.race([whileMade, new Promise((_, fail) => setTimeout(() => fail(new Error('the worktree was never shown as being made')), 30_000))])
+  assert.deepEqual(atThen, placed)
   await page.mouse.up()
   await page.locator('.new-page').waitFor({ state: 'hidden' })
   console.log('PASS A session pressed as a worktree is being made is shown')
