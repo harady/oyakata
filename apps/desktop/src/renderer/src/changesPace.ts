@@ -9,7 +9,7 @@ const MOST_MS = 10_000
 /** What is read this soon after the list belongs with it: its open diffs. A diff opened later counts by itself. */
 const TOGETHER_MS = 100
 /** How often the rest is left out for writing that has stopped, at most. */
-const HURRY_MS = 30_000
+const HURRY_MS = 10_000
 /** While it is being read, it is looked at this much later whether that is over. */
 const LOOK_MS = 250
 
@@ -21,11 +21,8 @@ interface Reading {
   /** Whether others are read beside the list, and then how long the list took: the rest counts it as if they were in turn. */
   beside?: boolean
   listed: number
-  /** When the rest was last left out, and how much of it the next rest still has to make up. */
+  /** When the rest was last left out. */
   hurried?: number
-  owed?: number
-  /** The list after the hurried one is being paid for. */
-  paying?: boolean
 }
 const readings = new Map<string, Reading>()
 
@@ -66,9 +63,8 @@ export function readBesideList(folder: string): void {
 
 /**
  * How long to wait before the folder is read again because its files changed; 0 when it may be now.
- * Once the writing has stopped (`settled`) the last of it is not made to wait out the rest. What was
- * left of it is added to the next one, so that an agent that writes and pauses again and again has the
- * folder read no more often.
+ * Once the writing has stopped (`settled`) the last of it is not made to wait out the rest, but only
+ * once in ten seconds: an agent that writes and pauses again and again is paced as before.
  */
 export function changesRestMs(folder: string, settled = false): number {
   const spent = readings.get(folder)
@@ -77,10 +73,9 @@ export function changesRestMs(folder: string, settled = false): number {
   // One that does not end holds nothing up.
   if (spent.open) return now - spent.start < MOST_MS ? LOOK_MS : 0
   const took = spent.end - spent.start + spent.listed
-  const rest = Math.max(0, spent.end + Math.min(MOST_MS, REST * took + (spent.owed ?? 0)) - now)
-  if (rest && settled && !spent.owed && now - (spent.hurried ?? -HURRY_MS) >= HURRY_MS) {
+  const rest = Math.max(0, spent.end + Math.min(MOST_MS, REST * took) - now)
+  if (rest && settled && now - (spent.hurried ?? -HURRY_MS) >= HURRY_MS) {
     spent.hurried = now
-    spent.owed = rest
     return 0
   }
   return rest
