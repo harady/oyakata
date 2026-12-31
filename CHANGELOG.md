@@ -14,6 +14,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - An update that installs by itself waits until terminals have stayed idle for ten minutes, and until Oyakata can read its record of earlier updates.
 - A damaged data file is restored from its backup copy, also when Oyakata stops partway through restoring it.
 - Saving a scheduled task changes only what you edited, so changes made meanwhile in another window or by a command stay. **Pause** and **Resume** leave a removed task removed.
+- On an iPhone or iPad, and in Safari on a Mac, a notification now shows also while the phone page is in front, so that the browser keeps the subscription.
 
 ## [0.5.4] - 2026-12-31
 
