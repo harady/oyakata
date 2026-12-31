@@ -30,6 +30,49 @@ test('words not sent are there after a restart; those sent or taken back are not
   assert.equal(openWindow().has('d'), false)
 })
 
+test('sending an older reply leaves a newer draft in another window and after restart', () => {
+  storage.clear()
+  const [one, two] = [openWindow(), openWindow()]
+  one.set('a', 'first')
+  writeKeptWords()
+  assert.equal(two.get('a'), 'first')
+  two.set('a', 'new draft')
+  writeKeptWords()
+  one.delete('a', 'first')
+  assert.equal(openWindow().get('a'), 'new draft')
+  assert.equal(one.get('a'), 'new draft')
+})
+
+test('sending cancels a pending write that would overwrite another window’s draft', () => {
+  storage.clear()
+  const [one, two] = [openWindow(), openWindow()]
+  one.set('a', 'first')
+  one.set('b', 'keep')
+  two.set('a', 'new draft')
+  two.delete('other') // Flush only the second window.
+  one.delete('a', 'first')
+  writeKeptWords()
+  const after = openWindow()
+  assert.equal(after.get('a'), 'new draft')
+  assert.equal(after.get('b'), 'keep')
+})
+
+test('sending before the next write clears the previous text but keeps subsequent typing', () => {
+  storage.clear()
+  const one = openWindow()
+  one.set('a', 'partial')
+  writeKeptWords()
+  one.set('a', 'complete')
+  one.delete('a', 'complete')
+  one.set('b', 'sent')
+  one.set('b', 'next reply')
+  one.delete('b', 'sent')
+  writeKeptWords()
+  const after = openWindow()
+  assert.equal(after.has('a'), false)
+  assert.equal(after.get('b'), 'next reply')
+})
+
 test('words just typed are written at once when the page is about to go', () => {
   storage.clear()
   openWindow().set('a', 'half a rep')
