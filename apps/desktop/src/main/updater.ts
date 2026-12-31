@@ -544,14 +544,18 @@ export function lookBeforeInstallOnQuit(): Promise<void> | null {
   })
 }
 
-/** Quits, installs the downloaded update and starts the new version. */
-export function restartToUpdate(): void {
-  if (status.kind !== 'ready' || isTestRun) return
+/** Quits, installs the downloaded update and starts the new version. False when the installer could not be begun: the app stays. */
+export function restartToUpdate(): boolean {
+  if (status.kind !== 'ready' || isTestRun) return true
   // Squirrel still unpacking a newer one (a Mac): the restart waits for it.
-  if (mac && !macUnpackOn('restart')) return
+  if (mac && !macUnpackOn('restart')) return true
   installing = true
   // Ready only once loaded: what is ready was downloaded by it.
   loaded?.quitAndInstall(true, true)
+  // It says nothing back: this flag of its own is put down again when the installer did not begin (not on a Mac).
+  const begun = (loaded as unknown as { quitAndInstallCalled?: boolean } | undefined)?.quitAndInstallCalled !== false
+  if (!begun) installing = false
+  return begun
 }
 
 export function stopUpdater(): void {
