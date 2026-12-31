@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, realpath } from 'node:fs/promises'
+import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { claudeStopTaskLine, isValidVendorSessionId, type ClaudeTask, type ClaudeTaskEvent } from '@oyakata/core'
@@ -8,6 +8,26 @@ import { claudeStopTaskLine, isValidVendorSessionId, type ClaudeTask, type Claud
 const MAX_OUTPUT = 16_384
 const MAX_FINISHED = 30
 const STOP_TIMEOUT = 5_000
+/** The folder Claude Code keeps its tasks' output under, in the temporary folder's `claude`. */
+const WORK_FOLDER = /^[0-9a-f]{16}$/i
+/** A task's ID, as it names its output file: nothing that could reach another folder. */
+const TASK_ID = /^[A-Za-z0-9_-]{1,100}$/
+/** Folders under `claude` looked in at most, for one file. */
+const MAX_WORK_FOLDERS = 64
+
+/**
+ * Where Claude Code writes a task's output: `claude/<16 hex digits>/<conversation>/tasks/<task>.output`
+ * in the temporary folder. Only folders of that shape are looked in, and only for that one file; no
+ * link is followed (tail() checks the real path again before it reads).
+ */
+async function taskFile(sessionId: string, id: string): Promise<string | undefined> {
+  const root = join(tmpdir(), 'claude')
+  const folders = await readdir(root, { withFileTypes: true }).catch(() => [])
+  for (const folder of folders.filter((f) => f.isDirectory() && WORK_FOLDER.test(f.name)).slice(0, MAX_WORK_FOLDERS)) {
+    const file = join(root, folder.name, sessionId, 'tasks', id + '.output')
+    if ((await lstat(file).catch(() => null))?.isFile()) return file
+  }
+}
 
 interface TaskRow {
   view: ClaudeTask
@@ -27,6 +47,8 @@ export class ClaudeTasks {
   /** The tool calls whose task runs in the foreground, with its task ID; and who waits for one to start. */
   private readonly foreground = new Map<string, string>()
   private readonly foregroundWaits = new Map<string, Set<() => void>>()
+  /** Where a foreground task's output was found, once looked for. */
+  private readonly foregroundFiles = new Map<string, string>()
 
   private readonly write: (line: string) => void
   private readonly publish: (tasks: ClaudeTask[]) => void
@@ -54,6 +76,7 @@ export class ClaudeTasks {
     // Moved to the background, or ended: no longer one to move.
     if (event.kind === 'task-started' || event.kind === 'task-ended') {
       for (const [toolUseId, id] of this.foreground) if (id === event.id) this.foreground.delete(toolUseId)
+      this.foregroundFiles.delete(event.id)
     }
     const row = this.tasks.get(event.id)
     const differentRun = event.runId && row?.view.runId && event.runId !== row.view.runId
@@ -157,6 +180,7 @@ export class ClaudeTasks {
   end(): void {
     // Cleared first: those still waiting are told the process is gone, not that their task runs.
     this.foreground.clear()
+    this.foregroundFiles.clear()
     for (const waits of this.foregroundWaits.values()) for (const told of [...waits]) told()
     this.foregroundWaits.clear()
     for (const stop of this.stops.values()) stop.finish(false)
@@ -165,14 +189,36 @@ export class ClaudeTasks {
   }
 
   /** Reads a bounded tail of Claude Code's own output file, only for the selected shell task. */
-  async shellOutput(id: string): Promise<string | null> {
-    const file = this.tasks.get(id)?.outputFile
+  shellOutput(id: string): Promise<string | null> {
+    return this.tail(id, this.tasks.get(id)?.outputFile)
+  }
+
+  /**
+   * What a command the turn waits for has written so far, for its row opened while it runs. Claude
+   * Code says nothing of where it writes it: it is looked for where it writes a task's output, by this
+   * conversation and this task only. Not found, there is none to show.
+   */
+  async foregroundOutput(toolUseId: string): Promise<string | null> {
+    const id = this.foreground.get(toolUseId)
+    const sessionId = this.vendorSessionId
+    if (!id || !sessionId || !TASK_ID.test(id)) return null
+    let file = this.foregroundFiles.get(id)
+    if (!file) {
+      file = await taskFile(sessionId, id)
+      // Ended or moved meanwhile: no longer the one asked about.
+      if (!file || this.foreground.get(toolUseId) !== id) return null
+      this.foregroundFiles.set(id, file)
+    }
+    return this.tail(id, file)
+  }
+
+  private async tail(id: string, file: string | undefined): Promise<string | null> {
     const sessionId = this.vendorSessionId
     if (!file || !sessionId || !isAbsolute(file)) return null
     const root = join(tmpdir(), 'claude')
     const matches = (base: string, path: string) => {
       const [work, session, directory, name, ...rest] = relative(base, path).split(sep)
-      return /^[0-9a-f]{16}$/i.test(work ?? '') && session === sessionId && directory === 'tasks'
+      return WORK_FOLDER.test(work ?? '') && session === sessionId && directory === 'tasks'
         && name === id + '.output' && rest.length === 0
     }
     if (!matches(root, file)) return null
