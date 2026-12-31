@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.
+- A scheduled task's prompt that waits for its session is kept when that session ends right before the session host does. It goes once the session runs again.
 
 ## [0.5.4] - 2026-12-31
 
