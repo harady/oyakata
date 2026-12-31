@@ -153,3 +153,18 @@ test('another conversation, or the end of the process, clears the list', () => {
   assert.deepEqual(published.at(-1), [])
   assert.deepEqual(tasks.list(), [])
 })
+
+test('a command still running shows what it printed so far, of this conversation only, until it ends', () => {
+  const { tasks, feed } = setUp()
+  feed(command('started', 'exec-a', { source: 'agent', processId: null }), output('exec-a', 'Compiling 1 of 3\n'), output('exec-a', 'Compiling 2 of 3\n'))
+  assert.equal(tasks.liveOutput('exec-a'), 'Compiling 1 of 3\nCompiling 2 of 3\n')
+  // Output of another conversation's command is not kept.
+  feed(note('item/commandExecution/outputDelta', { threadId: AGENT, turnId: 'u-x', itemId: 'exec-b', delta: 'not this one' }))
+  assert.equal(tasks.liveOutput('exec-b'), null)
+  feed(command('completed', 'exec-a', { source: 'agent', processId: null, exitCode: 0, aggregatedOutput: 'done' }))
+  assert.equal(tasks.liveOutput('exec-a'), null)
+  // Another conversation shown: nothing of the one before.
+  feed(command('started', 'exec-c', { source: 'agent', processId: null }), output('exec-c', 'tick'))
+  tasks.setThread('thread-next')
+  assert.equal(tasks.liveOutput('exec-c'), null)
+})

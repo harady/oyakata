@@ -209,6 +209,31 @@ export function Composer(props: {
   const replyLocked = useSyncExternalStore(subscribeQueueing, () => isReplyLocked(session.id))
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  // Where the caret goes once the box shows words put in it (a message taken back, a quote, a draft
+  // from elsewhere): in that render, not on a later frame. A frame can be held back for long, and the
+  // caret moved then would undo what was done in the box meanwhile (all of it chosen, to type over).
+  type CaretTo = { value: string; caret: number; scroll?: boolean }
+  const caretAfterRender = useRef<CaretTo | null>(null)
+  const placeCaret = (box: HTMLTextAreaElement, { caret, scroll }: CaretTo) => {
+    box.focus()
+    box.setSelectionRange(caret, caret)
+    if (scroll) box.scrollTop = box.scrollHeight
+  }
+  /** Once the box shows `want.value`; at once when it already does, as no render comes then. */
+  const caretWhenShown = (want: CaretTo) => {
+    const box = ref.current
+    if (box?.value === want.value) {
+      caretAfterRender.current = null
+      placeCaret(box, want)
+    } else caretAfterRender.current = want
+  }
+  useLayoutEffect(() => {
+    const want = caretAfterRender.current
+    const box = ref.current
+    if (!want || !box || text !== want.value) return
+    caretAfterRender.current = null
+    if (box.value === want.value) placeCaret(box, want)
+  })
   useHalfPane(ref)
   const keepPasteInline = useRef(false)
   // From a phone there is no Restart to press: a message starts a session that is not running.
@@ -257,11 +282,7 @@ export function Composer(props: {
     setText(value)
     // The picker learns where the caret will be now, including in a window whose frames are held.
     picker.caretAt(caret)
-    requestAnimationFrame(() => {
-      if (ref.current?.value !== value) return
-      ref.current.focus()
-      ref.current.setSelectionRange(caret, caret)
-    })
+    caretWhenShown({ value, caret })
   }
   // A queued message taken back to be changed: it leaves the queue, and goes in front of anything
   // typed since, with the cursor at its end.
@@ -413,13 +434,7 @@ export function Composer(props: {
       if (update.clearAttachments || update.wordsOnly) return
       const caret = update.caret ?? value.length
       pickerCaretAt(caret)
-      requestAnimationFrame(() => {
-        const box = ref.current
-        if (!box || box.value !== value) return
-        box.focus()
-        box.setSelectionRange(caret, caret)
-        if (update.caret === undefined) box.scrollTop = box.scrollHeight
-      })
+      caretWhenShown({ value, caret, scroll: update.caret === undefined })
     }
     window.addEventListener(CHAT_DRAFT_EVENT, put)
     return () => window.removeEventListener(CHAT_DRAFT_EVENT, put)
@@ -434,14 +449,7 @@ export function Composer(props: {
     props.addQuote.current = (quote: string) => {
       const value = appendChatQuote(text, quote)
       setText(value)
-      requestAnimationFrame(() => {
-        const box = ref.current
-        // Changed since (the frame can come late): what was done in the box is left as it is.
-        if (!box || box.value !== value) return
-        box.focus()
-        box.setSelectionRange(value.length, value.length)
-        box.scrollTop = box.scrollHeight
-      })
+      caretWhenShown({ value, caret: value.length, scroll: true })
     }
   })
 

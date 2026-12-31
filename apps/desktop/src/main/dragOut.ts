@@ -35,12 +35,18 @@ export function registerDragOut(ipc: IpcMain): void {
     ready.delete(sender)
     readyFor(sender, path)
   })
-  ipc.on('files:dragOut', async ({ sender }, path: string) => {
+  // Whether the system was handed it: the page forgets a drag it was not, which it hears no end of.
+  ipc.handle('files:dragOut', async ({ sender }, path: unknown): Promise<boolean> => {
+    if (typeof path !== 'string') return false
     const icon = await readyFor(sender, path).icon
     ready.delete(sender)
-    if (!icon || sender.isDestroyed()) return
+    if (!icon || sender.isDestroyed()) return false
     // A test run never takes hold of the computer's mouse.
-    if (hiddenWindow) return void ((globalThis as { oyakataTestDraggedOut?: string[] }).oyakataTestDraggedOut ??= []).push(path)
+    if (hiddenWindow) {
+      ;((globalThis as { oyakataTestDraggedOut?: string[] }).oyakataTestDraggedOut ??= []).push(path)
+      return true
+    }
     sender.startDrag({ file: path, icon })
+    return true
   })
 }

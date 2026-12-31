@@ -240,8 +240,19 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     await page.mouse.move(x, box.y + box.height * 0.3)
     let paged
     const pages = []
+    // What was read in, and how tall the rows were, before and after each press: for a press that goes
+    // short, to see what changed meanwhile.
+    const loaded = () => list.evaluate((el) => {
+      const rows = [...el.children]
+      const space = rows.filter((row) => row.classList.contains('chat-history-space')).map((row) => Math.round(row.getBoundingClientRect().height))
+      const turns = rows.map((row) => Number(row.textContent.slice(0, 40).match(/(?:Question|Answer) (\d+)/)?.[1])).filter((n) => !Number.isNaN(n))
+      return { top: Math.round(el.scrollTop), height: el.scrollHeight, rows: rows.length, space, turns: turns.length ? [turns[0], turns.at(-1)] : [],
+        tall: rows.slice(0, 8).map((row) => Math.round(row.getBoundingClientRect().height)), puts: window.puts }
+    })
+    const presses = []
     for (let press = 0; press < 5; press++) {
       const was = await shown()
+      const before = await loaded()
       await page.mouse.down()
       await page.waitForTimeout(60)
       await page.mouse.up()
@@ -249,13 +260,14 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       const now = await shown()
       const row = now.rows.find((r) => r.name === was.rows[0].name)
       pages.push(row ? Math.round(row.top - was.rows[0].top) : null)
+      presses.push({ px: pages.at(-1), first: was.rows[0].name, before, after: await loaded() })
       assert.ok(now.covered, `rows fill the view after a press on the track: ${JSON.stringify(now.rows)}`)
       paged = await geometry()
     }
     console.log(`${name}: presses on the track go ${pages.join(', ')} px up, of a view of ${paged.view}`)
     // A page is seven eighths of the view; on a Mac, all but 40 pixels of it where that is more.
     const aPage = Math.max(paged.view * 0.875, process.platform === 'darwin' ? paged.view - 40 : 0)
-    assert.ok(pages.every((px) => px !== null && Math.abs(px - aPage) < paged.view * 0.05), 'a press on the track goes a page')
+    assert.ok(pages.every((px) => px !== null && Math.abs(px - aPage) < paged.view * 0.05), `a press on the track goes a page: ${JSON.stringify(presses)}`)
     // Let go: the block read is kept in place again as before (scrolled by a wheel, it goes on).
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.wheel(0, -300)

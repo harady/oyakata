@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, closeTab as closeTabOf, createInitialState, goesBackWhenClosed, leaveTabWindow, moveTabBack, moveTabToWindow, panesOf, parseState, removeWorkbench, savedState, sessionsInLayout, setPaneSession, setTabPinned, splitPane, tabsOf, updateLayout, type AppState } from './index.ts'
+import { addSession, closeTab as closeTabOf, createInitialState, findPane, goesBackWhenClosed, leaveTabWindow, moveTabBack, moveTabToWindow, panesOf, parseState, removeWorkbench, resizeSplit, savedState, sessionsInLayout, setPaneCollapsed, setPaneSession, setTabPinned, splitPane, tabsOf, updateLayout, type AppState, type LayoutNode } from './index.ts'
 
 /** Main, its first pane holding three sessions as tabs. */
 function three(): { state: AppState; ids: string[]; pane: string } {
@@ -27,7 +27,7 @@ test('a tab moved to a window has a workbench of its own, and goes back to its p
   assert.equal(out.activeWorkbenchId, main, 'this window goes on showing its own')
   // Kept over a restart.
   const again = parseState(JSON.parse(JSON.stringify(savedState(out))))!
-  assert.deepEqual(again.workbenches[1]!.from, { workbenchId: main, paneId: pane, sessionId: ids[1], index: 1 })
+  assert.deepEqual(again.workbenches[1]!.from, { workbenchId: main, paneId: pane, sessionId: ids[1], index: 1, before: state.workbenches[0]!.layout })
   const back = moveTabBack({ ...again, activeWorkbenchId: 'wb_tab' }, 'wb_tab')
   assert.deepEqual(back.workbenches.map((w) => w.id), [main])
   assert.equal(back.activeWorkbenchId, main)
@@ -183,6 +183,79 @@ test('a pane given back takes the share it had beside the one next to it', () =>
   const out = moveTabToWindow(sized, ids[0]!, 'wb_tab')
   assert.equal(shapeOf(out), 'column(B:0.50 C:0.50)')
   assert.equal(shapeOf(moveTabBack(out, 'wb_tab', ids[0]!)), 'row(A:0.70 column(B:0.50 C:0.50):0.30)')
+})
+
+/** Main with the panes of `layout`, where each letter is a pane with a session of that title, or several joined with +. */
+type Shape = string | { row: [number, Shape][] } | { column: [number, Shape][] }
+function shaped(shape: Shape): { state: AppState; id: Record<string, string> } {
+  let state = createInitialState()
+  const id: Record<string, string> = {}
+  let n = 0
+  const build = (s: Shape): LayoutNode => {
+    if (typeof s === 'string') {
+      const tabs = s.split('+').map((title) => {
+        const added = addSession(state, { vendor: 'claude', cwd: '/work', title })
+        state = added.state
+        return (id[title] = added.session.id)
+      })
+      return { kind: 'pane', id: `p_${s}`, sessionId: tabs[0]!, ...(tabs.length > 1 ? { tabs } : {}) }
+    }
+    const [direction, parts] = 'row' in s ? ['row' as const, s.row] : ['column' as const, s.column]
+    return { kind: 'split', id: `n_${n++}`, direction, sizes: parts.map(([size]) => size), children: parts.map(([, part]) => build(part)) }
+  }
+  const layout = build(shape)
+  return { state: updateLayout(state, state.activeWorkbenchId, () => layout), id }
+}
+const restarted = (state: AppState) => parseState(JSON.parse(JSON.stringify(savedState(state))))!
+/** Every order of a few. */
+const orders = (all: string[]): string[][] => (all.length < 2 ? [all] : all.flatMap((one, i) => orders(all.toSpliced(i, 1)).map((rest) => [one, ...rest])))
+
+test('tabs come back with every pane where it was and as large, whatever the splits and the orders', () => {
+  const t = 1 / 3
+  const shapes: Shape[] = [
+    { row: [[t, 'A'], [t, 'B'], [t, 'C']] },
+    { row: [[0.5, 'A'], [0.5, { column: [[0.5, 'B'], [0.5, { row: [[0.5, 'C'], [0.5, 'D']] }]] }]] },
+    { row: [[0.6, 'A+B'], [0.4, 'C']] },
+    { column: [[0.2, { row: [[0.3, 'A'], [0.7, 'B+C']] }], [0.3, 'D'], [0.5, { row: [[0.5, { column: [[0.4, 'E'], [0.6, 'F']] }], [0.5, 'G']] }]] },
+  ]
+  for (const shape of shapes) {
+    const { state, id } = shaped(shape)
+    const before = shapeOf(state)
+    const titles = Object.keys(id)
+    const leaving = titles.flatMap((a) => [[a], ...titles.filter((b) => b !== a).flatMap((b) => [[a, b], ...(titles.length < 5 ? titles.filter((c) => c !== a && c !== b).map((c) => [a, b, c]) : [])])])
+    for (const out of leaving) {
+      const away = out.reduce((s, title) => restarted(moveTabToWindow(s, id[title]!, `wb_${title}`)), state)
+      for (const back of orders(out)) {
+        const home = back.reduce((s, title) => restarted(moveTabBack(s, `wb_${title}`)), away)
+        assert.equal(shapeOf(home), before, `out ${out.join()}, back ${back.join()}`)
+        assert.equal(home.workbenches.length, 1)
+      }
+    }
+  }
+})
+
+test('panes changed while a tab is away stay so, and it opens beside its neighbor as before', () => {
+  const t = 1 / 3
+  const { state, id } = shaped({ row: [[t, 'A'], [t, 'B'], [t, 'C']] })
+  const main = state.activeWorkbenchId
+  const out = moveTabToWindow(state, id.B!, 'wb_tab')
+  const resized = updateLayout(out, main, (l) => resizeSplit(l, l.id, 0, 0.2))
+  assert.equal(shapeOf(moveTabBack(resized, 'wb_tab')), 'row(A:0.35 B:0.35 C:0.30)')
+  const split = updateLayout(out, main, (l) => splitPane(l, 'p_C', 'bottom').layout)
+  assert.equal(shapeOf(moveTabBack(split, 'wb_tab')), 'row(A:0.25 B:0.25 column(C:0.50 _:0.50):0.50)')
+  // What the panes hold is no change of them: a tab opened there since is still there.
+  const more = addSession(out, { vendor: 'claude', cwd: '/work', title: 'X' })
+  const filled = updateLayout({ ...out, sessions: more.state.sessions }, main, (l) => setPaneSession(l, 'p_C', more.session.id))
+  assert.equal(shapeOf(moveTabBack(filled, 'wb_tab')), 'row(A:0.33 B:0.33 C+X:0.33)')
+})
+
+test('a pane opened only because the one below it left is collapsed again as that comes back', () => {
+  const { state, id } = shaped({ row: [[0.5, { column: [[0.5, 'A'], [0.5, 'B']] }], [0.5, 'C']] })
+  const main = state.activeWorkbenchId
+  const collapsed = updateLayout(state, main, (l) => setPaneCollapsed(l, 'p_A', true))
+  const out = moveTabToWindow(collapsed, id.B!, 'wb_tab')
+  const isCollapsed = (s: AppState) => !!findPane(s.workbenches[0]!.layout, 'p_A')!.collapsed
+  assert.deepEqual([isCollapsed(collapsed), isCollapsed(out), isCollapsed(moveTabBack(out, 'wb_tab'))], [true, false, true])
 })
 
 test('with what its pane was beside gone, a tab goes back as before: into the pane in use', () => {

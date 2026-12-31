@@ -55,6 +55,8 @@ export class CodexTasks {
   private readonly rows = new Map<string, Row>()
   /** Commands that may yet be left running, by item. */
   private readonly watched = new Map<string, Watched>()
+  /** What each command of this conversation still running has printed so far, for its row opened meanwhile. */
+  private readonly live = new Map<string, string>()
   private threadId: string | null = null
   private readonly ask: CodexAsk
   private readonly publish: (tasks: ClaudeTask[]) => void
@@ -71,6 +73,7 @@ export class CodexTasks {
     if (this.threadId === threadId) return
     this.threadId = threadId
     this.watched.clear()
+    this.live.clear()
     if (this.rows.size) {
       this.rows.clear()
       this.publish([])
@@ -96,6 +99,8 @@ export class CodexTasks {
       case 'command-output': {
         const watched = this.watched.get(event.itemId)
         if (watched) watched.output = append(watched.output, event.text)
+        const live = this.live.get(event.itemId)
+        if (live !== undefined) this.live.set(event.itemId, append(live, event.text))
         const row = this.rows.get(event.itemId)
         if (row) row.output = append(row.output, event.text)
         return false
@@ -129,6 +134,10 @@ export class CodexTasks {
   private command(event: Extract<CodexServerEvent, { kind: 'command' }>): boolean {
     if (event.threadId !== this.threadId) return false
     if (!event.ended) {
+      if (taskId(event.itemId) && !this.live.has(event.itemId)) {
+        this.live.set(event.itemId, '')
+        for (const id of [...this.live.keys()].slice(0, Math.max(0, this.live.size - MAX_WATCHED))) this.live.delete(id)
+      }
       if (event.canRunOn && event.processId && taskId(event.itemId) && !this.rows.has(event.itemId)) {
         this.watched.set(event.itemId, { processId: event.processId, command: event.command, output: '', since: this.now() })
         for (const id of [...this.watched.keys()].slice(0, Math.max(0, this.watched.size - MAX_WATCHED))) this.watched.delete(id)
@@ -137,6 +146,7 @@ export class CodexTasks {
     }
     // Ended while Codex waited for it: never a background task.
     this.watched.delete(event.itemId)
+    this.live.delete(event.itemId)
     const row = this.rows.get(event.itemId)
     if (!row) return false
     if (event.output) row.output = event.output
@@ -195,6 +205,11 @@ export class CodexTasks {
     return row?.view.kind === 'shell' ? row.output : null
   }
 
+  /** What a command still running has printed so far; null once it ended, or for one not of this conversation. */
+  liveOutput(itemId: string): string | null {
+    return this.live.get(itemId) ?? null
+  }
+
   /** Stops a command left running, or an agent's turn under way. */
   stop(id: string): Promise<boolean> {
     const row = this.rows.get(id)
@@ -251,6 +266,7 @@ export class CodexTasks {
 
   end(): void {
     this.watched.clear()
+    this.live.clear()
     if (this.rows.size) this.publish([])
     this.rows.clear()
   }

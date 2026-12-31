@@ -1469,6 +1469,17 @@ export function App() {
       setFocusedPaneId(from || targetPaneId)
       dropped()
     },
+    // As its tab would be dragged there: moved from the pane it is open in, else opened, and kept open.
+    onDropFile: (targetPaneId: string, path: string, side: DropSide) => {
+      const id = fileTabId(path)
+      const drop = (l: LayoutNode) => dropSession(l, id, targetPaneId, side, paneHolding(l, id)?.id ?? null)
+      const placed = drop(wb.layout)
+      const holder = paneHolding(placed, id)
+      if (placed !== wb.layout) changeLayout((l) => (l === wb.layout ? placed : drop(l)))
+      else if (holder) changeLayout((l) => activateTab(l, holder.id, id))
+      keepFile(id)
+      if (holder) setFocusedPaneId(holder.id)
+    },
     onSplit: (paneId: string, side: 'right' | 'bottom') => {
       // Worked out from the layout on screen, so the new pane is known now and takes the focus
       // (React may run an update later, which left the focus behind on a split by keys).

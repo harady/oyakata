@@ -4,7 +4,7 @@
 import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electron'
 import { homedir, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { continuesAfterRestart, notePlaceOfTrusted, allVendors, applyStatePatch, type AppSettings, type AppState, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, parseSettings, parseSessionLimit, parseState, rememberModel, type StatePatch } from '@oyakata/core'
+import { continuesAfterRestart, notePlaceOfTrusted, allVendors, applyStatePatch, type AppSettings, type AppState, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, parseSettings, parseSessionLimit, parseState, patchWithoutSetting, rememberModel, type StatePatch } from '@oyakata/core'
 import type { AppInfo } from '../../shared/api'
 import { placeToKeep, setPlaceKeeper } from '../folderTrust'
 import { makeFolder } from '../madeFolders'
@@ -92,11 +92,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
    * windows, each told how many of its own patches came before it. The workbench a window shows is
    * its own: kept as the state's (the one the app opens with next), but not passed on.
    */
-  function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
+  function takePatch(from: AppWindow, n: number, sent: StatePatch): void {
     const now = appState()
+    // Only the main process records model choices.
+    const patch = patchWithoutSetting(sent, 'recentModels')
     const { activeWorkbenchId: own, ...set } = patch.set ?? {}
-    // Only the main process records model choices. A pending settings edit from another window
-    // can still carry an older copy of that history.
+    // Settings sent whole, where the window had none, can carry an older copy of that history.
     const incoming = set.settings as AppSettings | undefined
     const recentModels = (now as AppState | null)?.settings?.recentModels
     const oldHistory = incoming && typeof incoming === 'object' &&

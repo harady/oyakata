@@ -380,10 +380,24 @@ function removeLeftFolders(all) {
   if (removed) console.log(`Removed ${removed} folder(s) left by checks that have gone.`)
 }
 
+/** The end of the app's log in a check's data folder (see main/appLog.ts), or null when it wrote none. */
+export function appLogEnd(folder, lines = 40) {
+  const file = join(folder, 'logs', 'main.log')
+  if (!existsSync(file)) return null
+  return readFileSync(file, 'utf8').trimEnd().split(/\r?\n/).slice(-lines).join('\n')
+}
+
+/** Says the end of the app's log of a check that failed: what the app saw, which the check's own lines may not. */
+export function sayAppLogEnd(folder) {
+  const end = appLogEnd(folder)
+  if (end) console.log(`--- The end of the app's log (${basename(folder)}):\n${end}\n---`)
+}
+
 let cleaned = false
-function cleanUp() {
+function cleanUp(code) {
   if (cleaned) return
   cleaned = true
+  if ((typeof code === 'number' && code !== 0) || (process.exitCode ?? 0) !== 0) for (const folder of mine) sayAppLogEnd(folder)
   const { found, left, unknown, snapshot } = endIn(mine)
   // The app ends its host when it goes, and the host ends itself when the app is gone: one still
   // running when the check ends means that failed (or the check did not close its app).
