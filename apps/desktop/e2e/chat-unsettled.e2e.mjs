@@ -119,7 +119,7 @@ try {
   await readable('settled again')
   assert.ok((await inView(list)).atEnd, 'back at the end')
   assert.ok((await list.locator(':scope > .chat-user').count()) < TURNS / 2, 'only the rows near the view are drawn')
-  // As long as the first line took to come, for one that would.
+  // A line comes to the log a moment late: as long as for a second one above.
   await page.waitForTimeout(500)
   assert.equal(unsettled().length, before, 'nothing more in the log')
   assert.deepEqual(errors, [])
