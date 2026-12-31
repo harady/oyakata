@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { itemAnswerMessage } from '@oyakata/core'
-import { ownMessage, railIndexAt, railItem, railLength, railMarks, railReader, railRows, wheelSteps } from './shared/messageRail.ts'
+import { ownMessage, ownWords, railIndexAt, railItem, railLength, railMarks, railReader, railRows, wheelSteps } from './shared/messageRail.ts'
 
 test('a message the person wrote is kept in one line', () => {
   assert.equal(ownMessage('Fix the\n\nsettings page'), 'Fix the settings page')
@@ -99,5 +99,13 @@ test('a notch of the wheel steps one message', () => {
   assert.equal(wheelSteps({ deltaMode: 1, deltaY: 3 }, 5), 1)
   assert.equal(wheelSteps({ deltaMode: 2, deltaY: -1 }, 5), -5)
   // A touchpad's small moves add up.
-  assert.equal(wheelSteps({ deltaMode: 0, deltaY: 12, wheelDeltaY: -15 }, 5), 0.25)
+  assert.equal(wheelSteps({ deltaMode: 0, deltaY: 12, wheelDeltaY: -15 }, 5), 0.12)
+})
+
+test('a message that quotes is listed by its own words, and keeps the quote for the filter', () => {
+  const kept = ownMessage('> Run the tests first.\n> Then the build.\n\nWhy the tests?')!
+  assert.deepEqual(ownWords(kept), { said: 'Why the tests?', quote: 'Run the tests first. Then the build.' })
+  // Only a quote: listed as it is.
+  assert.deepEqual(ownWords(ownMessage('> only a quote')!), { said: '> only a quote', quote: '' })
+  assert.deepEqual(ownWords(ownMessage('no quote at all')!), { said: 'no quote at all', quote: '' })
 })

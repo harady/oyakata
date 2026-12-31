@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatShown } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
-import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, headsOf, railIndexAt, railMarks, railItem, railLength, railReader, railRow, wheelSteps, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
+import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, headsOf, ownWords, railIndexAt, railMarks, railItem, railLength, railReader, railRow, wheelSteps, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
 import { t } from './i18n'
 
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
@@ -122,7 +122,24 @@ const MessageRail = memo(function MessageRail(props: {
 /** How many messages the card shows above and below the one pointed at. */
 const NEAR = 2
 
-/** A message as the filtered list shows it: the words looked for marked, and in view in its one line. */
+/** All the list keeps of a message, for the tip of its row. */
+function fullText(text: string) {
+  const { said, quote } = ownWords(text)
+  return !said ? undefined : quote ? `${said}\n> ${quote}` : said
+}
+
+/** A message as the card and the list show it: its own words. */
+const shownText = (text: string) => ownWords(text).said || t('Pasted image {n}', { n: 1 })
+
+/** A message as the filtered list shows it: the words looked for marked, in its own words or else in what it quotes. */
+function listedText(text: string, words: string) {
+  const { said, quote } = ownWords(text)
+  if (!said) return t('Pasted image {n}', { n: 1 })
+  if (!words || said.toLowerCase().includes(words) || !quote.toLowerCase().includes(words)) return withWords(said, words)
+  return <span className="quoted">{'> '}{withWords(quote, words)}</span>
+}
+
+/** The words looked for marked, and in view in the one line of the list. */
 function withWords(text: string, words: string) {
   const at = words ? text.toLowerCase().indexOf(words) : -1
   if (at < 0) return text
@@ -273,7 +290,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
     const row = rowAt!(i)
     return (
       <button key={row.key} className="near" tabIndex={-1} onClick={() => picked(i)}>
-        {row.text || t('Pasted image {n}', { n: 1 })}
+        {shownText(row.text)}
       </button>
     )
   }
@@ -346,7 +363,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
           <div className="chat-rail-card" ref={card}>
             {Array.from({ length: NEAR }, (_, k) => at - NEAR + k).filter((i) => i >= 0).map(near)}
             <button className="here" onClick={() => picked(clamp(at))}>
-              <span>{shownRow.text || t('Pasted image {n}', { n: 1 })}</span>
+              <span>{shownText(shownRow.text)}</span>
               {shownRow.reply && <small>{shownRow.reply}</small>}
             </button>
             {Array.from({ length: NEAR }, (_, k) => at + 1 + k).filter((i) => i < count).map(near)}
@@ -376,8 +393,8 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
               {listed.map((i) => {
                 const item = rowAt!(i)
                 return (
-                  <button key={item.key} aria-current={!words && i === active ? 'true' : undefined} data-chosen={words && i === chosen ? '' : undefined} title={item.text || undefined} onClick={() => picked(i)}>
-                    <span>{item.text ? withWords(item.text, words) : t('Pasted image {n}', { n: 1 })}</span>
+                  <button key={item.key} aria-current={!words && i === active ? 'true' : undefined} data-chosen={words && i === chosen ? '' : undefined} title={fullText(item.text)} onClick={() => picked(i)}>
+                    <span>{listedText(item.text, words)}</span>
                     {item.reply && <small>{item.reply}</small>}
                   </button>
                 )

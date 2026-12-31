@@ -13,6 +13,10 @@ export const RAIL_MAX_MARKS = 30
 export const RAIL_MARK_PX = 9
 /** How much of a message the list keeps. */
 const HEAD = 160
+/** How much of what a message quotes the list keeps, to be found by the filter. */
+const QUOTE_HEAD = 120
+/** Between a message's own words and what it quotes, in what the list keeps (see ownMessage). */
+const QUOTED = '\u001f'
 
 /** What the list shows of a message the person wrote; null for one another session or the app sent. */
 export function ownMessage(text: string): string | null {
@@ -20,7 +24,22 @@ export function ownMessage(text: string): string | null {
   if (said.startsWith('[Oyakata:') || said.startsWith('/rename ') || parseSessionMail(text) || parseHandoff(text)) return null
   // An answer given in Your turn is listed by what was answered, not by the words that tell the agent of it.
   const answered = parseItemAnswerMessage(said)
-  return (answered ? answered.answer : said).replace(/<\/?pasted_content[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, HEAD)
+  if (answered) return oneLine(answered.answer, HEAD)
+  // A message that quotes ("> ") is listed by the words of the person's own that follow, and keeps
+  // what it quotes after them for the filter. One that is only a quote is listed as it is.
+  const lines = said.replace(/\r\n?/g, '\n').split('\n')
+  const own = oneLine(lines.filter((line) => !line.startsWith('>')).join('\n'), HEAD)
+  if (!own) return oneLine(said, HEAD)
+  const quote = oneLine(lines.filter((line) => line.startsWith('>')).map((line) => line.replace(/^>\s?/, '')).join('\n'), QUOTE_HEAD)
+  return quote ? own + QUOTED + quote : own
+}
+
+const oneLine = (text: string, most: number) => text.replace(/<\/?pasted_content[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, most)
+
+/** Of what the list keeps of a message (see ownMessage): the words shown, and what it quotes, if anything. */
+export function ownWords(text: string): { said: string; quote: string } {
+  const at = text.indexOf(QUOTED)
+  return at < 0 ? { said: text, quote: '' } : { said: text.slice(0, at), quote: text.slice(at + 1) }
 }
 
 export interface RailItem {
@@ -98,7 +117,8 @@ export function wheelSteps(e: { deltaMode: number; deltaY: number; wheelDeltaY?:
   if (e.deltaMode === 1) return Math.sign(e.deltaY) * Math.max(1, Math.round(Math.abs(e.deltaY) / 3))
   const notches = Math.abs(e.wheelDeltaY ?? 0) / 120
   if (notches > 0 && Number.isInteger(notches)) return Math.sign(e.deltaY) * notches
-  return e.deltaY / 48
+  // A touchpad's small moves add up: about 100 pixels to a notch.
+  return e.deltaY / 100
 }
 
 /**
