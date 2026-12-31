@@ -27,7 +27,7 @@ import { writeTextFile } from './writeFiles'
 import { createFolderEntry, existingEntry, renameFolderEntry } from './folderEntry'
 import { isHeld, onRelease } from './folderHold'
 import { keepWatching } from './folderWatch'
-import { changeShows, GAP_MS, SETTLE_MS } from './shownFolders'
+import { changeShows, GAP_MS, QUIET_MS, SETTLE_MS } from './shownFolders'
 import type { ConflictPlaces, FileConflict } from '../shared/api'
 
 /** A local file that could execute when opened is only shown in its folder. */
@@ -48,6 +48,9 @@ interface Watch {
   timer: ReturnType<typeof setTimeout> | null
   /** When it was last told. */
   toldAt: number
+  /** Waits for the writing to stop: from the last change, `changedAt`. */
+  quiet: ReturnType<typeof setTimeout> | null
+  changedAt: number
 }
 const watches = new Map<string, Watch>()
 
@@ -69,7 +72,22 @@ onRelease((touches) => {
   }
 })
 
+/** Says the writing has stopped, once it has, and after the telling of it. */
+function settle(folder: string, w: Watch): void {
+  const left = Math.max(w.changedAt + QUIET_MS - Date.now(), w.timer ? w.toldAt + GAP_MS - Date.now() + 1 : 0)
+  if (left > 0) {
+    w.quiet = setTimeout(() => settle(folder, w), left)
+    return
+  }
+  w.quiet = null
+  if (isHeld(folder)) return
+  for (const page of w.pages) if (!page.isDestroyed()) page.send('files:settled', folder)
+}
+
 function tellSoon(folder: string, w: Watch): void {
+  w.changedAt = Date.now()
+  // One timer, however much is written: it looks at when the last change was.
+  w.quiet ??= setTimeout(() => settle(folder, w), QUIET_MS)
   // One telling on its way takes this change too.
   if (w.timer) return
   w.timer = setTimeout(() => tell(folder), Math.max(SETTLE_MS, w.toldAt + GAP_MS - Date.now()))
@@ -97,6 +115,7 @@ function drop(folder: string, page: WebContents): void {
   w.watcher.close()
   w.git?.close()
   if (w.timer) clearTimeout(w.timer)
+  if (w.quiet) clearTimeout(w.quiet)
   watches.delete(folder)
 }
 
@@ -133,7 +152,7 @@ export function watchFolder(folder: unknown, page: WebContents): boolean {
   } catch {
     return false
   }
-  const w: Watch = { watcher, pages: new Set([page]), timer: null, toldAt: 0 }
+  const w: Watch = { watcher, pages: new Set([page]), timer: null, toldAt: 0, quiet: null, changedAt: 0 }
   watches.set(folder, w)
   void watchGitFolder(folder, w)
   return true

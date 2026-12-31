@@ -110,6 +110,8 @@ export interface FilesApi {
   watchFolder(folder: string): Promise<boolean>
   unwatchFolder(folder: string): void
   onFolderChanged(listener: (folder: string) => void): () => void
+  /** Tells that nothing more has changed in a watched folder for a moment, after onFolderChanged told of what did. Only of folders on this computer. */
+  onFolderSettled(listener: (folder: string) => void): () => void
   documentImage(document: string, ref: string): Promise<string | null>
   /** A picture a reply shows by its path, as a data address; only from inside the session's folder `cwd`, on this computer. */
   replyImage(path: string, cwd: string): Promise<string | null>

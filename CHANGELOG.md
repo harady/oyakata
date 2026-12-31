@@ -7,6 +7,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Added
 - In a Claude Code or Codex chat, open the row of a command while it runs to see what it has written so far, and more as it comes.
 
+### Changed
+- After an edit, the **Changes** panel shows it sooner, and what an agent wrote last no longer waits out the pause between readings.
+
 ### Fixed
 - After **Resume all**, a session put to sleep or archived while it waits to be started stays as it is: only the others start.
 - Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.

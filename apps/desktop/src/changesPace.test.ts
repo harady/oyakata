@@ -72,3 +72,18 @@ test('a slow reading, or one that never ends, holds the next up for ten seconds 
   pass(1)
   assert.equal(changesRestMs('e'), 0)
 })
+
+test('the last writing is read without the rest, once in ten seconds', async () => {
+  const list = reading('g', true)
+  assert.equal(changesRestMs('g', true), 250)
+  pass(1000)
+  await list()
+  assert.equal(changesRestMs('g'), 4000)
+  assert.equal(changesRestMs('g', true), 0)
+  assert.equal(changesRestMs('g', true), 4000)
+  pass(10_000)
+  const again = reading('g', true)
+  pass(1000)
+  await again()
+  assert.equal(changesRestMs('g', true), 0)
+})

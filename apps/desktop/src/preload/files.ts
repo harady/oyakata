@@ -60,6 +60,11 @@ export const filesApi: FilesApi = {
     ipcRenderer.on('files:changed', handler)
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
+  onFolderSettled: (listener) => {
+    const handler = (_e: IpcRendererEvent, folder: string) => listener(folder)
+    ipcRenderer.on('files:settled', handler)
+    return () => ipcRenderer.removeListener('files:settled', handler)
+  },
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   appOfLink: (url) => ipcRenderer.invoke('app-link:app', url),
   openAppLink: (url) => ipcRenderer.invoke('app-link:open', url),

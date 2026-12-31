@@ -16,6 +16,8 @@ interface Reading {
   /** When its list was last asked for, or a diff by itself. Each time counts alone: many in a row (hunks staged one after another) do not add up. */
   start: number
   end: number
+  /** When the rest was last left out. */
+  hurried?: number
 }
 const readings = new Map<string, Reading>()
 
@@ -33,12 +35,21 @@ export function readingChanges<T>(folder: string, reading: Promise<T>, list = fa
   return reading
 }
 
-/** How long to wait before the folder is read again because its files changed; 0 when it may be now. */
-export function changesRestMs(folder: string): number {
+/**
+ * How long to wait before the folder is read again because its files changed; 0 when it may be now.
+ * Once the writing has stopped (`settled`) the last of it is not made to wait out the rest, but only
+ * once in ten seconds: an agent that writes and pauses again and again is paced as before.
+ */
+export function changesRestMs(folder: string, settled = false): number {
   const spent = readings.get(folder)
   if (!spent) return 0
   const now = Date.now()
   // One that does not end holds nothing up.
   if (spent.open) return now - spent.start < MOST_MS ? LOOK_MS : 0
-  return Math.max(0, spent.end + Math.min(MOST_MS, REST * (spent.end - spent.start)) - now)
+  const rest = Math.max(0, spent.end + Math.min(MOST_MS, REST * (spent.end - spent.start)) - now)
+  if (rest && settled && now - (spent.hurried ?? 0) >= MOST_MS) {
+    spent.hurried = now
+    return 0
+  }
+  return rest
 }
