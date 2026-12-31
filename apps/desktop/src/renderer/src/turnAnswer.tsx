@@ -90,7 +90,8 @@ export function TurnAnswer(props: {
     setBusy(false)
     if (ok) {
       // The box may have been edited or opened again while the session was starting.
-      if (drafts.get(session.id) === draft) write('')
+      drafts.delete(session.id, draft)
+      setDraft(drafts.get(session.id) ?? '')
       props.onSent()
     } else setFailed(true)
   }

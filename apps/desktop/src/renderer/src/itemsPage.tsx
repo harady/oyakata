@@ -272,17 +272,21 @@ function AddItem(props: { items: readonly Item[]; onClose: (added?: number) => v
 
 /** An open item's title and details, to correct them. */
 function EditItem(props: { item: Item; onClose: () => void }) {
-  const [title, setTitle] = useState(props.item.title)
-  const [goal, setGoal] = useState(props.item.goal ?? '')
+  // Compare with the form as opened: the item itself can change in another window.
+  const [initial] = useState(props.item)
+  const [title, setTitle] = useState(initial.title)
+  const [goal, setGoal] = useState(initial.goal ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const long = title.trim() !== props.item.title && title.trim().length > ITEM_LIMITS.title ? t('The title is longer than {n} characters.', { n: ITEM_LIMITS.title })
-    : goal.trim() !== (props.item.goal ?? '') && goal.trim().length > ITEM_LIMITS.goal ? t('The details are longer than {n} characters.', { n: ITEM_LIMITS.goal }) : ''
+  const changedTitle = title.trim() !== initial.title
+  const changedGoal = goal.trim() !== (initial.goal ?? '')
+  const long = changedTitle && title.trim().length > ITEM_LIMITS.title ? t('The title is longer than {n} characters.', { n: ITEM_LIMITS.title })
+    : changedGoal && goal.trim().length > ITEM_LIMITS.goal ? t('The details are longer than {n} characters.', { n: ITEM_LIMITS.goal }) : ''
   const save = async () => {
     if (busy || long || !title.trim()) return
     setBusy(true)
     setError('')
-    const done = await window.oyakata.editItem(props.item.n, title, goal).catch(notSaved)
+    const done = await window.oyakata.editItem(initial.n, changedTitle ? title : undefined, changedGoal ? goal : undefined).catch(notSaved)
     setBusy(false)
     if (done.ok) props.onClose()
     else setError(t(done.error))

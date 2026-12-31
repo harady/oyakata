@@ -17,6 +17,7 @@ import {
   parsePlace,
   placeText,
   SCHEDULED_CATCH_UP_MAX_MINUTES,
+  scheduledTaskChanges,
   VENDORS,
   whyUnreachedLine,
   type LaunchOptions,
@@ -220,6 +221,7 @@ export function ScheduledPage(props: {
   const botWakes = useBotWakes()
   const waiting = useWaitingSessions()
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
+  const [opened, setOpened] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
   /** The folder asked about before the draft is saved, and the draft it was asked for. */
   const [trust, setTrust] = useState<{ folder: string; draft: ScheduledTask } | null>(null)
@@ -250,6 +252,7 @@ export function ScheduledPage(props: {
         return forBot ? d : withAccount(blankTask(props.folders[0] ?? ''))
       })
     } else setDraft(saved)
+    setOpened(saved)
     setProblem('')
     setPicksFar(false)
     // Not again when the saved list changes under an edit in progress.
@@ -386,15 +389,23 @@ export function ScheduledPage(props: {
     // Looked at again now: the earlier look may not have ended (or was for another folder).
     // On a machine that is not connected now it is not known; the run says so then.
     const repository = draft.worktree ? !!there || (await window.oyakata.listWorktrees(draft.cwd).catch(() => null)) !== null : false
-    const done = await window.oyakata.saveScheduledTask({ ...task, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved).catch(() => null)
+    const next = { ...task, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }
+    const changes = opened ? scheduledTaskChanges(opened, next) : next
+    const done = await window.oyakata.saveScheduledTask(changes, opened ? 'patch' : undefined).catch(() => null)
     if (!done) return setProblem(t('It could not be saved.'))
+    // Start the next edit from the saved result. Leave typing during the save alone.
+    setDraft((d) => {
+      if (!d || d.id !== draft.id) return d
+      return d === draft ? done : { ...done, ...scheduledTaskChanges(draft, d).fields }
+    })
+    setOpened((o) => o === opened ? done : o)
     setProblem('')
     props.onChoose(done.id)
   }
   /** Pauses or resumes the saved task at once, with no edit of the form to save. */
   const togglePaused = async () => {
     if (!saved) return
-    const done = await window.oyakata.saveScheduledTask({ ...saved, enabled: !saved.enabled }).catch(() => null)
+    const done = await window.oyakata.saveScheduledTask({ id: saved.id, enabled: !saved.enabled }, 'enabled').catch(() => null)
     setProblem(done ? '' : t('It could not be saved.'))
   }
   const remove = async () => {

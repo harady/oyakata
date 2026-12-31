@@ -289,6 +289,8 @@ export interface TextPiece {
   text: string
   /** The file the piece names, without its line number. Unset for plain words. */
   path?: string
+  /** The line (and column) written after the path, for opening it there. */
+  position?: FileLinkPosition
   /**
    * Set when the piece can be read in more than one way, `path` (all of it) being the first: the
    * others in the order to try them, each with where in `text` it is. The one on disk is the link.
@@ -316,7 +318,7 @@ export function pathPieces(text: string): TextPiece[] {
       plain(line.slice(at, found.start))
       // A line number's readings (`a-2024-b.md`) are the terminal's: here only those of the names' letters.
       const others = hasWideLetter(found.path) ? found.others?.map((r) => ({ start: r.start - found.start, end: r.end - found.start, path: r.path })) : undefined
-      pieces.push({ text: line.slice(found.start, found.end), path: found.path, ...(others ? { others } : {}) })
+      pieces.push({ text: line.slice(found.start, found.end), path: found.path, ...(found.line ? { position: { line: found.line, column: found.column ?? 1 } } : {}), ...(others ? { others } : {}) })
       at = found.end
     }
     plain(line.slice(at))

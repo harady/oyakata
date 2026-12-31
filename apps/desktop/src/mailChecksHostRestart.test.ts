@@ -34,7 +34,9 @@ async function started(t: TestContext, name: string, conversation: string) {
   ]
   const status = new Map<string, SessionStatus>([['a', 'working'], ['b', 'working']])
   const typed: { to: string; text: string }[] = []
+  const lost: string[] = []
   mail.startSessionMail({
+    taskPromptLost: (id) => lost.push(id),
     state: () => ({ sessions, workbenches: [] }) as unknown as AppState,
     status: (id) => status.get(id),
     agentEnded: () => false,
@@ -64,8 +66,33 @@ async function started(t: TestContext, name: string, conversation: string) {
     }
   }
   const told = () => typed.filter((m) => m.to === 'a' && /seems to have ended before reading your message/.test(m.text))
-  return { mail, typed, transcript, pass, hostRestarted, told }
+  return { mail, status, typed, lost, transcript, pass, hostRestarted, told }
 }
+
+test('task prompts survive an exit just before the host stops, but not an isolated exit', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const { mail, status, typed, lost, pass } = await started(t, 'early', conversations[0]!)
+  for (const id of ['a', 'b']) {
+    assert.ok(mail.holdTaskPrompt({ id, name: 'Daily', vendor: 'claude', cwd: dir, prompt: 'check ' + id }, id))
+    mail.mailMayEndWithHost(id, 1000)
+    status.delete(id)
+    mail.mailStatusChanged(id, 'exited')
+    mail.mailSessionStopped(id)
+  }
+  t.mock.timers.tick(70)
+  mail.mailHostRestarting(['b'])
+  mail.mailHostRestarted()
+  await pass(2)
+  assert.deepEqual(mail.heldTaskPrompts().map((m) => m.sessionId), ['b'])
+  assert.deepEqual(lost, ['a'])
+  assert.equal(typed.length, 0)
+  status.set('b', 'waiting')
+  mail.mailStatusChanged('b', 'waiting')
+  await pass(2)
+  assert.deepEqual(typed.map((m) => m.to), ['b'])
+  assert.deepEqual(mail.heldTaskPrompts(), [])
+  mail.keepMailForNextStart()
+})
 
 test('a message given mid-turn and never read before the host restarted: its sender is told', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })

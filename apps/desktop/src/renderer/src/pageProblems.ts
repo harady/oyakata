@@ -40,8 +40,8 @@ export function errorLine(where: string, error: unknown, componentStack?: string
 /** Errors nothing caught, and promises nothing waited for. */
 export function watchPageProblems(): void {
   window.addEventListener('error', (event) => {
-    // A notice of the browser's own, such as a ResizeObserver's, has neither.
-    if (!event.error && !event.filename) return
+    // A notice of the browser's own, such as a ResizeObserver's, has no error and no line: it names the page at most.
+    if (!event.error && !event.lineno) return
     const file = event.filename.split(/[/\\]/).pop()?.split('?')[0] ?? ''
     const line = errorLine('Uncaught error in a page', event.error)
     logPageProblem(event.error instanceof Error ? line : `${line}; at ${file}:${event.lineno}`)
