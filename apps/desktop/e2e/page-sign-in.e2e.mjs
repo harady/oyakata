@@ -108,17 +108,11 @@ try {
   // The panel goes as the key is pressed, and the page, on its way to another, may never say that it was let go of.
   const escape = () => Promise.race([page.keyboard.press('Escape').catch(() => {}), rest(1000)])
   const gone = () => until(async () => (await panel.count()) === 0)
-  // A press made the moment the panel appears can still go to the page under it (seen on a Mac, where it
-  // never reaches the window's own page): a button is pressed until it hears it.
+  // A press made within a moment of the panel appearing can still go to the page under it (seen on a Mac,
+  // sooner than a person could type and press): the panel has been up a while before the one press.
   const press = async (button) => {
-    await button.evaluate((el) => {
-      window.pressed = false
-      el.addEventListener('click', () => { window.pressed = true }, { once: true })
-    })
-    await until(async () => {
-      await button.click()
-      return until(() => page.evaluate(() => window.pressed), 1000)
-    })
+    await rest(500)
+    await button.click()
   }
   const sendIn = async (name, password) => {
     await panel.getByLabel('User name').fill(name)
