@@ -221,8 +221,15 @@ try {
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   const setup = page.locator('.setup-ask', { hasText: 'is not installed here' })
   const error = page.locator('.composer-error')
-  check('the failed start shows setup guidance or a reason', await until(async () =>
-    await setup.getByRole('link', { name: 'Setup guide' }).isVisible() || (await error.isVisible() && !!(await error.innerText()).trim())))
+  const toldWhy = await until(async () =>
+    await setup.getByRole('link', { name: 'Setup guide' }).isVisible() || (await error.isVisible() && !!(await error.innerText()).trim()))
+  // If not: what the pane showed instead, and how its tab stood.
+  check('the failed start shows setup guidance or a reason', toldWhy, toldWhy ? '' : JSON.stringify(await page.evaluate(() => ({
+    tab: document.querySelector('.pane .tab.on .tab-status')?.getAttribute('title'),
+    pane: document.querySelector('.pane .pane-body, .pane')?.innerText.slice(0, 600),
+    error: document.querySelector('.composer-error')?.innerText,
+    setup: document.querySelector('.setup-ask')?.innerText,
+  }))))
   // A first message is given 30 s before it counts as not delivered.
   const lost = page.locator('.chat-sent-card', { hasText: 'Not delivered?' })
   const early = await lost.isVisible()

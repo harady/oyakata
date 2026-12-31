@@ -177,6 +177,23 @@ test('a tab added to another pane gets its own back, but only when that one has 
   assert.equal(canUnstackTab(state, stacked), false)
 })
 
+test('Undo gives three panes their widths back though what they hold has changed since', () => {
+  const { state, ids, main, first, second } = two()
+  const [one, two_, three] = [ids[1]!, ids[2]!, ids[0]!]
+  const t = 1 / 3
+  const row: LayoutNode = { kind: 'split', id: 'n_row', direction: 'row', sizes: [t, t, t], children: [{ kind: 'pane', id: first, sessionId: one }, { kind: 'pane', id: 'p_mid', sessionId: two_ }, { kind: 'pane', id: second, sessionId: null }] }
+  const wide = updateLayout(state, main, () => row)
+  const widths = (s: AppState) => (layoutOf(s, main) as LayoutNode & { kind: 'split' }).sizes.map((n) => Math.round(n * 100))
+  // Moved to another workbench, and then another tab opened where it left.
+  const moved = moveTabToWorkbench(wide, two_, { id: 'bugs' })!
+  const back = undoTabMove(updateLayout(moved.state, main, (l) => setPaneSession(l, second, three)), moved.move)
+  assert.deepEqual([held(back, main), widths(back)], [[[one], [two_], [three]], [33, 33, 33]])
+  // Added to another pane, and then another tab of that one looked at.
+  const stacked = tabStacked(main, row, moveTab(row, two_, first, 1), two_)!
+  const again = unstackTab(updateLayout(wide, main, () => activateTab(stacked.after, first, one)), stacked)
+  assert.deepEqual([panesOf(layoutOf(again, main)).map((p) => p.sessionId), widths(again)], [[one, two_, null], [33, 33, 33]])
+})
+
 test('in a workbench changed since, a tab still gets a pane of its own where that was', () => {
   const { state, ids, main, first, second } = two()
   const before = setTabPinned({ ...(layoutOf(state, main) as LayoutNode & { kind: 'split' }), sizes: [0.7, 0.3] }, second, ids[2]!, true)

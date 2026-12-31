@@ -23,7 +23,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { watchOtherLoad } from './other-load.mjs'
-import { LAYOUTS, MOVING, orderOf, ROUNDS, SCENES, SECONDS, TRIES } from './perf-growing-report.mjs'
+import { LAYOUTS, measureCounting, orderOf, outcomeOf, ROUNDS, SCENES, SECONDS } from './perf-growing-report.mjs'
 
 if (!process.env.GITHUB_ACTIONS) throw new Error('This runs in a GitHub workflow only (growing-cpu.yml), not on a computer someone uses.')
 const here = dirname(fileURLToPath(import.meta.url))
@@ -80,19 +80,13 @@ const measureOnce = (app, chats) => {
   const r = spawnSync(process.execPath, [join(here, 'perf-load.mjs'), '--sample', '--seconds', String(SECONDS), '--scene', scene, ...(chats === 1 ? ['--one-chat'] : [])], {
     cwd: here, env: { ...process.env, OYAKATA_PERF_APP_DIR: app }, encoding: 'utf8', windowsHide: true, timeout: 300_000, maxBuffer: 1e8,
   })
-  const sample = /^PERF-LOAD-SAMPLE\t(.*)$/m.exec(r.stdout ?? '')
-  if (r.error || r.status !== 0 || !sample) throw new Error(`Measuring failed: ${r.error?.message ?? r.status}\n${(r.stdout ?? '').slice(-2500)}\n${(r.stderr ?? '').slice(-2500)}`)
-  return JSON.parse(sample[1])
+  const outcome = r.error ? null : outcomeOf({ status: r.status, stdout: r.stdout ?? '' })
+  // What it printed, the end of the app's log among it (see perf-load.mjs), says why.
+  if (!outcome) throw new Error(`Measuring failed: ${r.error?.message ?? r.status}\n${(r.stdout ?? '').slice(-6000)}\n${(r.stderr ?? '').slice(-2500)}`)
+  return outcome
 }
-/** A reading that counts (see MOVING), with how many before it did not. */
-const measure = (app, chats) => {
-  for (let madeAgain = 0; madeAgain < TRIES; madeAgain++) {
-    const reading = measureOnce(app, chats)
-    if (scene !== 'working' || reading.moving >= MOVING) return { ...reading, madeAgain }
-    console.log(`Made again: the agents' marks moved in only ${Math.round(reading.moving * 100)}% of the looks (${reading.growingCpu.toFixed(2)}% of one core)`)
-  }
-  throw new Error(`The agents' marks stood still in ${TRIES} readings in a row: the page was not drawn, they were out of view, or the computer asks for less motion.`)
-}
+/** A reading that counts, with how many before it were made again, and why (see measureCounting). */
+const measure = (app, chats) => measureCounting(() => measureOnce(app, chats), scene)
 
 const monitor = values['wait-for-quiet'] ? watchOtherLoad() : null
 const readings = []
@@ -108,8 +102,8 @@ try {
     for (const chats of LAYOUTS) {
       for (const name of orderOf(computer, round)) {
         if (monitor && !(await monitor.quiet(180_000))) console.log('Measuring without a quiet moment from other programs')
-        const { growingCpu: cpu, parts, moving, madeAgain } = measure(built.get(versions[name === 'again' ? 'previous' : name]), chats)
-        readings.push({ computer, scene, chats, round, name, cpu, parts, moving, madeAgain })
+        const { growingCpu: cpu, parts, moving, madeAgain, windowMadeAnew } = measure(built.get(versions[name === 'again' ? 'previous' : name]), chats)
+        readings.push({ computer, scene, chats, round, name, cpu, parts, moving, madeAgain, windowMadeAnew })
         console.log(`${scene}, round ${round + 1}/${ROUNDS}, chats: ${chats}, ${name}: ${cpu.toFixed(2)}% of one core`)
       }
     }

@@ -4,7 +4,7 @@
 
 import { newId } from './ids.ts'
 import { activeWorkbench, listedWorkbenches, removeWorkbench, setActiveWorkbench, updateLayout, type AppState, type Workbench } from './index.ts'
-import { closeTab, findPane, openAtPlace, splitPane, pane, paneHolding, panePlace, panesOf, placeSession, placeSessionWithin, putTabBack, setTabPinned, tabPlace, tabsOf, type LayoutNode, type PanePlace, type TabPlace } from './layout.ts'
+import { closeTab, findPane, openAtPlace, splitPane, pane, paneHolding, panePlace, panesOf, placeSession, placeSessionWithin, putTabBack, reopenPane, setTabPinned, tabPlace, tabsOf, type LayoutNode, type PanePlace, type TabPlace } from './layout.ts'
 import { nextWorkbenchColor, type WorkbenchColor } from './workbenchColors.ts'
 
 /** A workbench a tab can be moved to, as the tab's menu lists it. */
@@ -145,7 +145,9 @@ export function unstackTab(state: AppState, stacked: TabStacked): AppState {
     if (same(l, after)) return before
     const holder = paneHolding(l, tabId)!
     const left = closeTab(l, holder.id, tabId)
-    const again = (beside && openAtPlace(left, beside, tabId)) ?? splitPane(left, holder.id, 'right', tabId)
+    const own = paneHolding(before, tabId)!.id
+    const whole = reopenPane(left, before, own, tabId)
+    const again = whole ? { layout: whole, paneId: own } : (beside && openAtPlace(left, beside, tabId)) ?? splitPane(left, holder.id, 'right', tabId)
     return pinned ? setTabPinned(again.layout, again.paneId, tabId, true) : again.layout
   })
 }
@@ -173,9 +175,12 @@ export function undoTabMove(state: AppState, move: TabMove): AppState {
   }
   return updateLayout(next, from.id, (l) => {
     if (same(l, from.after)) return from.before
-    // Its pane closed as it left: opened again beside what it was beside, if that is still there.
-    const again = !findPane(l, from.place.paneId) && from.beside ? openAtPlace(l, from.beside, sessionId) : null
-    const back = again?.layout ?? putTabBack(l, sessionId, from.place)
+    // Its pane closed: opened again just as it was, or, with the panes changed since, beside what it was
+    // beside, if that is still there.
+    const gone = !findPane(l, from.place.paneId)
+    const whole = gone ? reopenPane(l, from.before, from.place.paneId, sessionId) : null
+    const again = whole ?? (gone && from.beside ? openAtPlace(l, from.beside, sessionId)?.layout : null)
+    const back = again ?? putTabBack(l, sessionId, from.place)
     return from.place.pinned ? setTabPinned(back, paneHolding(back, sessionId)!.id, sessionId, true) : back
   })
 }
