@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswerKeys, inputBoxOpen, claudeAsksAfterBox, claudeBoxRows, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
+import { askAnswerKeys, inputBoxOpen, claudeAsksAfterBox, claudeBoxRows, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, draftShown, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -110,6 +110,42 @@ test("Claude Code's input box is read without its faint example", () => {
   assert.equal(claudeInputEmpty(['✻ Working… (12s · esc to interrupt)']), null)
   assert.equal(claudeInputEmpty(['  Select model', '  Enter to confirm · Esc to exit']), null)
   assert.equal(claudeInputEmpty([]), null)
+})
+
+test('words left unsent are found in a box of any height, and told from a menu', () => {
+  const words = (n: number) => Array.from({ length: n }, (_, i) => `${i ? '  ' : ''}line ${i + 1} of my words`)
+  const claude = (rows: string[], under = ['  [Opus 5.5]', '  ⏵⏵ accept edits on (shift+tab to cycle)'], top = rule) => {
+    const lines = ['● Done.', '', rule, 'An answer with a rule of its own', '', top, `❯ ${rows[0]}`, ...rows.slice(1), rule, ...under]
+    return draftShown('claude', lines, lines)
+  }
+  const files = Array.from({ length: 8 }, (_, i) => `  + src/file${i}.ts`)
+  assert.equal(claude(['']), false)
+  assert.equal(claude([''], files), false)
+  for (const n of [1, 3, 9, 10, 30]) {
+    assert.equal(claude(words(n)), true, `${n} lines`)
+    assert.equal(claude(words(n), files), true, `${n} lines, files listed under them`)
+  }
+  assert.equal(claude(['1. fix the login', '  2. then the docs']), true)
+  assert.equal(claude(['1. fix the login', '  2. then the docs'], undefined, `${'─'.repeat(20)} docs-review ──`), true)
+  assert.equal(claude(['one', `  ${rule}`, '  two']), true)
+  const shell = ['● Done.', rule, '! npm run build', rule, '  ! for bash mode']
+  assert.equal(draftShown('claude', shell, shell), true)
+  const scrolled = [`─── ↑ more above ${'─'.repeat(40)}`, ...words(20), rule, '  [Opus 5.5]']
+  assert.equal(draftShown('claude', scrolled, scrolled), true)
+  const example = [rule, '❯ Try "fix lint errors"', rule]
+  assert.equal(draftShown('claude', example, example, true), false)
+  const menu = ['● Done.', rule, '  Select model', '❯ 1. Default', '  2. Opus', '  Enter to confirm · Esc to exit']
+  assert.equal(draftShown('claude', menu, menu), false)
+  assert.equal(draftShown('claude', ['● Done.'], ['● Done.']), null)
+  const codex = (rows: string[], footer = ['', '  gpt-5 default · ~/project', '  ← for agents · ? for shortcuts'], drawn = rows) =>
+    draftShown('codex', ['• Done.', '', ...rows, ...footer], ['• Done.', '', ...drawn, ...footer])
+  assert.equal(codex(['›'], undefined, ['› Ask Codex to do anything']), false)
+  assert.equal(codex([`› ${words(1)[0]}`, ...words(30).slice(1)]), true)
+  assert.equal(codex(['› 1. fix the login', '  2. then the docs']), true)
+  assert.equal(codex(['› 1. press enter to continue', '  2. then the docs']), true)
+  assert.equal(codex(['› 1. Trust and continue', '  2. Quit'], ['', '  enter continue · esc back']), false)
+  assert.equal(codex(['› 1. Yes', '  2. No'], ['', '  Press enter to confirm or esc to go back']), false)
+  assert.equal(codex(words(40)), null)
 })
 
 test("what is typed in Claude Code's input box is read, its lines joined", () => {

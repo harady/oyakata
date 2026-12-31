@@ -1,4 +1,4 @@
-import { chatPastes, claudeAsksAfterBox, claudeInputEmpty, claudeInputTyped, codexInputEmpty, screenShape, selectorOpen, type MailNotNow } from '@oyakata/core'
+import { chatPastes, claudeAsksAfterBox, claudeInputEmpty, claudeInputTyped, codexInputEmpty, draftShown, screenShape, selectorOpen, type MailNotNow } from '@oyakata/core'
 import { t } from './i18n'
 import { FOR_THE_LOG } from '../../shared/pageLog'
 import { entries, currentPool, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, inputFreeAt, lastInputAt, outputAt, looksAfter, inputWithin } from './terminalState'
@@ -58,23 +58,25 @@ function typedUnseen(sessionId: string, vendor: string): boolean {
 
 /** How long a terminal just taken up may take to draw its screen again (see nothingUnsent). */
 const SCREEN_DRAWN_MS = 8000
+/** More lines than a terminal has rows. */
+const WHOLE_SCREEN = 1000
 
 /**
  * Whether nothing typed waits unsent in a session's terminal, whose agent is at rest: looked at
  * before the agent of a finished run is stopped, as the words would go with it. 'unsure': its
- * screen did not come. A menu left open in place of the input box holds no words.
+ * screen did not come, or shows neither an input box nor a menu in its place.
  */
 export async function nothingUnsent(sessionId: string, vendor: string): Promise<boolean | 'unsure'> {
-  let seen: 'words' | 'none' | 'no-input-box' | 'unseen' = 'unseen'
+  let seen: ReturnType<typeof unsentThere> = 'unseen'
   for (const until = Date.now() + SCREEN_DRAWN_MS; Date.now() < until; await new Promise((r) => setTimeout(r, 200))) {
     seen = unsentThere(sessionId, vendor)
-    if (seen === 'words' || seen === 'none') break
+    if (seen !== 'unseen') break
   }
   if (seen === 'words') mailNotTyped.set(sessionId, { why: 'draft', at: Date.now() })
   return seen === 'unseen' ? 'unsure' : seen !== 'words'
 }
 
-function unsentThere(sessionId: string, vendor: string): 'words' | 'none' | 'no-input-box' | 'unseen' {
+function unsentThere(sessionId: string, vendor: string): 'words' | 'none' | 'unseen' {
   const e = entries.get(sessionId)
   if (!e) return 'unseen'
   if (composing.has(sessionId) || blocksMail(sessionId) || typedUnseen(sessionId, vendor)) return 'words'
@@ -82,13 +84,15 @@ function unsentThere(sessionId: string, vendor: string): 'words' | 'none' | 'no-
   if (e.stream) return 'none'
   const d = e.drawing
   if (!d?.opened || replaying(d)) return 'unseen'
-  if (vendor !== 'claude' && vendor !== 'codex') return 'none'
-  const lines = screenLines(sessionId, 40, { currentScreen: true })
+  // Its box is not read: the keys say it, as far as this page has seen them since its agent started.
+  if (vendor !== 'claude' && vendor !== 'codex') return e.typedLength === undefined ? 'unseen' : 'none'
+  const lines = screenLines(sessionId, WHOLE_SCREEN, { currentScreen: true })
   if (!lines.some((line) => line.trim()) || Date.now() - (outputAt.get(sessionId) ?? 0) < PROMPT_SETTLE_MS) return 'unseen'
-  if (selectorOpen(lines)) return 'no-input-box'
-  const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-  const empty = vendor === 'claude' ? claudeInputEmpty(text, claudeCursorAtPromptStart(d)) : codexInputEmpty(text, lines)
-  return empty === null ? 'no-input-box' : empty ? 'none' : 'words'
+  const text = screenLines(sessionId, WHOLE_SCREEN, { currentScreen: true, withoutDim: true })
+  const draft = draftShown(vendor, text, lines, vendor === 'claude' && claudeCursorAtPromptStart(d))
+  // Neither the box nor a menu is found: what was typed since the last Enter is taken to be there.
+  if (draft === null) return e.typedLength === undefined || e.typedLength === 0 ? 'unseen' : 'words'
+  return draft ? 'words' : 'none'
 }
 
 /** Keys that take a message out of Claude Code's input box again (see typeMailAtRest). */

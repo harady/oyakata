@@ -20,6 +20,8 @@ const userData = tempFolder()
 const work = join(userData, 'work')
 mkdirSync(work)
 const RESTS_MS = 4000
+// A list of twelve rows, its first one numbered as a menu's is.
+const DRAFT = `1. not sent yet${Array.from({ length: 11 }, (_, i) => `/${i + 2}. and more`).join('')}`
 const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(standIn, `import { appendFileSync, readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
@@ -34,7 +36,8 @@ const hook = async (name, extra) => {
 }
 let box = ''
 const rule = '─'.repeat(60)
-const draw = () => process.stdout.write('\\x1b[2J\\x1b[Hstand-in ready\\r\\n' + rule + '\\r\\n❯ ' + box + '\\r\\n' + rule + '\\x1b[3;' + (3 + box.length) + 'H')
+// A "/" typed begins a new row of the box.
+const draw = () => process.stdout.write('\\x1b[2J\\x1b[Hstand-in ready\\r\\n' + rule + '\\r\\n❯ ' + box.split('/').join('\\r\\n  ') + '\\r\\n' + rule + '\\r\\n  [Opus 5.5]')
 process.stdout.write('\\x1b[?2004h')
 draw()
 process.stdin.setRawMode?.(true)
@@ -113,7 +116,7 @@ try {
 
   await say('Plain run', 'hello plain')
   await say('Typed run', 'hello typed')
-  await page.keyboard.type('not sent yet')
+  await page.keyboard.type(DRAFT)
   check('words are typed there', await until(async () => (await screen()).includes('not sent yet')), await screen())
   await close('Plain run')
   await close('Typed run')
@@ -132,7 +135,7 @@ try {
   check('opened, the words are still there', (await screen()).includes('not sent yet'), await screen())
 
   await page.keyboard.press('Enter')
-  check('they are sent', await until(() => pidOf('not sent yet') === typed), JSON.stringify(sent()))
+  check('they are sent', await until(() => pidOf(DRAFT) === typed), JSON.stringify(sent()))
   // Its turn is over while it is open: the row of one with an answer nobody saw says so instead.
   await sleep(2000)
   await close('Typed run')

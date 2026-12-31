@@ -337,6 +337,37 @@ export function screenShape(lines: readonly string[], count = 14): string[] {
     )
 }
 
+/** The first row of Claude Code's input box, a command for the shell ("! ") among them. */
+const DRAFT_ROW = /^\s*[❯>!]/
+
+/**
+ * Whether words wait unsent in the input box of Claude Code or Codex, read off the whole screen as
+ * claudeInputEmpty and codexInputEmpty take it: asked before an agent at rest is stopped, as they
+ * would go with it. So a box of any height is read, whatever is listed under it, and words that begin
+ * with a number are told from a menu by the keys a menu names under it. False only for a box seen
+ * empty, or a menu in its place; null when neither is found.
+ */
+export function draftShown(vendor: 'claude' | 'codex', words: readonly string[], drawn: readonly string[], plainExampleAtStart = false): boolean | null {
+  if (vendor === 'codex') {
+    const empty = codexInputEmpty(words, drawn)
+    if (empty !== null) return !empty
+    if (selectorOpen(drawn) || SELECTOR_KEY.test(drawn.findLast((l) => l.trim()) ?? '')) return false
+    return words.some((l) => CODEX_PROMPT.test(l)) ? true : null
+  }
+  const rows = apartFromRules(words).filter((l) => l.trim())
+  const under = rows.findLastIndex((l) => BOX_RULE.test(l))
+  const menu = selectorOpen(drawn)
+  for (let top = under - 1; top >= 0; top--) {
+    const inside = rows.slice(top + 1, under)
+    if (SCROLLED_RULE.test(rows[top]!)) return inside.length > 0
+    if (!BOX_RULE.test(rows[top]!) || !DRAFT_ROW.test(inside[0] ?? '')) continue
+    if (menu && !PROMPT.test(inside[0]!)) break
+    const typed = [inside[0]!.replace(DRAFT_ROW, ''), ...inside.slice(1)].join('').trim()
+    return typed !== '' && !(plainExampleAtStart && inside.length === 1 && /^Try "[^"]+"$/.test(typed))
+  }
+  return menu ? false : null
+}
+
 /** What Claude Code shows in its input box for a long paste, in place of its words. */
 const PASTE_STAND_IN = /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/
 

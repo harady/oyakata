@@ -60,7 +60,8 @@ export interface Entry {
   claudeEnterPending?: true
   /**
    * Characters typed there since the last Enter, as far as the keys tell; null when they do not (a
-   * paste, an earlier message brought back). Kept while its hidden view is released.
+   * paste, an earlier message brought back), undefined when its agent ran before this page did.
+   * Kept while its hidden view is released.
    */
   typedLength?: number | null
   /** The agent has ended and left its shell open in the pane (its terminal printed AGENT_ENDED_MARK). */
