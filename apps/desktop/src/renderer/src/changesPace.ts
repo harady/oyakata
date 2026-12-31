@@ -31,15 +31,6 @@ export function readingChanges<T>(folder: string, reading: Promise<T>, list = fa
   const spent: Reading = readings.get(folder) ?? { open: 0, start: Date.now(), end: 0, listed: 0 }
   readings.set(folder, spent)
   if (list || (!spent.open && Date.now() - spent.end > TOGETHER_MS)) {
-    // The rest after the hurried list makes up what was left out; once the next list begins, it has.
-    // So has a folder left unread for long, whatever made it so.
-    if (spent.owed && !spent.open && Date.now() - spent.end >= MOST_MS) {
-      spent.owed = 0
-      spent.paying = false
-    } else if (list && spent.owed) {
-      if (spent.paying) spent.owed = 0
-      spent.paying = !spent.paying
-    }
     spent.start = Date.now()
     spent.listed = 0
     spent.beside = false
