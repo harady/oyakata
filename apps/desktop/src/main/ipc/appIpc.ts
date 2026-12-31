@@ -43,7 +43,7 @@ import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedM
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { registerPageStorage } from '../pageStorage'
 import { isFullPath } from '../pathChecks'
-import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, quitState, restartOnceEnded } from '../quit'
+import { finishFileSaves, HOST_END_WAIT_MS, hostState, notQuittingAfterAll, quitAfterFileSaves, quitState, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { readProcessUsage } from '../processUsage'
 import { networkIsBack, reconnectingNow, reconnectNow, resumeReconnecting, stopReconnecting } from '../machineBack'
