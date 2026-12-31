@@ -207,24 +207,27 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   now.current = { open, listing, at, active, count, openCard, indexAt, yOf, clamp }
 
   // The wheel on the marks or the card goes from message to message (one a notch), not through the chat.
-  useEffect(() => {
+  // It is listened to only while the pointer is on them: a wheel listener that may stop the scroll makes
+  // the page wait for it, so with none the chat scrolls as before, and nothing is done while closed.
+  const turned = useRef((e: WheelEvent) => {
+    const c = now.current
+    if (e.ctrlKey || !e.deltaY || c.listing) return
+    e.preventDefault()
+    wheel.current += wheelSteps(e, 5)
+    const steps = Math.trunc(wheel.current)
+    wheel.current -= steps
+    if (!c.open) {
+      const py = pointer.current ?? c.yOf(c.active)
+      c.openCard((pointer.current === null ? c.active : c.indexAt(py)) + steps, py)
+    } else if (steps) setAt((a) => c.clamp(a + steps))
+  }).current
+  const listen = (on: boolean) => {
     const rail = railBox.current
     if (!rail) return
-    const turned = (e: WheelEvent) => {
-      const c = now.current
-      if (e.ctrlKey || !e.deltaY || c.listing) return
-      e.preventDefault()
-      wheel.current += wheelSteps(e, 5)
-      const steps = Math.trunc(wheel.current)
-      wheel.current -= steps
-      if (!c.open) {
-        const py = pointer.current ?? c.yOf(c.active)
-        c.openCard((pointer.current === null ? c.active : c.indexAt(py)) + steps, py)
-      } else if (steps) setAt((a) => c.clamp(a + steps))
-    }
-    rail.addEventListener('wheel', turned, { passive: false })
-    return () => rail.removeEventListener('wheel', turned)
-  }, [])
+    if (on) rail.addEventListener('wheel', turned, { passive: false })
+    else rail.removeEventListener('wheel', turned)
+  }
+  useEffect(() => () => railBox.current?.removeEventListener('wheel', turned), [turned])
 
   // The card stays beside the pointer, within the pane.
   useLayoutEffect(() => {
@@ -301,8 +304,13 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
         ref={railBox}
         className="chat-rail"
         style={{ top: railTop }}
-        onPointerEnter={rest}
+        onPointerEnter={() => {
+          listen(true)
+          rest()
+        }}
         onPointerLeave={() => {
+          listen(false)
+          wheel.current = 0
           window.clearTimeout(resting.current)
           resting.current = undefined
           pointer.current = null

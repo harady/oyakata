@@ -210,11 +210,20 @@ try {
   assert.ok(await atTop(stepped), 'pressed, the message the card shows is gone to')
   await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2 + 4)
   await card.waitFor({ timeout: 5_000 })
-  // The wheel opens it too, without the wait.
+  // The wheel opens it too, without the wait: the first notch right after coming onto the marks is
+  // not lost, and the chat behind does not scroll.
   await page.mouse.move(5, 5)
   await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2)
+  const under = await page.evaluate(() => document.querySelector('.pane .chat .chat-list')?.scrollTop ?? -1)
   await page.mouse.wheel(0, 100)
   await card.waitFor({ timeout: 1_000 })
+  assert.equal(await shownAt(), pointed + 1, 'the first notch opens the card one past the message pointed at')
+  assert.equal(await page.evaluate(() => document.querySelector('.pane .chat .chat-list')?.scrollTop ?? -1), under, 'the chat does not scroll under the marks')
+  // On the card, the wheel steps too.
+  const cardBox = await card.boundingBox()
+  await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2)
+  await page.mouse.wheel(0, 100)
+  await page.waitForFunction((n) => document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.startsWith(`${n} of`), pointed + 2, { timeout: 5_000 })
   await page.mouse.move(5, 5)
 
   // Filtered, the list has the messages with the words in them; Enter goes to the latest of them.
