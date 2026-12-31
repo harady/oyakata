@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setChatTerminal, type ChatTerminal } from './renderer/src/chatTerminal.ts'
-import { heldOf, holdMessage, keepWhileMoving, noteQueueState, noteWorking, pauseStopped, queuePause, releaseHeld, sendHeld, setReleaser } from './renderer/src/heldMessages.ts'
+import { heldOf, holdMessage, keepWhileChanging, keepWhileMoving, noteQueueState, noteWorking, pauseStopped, queuePause, releaseHeld, sendHeld, setReleaser } from './renderer/src/heldMessages.ts'
 
 const settled = () => new Promise((done) => setTimeout(done, 0))
 
@@ -14,6 +14,7 @@ function hidden(takes: (text: string) => boolean): string[] {
       taken.push(text)
       return true
     },
+    statusOf: () => 'working',
   } as unknown as ChatTerminal)
   return taken
 }
@@ -113,4 +114,21 @@ test('a session stopped with nothing kept is not paused', () => {
   noteQueueState('u', 'failed')
   pauseStopped('u')
   assert.equal(queuePause('u'), null)
+})
+
+test('messages sent by hand while one is being changed go with the words written there', async () => {
+  const taken = hidden(() => true)
+  for (const text of ['first', 'second']) holdMessage('w', text, 'claude')
+  const open = { id: heldOf('w')[1]!.id, text: 'second, changed', was: 'second' }
+  const over = keepWhileChanging('w', () => open)
+  releaseHeld('w', 'waiting')
+  await settled()
+  assert.equal(taken.length, 0, 'the end of the turn waits for the change')
+  await sendHeld('w', 1)
+  assert.deepEqual(taken, ['first'])
+  assert.equal('went' in open, false, 'it did not go yet')
+  await sendHeld('w')
+  over()
+  assert.deepEqual(taken, ['first', 'second, changed'])
+  assert.equal('went' in open, true)
 })

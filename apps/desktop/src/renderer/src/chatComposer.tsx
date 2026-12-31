@@ -56,7 +56,7 @@ import { openFile } from './files'
 import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
-import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
@@ -86,7 +86,7 @@ import { firstLine, MESSAGE_BOX_EVENT, SIDE_QUESTION_EVENT, type MessageBoxReque
 import { holdUntilConnected, useConnecting } from './heldUntilConnected'
 import { changeHeld, heldOf, keepWhileChanging, queueMissing, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
-import { QueuedMessageRows } from './queuedMessageRows'
+import { QueuedMessageRows, type OpenEdit } from './queuedMessageRows'
 import { WaitingMessageRows } from './waitingMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
@@ -291,6 +291,14 @@ export function Composer(props: {
     putInComposer(text.trim() ? `${m.text}\n${text}` : m.text, m.text.length)
     // Its files go back into the box with it, from the copies made as it was kept.
     if (m.attachments?.length) props.onAddPaths(m.attachments.map((a) => a.path))
+  }
+  // One being changed as the chat went from the page, say: what was written goes back into the box, not the
+  // words it was queued with to the agent.
+  const leftHeld = (edit: OpenEdit) => {
+    const m = heldOf(session.id).find((one) => one.id === edit.id)
+    if (m) props.onDropHeld(m.id)
+    addBeforeChatDraft(session.id, [edit.text])
+    if (m?.attachments?.length) props.onAddPaths(m.attachments.map((a) => a.path))
   }
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
   // Claude Code answers a side question in a copy of the conversation when it runs as a chat; with a
@@ -535,6 +543,12 @@ export function Composer(props: {
     const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
     setFollowUpError(!ok)
     return ok
+  }
+  const leftFollowUp = (edit: OpenEdit) => {
+    const m = followUps.find((one) => one.id === edit.id)
+    if (m) void editFollowUp({ kind: 'delete', id: m.id })
+    addBeforeChatDraft(session.id, [edit.text])
+    if (m?.attachments.length) props.onAddPaths(m.attachments.map((a) => a.path))
   }
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
@@ -1226,7 +1240,7 @@ export function Composer(props: {
       )}
       {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
-          <QueuedMessageRows entries={props.held} held onEditing={() => keepWhileChanging(session.id)} onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
+          <QueuedMessageRows entries={props.held} held onEditing={(open) => keepWhileChanging(session.id, open)} onLeft={leftHeld} onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
             <>
               {m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
               <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => takeBackHeld(m)}>
@@ -1274,7 +1288,7 @@ export function Composer(props: {
       {chatTerminal().waiting && <WaitingMessageRows sessionId={session.id} cannotWait={cannotWait} text={text} files={attachments.length > 0} />}
       {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
       {planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
-      {codex && <CodexFollowUpList sessionId={session.id} entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
+      {codex && <CodexFollowUpList sessionId={session.id} entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} onLeft={leftFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       {props.attachmentsTooLarge && <div className="composer-note ask" role="status">{t('A pasted file over {size} MB cannot be attached. Save it as a file and attach that.', { size: DRAFT_ATTACHMENT_MAX_BYTES / 1024 / 1024 })}</div>}
       {props.refusedFolder && <div className="composer-note ask" role="status">{t('{file} is a folder. Only files can be sent to {machine}.', { file: props.refusedFolder.name, machine: props.refusedFolder.machine })}</div>}
