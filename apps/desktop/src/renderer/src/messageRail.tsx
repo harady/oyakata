@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatShown } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
-import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, railMarks, railItem, railLength, railReader, railRows, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
+import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, railMarks, railItem, railLength, railReader, railRows, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
 import { t } from './i18n'
 
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
@@ -18,7 +18,7 @@ const NONE: RailList = { own: new Int32Array(0), earlier: 0, loaded: [], later: 
  * replies grow, so that the marks are not drawn again with each line of one. Only the open list,
  * which shows the start of each answer, is given the blocks.
  */
-export function useMessageRail(room: boolean, blocks: readonly ChatShown[], outline: ChatOutline | undefined, before: number, after: number | null, topRow: () => number, onPick: (item: RailItem) => void) {
+function useMessageRail(room: boolean, blocks: readonly ChatShown[], outline: ChatOutline | undefined, before: number, after: number | null, topRow: () => number, onPick: (item: RailItem) => void) {
   const [read] = useState(railReader)
   const list = room ? read(blocks, outline, before, after) : NONE
   const [open, setOpen] = useState(false)
@@ -29,31 +29,50 @@ export function useMessageRail(room: boolean, blocks: readonly ChatShown[], outl
   return { list, blocks: shownOpen ? blocks : null, open: shownOpen, setOpen, ...stable }
 }
 
-export const MessageRail = memo(function MessageRail(props: {
+/**
+ * The marks of a chat, made only while it is wide enough for them. Its size comes with the frame that
+ * first shows the conversation, and they right after: opening a chat does not wait for them, and one
+ * left before that has made none. They stand over the room kept beside the text, and move none of it.
+ */
+export function ChatRail(props: {
+  blocks: readonly ChatShown[]
+  outline: ChatOutline | undefined
+  before: number
+  after: number | null
+  listRef: RefObject<HTMLDivElement | null>
+  topRow: () => number
+  atEnd: boolean
+  onPick: (item: RailItem) => void
+}) {
+  const { listRef } = props
+  /** The height of the list; null while it is not measured, or too narrow. */
+  const [height, setHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const observer = new ResizeObserver(() => setHeight(list.clientWidth >= RAIL_MIN_WIDTH ? list.clientHeight : null))
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [listRef])
+  const rail = useMessageRail(height !== null, props.blocks, props.outline, props.before, props.after, props.topRow, props.onPick)
+  return height === null ? null : <MessageRail {...rail} height={height} listRef={listRef} atEnd={props.atEnd} />
+}
+
+const MessageRail = memo(function MessageRail(props: {
   list: RailList
   /** The chat's blocks while the list is open; null while it is closed. */
   blocks: readonly ChatShown[] | null
   open: boolean
   setOpen: (open: boolean) => void
+  height: number
   listRef: RefObject<HTMLDivElement | null>
   /** The chat's row at the top of the view. */
   topRow: () => number
   atEnd: boolean
   onPick: (item: RailItem) => void
 }) {
-  const { list: items, blocks, open, setOpen, listRef, topRow, onPick } = props
-  const [height, setHeight] = useState(0)
+  const { list: items, blocks, open, setOpen, height, listRef, topRow, onPick } = props
   const [top, setTop] = useState(-1)
-  // Not a layout effect: the list comes after this in the chat, and is not there yet at that time.
-  useEffect(() => {
-    const list = listRef.current
-    if (!list) return
-    const measure = () => setHeight(list.clientHeight)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(list)
-    return () => observer.disconnect()
-  }, [listRef])
   const count = railLength(items)
   const shown = count >= RAIL_MIN_MESSAGES
   useEffect(() => {
