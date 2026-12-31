@@ -363,6 +363,16 @@ if (args.includes('--no-session-persistence')) {
       if (text === 'long build') {
         record({ type: 'assistant', uuid: 'lb' + ++n, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_build', name: 'Bash', input: { command: 'npm run build', description: 'Long build of every package, then the app, its installer and the checks that run after it' } }] } })
         out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: false })
+        // As Claude Code does, it writes what the command prints to the task's file as it runs; a task
+        // of the same ID in another conversation has a file of its own.
+        mkdirSync(taskDir, { recursive: true })
+        const elsewhere = join(${JSON.stringify(appTemp)}, 'claude', '0123456789abcdef', 'another-conversation', 'tasks')
+        mkdirSync(elsewhere, { recursive: true })
+        writeFileSync(join(elsewhere, 'build-proof.output'), 'Output of another conversation')
+        const buildFile = join(taskDir, 'build-proof.output')
+        writeFileSync(buildFile, '')
+        let built = 0
+        const building = setInterval(() => built < 80 ? appendFileSync(buildFile, 'Compiling package ' + ++built + ' of 80\\n') : clearInterval(building), 300)
         held = setTimeout(() => {}, 600_000)
         continue
       }
@@ -1041,6 +1051,55 @@ await page.evaluate(() => {
   }
   await page.emulateMedia({ colorScheme: null })
   await buildRow.evaluate((el, was) => { el.closest('.pane').style.cssText = was }, paneStyle)
+  // Opened while it runs, the row shows what the command has written so far, and more as it comes.
+  const live = buildRow.locator('.tool-live .tool-result')
+  check('closed, the row shows nothing of what the command writes', (await live.count()) === 0)
+  // Read a little way up the chat: what comes in the opened row moves nothing in view.
+  const chatList = page.locator('.chat-list')
+  const readingUp = () => chatList.evaluate((el) => ({
+    top: el.scrollTop,
+    row: Math.round([...el.querySelectorAll('.chat-tool')].find((r) => r.textContent.includes('Long build'))?.getBoundingClientRect().top ?? NaN),
+    room: el.scrollHeight - el.clientHeight,
+  }))
+  await chatList.evaluate((el) => { el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - 80) })
+  const upBefore = await readingUp()
+  // Clicked in the page, so that only the app could move the view.
+  await buildRow.locator('summary .tool-name').evaluate((el) => el.click())
+  check('opened while it runs, it shows what the command has written so far', await until(async () => /Compiling package \d+ of 80/.test(await live.innerText().catch(() => ''))))
+  const sawFirst = await live.innerText()
+  check('and more as it comes, with its end in view', await until(async () => (await live.innerText()).length > sawFirst.length &&
+    await live.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 4), 20_000), String(sawFirst.length))
+  const upAfter = await readingUp()
+  check('read a way up the chat, the view does not move as the output comes', upBefore.room >= 80 &&
+    upAfter.top === upBefore.top && upAfter.row === upBefore.row, JSON.stringify([upBefore, upAfter]))
+  check('only what this conversation\'s command wrote', !(await live.innerText()).includes('another conversation'))
+  // Scrolled up in it to read, it stays there as more comes.
+  await live.evaluate((el) => { el.scrollTop = 0 })
+  const sawUp = await live.innerText()
+  await until(async () => (await live.innerText()).length > sawUp.length, 10_000)
+  check('scrolled up in it to read, it stays there as more comes', await live.evaluate((el) => el.scrollTop) === 0)
+  await live.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === scheme)
+    await captureWindow(app, join(shotsDir, 'chat-live-output-' + scheme + '.png'))
+  }
+  await page.emulateMedia({ colorScheme: null })
+  const widePane = await buildRow.evaluate((el) => {
+    const pane = el.closest('.pane')
+    const was = pane.style.cssText
+    pane.style.cssText += ';width:380px;max-width:380px;flex:0 0 380px'
+    return was
+  })
+  check('in a pane 380 wide, the output stays within the row', await until(async () => await live.evaluate((el) => {
+    const row = el.closest('.chat-tool').getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    return Math.round(el.closest('.pane').getBoundingClientRect().width) === 380 && box.right <= row.right + 0.5
+  })))
+  await captureWindow(app, join(shotsDir, 'chat-live-output-narrow.png'))
+  await buildRow.evaluate((el, was) => { el.closest('.pane').style.cssText = was }, widePane)
+  await buildRow.locator('summary .tool-name').click()
+  check('closed again, what it wrote goes from the row', await until(async () => (await live.count()) === 0))
   await toBackground.click()
   check('pressed, it asks Claude Code to move the very call that runs', await until(() => controls().some((c) => c.subtype === 'background_tasks' && c.tool_use_id === 'toolu_build')))
   const refused = buildRow.getByRole('alert')
