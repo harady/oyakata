@@ -102,8 +102,8 @@ export interface FilesApi {
   copyIntoFolder(folder: string, sub: string, sources: string[]): Promise<CopiedIn | null>
   /** Gets a file ready to be dragged, as the button goes down on it. */
   readyDragOut(path: string): void
-  /** Goes on with a drag of the page as one of the system's, of the file itself, which other programs take a copy of. */
-  dragFileOut(path: string): void
+  /** Goes on with a drag of the page as one of the system's, of the file itself, which other programs take a copy of. False when the system was not handed it (no file of a session's folder now). */
+  dragFileOut(path: string): Promise<boolean>
   /** What git says of a session's folder's files (see parseFileMarks); null outside git. */
   folderStatus(folder: string): Promise<{ out: string; under: string } | null>
   /** Tells onFolderChanged when something in a session's folder changes, until unwatchFolder. False when it cannot be watched. */

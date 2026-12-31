@@ -124,8 +124,10 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Review the answer
 
 - Drag the scrollbar to jump to a different part of a long conversation. Ctrl+F searches the chat.
+- In a chat, the marks at the right stand for the messages you sent: point at them for the list, and press one to go back to it, however far.
 - Read tables, diagrams, formulas and folded `<details>` sections in replies. Expand a group of tool calls to see the steps behind an answer.
 - In a Codex [chat](chat.md), an MCP tool that reports progress shows its latest update while it runs.
+- Open the row of a command while it runs in a Claude Code or Codex chat to see what it has written so far. See [the chat guide](chat.md#reply-to-part-of-an-answer).
 - An MCP tool that needs your permission asks in a Codex chat too, with the server, the tool and what it is given. Allow it once, or for the rest of the session.
 - Inspect each turn's changed files and diffs, including edits an ACP agent reports with a diff. Press F7 or Shift+F7 to move between changes.
 - Hover over a local PNG or JPEG path in a reply for a preview when the file is small enough and inside the session folder.
@@ -221,6 +223,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - A file or page opened while a session is in use goes beside it: into a pane that already holds files or pages, or else a pane split off once. With no room to split, it opens in the same pane, never over another session.
 - Right-click a local file in **Files** and choose **Save as…** to keep a separate copy. Save any edits first and keep working in the original tab.
 - Drag a file from the **Files** panel to your file manager, a web page or another app to give it a copy. Dropped on a chat it is attached, and on a terminal its path is written; folders, links and files on another machine stay in the app.
+- Drop a file from the **Files** panel near the edge of a pane to split the pane and open the file there, as with a tab; in the middle of a page, a file or an empty pane, it opens there as a tab. Over a chat or a terminal the edge is narrower, and over a chat's message box the file is always attached.
 - An image opened as a tab (with `oyakata open`, for example) shows its picture, and a GIF plays. Press it to zoom. An SVG has **Show source** too. A file outside the session's folder is not shown in a tab by itself: choose **Open in another app**, or **Show here** for an image or a text file on this computer.
 - Press the name of a text file outside the session's folder in a chat to read it in a tab marked **Read-only**: only that file, which follows what is written to it and cannot be changed there. A file that may hold passwords or keys, by its name, is not shown.
 - Press a link in a chat that another app opens, such as a note's or an e-mail address: Oyakata shows the app and the whole address, and opens it only when you choose **Open**. Links that open the system's settings or run something are plain text.

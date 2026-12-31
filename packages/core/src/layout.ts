@@ -466,6 +466,52 @@ export function closePane(node: LayoutNode, paneId: string): LayoutNode {
   return tidyCollapsed(visit(node) ?? pane(null))
 }
 
+/** Whether two layouts have the same panes, split the same way and at the same sizes, whatever the panes hold. */
+function sameSplits(a: LayoutNode, b: LayoutNode): boolean {
+  if (a.kind === 'pane' || b.kind === 'pane') return a.kind === b.kind && a.id === b.id
+  return a.direction === b.direction && a.children.length === b.children.length &&
+    a.children.every((c, i) => Math.abs(a.sizes[i]! - b.sizes[i]!) < 1e-6 && sameSplits(c, b.children[i]!))
+}
+
+/**
+ * The order in which closing the panes `gone` turns `before` into `now`, or null when none does: the
+ * panes were changed since. The order counts, as closing one can merge the splits around it. Every order
+ * of a few is tried; of more, only the one given.
+ */
+function closedInOrder(before: LayoutNode, gone: readonly string[], now: LayoutNode): string[] | null {
+  if (!gone.length) return sameSplits(before, now) ? [] : null
+  for (const id of gone.length > 4 ? gone.slice(0, 1) : gone) {
+    const rest = closedInOrder(closePane(before, id), gone.filter((g) => g !== id), now)
+    if (rest) return [id, ...rest]
+  }
+  return null
+}
+
+/** The panes of `before` that closed since, in an order that makes it `now`; null when another than `away` closed, or `now` was changed in any other way. */
+export function closedSince(before: LayoutNode, now: LayoutNode, away: ReadonlySet<string>): string[] | null {
+  const left = new Set(panesOf(now).map((p) => p.id))
+  const gone = panesOf(before).map((p) => p.id).filter((id) => !left.has(id))
+  return gone.every((id) => away.has(id)) ? closedInOrder(before, gone, now) : null
+}
+
+/**
+ * Opens a pane that closed, holding `sessionId`, just where and as large as it was in `before`, with all
+ * the others as they were around it. The panes of `away`, whose tabs left too, stay closed. Null when the
+ * panes were split, moved, resized or closed since: `before` says nothing of them then (see openAtPlace).
+ */
+export function reopenPane(node: LayoutNode, before: LayoutNode, paneId: string, sessionId: string, away: Iterable<string> = []): LayoutNode | null {
+  const closed = closedSince(before, node, new Set([...away, paneId]))
+  if (!closed?.includes(paneId)) return null
+  const shape = closed.filter((id) => id !== paneId).reduce(closePane, before)
+  const now = new Map(panesOf(node).map((p) => [p.id, p]))
+  return tidyCollapsed(mapPanes(shape, (p) => {
+    const kept = now.get(p.id)
+    if (!kept) return { kind: 'pane', id: p.id, sessionId }
+    // Collapsed before, and opened only because the pane that left was the one that let it be.
+    return p.collapsed && setPaneCollapsed(node, p.id, true) === node ? { ...kept, collapsed: true } : kept
+  }))
+}
+
 /** Merges child splits that run in the same direction as their parent. */
 function flatten(n: SplitNode): SplitNode {
   const children: LayoutNode[] = []

@@ -426,6 +426,7 @@ const api: OyakataApi = {
   streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
   streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),
   streamStopTask: (sessionId, taskId) => ipcRenderer.invoke('stream:stop-task', sessionId, taskId),
+  streamLiveOutput: (sessionId, toolId) => ipcRenderer.invoke('stream:live-output', sessionId, toolId),
   streamBackgroundTask: (sessionId, toolUseId) => ipcRenderer.invoke('stream:background-task', sessionId, toolUseId),
   onStreamTasks: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, tasks: ClaudeTask[]) => listener(id, tasks)

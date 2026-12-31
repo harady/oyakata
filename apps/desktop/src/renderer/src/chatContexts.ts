@@ -14,6 +14,8 @@ export const ToolProgress = createContext<ReadonlyMap<string, string> | undefine
 
 /** The session whose running commands and subagents can be moved to the background (a Claude chat here); null when none can. */
 export const BackgroundTools = createContext<string | null>(null)
+/** The session whose running commands show what they have written so far, in their opened row (a local Claude or Codex chat); null when none do. */
+export const LiveOutput = createContext<string | null>(null)
 
 /** The user's messages Send now brought into a turn, marked as such. */
 export const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()

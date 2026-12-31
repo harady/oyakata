@@ -7,6 +7,10 @@ import { handoffSource } from '../handoffSource'
 import { exportMarkdown, findInChat, glimpseChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
 import type { HistoryLine } from '../../shared/api'
 import { sessionFolders, statuses } from '../mainContext'
+import { isTestRun } from '../hiddenRun'
+
+/** A part is read this much later (OYAKATA_TEST_CHAT_PART_MS, in a hidden run only): a check picks another meanwhile. */
+const testPartWait = isTestRun() ? Number(process.env.OYAKATA_TEST_CHAT_PART_MS) || 0 : 0
 
 /** Who follows a session's chat: a window's page, by its id. */
 const chatKey = (pageId: number, sessionId: string): string => `${pageId}\n${sessionId}`
@@ -59,6 +63,7 @@ export function registerChatIpc(ipcMain: IpcMain): void {
   ipcMain.handle('chat:part', async (_e, vendor: unknown, vendorSessionId: unknown, at: unknown, newer: unknown) => {
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Number.isSafeInteger(at) || (at as number) < 0) return null
     try {
+      if (testPartWait && newer !== true) await new Promise((wait) => setTimeout(wait, testPartWait))
       return await (newer === true ? readNewerChat(vendor, vendorSessionId, at as number) : readChatPart(vendor, vendorSessionId, at as number))
     } catch {
       return null

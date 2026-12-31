@@ -21,6 +21,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - In a Claude chat with no terminal, `/mcp` opens a panel above the box that shows how each of its MCP servers stands (connected, sign-in needed, failed, off) and turns one off or on, connects it again, or signs in to it (through Claude Code's own `claude mcp login`, for the account the chat runs with, after which the chat connects it again). Adding and removing servers is in Settings → Agents → Project tools. Where Claude Code runs in a terminal, `/mcp` opens its own screen.
 - When what you typed or pasted looks like an API key, a line above the box says so, showing only how the key begins, and **Remove** takes it out. Nothing stops you from sending it. It knows the keys of Anthropic, OpenAI, OpenRouter, GitHub, Google, AWS (access key IDs), Stripe (live keys), npm and Slack by their form; it does not notice passwords or other keys. Examples such as `sk-xxxx…` and variables a web page shows to everyone (`VITE_…`, `NEXT_PUBLIC_…`) are passed over.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
+- The marks at the right of a chat stand for the messages you sent: point at them for the list, and press one to go back to it, however far. They are not shown while the chat is narrow.
 
 ## Save a conversation
 
@@ -66,6 +67,8 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be selected this way, not tool calls or your own messages. To go on from a message you sent, choose **Reply** under it: a line above the box names it (× takes it off), and the next message goes with an excerpt of up to 500 characters quoted. A command (`/` or `!`) goes as typed, and the reply waits for the message after it. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
 
 In a Claude chat with no terminal, a command or subagent that has run for two seconds shows **Run in background** at the end of its row. The turn then goes on without waiting for it.
+
+In a Claude Code or Codex chat with no terminal, on this computer, open the row of a command while it runs to see what it has written so far. More comes every two seconds, and scrolling up in it keeps your place. Once the command ends, its result takes the place of this. A closed row reads nothing.
 
 Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 

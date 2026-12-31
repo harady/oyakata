@@ -1,6 +1,6 @@
 {
   "name": "@oyakata/desktop",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "description": "Oyakata desktop app",
   "license": "MIT",
@@ -55,7 +55,7 @@
     "electron": "45.6.1",
     "electron-builder": "26.18.1",
     "electron-vite": "6.0.0",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "mermaid": "12.3.0",
     "monaco-editor": "0.57.0",
     "node-pty-windows-part": "npm:node-pty@1.2.0-beta.13",
