@@ -34,7 +34,7 @@ import { machineReplaced } from './machineReplaced'
 import { onMachineKnown } from './machineReady'
 import { startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
-import { runPlanned, runPlans, runStatus } from './finishedRuns'
+import { askUnsentWords, runPlanned, runPlans, runStatus } from './finishedRuns'
 import { conversationGone } from './conversationGone'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
@@ -543,6 +543,11 @@ app.whenReady().then(async () => {
     const session = ptys.has(id) || !runsHere(id) ? null : sessionById(id)
     return !!session && usesCodexAppServer(session)
   }
+  askUnsentWords(async (id) => {
+    let why: MailNotNow | undefined
+    const none = await actInWindow(id, { kind: 'mail', text: '', unsent: true }, PHONE_ACT_MS, (w) => (why = w))
+    return none === true ? 'none' : why === 'draft' ? 'words' : 'unknown'
+  })
   startSessionMail(
     {
       state: () => (appState() as AppState | null) ?? null,

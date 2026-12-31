@@ -1,7 +1,8 @@
 // A scheduled task that starts a new session each time would leave one more agent running after every
-// run, though nobody is at it. An hour after such a session came to rest, with nobody having it open
-// and nothing left for it to do, it is put to sleep as a worktree's sessions are (see
-// sleepHiddenWorktree): its process is stopped, its conversation kept, and opened it goes on.
+// run, though nobody is at it. An hour after such a session came to rest, with nobody having it open,
+// nothing left for it to do and no words typed and not sent in its terminal, it is put to sleep as a
+// worktree's sessions are (see sleepHiddenWorktree): its process is stopped, its conversation kept,
+// and opened it goes on.
 
 import { continuesConversation, isHere, parseState, runsChatOnly, sessionsInLayout, type SessionStatus } from '@oyakata/core'
 import { appState, sessionById } from './appState'
@@ -18,7 +19,20 @@ const SLEEP_AFTER_MS = Number(process.env.OYAKATA_FINISHED_RUN_MS) || 60 * 60_00
 /** When one that could not be put to sleep then (it was open, a message waited) is looked at again. */
 const LOOK_AGAIN_MS = Math.min(SLEEP_AFTER_MS, 10 * 60_000)
 
+/** How often in a row its terminal may not be seen before it is stopped all the same. */
+const UNSEEN_MAX = 6
+
 const resting = new Map<string, ReturnType<typeof setTimeout>>()
+/** How often in a row the terminal of each could not be seen. */
+const unseen = new Map<string, number>()
+
+/** Whether words typed in a session's terminal wait there unsent; 'unknown': no window could see. */
+export type UnsentWords = 'words' | 'none' | 'unknown'
+let unsentIn: (sessionId: string) => Promise<UnsentWords> = () => Promise.resolve('none')
+/** How a window is asked for that. */
+export function askUnsentWords(ask: typeof unsentIn): void {
+  unsentIn = ask
+}
 
 /** Whether each Claude Code session's agent planned to go on by itself, as it said when its last turn ended. */
 const planned = new Map<string, boolean>()
@@ -37,23 +51,46 @@ export function runStatus(sessionId: string, status: SessionStatus): void {
   if (status === 'waiting' && resting.has(sessionId)) return
   clearTimeout(resting.get(sessionId))
   resting.delete(sessionId)
+  unseen.delete(sessionId)
   if (status === 'exited') planned.delete(sessionId)
   // Whether a task started it is looked at then: one that ends at once may do so before its row is saved.
   if (status === 'waiting') lookIn(sessionId, SLEEP_AFTER_MS)
 }
 
 function lookIn(sessionId: string, ms: number): void {
-  const timer = setTimeout(() => {
+  const timer = setTimeout(() => void look(), ms)
+  timer.unref()
+  resting.set(sessionId, timer)
+  // Gone, or stopped another way: it starts anew when it next comes to rest.
+  const gone = () => !runsHere(sessionId) || statuses.get(sessionId)?.status !== 'waiting' || !sessionById(sessionId)?.scheduledTask
+  const look = async (): Promise<void> => {
+    let may = !gone() && mayStop(sessionId)
+    if (may && !(await nothingUnsent(sessionId))) may = false
+    // At work again while the window was asked, or ended.
+    if (resting.get(sessionId) !== timer) return
     resting.delete(sessionId)
-    // Gone, or stopped another way: it starts anew when it next comes to rest.
-    if (!runsHere(sessionId) || statuses.get(sessionId)?.status !== 'waiting' || !sessionById(sessionId)?.scheduledTask) return
-    if (!mayStop(sessionId)) return lookIn(sessionId, LOOK_AGAIN_MS)
+    if (gone()) return
+    // Looked at again: it may have been opened meanwhile.
+    if (!may || !mayStop(sessionId)) return lookIn(sessionId, LOOK_AGAIN_MS)
+    unseen.delete(sessionId)
     planned.delete(sessionId)
     killSession(sessionId)
     send('pty:worktree-slept', [sessionId])
-  }, ms)
-  timer.unref()
-  resting.set(sessionId, timer)
+  }
+}
+
+/** Whether nothing typed would be lost with its agent. What is written in a chat's box is kept by the app. */
+async function nothingUnsent(sessionId: string): Promise<boolean> {
+  const session = sessionById(sessionId)
+  if (!session || runsChatOnly(session)) return true
+  const there = await unsentIn(sessionId).catch(() => 'unknown' as const)
+  if (there !== 'unknown') {
+    unseen.delete(sessionId)
+    return there === 'none'
+  }
+  const times = (unseen.get(sessionId) ?? 0) + 1
+  unseen.set(sessionId, times)
+  return times >= UNSEEN_MAX
 }
 
 function mayStop(id: string): boolean {
