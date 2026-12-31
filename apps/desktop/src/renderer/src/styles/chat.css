@@ -360,7 +360,25 @@
 .chat-rail-marks > svg { display: block; shape-rendering: crispEdges; }
 .chat-rail-marks path { fill: var(--muted); opacity: .55; }
 .chat-rail-marks path.on { fill: var(--ink); opacity: 1; }
-.chat-rail-list { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0006; }
+/* Pointed at, a message shows in a card beside the pointer, between the ones before and after it. */
+.chat-rail-card { position: absolute; right: 100%; width: 360px; display: flex; flex-direction: column; gap: 1px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0006; }
+.chat-rail-card > button { text-align: left; background: none; border: 0; border-radius: 6px; cursor: pointer; color: var(--muted); }
+.chat-rail-card > .near { padding: 3px 10px; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chat-rail-card > .near:hover { color: var(--ink); background: var(--accent-soft); }
+.chat-rail-card > .here { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; margin: 2px 0; background: var(--accent-soft); color: var(--ink); }
+.chat-rail-card > .here > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.chat-rail-card > .here > span { font-weight: 600; }
+.chat-rail-card > .here > small { color: var(--muted); font-size: 12px; }
+.chat-rail-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 0 10px; margin-top: 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chat-rail-card-foot > button { padding: 3px 6px; background: none; border: 0; border-radius: 6px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.chat-rail-card-foot > button:hover { color: var(--ink); background: var(--accent-soft); }
+.chat-rail-panel { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 360px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0006; }
+.chat-rail-filter { margin: 6px 6px 4px; padding: 6px 10px; background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px; }
+.chat-rail-filter:focus { outline: none; border-color: var(--accent); }
+.chat-rail-none { margin: 8px 10px; color: var(--muted); font-size: 12px; }
+.chat-rail-list mark { background: none; color: var(--accent); font-weight: 600; }
+.chat-rail-list > button[data-chosen] { background: var(--accent-soft); color: var(--ink); }
+.chat-rail-list { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 0 6px 6px; }
 .chat-rail-list > button { flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 6px 10px; background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; }
 .chat-rail-list > button > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
 .chat-rail-list > button:hover, .chat-rail-list > button:focus-visible, .chat-rail-list > button[aria-current] { background: var(--accent-soft); color: var(--ink); }

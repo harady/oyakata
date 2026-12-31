@@ -1,7 +1,7 @@
 // The marks beside a chat, one for each message the person sent: which of the conversation's
 // messages are theirs, what the list of them shows, and how the marks fit a short pane.
 
-import { parseHandoff, parseSessionMail, type ChatShown } from '@oyakata/core'
+import { parseHandoff, parseItemAnswerMessage, parseSessionMail, type ChatShown } from '@oyakata/core'
 import type { ChatOutline } from './chatOutline'
 
 /** Fewer messages than this and there is nothing to find. */
@@ -18,7 +18,9 @@ const HEAD = 160
 export function ownMessage(text: string): string | null {
   const said = text.trim()
   if (said.startsWith('[Oyakata:') || said.startsWith('/rename ') || parseSessionMail(text) || parseHandoff(text)) return null
-  return said.replace(/<\/?pasted_content[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, HEAD)
+  // An answer given in Your turn is listed by what was answered, not by the words that tell the agent of it.
+  const answered = parseItemAnswerMessage(said)
+  return (answered ? answered.answer : said).replace(/<\/?pasted_content[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, HEAD)
 }
 
 export interface RailItem {
@@ -49,7 +51,7 @@ export interface RailList {
 export const railLength = ({ own, earlier, loaded, later }: RailList): number => earlier + loaded.length + own.length - later
 
 /** The starts of the person's questions in the outline (see ChatOutline.ownHeads), made only when asked for. */
-const headsOf = (outline: ChatOutline | undefined): string[] => outline?.ownHeads.split('\n') ?? []
+export const headsOf = (outline: ChatOutline | undefined): string[] => outline?.ownHeads.split('\n') ?? []
 
 /** The message at `i` of them all, `i` within railLength; `heads` from headsOf, when many are made. */
 export function railItem({ outline, own, earlier, loaded, later }: RailList, i: number, heads?: readonly string[]): RailItem {
@@ -62,19 +64,41 @@ export function railItem({ outline, own, earlier, loaded, later }: RailList, i: 
 /** A message as the open list shows it, with the start of its answer where the chat has it. */
 export type RailRow = RailItem & { reply?: string }
 
+/** The message at `i` as the list shows it, with the start of its answer where the chat has it; `heads` from headsOf. */
+export function railRow(list: RailList, blocks: readonly ChatShown[], i: number, heads: readonly string[]): RailRow {
+  const item = railItem(list, i, heads)
+  let reply: string | undefined
+  for (let index = item.index + 1; item.index >= 0 && index < blocks.length; index++) {
+    const block = blocks[index]!
+    if (block.kind === 'user') break
+    if (block.kind === 'text') reply = block.text
+  }
+  return reply === undefined ? item : { ...item, reply: reply.slice(0, HEAD) }
+}
+
 /** All of them as the list shows them. Made when it is open: nothing else shows the answers. */
 export function railRows(list: RailList, blocks: readonly ChatShown[]): RailRow[] {
   const heads = headsOf(list.outline)
-  return Array.from({ length: railLength(list) }, (_, i) => {
-    const item = railItem(list, i, heads)
-    let reply: string | undefined
-    for (let index = item.index + 1; item.index >= 0 && index < blocks.length; index++) {
-      const block = blocks[index]!
-      if (block.kind === 'user') break
-      if (block.kind === 'text') reply = block.text
-    }
-    return reply === undefined ? item : { ...item, reply: reply.slice(0, HEAD) }
-  })
+  return Array.from({ length: railLength(list) }, (_, i) => railRow(list, blocks, i, heads))
+}
+
+/**
+ * Which of `count` messages is at `y` on marks `tall` high: in step with the marks, the first at the
+ * top one and the last at the bottom one, and those between them in proportion.
+ */
+export function railIndexAt(y: number, tall: number, count: number, pad: number): number {
+  const span = tall - pad * 2 - RAIL_MARK_PX
+  const part = span > 0 ? (y - pad - RAIL_MARK_PX / 2) / span : 0
+  return Math.max(0, Math.min(count - 1, Math.round(part * (count - 1))))
+}
+
+/** How many messages a turn of the wheel steps (one a notch of a mouse's wheel), down being later ones. */
+export function wheelSteps(e: { deltaMode: number; deltaY: number; wheelDeltaY?: number }, page: number): number {
+  if (e.deltaMode === 2) return Math.sign(e.deltaY) * page
+  if (e.deltaMode === 1) return Math.sign(e.deltaY) * Math.max(1, Math.round(Math.abs(e.deltaY) / 3))
+  const notches = Math.abs(e.wheelDeltaY ?? 0) / 120
+  if (notches > 0 && Number.isInteger(notches)) return Math.sign(e.deltaY) * notches
+  return e.deltaY / 48
 }
 
 /**

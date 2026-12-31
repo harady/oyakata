@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatShown } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
-import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, railMarks, railItem, railLength, railReader, railRows, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
+import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, headsOf, railIndexAt, railMarks, railItem, railLength, railReader, railRow, wheelSteps, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
 import { t } from './i18n'
 
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
@@ -104,59 +104,191 @@ const MessageRail = memo(function MessageRail(props: {
     setOpen(false)
     onPick(railItem(items, i))
   }, [items, onPick, setOpen])
-  const rows = useMemo(() => (open && shown && blocks ? railRows(items, blocks) : null), [open, shown, items, blocks])
+  // Open, a message is made as it is shown, each once: the card shows a few, the whole list them all.
+  const rowAt = useMemo(() => {
+    if (!open || !shown || !blocks) return null
+    const heads = headsOf(items.outline)
+    const made = new Map<number, RailRow>()
+    return (i: number) => {
+      let row = made.get(i)
+      if (!row) made.set(i, (row = railRow(items, blocks, i, heads)))
+      return row
+    }
+  }, [open, shown, items, blocks])
   if (!shown) return null
-  return <Marks count={count} active={active} height={height} rows={rows} setOpen={setOpen} pick={pick} />
+  return <Marks count={count} active={active} height={height} rowAt={rowAt} setOpen={setOpen} pick={pick} />
 })
 
-const Marks = memo(function Marks({ count, active, height, rows, setOpen, pick }: {
+/** How many messages the card shows above and below the one pointed at. */
+const NEAR = 2
+
+/** A message as the filtered list shows it: the words looked for marked, and in view in its one line. */
+function withWords(text: string, words: string) {
+  const at = words ? text.toLowerCase().indexOf(words) : -1
+  if (at < 0) return text
+  const space = at > 36 ? text.lastIndexOf(' ', at - 12) : -1
+  const from = at <= 36 ? 0 : space > 0 ? space + 1 : at - 12
+  return (
+    <>
+      {from > 0 && '…'}
+      {text.slice(from, at)}
+      <mark>{text.slice(at, at + words.length)}</mark>
+      {text.slice(at + words.length)}
+    </>
+  )
+}
+
+const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick }: {
   count: number
   active: number
   height: number
-  /** The messages of the list while it is open. */
-  rows: RailRow[] | null
+  /** A message as the list shows it, while it is open. */
+  rowAt: ((i: number) => RailRow) | null
   setOpen: (open: boolean) => void
   pick: (i: number) => void
 }) {
-  const open = rows !== null
+  const open = rowAt !== null
+  /** Open, a card beside the pointer shows the message it points at; or the whole list, to filter. */
+  const [mode, setMode] = useState<'card' | 'list'>('card')
+  /** The message the card shows, which a press goes to. */
+  const [at, setAt] = useState(active)
+  /** Where the card is, from the top of the marks. */
+  const [y, setY] = useState(0)
+  const [query, setQuery] = useState('')
+  const railBox = useRef<HTMLDivElement>(null)
   const listBox = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const filter = useRef<HTMLInputElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const resting = useRef<number | undefined>(undefined)
+  /** Where the pointer is on the marks, from their top; null while it is not on them. */
+  const pointer = useRef<number | null>(null)
+  const wheel = useRef(0)
   useEffect(() => () => window.clearTimeout(resting.current), [])
-  // Opened, the list shows the message being read.
-  useLayoutEffect(() => {
-    const box = listBox.current
-    const row = box?.querySelector<HTMLElement>('[aria-current]')
-    if (!box || !row) return
-    box.scrollTop = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2
+  useEffect(() => {
+    if (open) return
+    setMode('card')
+    setQuery('')
   }, [open])
 
-  const buttons = () => [...(listBox.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+  const listing = open && mode === 'list'
+  const marks = railMarks(count, Math.floor((height * 0.7) / RAIL_MARK_PX), open && !listing ? at : active)
+  const tall = marks.length * RAIL_MARK_PX + RAIL_PAD * 2
+  const railTop = Math.round((height - tall) / 2)
+  const indexAt = (py: number) => railIndexAt(py, tall, count, RAIL_PAD)
+  const yOf = (i: number) => RAIL_PAD + RAIL_MARK_PX / 2 + (count > 1 ? (i * (tall - RAIL_PAD * 2 - RAIL_MARK_PX)) / (count - 1) : 0)
+  const clamp = (i: number) => Math.max(0, Math.min(count - 1, i))
+  const openCard = (from: number, py: number) => {
+    window.clearTimeout(resting.current)
+    resting.current = undefined
+    setAt(clamp(from))
+    setY(py)
+    setMode('card')
+    setOpen(true)
+  }
+  const now = useRef({ open, listing, at, active, count, openCard, indexAt, yOf, clamp })
+  now.current = { open, listing, at, active, count, openCard, indexAt, yOf, clamp }
+
+  // The wheel on the marks or the card goes from message to message (one a notch), not through the chat.
+  useEffect(() => {
+    const rail = railBox.current
+    if (!rail) return
+    const turned = (e: WheelEvent) => {
+      const c = now.current
+      if (e.ctrlKey || !e.deltaY || c.listing) return
+      e.preventDefault()
+      wheel.current += wheelSteps(e, 5)
+      const steps = Math.trunc(wheel.current)
+      wheel.current -= steps
+      if (!c.open) {
+        const py = pointer.current ?? c.yOf(c.active)
+        c.openCard((pointer.current === null ? c.active : c.indexAt(py)) + steps, py)
+      } else if (steps) setAt((a) => c.clamp(a + steps))
+    }
+    rail.addEventListener('wheel', turned, { passive: false })
+    return () => rail.removeEventListener('wheel', turned)
+  }, [])
+
+  // The card stays beside the pointer, within the pane.
+  useLayoutEffect(() => {
+    const box = card.current
+    if (!box) return
+    const h = box.offsetHeight
+    box.style.top = `${Math.round(Math.max(8 - railTop, Math.min(height - railTop - h - 8, y - h / 2)))}px`
+  })
+  // Opened, the whole list shows the message being read, and is ready to be filtered: in the same
+  // frame, so that no key typed right after the press is lost.
+  useLayoutEffect(() => {
+    const box = listBox.current
+    if (!listing || !box) return
+    filter.current?.focus({ preventScroll: true })
+    const row = box.querySelector<HTMLElement>('[aria-current]')
+    if (row) box.scrollTop = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2
+  }, [listing])
+
+  /** Opens the card once the pointer has rested on the marks: one passing by, to the scrollbar, opens nothing. */
+  const rest = () => {
+    if (now.current.open) return
+    window.clearTimeout(resting.current)
+    resting.current = window.setTimeout(() => {
+      resting.current = undefined
+      const py = pointer.current
+      if (py !== null) now.current.openCard(now.current.indexAt(py), py)
+    }, OPEN_DELAY_MS)
+  }
   const close = () => {
     setOpen(false)
     button.current?.focus({ preventScroll: true })
   }
   const picked = (i: number) => {
     window.clearTimeout(resting.current)
+    resting.current = undefined
     pick(i)
   }
-  const marks = railMarks(count, Math.floor((height * 0.7) / RAIL_MARK_PX), active)
-  const tall = marks.length * RAIL_MARK_PX + RAIL_PAD * 2
+  const showList = () => {
+    window.clearTimeout(resting.current)
+    resting.current = undefined
+    setMode('list')
+    setOpen(true)
+  }
+  const rowsOf = () => [...(listBox.current?.querySelectorAll<HTMLButtonElement>(':scope > button') ?? [])]
+  const words = query.trim().toLowerCase()
+  const listed = useMemo(() => {
+    if (!listing || !rowAt) return null
+    const all = Array.from({ length: count }, (_, i) => i)
+    return words ? all.filter((i) => rowAt(i).text.toLowerCase().includes(words)) : all
+  }, [listing, rowAt, count, words])
+  /** What Enter in the filter goes to: the latest of those that match, else the message being read. */
+  const chosen = !listed?.length ? -1 : words ? listed[listed.length - 1]! : active
+  // Filtered, the list shows where Enter goes.
+  useLayoutEffect(() => {
+    if (words) listBox.current?.querySelector('[data-chosen]')?.scrollIntoView({ block: 'nearest' })
+  }, [words])
+
   // All the marks in one path and the one being read in another: a few elements, however many marks,
   // and edges kept on whole pixels at any zoom.
   const line = (place: number, from: number, width: number) => `M${from} ${RAIL_PAD + place * RAIL_MARK_PX + (RAIL_MARK_PX - 2) / 2}h${width}v2h-${width}z`
-  const at = marks.indexOf(active)
+  const lit = marks.indexOf(open && !listing ? at : active)
+  const near = (i: number) => {
+    const row = rowAt!(i)
+    return (
+      <button key={row.key} className="near" tabIndex={-1} onClick={() => picked(i)}>
+        {row.text || t('Pasted image {n}', { n: 1 })}
+      </button>
+    )
+  }
+  const shownRow = open && !listing ? rowAt!(clamp(at)) : null
   return (
     <div className="chat-rail-anchor">
       <div
+        ref={railBox}
         className="chat-rail"
-        style={{ top: Math.round((height - tall) / 2) }}
-        onPointerEnter={() => {
-          window.clearTimeout(resting.current)
-          resting.current = window.setTimeout(() => setOpen(true), OPEN_DELAY_MS)
-        }}
+        style={{ top: railTop }}
+        onPointerEnter={rest}
         onPointerLeave={() => {
           window.clearTimeout(resting.current)
+          resting.current = undefined
+          pointer.current = null
           setOpen(false)
         }}
         onBlur={(e) => {
@@ -167,14 +299,18 @@ const Marks = memo(function Marks({ count, active, height, rows, setOpen, pick }
             // Only the list closes: the agent goes on.
             e.preventDefault()
             e.stopPropagation()
-            close()
+            if (listing && query) setQuery('')
+            else close()
           } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault()
-            const all = buttons()
+            if (!listing) {
+              showList()
+              return
+            }
+            const all = rowsOf()
             const from = all.indexOf(document.activeElement as HTMLButtonElement)
-            const next = from < 0 ? active : Math.max(0, Math.min(all.length - 1, from + (e.key === 'ArrowDown' ? 1 : -1)))
+            const next = from < 0 ? Math.max(0, all.findIndex((el) => el.hasAttribute('aria-current'))) : Math.max(0, Math.min(all.length - 1, from + (e.key === 'ArrowDown' ? 1 : -1)))
             all[next]?.focus()
-            setOpen(true)
           }
         }}
       >
@@ -184,27 +320,70 @@ const Marks = memo(function Marks({ count, active, height, rows, setOpen, pick }
           style={{ height: tall }}
           aria-label={t('Your messages')}
           aria-expanded={open}
+          onPointerMove={(e) => {
+            if (e.pointerType === 'touch') return
+            const py = e.clientY - e.currentTarget.getBoundingClientRect().top
+            pointer.current = py
+            // Closed by a press, it opens again as the pointer rests on the marks.
+            if (!open && resting.current === undefined) rest()
+            if (open && !listing) {
+              setAt(indexAt(py))
+              setY(py)
+            }
+          }}
           onClick={(e) => {
-            // Pressed on a mark, its message is gone to; from the keyboard, or between the marks, the list opens.
-            const place = e.detail === 0 ? -1 : Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top - RAIL_PAD) / RAIL_MARK_PX)
-            const i = marks[place]
-            if (i === undefined) setOpen(true)
-            else picked(i)
+            // Pressed, the message the card shows is gone to; from the keyboard, the whole list opens.
+            if (e.detail === 0) showList()
+            else picked(open && !listing ? at : indexAt(e.clientY - e.currentTarget.getBoundingClientRect().top))
           }}
         >
           <svg width="24" height={tall} viewBox={`0 0 24 ${tall}`} aria-hidden="true">
             <path d={marks.map((_, place) => line(place, 8, 8)).join('')} />
-            {at >= 0 && <path className="on" d={line(at, 4, 16)} />}
+            {lit >= 0 && <path className="on" d={line(lit, 4, 16)} />}
           </svg>
         </button>
-        {rows && (
-          <div className="chat-rail-list" ref={listBox} style={{ maxHeight: height * 0.8 }}>
-            {rows.map((item, i) => (
-              <button key={item.key} aria-current={i === active ? 'true' : undefined} onClick={() => picked(i)}>
-                <span>{item.text || t('Pasted image {n}', { n: 1 })}</span>
-                {item.reply && <small>{item.reply}</small>}
-              </button>
-            ))}
+        {shownRow && (
+          <div className="chat-rail-card" ref={card}>
+            {Array.from({ length: NEAR }, (_, k) => at - NEAR + k).filter((i) => i >= 0).map(near)}
+            <button className="here" onClick={() => picked(clamp(at))}>
+              <span>{shownRow.text || t('Pasted image {n}', { n: 1 })}</span>
+              {shownRow.reply && <small>{shownRow.reply}</small>}
+            </button>
+            {Array.from({ length: NEAR }, (_, k) => at + 1 + k).filter((i) => i < count).map(near)}
+            <div className="chat-rail-card-foot">
+              <span>{t('{n} of {total}', { n: clamp(at) + 1, total: count })}</span>
+              <button tabIndex={-1} onClick={() => showList()}>{t('Find in your messages')}</button>
+            </div>
+          </div>
+        )}
+        {listed && (
+          <div className="chat-rail-panel" style={{ maxHeight: height * 0.8 }}>
+            <input
+              ref={filter}
+              className="chat-rail-filter"
+              value={query}
+              placeholder={t('Filter your messages')}
+              aria-label={t('Filter your messages')}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && chosen >= 0) {
+                  e.preventDefault()
+                  picked(chosen)
+                }
+              }}
+            />
+            <div className="chat-rail-list" ref={listBox}>
+              {listed.map((i) => {
+                const item = rowAt!(i)
+                return (
+                  <button key={item.key} aria-current={!words && i === active ? 'true' : undefined} data-chosen={words && i === chosen ? '' : undefined} title={item.text || undefined} onClick={() => picked(i)}>
+                    <span>{item.text ? withWords(item.text, words) : t('Pasted image {n}', { n: 1 })}</span>
+                    {item.reply && <small>{item.reply}</small>}
+                  </button>
+                )
+              })}
+              {listed.length === 0 && <p className="chat-rail-none">{t('No messages match')}</p>}
+            </div>
           </div>
         )}
       </div>
