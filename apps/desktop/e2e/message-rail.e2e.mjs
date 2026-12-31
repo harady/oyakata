@@ -239,7 +239,14 @@ try {
   await openList()
   await rows.last().locator('span', { hasText: /^What did you mean by that\?$/ }).waitFor({ timeout: 15_000 })
   await page.keyboard.type('answer number 7')
-  await page.waitForFunction(() => document.querySelector('.pane .chat .chat-rail-list > button .quoted mark')?.textContent.toLowerCase() === 'answer number 7', null, { timeout: 5_000 })
+  await page.waitForFunction(() => document.querySelector('.pane .chat .chat-rail-list > button .quoted mark')?.textContent.toLowerCase() === 'answer number 7', null, { timeout: 5_000 }).catch(async (e) => {
+    const seen = await page.evaluate(() => ({
+      filter: document.querySelector('.pane .chat .chat-rail-filter')?.value,
+      focused: document.activeElement?.className,
+      rows: [...document.querySelectorAll('.pane .chat .chat-rail-list > button')].map((b) => b.innerHTML.slice(0, 200)),
+    }))
+    throw new Error(`the quote shows the words looked for: ${JSON.stringify(seen)}\n${e.message}`)
+  })
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
 
