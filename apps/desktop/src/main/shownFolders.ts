@@ -15,6 +15,8 @@ export const SETTLE_MS = 250
  * again, and each telling has the list read its open folders and ask git again.
  */
 export const GAP_MS = 2000
+/** Writing that has stopped for this long has ended, for all that can be told: see files:settled. */
+export const QUIET_MS = 1000
 /** Folders of one session's folder watched at once, at most. */
 const EACH_MAX = 300
 

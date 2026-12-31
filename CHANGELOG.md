@@ -14,6 +14,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Changed
 - In a chat, the marks at the right show the message you point at beside the pointer, with the start of its answer; the wheel steps one message at a time, and **Find in your messages** filters them by words.
 
+### Changed
+- After an edit, the **Changes** panel shows it sooner, and what an agent wrote last no longer waits out the pause between readings.
+
 ### Fixed
 - After **Resume all**, a session put to sleep or archived while it waits to be started stays as it is: only the others start.
 - What you type while changing a queued message is kept: if you leave the change without saving it, by going to another tab for example, it goes into the message box.

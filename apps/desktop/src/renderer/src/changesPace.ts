@@ -8,6 +8,8 @@ const REST = 4
 const MOST_MS = 10_000
 /** What is read this soon after the list belongs with it: its open diffs. A diff opened later counts by itself. */
 const TOGETHER_MS = 100
+/** How often the rest is left out for writing that has stopped, at most. */
+const HURRY_MS = 10_000
 /** While it is being read, it is looked at this much later whether that is over. */
 const LOOK_MS = 250
 
@@ -16,29 +18,56 @@ interface Reading {
   /** When its list was last asked for, or a diff by itself. Each time counts alone: many in a row (hunks staged one after another) do not add up. */
   start: number
   end: number
+  /** Whether others are read beside the list, and then how long the list took: the rest counts it as if they were in turn. */
+  beside?: boolean
+  listed: number
+  /** When the rest was last left out. */
+  hurried?: number
 }
 const readings = new Map<string, Reading>()
 
 /** Counts the time `reading` takes as time spent on the folder: of its list, or of what is read after it. */
 export function readingChanges<T>(folder: string, reading: Promise<T>, list = false): Promise<T> {
-  const spent = readings.get(folder) ?? { open: 0, start: Date.now(), end: 0 }
+  const spent: Reading = readings.get(folder) ?? { open: 0, start: Date.now(), end: 0, listed: 0 }
   readings.set(folder, spent)
-  if (list || (!spent.open && Date.now() - spent.end > TOGETHER_MS)) spent.start = Date.now()
+  if (list || (!spent.open && Date.now() - spent.end > TOGETHER_MS)) {
+    spent.start = Date.now()
+    spent.listed = 0
+    spent.beside = false
+  }
   spent.open++
+  const began = Date.now()
   const over = () => {
     spent.open--
     spent.end = Date.now()
+    if (list && spent.beside) spent.listed = spent.end - began
   }
   reading.then(over, over)
   return reading
 }
 
-/** How long to wait before the folder is read again because its files changed; 0 when it may be now. */
-export function changesRestMs(folder: string): number {
+/** Says that what is read now beside the folder's list would have been read after it. */
+export function readBesideList(folder: string): void {
+  const spent = readings.get(folder)
+  if (spent) spent.beside = true
+}
+
+/**
+ * How long to wait before the folder is read again because its files changed; 0 when it may be now.
+ * Once the writing has stopped (`settled`) the last of it is not made to wait out the rest, but only
+ * once in ten seconds: an agent that writes and pauses again and again is paced as before.
+ */
+export function changesRestMs(folder: string, settled = false): number {
   const spent = readings.get(folder)
   if (!spent) return 0
   const now = Date.now()
   // One that does not end holds nothing up.
   if (spent.open) return now - spent.start < MOST_MS ? LOOK_MS : 0
-  return Math.max(0, spent.end + Math.min(MOST_MS, REST * (spent.end - spent.start)) - now)
+  const took = spent.end - spent.start + spent.listed
+  const rest = Math.max(0, spent.end + Math.min(MOST_MS, REST * took) - now)
+  if (rest && settled && now - (spent.hurried ?? -HURRY_MS) >= HURRY_MS) {
+    spent.hurried = now
+    return 0
+  }
+  return rest
 }

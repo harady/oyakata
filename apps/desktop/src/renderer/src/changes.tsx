@@ -19,7 +19,7 @@ import { shortPath } from './chatFormat'
 import { FilesBeforeNote } from './filesBeforeNote'
 import { changesOwner, FILES_KEPT_DAYS, type FilesBefore, type Unkept } from '../../shared/filesBefore'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
-import { changesRestMs, readingChanges } from './changesPace'
+import { changesRestMs, readBesideList, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
 import { SubmoduleFiles } from './changesSubmodule'
 import type { BranchTree } from './branchRecovery'
@@ -100,6 +100,15 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
   })
 }
 
+/**
+ * Looks at the whole of a folder's changes and, beside it, at what is staged and what is not: one after
+ * the other, the person waits twice before a diff is read anew.
+ */
+function lookAtChanges(folder: string, unlessWithin = 0): void {
+  for (const scope of ['all', 'staged', 'unstaged'] as const) refreshChanges(folder, unlessWithin, scope)
+  if (readers.has(`${folder}\0staged`)) readBesideList(folder)
+}
+
 function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChanges {
   const key = `${folder}\0${scope}`
   const subscribe = useCallback((notify: () => void) => {
@@ -132,19 +141,25 @@ function refreshSwitched(folder: string): void {
   refreshChanges(folder, seen(folder) ? SWITCHED_MS : 0)
 }
 
+/** Whether what is staged or not was asked for no earlier than the whole was. */
+const readWith = (folder: string, scope: UncommittedScope): boolean =>
+  (lookedAfter.get(`${folder}\0${scope}`) ?? 0) > (lookedAfter.get(`${folder}\0all`) ?? 0)
+
 /** Looks again at those on another machine, once it is connected or cut off. */
 export const refreshChangesElsewhere = (): void => refreshAllChanges((folder) => !isHere(folder))
 
 /** Looks again as the folder's files change, when the window comes back, and when `trigger` changes (an agent's turn started or ended). */
 function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): void {
   useEffect(() => {
-    refreshChanges(folder)
+    lookAtChanges(folder)
   }, [folder, trigger])
   useEffect(() => {
     let lastReturn = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     // Out of sight, nothing is looked at: what changed meanwhile is, as the window comes back.
     let missed = false
+    // The writing has stopped: what it left is read without the rest, when that is allowed.
+    let settled = false
     const follow = () => {
       timer = undefined
       if (seen(folder)) return
@@ -152,17 +167,25 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
         missed = true
         return
       }
-      const rest = changesRestMs(folder)
+      const rest = changesRestMs(folder, settled)
       if (rest) timer = setTimeout(follow, rest)
-      else refreshChanges(folder)
+      else lookAtChanges(folder)
     }
     const stop = watchFolder(folder, () => {
       toldOf.set(folder, ++happened)
+      settled = false
       if (!timer) follow()
+    })
+    const stopSettled = window.oyakata.onFolderSettled((f) => {
+      // Waiting out a rest, or a reading: looked at again now.
+      if (f !== folder || !timer) return
+      settled = true
+      clearTimeout(timer)
+      follow()
     })
     const onBack = () => {
       if (document.hidden) return
-      refreshChanges(folder, missed ? 0 : BACK_GAP_MS)
+      lookAtChanges(folder, missed ? 0 : BACK_GAP_MS)
       missed = false
       if (onReturn && Date.now() - lastReturn >= BACK_GAP_MS) {
         lastReturn = Date.now()
@@ -173,6 +196,7 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
     document.addEventListener('visibilitychange', onBack)
     return () => {
       stop()
+      stopSettled()
       clearTimeout(timer)
       window.removeEventListener('focus', onBack)
       document.removeEventListener('visibilitychange', onBack)
@@ -282,10 +306,9 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     setIndexError(undefined)
     refreshChanges(folder)
   }, [folder, requestedChange])
-  // What is staged and what is not are read again whenever the whole of it is.
+  // What is staged and what is not are read again whenever the whole of it is, unless they were with it.
   useEffect(() => {
-    refreshChanges(props.folder, 0, 'staged')
-    refreshChanges(props.folder, 0, 'unstaged')
+    for (const scope of ['staged', 'unstaged'] as const) if (!readWith(props.folder, scope)) refreshChanges(props.folder, 0, scope)
   }, [props.folder, all])
   useEffect(() => {
     let live = true

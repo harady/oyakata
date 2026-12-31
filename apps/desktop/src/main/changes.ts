@@ -591,7 +591,8 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   const [tracked, untracked, committed] = await Promise.all([
     gitIn(repo, [...inside, 'diff', '--raw', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...compare, '--']),
     scope === 'staged' ? null : allNewFiles(repo),
-    committedChanges(repo),
+    // What is staged or not is asked for beside the whole, which tells what is committed.
+    scope === 'staged' || scope === 'unstaged' ? { committed: [], base: null, unread: undefined } : committedChanges(repo),
   ])
   const uncommitted: BranchFile[] = tracked.ok ? parseNumstat(tracked.out) : []
   let read = 0
