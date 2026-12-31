@@ -27,6 +27,8 @@ if (what === 'small') {
   writeFileSync(join(repo, 'pace-two.txt'), 'one\n')
   git('add', 'pace-one.txt', 'pace-two.txt')
   git('commit', '-q', '--allow-empty', '-m', 'two files to write')
+  // Or they are listed as committed on this branch too.
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD')
 }
 writeFileSync(join(repo, 'pace-one.txt'), 'start\n')
 writeFileSync(join(repo, 'pace-two.txt'), 'start\n')
