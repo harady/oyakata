@@ -5,23 +5,50 @@ import { t } from './i18n'
 export type QueuedMessageChange = Extract<CodexFollowUpEdit, { kind: 'edit' | 'move' }>
 
 /** The same inline editor and ordering controls for both kinds of chat queue. */
+/** A queued message being changed: the words now, and as they were. `went`: it was sent with the words now. */
+export interface OpenEdit {
+  id: number
+  text: string
+  was: string
+  went?: true
+}
+
 export function QueuedMessageRows<T extends { id: number; text: string; attachments?: readonly unknown[] }>({
-  entries, held, onChange, onEditing, actions,
+  entries, held, onChange, onEditing, onLeft, actions,
 }: {
   entries: readonly T[]
   held?: boolean
   onChange: (change: QueuedMessageChange) => boolean | Promise<boolean>
-  /** Told as one begins to be changed; what it returns is called once that is done. */
-  onEditing?: () => () => void
+  /** Told as one begins to be changed, with what reads the change as it is; what it returns is called once that is done. */
+  onEditing?: (open: () => OpenEdit | null) => () => void
+  /** A change neither saved nor canceled: this list went from the page, another is changed now, or its message is gone. */
+  onLeft: (edit: OpenEdit) => void
   actions: (entry: T, index: number) => ReactNode
 }) {
-  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null)
+  const [editing, setEditing] = useState<OpenEdit | null>(null)
+  const open = useRef<OpenEdit | null>(null)
+  const edit = (next: OpenEdit | null) => {
+    open.current = next
+    setEditing(next)
+  }
   const isEditing = entries.some((entry) => entry.id === editing?.id)
-  const begin = useRef(onEditing)
-  begin.current = onEditing
-  useEffect(() => (isEditing ? begin.current?.() : undefined), [isEditing])
-  const save = async (draft: { id: number; text: string }) => {
-    if (await onChange({ kind: 'edit', ...draft })) setEditing((current) => current === draft ? null : current)
+  const told = useRef({ onEditing, onLeft })
+  told.current = { onEditing, onLeft }
+  const leave = () => {
+    const left = open.current
+    open.current = null
+    if (left && !left.went && left.text.trim() && left.text !== left.was) told.current.onLeft(left)
+  }
+  useEffect(() => {
+    if (!isEditing) return
+    const over = told.current.onEditing?.(() => open.current)
+    return () => {
+      leave()
+      over?.()
+    }
+  }, [isEditing])
+  const save = async (draft: OpenEdit) => {
+    if (await onChange({ kind: 'edit', id: draft.id, text: draft.text }) && open.current === draft) edit(null)
   }
   return entries.map((entry, index) => {
     const { id, text } = entry
@@ -31,9 +58,9 @@ export function QueuedMessageRows<T extends { id: number; text: string; attachme
         {held && <span className="chat-sent-state">{t('Queued')}</span>}
         {editing?.id === id ? (
           <>
-            <textarea autoFocus aria-label={t('Edit queued message')} value={editing.text} onChange={(e) => setEditing({ id, text: e.target.value })} />
+            <textarea autoFocus aria-label={t('Edit queued message')} value={editing.text} onChange={(e) => edit({ ...editing, text: e.target.value })} />
             <span className="queued-message-actions">
-              <button className="mini" onClick={() => setEditing(null)}>{t('Cancel')}</button>
+              <button className="mini" onClick={() => edit(null)}>{t('Cancel')}</button>
               <button className="mini" disabled={!editing.text.trim() && !files} onClick={() => void save(editing)}>{t('Save')}</button>
             </span>
           </>
@@ -41,7 +68,10 @@ export function QueuedMessageRows<T extends { id: number; text: string; attachme
           <>
             <span className={held ? 'chat-sent-text' : 'codex-follow-up-text'} title={text}>{text || t('Attachments')}{files ? ` (${files})` : ''}</span>
             <span className="queued-message-actions">
-              <button className="mini" onClick={() => setEditing({ id, text })}>{t('Edit')}</button>
+              <button className="mini" onClick={() => {
+                leave()
+                edit({ id, text, was: text })
+              }}>{t('Edit')}</button>
               <button className="mini" aria-label={t('Move queued message up')} title={t('Move queued message up')} disabled={index === 0} onClick={() => void onChange({ kind: 'move', id, by: -1 })}>↑</button>
               <button className="mini" aria-label={t('Move queued message down')} title={t('Move queued message down')} disabled={index === entries.length - 1} onClick={() => void onChange({ kind: 'move', id, by: 1 })}>↓</button>
               {actions(entry, index)}

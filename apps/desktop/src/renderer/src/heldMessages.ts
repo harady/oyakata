@@ -9,7 +9,7 @@ import type { SessionStatus } from '@oyakata/core'
 import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
-import type { QueuedMessageChange } from './queuedMessageRows'
+import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -322,7 +322,7 @@ export function releaseHeld(sessionId: string, status: SessionStatus): void {
 }
 
 /** Sessions one of whose kept messages is being changed: the turn's end hands none over until that is done. */
-const changing = new Set<string>()
+const changing = new Map<string, () => OpenEdit | null>()
 
 /** What waits for that, by session: at most one thing each. */
 const afterChange = new Map<string, () => void>()
@@ -333,9 +333,9 @@ export function onceNotChanging(sessionId: string, then: () => void): void {
   else then()
 }
 
-/** Keeps a session's messages back while one is changed; the returned function ends that. */
-export function keepWhileChanging(sessionId: string): () => void {
-  changing.add(sessionId)
+/** Keeps a session's messages back while one is changed, which `open` reads; the returned function ends that. */
+export function keepWhileChanging(sessionId: string, open: () => OpenEdit | null = () => null): () => void {
+  changing.set(sessionId, open)
   return () => {
     changing.delete(sessionId)
     const then = afterChange.get(sessionId)
@@ -381,7 +381,7 @@ export async function sendHeld(sessionId: string, count?: number): Promise<void>
   firstOnlyUntil.delete(sessionId)
   byHandUntil.delete(sessionId)
   const limit = count ?? (only !== undefined && only > Date.now() ? 1 : undefined)
-  const batch = limit === undefined ? kept : kept.slice(0, limit)
+  const batch = withOpenEdit(sessionId, limit === undefined ? kept : kept.slice(0, limit))
   if (!batch.length) return
   handing.set(sessionId, [...(handing.get(sessionId) ?? NONE), ...batch])
   handingOver++
@@ -391,6 +391,14 @@ export async function sendHeld(sessionId: string, count?: number): Promise<void>
     handingOver--
     handed(sessionId, (m) => batch.includes(m))
   }
+}
+
+/** Sent by hand while one of them is being changed, it goes with the words the person sees there. */
+function withOpenEdit(sessionId: string, batch: readonly HeldMessage[]): readonly HeldMessage[] {
+  const open = changing.get(sessionId)?.()
+  if (!open?.text.trim() || !batch.some((m) => m.id === open.id)) return batch
+  open.went = true
+  return batch.map((m) => (m.id === open.id ? { ...m, text: open.text } : m))
 }
 
 async function handOver(sessionId: string, kept: readonly HeldMessage[], batch: readonly HeldMessage[], firstOnly: boolean): Promise<void> {
