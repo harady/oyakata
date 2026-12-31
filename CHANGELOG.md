@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - Going back to a chat shows it a little sooner: the marks at its right come right after the conversation, and no longer appear at its top for a moment.
+- After an update, a scheduled task's session in a terminal is put to sleep an hour after its work is done, also when nobody opens it.
 
 ## [0.5.4] - 2026-12-31
 
