@@ -7,6 +7,8 @@
 //
 // - the checks changed, and those that use a helper that was;
 // - those that look for words, a class or a `data-` mark on a line the change removed or rewrote;
+// - those that put their own value in place of one the browser gives (an element's `clientWidth`,
+//   `document.hidden`), when a line the change added or took out reads it;
 // - `mobile`, when the phone's page loads what changed: it loads much of the app's own page;
 // - those most often changed together with the same files before, from the history of main. Over the
 //   last 200 merges, the first eight held three of four checks that were changed with the code.
@@ -91,6 +93,18 @@ export function textsIn(lines) {
   return found
 }
 
+/**
+ * The values a check puts its own in place of, as the app's code reads them: `.clientWidth` of any
+ * element, `document.hidden` of that one.
+ * @param {string} text
+ * @returns {Set<string>}
+ */
+export function replacedIn(text) {
+  const found = new Set()
+  for (const [, on, name] of text.matchAll(/\bdefineProperty\(\s*([\w.]+)\s*,\s*'(\w+)'/g)) found.add(/^(document|window|navigator|[A-Z]\w*)$/.test(on) ? `${on}.${name}` : `.${name}`)
+  return found
+}
+
 /** The files of the repository at `root` that `start` loads, itself among them. */
 export function loadedBy(root, start) {
   const found = new Set()
@@ -112,17 +126,21 @@ export function loadedBy(root, start) {
 }
 
 /**
- * The checks to run for `files`, each with why. `removed` holds the lines of the app the change took out.
+ * The checks to run for `files`, each with why. `removed` holds the lines of the app the change took
+ * out, `added` those it put in.
  * @returns {Map<string, string>}
  */
-export function checksFor(root, files, merges, removed = []) {
+export function checksFor(root, files, merges, removed = [], added = []) {
   const all = readdirSync(join(root, E2E)).filter((name) => name.endsWith('.e2e.mjs')).map((name) => checkOf(E2E + name))
   const why = new Map()
   const say = (check, reason) => { if (all.includes(check) && !why.has(check)) why.set(check, reason) }
   for (const file of files) if (checkOf(file)) say(checkOf(file), 'changed')
   const helpers = files.filter((file) => file.startsWith(E2E) && file.endsWith('.mjs') && !checkOf(file))
   const texts = textsIn(removed)
-  const loads = helpers.length || texts.size ? all.map((check) => [check, loadedBy(root, `${E2E}${check}.e2e.mjs`)]) : []
+  const read = new Map()
+  const textOf = (file) => read.get(file) ?? read.set(file, readFileSync(join(root, file), 'utf8')).get(file)
+  const changed = [...removed, ...added].map((line) => line.trim()).filter((code) => code && !/^(\/\/|\/\*|\*|import )/.test(code))
+  const loads = helpers.length || texts.size || changed.length ? all.map((check) => [check, loadedBy(root, `${E2E}${check}.e2e.mjs`)]) : []
   if (helpers.length) {
     for (const helper of helpers) {
       const users = loads.filter(([, loaded]) => loaded.has(helper)).map(([check]) => check)
@@ -131,12 +149,19 @@ export function checksFor(root, files, merges, removed = []) {
   }
   if (texts.size) {
     // What a check and the helpers it loads say.
-    const read = new Map()
-    const textOf = (file) => read.get(file) ?? read.set(file, readFileSync(join(root, file), 'utf8')).get(file)
     const says = loads.map(([check, loaded]) => [check, [...loaded].filter((file) => file.startsWith(E2E)).map(textOf).join('\n')])
     for (const [name, pattern] of texts) {
       const users = says.filter(([, text]) => pattern.test(text))
       if (users.length <= MOST_WITH_A_TEXT) for (const [check] of users) say(check, `looks for ${name}`)
+    }
+  }
+  if (changed.length) {
+    const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    for (const [check] of loads) {
+      for (const name of replacedIn(textOf(`${E2E}${check}.e2e.mjs`))) {
+        const reads = new RegExp(`${literal(name)}(?![\\w$])`)
+        if (changed.some((code) => reads.test(code))) say(check, `puts its own ${name.replace(/^\./, '')} in place`)
+      }
     }
   }
   const page = loadedBy(root, PHONE_PAGE)
@@ -155,8 +180,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const files = [...lines(git('-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', base)), ...lines(git('ls-files', '--others', '--exclude-standard'))]
   const merges = git('log', '--first-parent', '-m', '--name-only', '--no-renames', '--format=%x00', base).split('\0').map(lines)
   const inApp = files.filter(hasTexts)
-  const removed = inApp.length ? lines(git('diff', '--unified=0', '--no-renames', base, '--', ...inApp)).filter((line) => /^-(?!-- )/.test(line)).map((line) => line.slice(1)) : []
-  const why = checksFor(root, files, merges, removed)
+  const diff = inApp.length ? lines(git('diff', '--unified=0', '--no-renames', base, '--', ...inApp)) : []
+  const removed = diff.filter((line) => /^-(?!-- )/.test(line)).map((line) => line.slice(1))
+  const added = diff.filter((line) => /^\+(?!\+\+ )/.test(line)).map((line) => line.slice(1))
+  const why = checksFor(root, files, merges, removed, added)
   for (const [check, reason] of why) console.error(`${check}: ${reason}`)
   if (!why.size) console.error('None: nothing the checks look at changed, or nothing like it did before.')
   console.log([...why.keys()].join(' '))

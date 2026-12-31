@@ -13,8 +13,6 @@ export interface Drawing {
   /** Finds text in the terminal; loaded the first time it is searched. */
   search: SearchAddon | null
   opened: boolean
-  /** Characters typed there since the last Enter, as far as the keys tell; null when they do not (a paste, an earlier message brought back). */
-  typedLength?: number | null
   awaitingReplay: boolean
   replaying: boolean
   replayCompleted?: true
@@ -60,6 +58,12 @@ export interface Entry {
   /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
   claudeDraftEdited?: true
   claudeEnterPending?: true
+  /**
+   * Characters typed there since the last Enter, as far as the keys tell; null when they do not (a
+   * paste, an earlier message brought back), undefined when its agent ran before this page did.
+   * Kept while its hidden view is released.
+   */
+  typedLength?: number | null
   /** The agent has ended and left its shell open in the pane (its terminal printed AGENT_ENDED_MARK). */
   agentEnded?: true
   /** The end of the output before, so a mark split across two pieces is still seen. */

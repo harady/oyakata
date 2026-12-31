@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 // @ts-expect-error a script, with no types of its own
-import { changedTogether, checksFor, textsIn } from '../e2e/which-checks.mjs'
+import { changedTogether, checksFor, replacedIn, textsIn } from '../e2e/which-checks.mjs'
 
 const root = join(import.meta.dirname, '..', '..', '..')
 const code = (name: string) => `apps/desktop/src/${name}`
@@ -48,4 +48,18 @@ test('those changed with the same files before come first, whatever else changes
   assert.deepEqual(changedTogether([a], merges), ['terminal', 'chat'])
   // A merge of very many files says nothing about which belong together.
   assert.deepEqual(changedTogether([a], [[a, check('files'), ...Array.from({ length: 40 }, (_, i) => code(`main/${i}.ts`))]]), [])
+})
+
+test('a check that puts its own value in place of the browser’s is run when a changed line reads it', () => {
+  assert.deepEqual(
+    [...(replacedIn("Object.defineProperty(el, 'clientWidth', { get: () => 1 })\nObject.defineProperty(document, 'hidden', { value: true })") as Set<string>)].sort(),
+    ['.clientWidth', 'document.hidden'],
+  )
+  const file = code('renderer/src/messageRail.tsx')
+  const why = checksFor(root, [file], [], [], ['    const observer = new ResizeObserver(() => setHeight(list.clientWidth >= RAIL_MIN_WIDTH ? list.clientHeight : null))']) as Map<string, string>
+  assert.equal(why.get('chat-unsettled'), 'puts its own clientWidth in place')
+  // Another element's `hidden` is not the page's.
+  assert.ok(!(checksFor(root, [file], [], [], ['    box.hidden = true']) as Map<string, string>).has('changes-follow'))
+  // Nor is it read in a comment.
+  assert.ok(!(checksFor(root, [file], [], [], ['  // list.clientWidth is read here']) as Map<string, string>).has('chat-unsettled'))
 })
