@@ -13,6 +13,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - After an update, a scheduled task's session in a terminal is put to sleep an hour after its work is done, also when nobody opens it.
 - An update that installs by itself waits until terminals have stayed idle for ten minutes, and until Oyakata can read its record of earlier updates.
 - A damaged data file is restored from its backup copy, also when Oyakata stops partway through restoring it.
+- Saving a scheduled task changes only what you edited, so changes made meanwhile in another window or by a command stay. **Pause** and **Resume** leave a removed task removed.
 
 ## [0.5.4] - 2026-12-31
 
