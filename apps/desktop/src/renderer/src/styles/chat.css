@@ -308,6 +308,8 @@
 .schedule-here-prompt::-webkit-scrollbar { width: 8px; }
 .schedule-here-prompt::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
 .approval-detail { margin: 0; max-height: 160px; overflow: auto; font-family: Consolas, 'Cascadia Mono', monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
+/* An edit's lines, as wide as the box. Inline, so the line breaks between them stay the text's own. */
+.approval-detail .diff-line { display: inline-block; box-sizing: border-box; width: calc(100% + 16px); margin: 0 -8px; padding: 0 8px; vertical-align: top; }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .composer > .approval > .approval-review { flex-shrink: 1; min-height: 3em; max-height: 30vh; overflow: auto; margin: 0; padding-inline-start: 2em; }
 .approval-review li + li { margin-top: 6px; }

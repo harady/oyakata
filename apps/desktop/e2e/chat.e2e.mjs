@@ -119,12 +119,11 @@ const box = (typed) => {
 if (!fresh) box('')
 // 'write <name>' asks for permission like Claude Code: the terminal prompt and the hook at the same time.
 let asking = false
-async function ask(name) {
+async function ask(name, asked = { tool_name: 'Write', tool_input: { file_path: name, content: 'hello' } }) {
   asking = true
   process.stdout.write('Do you want to create ' + name + '? 1. Yes 2. No\\r\\n')
   const res = await post('PermissionRequest', {
-    tool_name: 'Write',
-    tool_input: { file_path: name, content: 'hello' },
+    ...asked,
     permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
   })
   const text = await res.text()
@@ -479,7 +478,11 @@ process.stdin.on('data', (d) => {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
     }
-    if (text.startsWith('write ')) {
+    if (text === 'change a list') {
+      void ask('list.md', { tool_name: 'Edit', tool_input: { file_path: 'list.md', old_string: '- milk\\n+1 to eggs', new_string: '- oat milk\\n  unchanged indent' } })
+    } else if (text === 'run dashes') {
+      void ask('dashes', { tool_name: 'Bash', tool_input: { command: 'cat <<END\\n- not a removal\\n+ not an addition\\nEND' } })
+    } else if (text.startsWith('write ')) {
       void ask(text.slice(6))
       continue
     }
@@ -1951,6 +1954,36 @@ try {
   await card.getByRole('button', { name: 'No', exact: true }).click()
   await chat.getByText('Decision for draft.md: deny').waitFor({ timeout: 10_000 })
   check('No declines it', (await card.count()) === 0)
+
+  // An edit's lines are colored as in the chat's diffs, its text kept to the character. A command is not.
+  await box.fill('change a list')
+  await box.press('Enter')
+  await card.waitFor({ timeout: 15_000 })
+  const detailOfCard = () => card.locator('.approval-detail').evaluate((pre) => ({
+    text: pre.textContent,
+    seen: pre.innerText,
+    colored: [...pre.querySelectorAll('.diff-line')].map((e) => [e.className, e.textContent, getComputedStyle(e).backgroundColor, Math.round(e.getBoundingClientRect().width - pre.clientWidth)]),
+  }))
+  const edit = await detailOfCard()
+  const editLines = '- - milk\n- +1 to eggs\n+ - oat milk\n+   unchanged indent'
+  check('an edit asked for shows the same text as before', edit.text === editLines && edit.seen === editLines, JSON.stringify(edit))
+  check('its removed and added lines are colored apart, across the box', edit.colored.map((c) => c[0]).join() === 'diff-line del,diff-line del,diff-line add,diff-line add' &&
+    edit.colored[0][2] !== edit.colored[2][2] && edit.colored.every((c) => Math.abs(c[3]) <= 1), JSON.stringify(edit.colored))
+  await shot('chat-4b-approval-edit.png')
+  await page.evaluate(() => { document.documentElement.dataset.themeWas = document.documentElement.dataset.theme ?? ''; document.documentElement.dataset.theme = 'dark' })
+  await shot('chat-4b-approval-edit-dark.png')
+  await page.evaluate(() => { document.documentElement.dataset.theme = document.documentElement.dataset.themeWas })
+  await forcedLook('chat-4b-approval-edit-forced.png', ['.approval-detail', '.approval-detail .diff-line.del', '.approval-detail .diff-line.add'])
+  await card.getByRole('button', { name: 'No', exact: true }).click()
+  await chat.getByText('Decision for list.md: deny').waitFor({ timeout: 10_000 })
+
+  await box.fill('run dashes')
+  await box.press('Enter')
+  await card.waitFor({ timeout: 15_000 })
+  const dashes = await detailOfCard()
+  check('a command whose lines start with - or + stays one color', dashes.text === 'cat <<END\n- not a removal\n+ not an addition\nEND' && dashes.colored.length === 0, JSON.stringify(dashes))
+  await card.getByRole('button', { name: 'No', exact: true }).click()
+  await chat.getByText('Decision for dashes: deny').waitFor({ timeout: 10_000 })
 
   await box.fill('write review.md')
   await box.press('Enter')
