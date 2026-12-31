@@ -24,7 +24,7 @@ const base = `http://127.0.0.1:${port}`
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 // Two finished turns not yet seen; no pane shows them, so no agent is started.
-const waiting = (id, title, lastActiveAt) => ({ id, vendor: 'claude', cwd: work, title, createdAt: 1, lastActiveAt, unread: true })
+const waiting = (id, title, lastActiveAt) => ({ id, vendor: 'claude', cwd: work, title, createdAt: 1, lastActiveAt, unread: true, personReply: true, yourTurnAt: lastActiveAt })
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
