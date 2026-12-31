@@ -480,8 +480,10 @@ process.stdin.on('data', (d) => {
     }
     if (text === 'change a list') {
       void ask('list.md', { tool_name: 'Edit', tool_input: { file_path: 'list.md', old_string: '- milk\\n+1 to eggs', new_string: '- oat milk\\n  unchanged indent' } })
+      continue
     } else if (text === 'run dashes') {
       void ask('dashes', { tool_name: 'Bash', tool_input: { command: 'cat <<END\\n- not a removal\\n+ not an addition\\nEND' } })
+      continue
     } else if (text.startsWith('write ')) {
       void ask(text.slice(6))
       continue
