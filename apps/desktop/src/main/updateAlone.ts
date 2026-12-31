@@ -31,6 +31,8 @@ const LATER_MS = 60 * 60_000
 const BACK_WITHIN_MS = 15 * 60_000
 /** Set for the installer, which then starts the app again where it would ask (scripts/installer.nsh). */
 export const ALONE_VAR = 'OYAKATA_UPDATE_ALONE'
+/** Given, with the version, to the app started again because that version's installer did not begin (see startAgain). */
+export const NOT_BEGUN = '--update-not-begun='
 
 interface Kept {
   /** It closed to install `version`: over once the app starts. */

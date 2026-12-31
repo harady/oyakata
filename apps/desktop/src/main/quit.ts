@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor } from 
 import { existsSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { join } from 'node:path'
+import { ALONE_VAR, NOT_BEGUN } from './updateAlone'
 import { leaveAll, releaseAll } from './approvals'
 import { stateWriteOnItsWay, workingWriteOnItsWay, writeStateNow, writeWorkingNow } from './appState'
 import { stopAsks } from './ask'
@@ -278,19 +279,28 @@ export function restartOnceEnded(ending: Promise<unknown>, restart: () => void):
   holdQuit(all(), restart)
 }
 
-/** The restart it was agreed to quit for did not begin: the app is not quitting, and can be asked again. */
-export function notQuittingAfterAll(): void {
-  quitState.agreed = false
-  // This computer's host, once left, stays left; those of other computers are used again, and stop with a later quit.
-  hostState.farHostsStay = false
-  hostState.wentOn = true
+/**
+ * The restart to update let go of what runs apart and the installer did not begin: taking each back
+ * would miss some, so the app starts again, in the same version, and quits the way it was agreed to.
+ * An AppImage is started from its own file; with that gone, the app stays.
+ */
+export function startAgain(version: string): void {
+  const appImage = process.env.APPIMAGE
+  if (startingAgain || (appImage && !existsSync(appImage))) return
+  startingAgain = true
+  const args = process.argv.slice(1).filter((arg) => arg !== '--updated' && !arg.startsWith(NOT_BEGUN))
+  // One taken with nobody there comes back with no window, as after an update (see backFromUpdateAlone).
+  args.push(NOT_BEGUN + version, ...(process.env[ALONE_VAR] === '1' ? ['--updated'] : []))
+  app.relaunch({ args, ...(appImage ? { execPath: appImage } : {}) })
+  app.quit()
 }
+let startingAgain = false
 
 /**
  * The session host on quitting: tests leave it running with its terminals, to be found again
  * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).
  */
-export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false, farHostsStay: false, wentOn: false }
+export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false, farHostsStay: false }
 
 /** Windows is shutting down or signing out, and ends the app next: what waits to be written is written at once. */
 export function writeAsSessionEnds(): void {
@@ -401,12 +411,6 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     const ending = quitState.sessionEnds ? null : endHiddenCommands()
     if (ending) return waitFor(ending)
     if (hostState.left) {
-      // Left for a restart that did not begin: other computers were reached again, and their hosts stop.
-      if (hostState.wentOn && !hostState.farHostsStay && !quitState.farHostsStopped) {
-        quitState.farHostsStopped = true
-        stopReconnecting()
-        return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))
-      }
       // The host's endpoint stays with it: the Grok relay's note of it too.
       writeStateNow()
       writeWorkingNow()

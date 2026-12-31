@@ -262,6 +262,8 @@ export const app: Readonly<Record<string, string>> = {
   'Free up {size} on {drive} to update · Restart': 'アップデートには、{drive} にあと {size} の空き容量が必要です · 再起動',
   'Free up {size} to update · Restart': 'アップデートには、あと {size} の空き容量が必要です · 再起動',
   'Oyakata did not restart: there is not enough disk space to install the update.': 'ディスクの空き容量が足りないため、再起動しませんでした。',
+  'Update not installed · Restart': 'アップデートできませんでした · 再起動',
+  'The update could not be installed, so Oyakata started again in the same version. Press to try again.': 'アップデートをインストールできなかったため、同じバージョンで起動し直しました。押すと、もう一度インストールします。',
   'Downloading update {version} again…': 'アップデート {version} をもう一度ダウンロード中…',
   'Oyakata did not restart: the downloaded update was missing or damaged.': 'ダウンロードしたファイルが見つからないか、壊れていたため、再起動しませんでした。',
   'Update {version} available · Download': 'アップデート {version} · ダウンロード',

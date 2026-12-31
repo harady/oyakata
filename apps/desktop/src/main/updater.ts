@@ -37,6 +37,7 @@
 //   (updateSource.ts).
 
 import { app, autoUpdater as squirrel, net, powerMonitor } from 'electron'
+import { NOT_BEGUN } from './updateAlone'
 import type { AppUpdater } from 'electron-updater'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -110,7 +111,8 @@ function macUnpackOn(event: MacUnpackEvent): boolean {
 /** Sets the first check, or puts it off by as long again. */
 function scheduleFirstCheck(): void {
   clearTimeout(firstCheck)
-  if (mode === 'off') return
+  // An installer that did not begin is told of whatever the mode.
+  if (mode === 'off' && !notBegun) return
   firstCheck = setTimeout(() => {
     firstCheck = undefined
     void checkForUpdates(true)
@@ -173,9 +175,12 @@ export function updateStatus(): UpdateStatus {
   return status
 }
 
+/** The version whose installer did not begin, for which the app was started again (see startAgain). */
+const notBegun = process.argv.find((arg) => arg.startsWith(NOT_BEGUN))?.slice(NOT_BEGUN.length)
+
 function set(next: UpdateStatus): void {
-  status = next
-  notify(next)
+  status = next.kind === 'ready' && next.version === notBegun ? { ...next, notBegun: true } : next
+  notify(status)
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -248,7 +253,10 @@ async function loadUpdater(): Promise<AppUpdater> {
   }
   autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
   autoUpdater.on('update-available', (info) => {
-    if (!discarding()) set(onAvailable(status, info.version, autoUpdater.autoDownload))
+    if (discarding()) return
+    set(onAvailable(status, info.version, autoUpdater.autoDownload))
+    // It was downloaded already: ready at once, and the bar says it was not installed.
+    if (info.version === notBegun && !autoUpdater.autoDownload) void downloadNow()
   })
   autoUpdater.on('download-progress', (p) => {
     if (status.kind === 'downloading') set(onProgress(status, p.percent))
@@ -544,18 +552,20 @@ export function lookBeforeInstallOnQuit(): Promise<void> | null {
   })
 }
 
-/** Quits, installs the downloaded update and starts the new version. False when the installer could not be begun: the app stays. */
-export function restartToUpdate(): boolean {
-  if (status.kind !== 'ready' || isTestRun) return true
+/** Quits, installs the downloaded update and starts the new version. The version, when its installer could not be begun; else null. */
+export function restartToUpdate(): string | null {
+  if (status.kind !== 'ready' || isTestRun || installing) return null
   // Squirrel still unpacking a newer one (a Mac): the restart waits for it.
-  if (mac && !macUnpackOn('restart')) return true
+  if (mac && !macUnpackOn('restart')) return null
+  const { version } = status
   installing = true
   // Ready only once loaded: what is ready was downloaded by it.
   loaded?.quitAndInstall(true, true)
   // It says nothing back: this flag of its own is put down again when the installer did not begin (not on a Mac).
   const begun = (loaded as unknown as { quitAndInstallCalled?: boolean } | undefined)?.quitAndInstallCalled !== false
-  if (!begun) installing = false
-  return begun
+  // Nor is it tried again as the app quits to start again, which would ask for the same password.
+  if (!begun && loaded) loaded.autoInstallOnAppQuit = false
+  return begun ? null : version
 }
 
 export function stopUpdater(): void {

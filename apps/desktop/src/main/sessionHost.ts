@@ -1134,11 +1134,6 @@ export function leaveMachineHosts(): void {
   machinesLeft ??= 'stay'
 }
 
-/** The restart an update left them for did not begin, and the app goes on: they are reached again. */
-export function rejoinMachineHosts(): void {
-  if (machinesLeft === 'stay') machinesLeft = null
-}
-
 // The settings changed: the host changes its sessions at once, and those of the WSL distributions do.
 onCpuShare((share) => {
   if (connection && !connection.closed) connection.send({ t: 'cpu', ...share })
