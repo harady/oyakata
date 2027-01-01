@@ -14,13 +14,15 @@ export interface OpenEdit {
 }
 
 export function QueuedMessageRows<T extends { id: number; text: string; attachments?: readonly unknown[] }>({
-  entries, held, onChange, onEditing, onLeft, actions,
+  entries, held, onChange, onEditing, onTyped, onLeft, actions,
 }: {
   entries: readonly T[]
   held?: boolean
   onChange: (change: QueuedMessageChange) => boolean | Promise<boolean>
   /** Told as one begins to be changed, with what reads the change as it is; what it returns is called once that is done. */
   onEditing?: (open: () => OpenEdit | null) => () => void
+  /** Told of a change as it is typed, and null once there is none to keep. */
+  onTyped: (edit: OpenEdit | null) => void
   /** A change neither saved nor canceled: this list went from the page, another is changed now, or its message is gone. */
   onLeft: (edit: OpenEdit) => void
   actions: (entry: T, index: number) => ReactNode
@@ -29,14 +31,16 @@ export function QueuedMessageRows<T extends { id: number; text: string; attachme
   const open = useRef<OpenEdit | null>(null)
   const edit = (next: OpenEdit | null) => {
     open.current = next
+    told.current.onTyped(next && next.text.trim() && next.text !== next.was ? next : null)
     setEditing(next)
   }
   const isEditing = entries.some((entry) => entry.id === editing?.id)
-  const told = useRef({ onEditing, onLeft })
-  told.current = { onEditing, onLeft }
+  const told = useRef({ onEditing, onTyped, onLeft })
+  told.current = { onEditing, onTyped, onLeft }
   const leave = () => {
     const left = open.current
     open.current = null
+    if (left) told.current.onTyped(null)
     if (left && !left.went && left.text.trim() && left.text !== left.was) told.current.onLeft(left)
   }
   useEffect(() => {
