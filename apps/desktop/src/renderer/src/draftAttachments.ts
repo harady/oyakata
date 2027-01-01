@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ChatAttachment } from '@oyakata/core'
+import { isImageFile, type ChatAttachment } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type DraftAttachmentSource, type RefusedFolder } from '../../shared/api'
 import { folderAttachment, pickedAttachment, type PendingAttachment } from './attachments'
 import { PASTED_IMAGE_TYPES } from './files'
@@ -147,6 +147,12 @@ class AttachmentDraft {
   /** The files of a message put back: one that is gone since is said, not shown as attached. */
   addSentPaths = (paths: readonly string[]) => this.addSources(paths.map((path) => ({ sent: true, source: async () => ({ path }) })))
 
+  /** The files of a message taken out of the queue: an image given by its path stays so. */
+  addAttachments = (files: readonly ChatAttachment[]) => this.addSources(files.map(({ path, image }) => {
+    const named = !image && isImageFile(path)
+    return { named, source: async () => ({ path, named }) }
+  }))
+
   /**
    * Images of the chat (dragged from a conversation): each is named in the message by its path
    * for the agent to open when it needs to, not sent as a picture again.
@@ -203,9 +209,9 @@ function watchDraftAttachments(): void {
 }
 
 /** Files put into a session's box while no chat of it may be on the page. */
-export function attachDraftPaths(sessionId: string, paths: readonly string[]): void {
+export function attachDraftFiles(sessionId: string, files: readonly ChatAttachment[]): void {
   watchDraftAttachments()
-  attachmentDraft(sessionId).addPaths(paths)
+  attachmentDraft(sessionId).addAttachments(files)
 }
 
 /** Attach a drop even when the target chat has yet to mount. */
@@ -232,6 +238,7 @@ export function useSessionAttachments(sessionId: string, desktop: boolean) {
     addPaths: draft?.addPaths ?? (() => {}),
     addNamedImages: draft?.addNamedImages ?? (() => {}),
     addSentPaths: draft?.addSentPaths ?? (() => {}),
+    addAttachments: draft?.addAttachments ?? (() => {}),
     remove: draft?.remove ?? (() => {}),
     discard: draft?.discard ?? (() => {}),
   }

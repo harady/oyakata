@@ -353,7 +353,7 @@ export function ChatView(props: {
   const photoNote = remote
     ? fileNote || (photoLimit ? (withFiles ? 'Up to 4 photos or files go in one message.' : 'Up to 4 photos go in one message.') : onPhone.failed ? (withFiles ? 'A photo or file could not be sent to the computer. Try again.' : 'A photo could not be sent to the computer. Try again.') : undefined)
     : undefined
-  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, refusedFolder, addFiles, addPaths, addNamedImages, addSentPaths, remove, discard } = remote
+  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, refusedFolder, addFiles, addPaths, addNamedImages, addSentPaths, addAttachments, remove, discard } = remote
     ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); setFileNote(''); onPhone.clearFailed(); files.forEach((f) => onPhone.remove(f.id)) } }
     : onComputer
   // An image of a conversation (this one's or another's) dropped on the box goes as its path: the
@@ -653,6 +653,7 @@ export function ChatView(props: {
         onAddFiles={addFiles}
         onAddPaths={addPaths}
         onAddSentPaths={addSentPaths}
+        onAddAttachments={addAttachments}
         todos={todos}
         plan={plan}
         goal={goal}

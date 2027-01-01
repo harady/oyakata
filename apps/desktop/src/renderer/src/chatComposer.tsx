@@ -87,7 +87,7 @@ import { SideChat } from './sideChat'
 import { askSideChat, leaveSideChat, openSideChat } from './sideChats'
 import { firstLine, MESSAGE_BOX_EVENT, SIDE_QUESTION_EVENT, type MessageBoxRequest, type SideQuestionRequest } from './sideQuestion'
 import { holdUntilConnected, useConnecting } from './heldUntilConnected'
-import { changeHeld, heldOf, keepWhileChanging, queueMissing, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
+import { changeHeld, heldOf, keepWhileChanging, queueMissing, takeOpenEdit, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows, type OpenEdit } from './queuedMessageRows'
 import { WaitingMessageRows } from './waitingMessageRows'
@@ -175,6 +175,8 @@ export function Composer(props: {
   onAddPaths: (paths: readonly string[]) => void
   /** The files of a message that did not arrive, put back. */
   onAddSentPaths: (paths: readonly string[]) => void
+  /** The files of a queued message taken back into the box. */
+  onAddAttachments: (files: readonly ChatAttachment[]) => void
   /** The agent's latest checklist and written plan. */
   todos: readonly ChatTodo[] | null
   plan?: string
@@ -294,10 +296,12 @@ export function Composer(props: {
   // A queued message taken back to be changed: it leaves the queue, and goes in front of anything
   // typed since, with the cursor at its end.
   const takeBackHeld = (m: HeldMessage) => {
+    // Being changed, it comes back with the words written there.
+    const words = takeOpenEdit(session.id, m.id) ?? m.text
     props.onDropHeld(m.id)
-    putInComposer(text.trim() ? `${m.text}\n${text}` : m.text, m.text.length)
+    putInComposer(text.trim() ? `${words}\n${text}` : words, words.length)
     // Its files go back into the box with it, from the copies made as it was kept.
-    if (m.attachments?.length) props.onAddPaths(m.attachments.map((a) => a.path))
+    if (m.attachments?.length) props.onAddAttachments(m.attachments)
   }
   // One being changed as the chat went from the page, say: what was written goes back into the box, not the
   // words it was queued with to the agent.
@@ -305,7 +309,7 @@ export function Composer(props: {
     const m = heldOf(session.id).find((one) => one.id === edit.id)
     if (m) props.onDropHeld(m.id)
     addBeforeChatDraft(session.id, [edit.text])
-    if (m?.attachments?.length) props.onAddPaths(m.attachments.map((a) => a.path))
+    if (m?.attachments?.length) props.onAddAttachments(m.attachments)
   }
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
   // Claude Code answers a side question in a copy of the conversation when it runs as a chat; with a
@@ -560,7 +564,7 @@ export function Composer(props: {
       keepQueuedEdit(session.id, null, true)
     }
     addBeforeChatDraft(session.id, [edit.text])
-    if (m?.attachments.length) props.onAddPaths(m.attachments.map((a) => a.path))
+    if (m?.attachments.length) props.onAddAttachments(m.attachments)
   }
   // One being changed to a Codex follow-up as the app closed, say: the app keeps its queue, and hands this page it.
   useEffect(() => {
@@ -1095,8 +1099,8 @@ export function Composer(props: {
     const words = back.map((m) => m.text).filter((words) => words.trim())
     const now = ref.current?.value ?? ''
     if (words.length) setText([...(now.trim() ? [now] : []), ...words].join('\n'))
-    const paths = back.flatMap((m) => m.attachments.map((a) => a.path))
-    if (paths.length) props.onAddPaths(paths)
+    const files = back.flatMap((m) => m.attachments)
+    if (files.length) props.onAddAttachments(files)
     const cards = props.sent.filter((m) => !m.lost)
     for (const m of back) {
       const at = cards.findIndex((card) => card.text === m.text.trim())

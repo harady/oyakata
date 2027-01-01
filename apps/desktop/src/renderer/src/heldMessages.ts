@@ -357,6 +357,14 @@ export function onceNotChanging(sessionId: string, then: () => void): void {
   else then()
 }
 
+/** The words being written into this one, taken with it: nothing is then left of the change to give back. */
+export function takeOpenEdit(sessionId: string, id: number): string | undefined {
+  const open = changing.get(sessionId)?.()
+  if (open?.id !== id || !open.text.trim()) return undefined
+  open.went = true
+  return open.text
+}
+
 /** Keeps a session's messages back while one is changed, which `open` reads; the returned function ends that. */
 export function keepWhileChanging(sessionId: string, open: () => OpenEdit | null = () => null): () => void {
   changing.set(sessionId, open)
