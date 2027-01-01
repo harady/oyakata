@@ -341,6 +341,8 @@ try {
   await use().click()
   await yes()
   check('its answer lost, a try again is offered', await until(() => tryAgain.isVisible()) && limits(usual).credits === 0, JSON.stringify(limits(usual)))
+  // Read again, the account holds none.
+  check('read again, none is left and the try again stays', await refreshUntil(async () => !(await row().innerText()).includes('reset available') && await tryAgain.isVisible()), await row().innerText().catch(() => ''))
   const lastOne = lastKey()
   await tryAgain.click()
   await dialog.waitFor()
