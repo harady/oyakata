@@ -1,6 +1,7 @@
 // End-to-end check of resolving a merge conflict in the editor: opened from Changes at the first
 // clash, one side or both chosen at each, undone, marked as resolved and the merge carried on;
-// then the same in a rebase, where the sides are the other way round.
+// then the same in a rebase, where the sides are the other way round. Last, the clashes that no
+// merge or rebase left (a cherry-pick, a revert, a stash put back, a squash): no staged side either.
 //
 //   pnpm build && node e2e/resolve-conflicts.e2e.mjs
 //
@@ -218,6 +219,44 @@ try {
   const waited = await bar.count() === 1
   git('-C', tree, 'add', 'price.ts')
   check('staged by an agent in a worktree, it is not asked for any more', waited && await until(page, async () => await bar.count() === 0))
+
+  await page.locator('.workbench', { hasText: 'Main' }).first().click()
+  await page.getByRole('tab', { name: 'Changes', exact: true }).click()
+  const group = (name) => side.getByRole('region', { name, exact: true })
+  const staged = group('Staged changes').locator('.changes-file')
+  const unstaged = group('Unstaged changes').locator('.changes-file').filter({ has: page.locator('.changes-name', { hasText: /^price\.ts$/ }) })
+  const priced = (value) => writeFileSync(price, text(`a = "${value}"`, 'b = 0', 'c = 0'))
+  const commitPrice = (value) => { priced(value); git('commit', '-q', '-a', '-m', value) }
+  const operations = [
+    { name: 'cherry-pick', begin: () => { git('switch', '-q', '-c', 'picked'); commitPrice('picked'); git('switch', '-q', '-'); commitPrice('here'); clashes('cherry-pick', 'picked') }, finish: ['cherry-pick', '--continue'] },
+    { name: 'revert', begin: () => { commitPrice('middle'); commitPrice('last'); clashes('revert', '--no-edit', 'HEAD~1') }, finish: ['revert', '--continue'] },
+    { name: 'stash pop', begin: () => { priced('stashed'); git('stash', 'push', '-q'); commitPrice('since'); clashes('stash', 'pop') } },
+    { name: 'merge --squash', begin: () => { git('switch', '-q', '-c', 'squashed'); commitPrice('squashed'); git('switch', '-q', '-'); commitPrice('now'); clashes('merge', '--squash', 'squashed') } },
+  ]
+  git('switch', '-q', 'main')
+  for (const { name, begin, finish } of operations) {
+    git('reset', '-q', '--hard')
+    await until(page, async () => await side.locator('.changes-file', { hasText: 'price.ts' }).count() === 0)
+    begin()
+    const offered = await until(page, async () => await unstaged.getByRole('button', { name: 'Compare and resolve price.ts' }).count() === 1, 20000)
+    check(`a clash from a ${name} is unstaged, to be compared and resolved`, offered && await until(page, async () => await staged.count() === 0) &&
+      await side.getByRole('button', { name: 'Unstage price.ts' }).count() === 0, await side.innerText())
+    priced('both')
+    await until(page, async () => (await unstaged.getByRole('button', { name: 'Compare and resolve price.ts' }).count()) === 0)
+    await unstaged.getByRole('button', { name: 'Stage price.ts', exact: true }).click()
+    check(`resolved and staged, it is staged after a ${name}`, await until(page, async () => await staged.count() === 1 && await unstaged.count() === 0) &&
+      git('ls-files', '--unmerged') === '', await side.innerText())
+    // The app has no button that finishes a cherry-pick or a revert; the others end with a commit.
+    if (finish) git(...finish)
+    else {
+      await side.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
+      await commit.getByRole('textbox', { name: 'Commit message' }).fill(name)
+      await commit.getByRole('button', { name: 'Commit', exact: true }).click()
+    }
+    check(`and the ${name} can be finished`, await until(page, () => git('status', '--porcelain', '--untracked-files=no') === '') &&
+      await until(page, async () => await staged.count() === 0), git('status'))
+    if (await commit.getByRole('button', { name: 'Cancel' }).count()) await commit.getByRole('button', { name: 'Cancel' }).click()
+  }
 } finally {
   await app.close().catch(() => {})
 }

@@ -6,6 +6,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - With one chat open in two windows, a message you queue in each is kept in both, over a restart too, and the draft you write in one stays when the other window's box is emptied.
+- A message that waits for a large file to be read as you send or queue it goes with the words it had then; what you type on meanwhile stays in the box.
 - On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
 - On the phone, a new session’s first message stays when the page is loaded again, and what you are writing for a commit stays when you tap a notification.
 - On the phone, a message whose photo the computer no longer has now says so, instead of only that it could not be sent.
@@ -25,14 +26,20 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - What you type while changing a goal (**/goal**'s **Edit**) is kept when you look at another tab: on coming back, the editor shows it.
 - A message the agent had not read when the app closed goes back into the box with its attached files, and one of files alone is shown as not delivered too.
 - What you are typing in an item’s **Edit…** form stays while the item changes state or another tab is shown.
+- In the **Changes** panel, a file that clashes in a cherry-pick, a revert, a stash put back or a squash merge is listed as unstaged only, with **Compare and resolve**, as in a merge. Unstaging it there took the clash out of Git's index.
 - With more than one window open, the windows come to rest after a pane is split, moved or closed, and a tab you open or close stays so.
 - A pull request merged on GitHub also leaves the list narrowed to its repository at the next reading.
 - Renaming a file or folder in the file tree never replaces another that takes the new name at the same moment: you are told the name is in use.
 - When another program moves a file away while you save it, the save is not shown as done: what you typed stays unsaved, with the usual notice.
+- `oyakata ask` waits for the answer as long as you give it (`--timeout`), not a little under three minutes.
+- The card that asks for a browser tab also works when you answer it minutes later.
+- Answers in Japanese and other languages come through `oyakata ask` without broken characters.
+- When the app is too busy to answer an `oyakata` command in time, the command says it is not known whether it was done.
 - With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
 - With two cards waiting in one chat, answering one no longer takes the session's **Needs you** mark away while the other still waits.
 - After a restart, a chat whose work stopped partway is asked to continue only once, also when its agent is slow to open the conversation or to begin, and the window is loaded again or another one shows the chat meanwhile.
+- A chat of Antigravity, Grok Build, OpenCode or another agent over ACP whose agent ends before it opened the conversation is still asked to continue its stopped work when you start it again.
 - A side question (**/btw**) that could not be answered stays in the side chat to read when you have already typed the next one.
 - In the chat of an agent other than Claude Code and Codex, a reply that is a picture shows it instead of being empty, and a tool’s picture shows when it comes apart from the tool’s end.
 

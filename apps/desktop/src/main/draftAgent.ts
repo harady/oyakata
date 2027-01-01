@@ -1,3 +1,4 @@
+import { StringDecoder } from 'node:string_decoder'
 import { mkdtempSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -60,8 +61,10 @@ export function askAgentOnce(agent: DraftAgent, prompt: string, cwd: string, { c
     // The prompt holds the person's changes: it is given as the command's input, not on its command line.
     const run = runHidden(draftCommandLine(agent, command, answerFile), { cwd, stdin: prompt, stderr: 'apart', background: true, env: { ...env, NO_COLOR: '1' } })
     const deadline = withDeadline(DEADLINE_MS, () => run.kill())
-    run.onData((chunk) => { if (out.length < OUTPUT_LIMIT) out += chunk.toString('utf8') })
-    run.onErrorData((chunk) => { if (err.length < 4_000) err += chunk.toString('utf8') })
+    const outText = new StringDecoder('utf8')
+    const errText = new StringDecoder('utf8')
+    run.onData((chunk) => { if (out.length < OUTPUT_LIMIT) out += outText.write(chunk) })
+    run.onErrorData((chunk) => { if (err.length < 4_000) err += errText.write(chunk) })
     run.onExit((code) => {
       deadline.cancel()
       void (async () => {

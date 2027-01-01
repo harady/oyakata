@@ -10,7 +10,7 @@ import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approva
 import { openScheduleAsks, releaseScheduleHere } from './scheduleHere'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, forgetStoppedWork, isWorkingStatus, keepState, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
+import { agentsWorkingChanged, appState, forgetStoppedWork, isWorkingStatus, keepState, noteGoOnTurn, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { endAsKept, notePrompt, noteStatus } from './attention'
 import { shownStatus } from './openCards'
 import { botOfSession } from './bots'
@@ -434,6 +434,7 @@ export function createSessionRuntime() {
               onFoldersRefused: () => foldersRefused(req.sessionId),
               onCommands: (commands) => send('stream:event', req.sessionId, { kind: 'commands', commands } satisfies ClaudeStreamEvent),
               onQueued: (pending) => send('stream:event', req.sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent),
+              onGoOn: (goes) => (goes ? notePrompt(req.sessionId, 'restart') : noteGoOnTurn(req.sessionId, true)),
               onUnanswered: (what) => send('stream:event', req.sessionId, { kind: 'ask-unanswered', what } satisfies ClaudeStreamEvent),
               onFailed: (message) => {
                 acpFailure = message

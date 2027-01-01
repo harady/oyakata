@@ -21,7 +21,7 @@ import { canStartAsChat, newSessionViewFields, permissionFolderKey, withoutForbi
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { minuteRefusal } from './minuteLimit.ts'
 import { parseSecretCommand, type SecretCommand } from './secretRequest.ts'
-import { parseBrowserCommand, type BrowserCommand } from './browserCommand.ts'
+import { BROWSER_ACCESS_WAIT_MS, parseBrowserCommand, type BrowserCommand } from './browserCommand.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { CONVERSATION_SEARCH_HELP, parseConversationSearch, type ConversationSearchRequest } from './conversationSearch.ts'
 import { parseTerminalRead, TERMINAL_READ_DEFAULT_LINES, TERMINAL_READ_MAX_LINES, type TerminalReadRequest, SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
@@ -344,6 +344,25 @@ export const CLI_HELP = [
   `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
   'A session can start at most 3 others a minute (all sessions together, 5), and send at most 3 messages a minute (all together, 20; those over it are held and go in by themselves).',
 ].join('\n')
+
+/** What is said when no answer came in time: what was asked may still be done. */
+export const CLI_UNANSWERED = 'oyakata: the app did not answer in time, so it is not known whether this was done. Look before trying again.'
+
+/** How long the session host waits for the app's answer to most commands. */
+const CLI_ANSWER_MS = 170_000
+
+/**
+ * How long the session host waits for the app's answer to a command: a little longer than the
+ * command itself may take. The `oyakata` command's own wait is longer still (see CLI_SCRIPT).
+ */
+export function cliAnswerMs(args: unknown): number {
+  const request = Array.isArray(args) ? parseCliArgs(args) : null
+  if (!request || !('kind' in request)) return CLI_ANSWER_MS
+  // The card that asks for the browser waits for the person; the page is loaded after that.
+  if (request.kind === 'browser') return BROWSER_ACCESS_WAIT_MS + CLI_ANSWER_MS
+  const seconds = request.kind === 'ask' ? request.timeoutS : request.kind === 'session-send' ? request.waitSeconds : undefined
+  return seconds ? Math.max(CLI_ANSWER_MS, seconds * 1000 + 30_000) : CLI_ANSWER_MS
+}
 
 /** Reads `oyakata <args>`. Returns a reply to print at once, or a request for the app. */
 export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
