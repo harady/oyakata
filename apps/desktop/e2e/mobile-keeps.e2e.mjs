@@ -108,6 +108,15 @@ try {
   await newSession()
   check('and left with Back, it is not', (await value(first)) === '', JSON.stringify(await value(first)))
 
+  // A key taken out of it by the note's button stays out over a load.
+  await first.fill(`Use sk-ant-api03-${'a1B2'.repeat(23)} for this`)
+  await phone.locator('.api-key-note button').click()
+  const without = await value(first)
+  await fresh()
+  await newSession()
+  check('what was taken out of the first message stays out over a load', !without.includes('sk-ant-') && (await value(first)) === without, JSON.stringify(await value(first)))
+  await phone.getByRole('button', { name: 'Back' }).click()
+
   // A commit message, while a tapped note leads to another session.
   await fresh()
   const message = phone.getByRole('textbox', { name: 'Commit message' })
@@ -144,6 +153,29 @@ try {
   await other()
   await until(() => box.isEnabled())
   check('the photo is still attached after the list', await until(async () => (await attached.count()) === 1, 5000), String(await attached.count()))
+
+  // Sent, and the chat left and opened again before the computer has answered.
+  if (!(await attached.count())) await input.setInputFiles(png)
+  await until(async () => (await attached.count()) === 1)
+  await box.fill('A look at this')
+  let answer
+  const held = new Promise((r) => (answer = r))
+  let sending = false
+  await phone.route('**/api/act', async (route) => {
+    if (route.request().postDataJSON().act?.photos) {
+      sending = true
+      await held
+    }
+    await route.continue()
+  })
+  await box.press('Enter')
+  await until(() => sending)
+  await phone.evaluate(() => history.back())
+  await other()
+  await until(async () => (await attached.count()) === 1, 5000)
+  answer()
+  check('a photo sent leaves the box opened meanwhile', await until(async () => (await attached.count()) === 0, 10_000), String(await attached.count()))
+  await phone.unroute('**/api/act')
 
   // The computer no longer has the picture.
   if (!(await attached.count())) await input.setInputFiles(png)
