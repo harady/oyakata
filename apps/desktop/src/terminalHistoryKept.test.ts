@@ -9,14 +9,14 @@ import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-kept-'))
-const ids = ['s_again', 's_restart', 's_taken', 's_busy', 's_busy_again', 's_narrow']
+const ids = ['s_again', 's_restart', 's_taken', 's_busy', 's_busy_again', 's_narrow', 's_far', 's_far_restart', 's_far_busy']
 after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
 loadAsBuilt({
   electron: `export const app = { getPath: () => ${JSON.stringify(dir)} }`,
   './appState': `const sessions = ${JSON.stringify(ids.map((id) => ({ id })))}; export const sessionById = (id) => sessions.find((s) => s.id === id), savedSettings = () => ({}), stateNamingSessions = () => ({ sessions })`,
   './mainContext': 'export const terminalSizes = (globalThis.oyakataTestSizes = new Map())',
 })
-const { takeTerminalHistory, noteTerminalOutput, noteTerminalStarted, saveTerminalHistoryNow } = await import('./main/terminalHistory.ts')
+const { takeTerminalHistory, noteTerminalOutput, noteTerminalStarted, noteTerminalTakenUp, saveTerminalHistoryNow } = await import('./main/terminalHistory.ts')
 
 const folder = join(dir, 'terminal-history')
 mkdirSync(folder)
@@ -102,4 +102,48 @@ test('a file read late is what drawing again shows above', async () => {
   save('s_busy_again', 'before-restart\r\n')
   assert.equal(noteTerminalOutput('s_busy_again', 'after-restart\r\n', true)?.text, 'before-restart\r\n')
   assert.equal(times(saved('s_busy_again'), 'before-restart'), 1)
+})
+
+// A session of another machine: its pane asks for the file before it is known to run on there.
+const reopen = async (id: string, run: number, output: string): Promise<{ text: string; earlier?: string }> => {
+  const path = `./main/terminalHistory.ts?${id}-${run}`
+  const anew = (await import(path)) as typeof import('./main/terminalHistory.ts')
+  await anew.takeTerminalHistory(id, 24)
+  anew.noteTerminalTakenUp(id)
+  const earlier = anew.noteTerminalOutput(id, output, true)
+  anew.saveTerminalHistoryNow()
+  return { text: (JSON.parse(readFileSync(fileOf(id), 'utf8')) as { text: string }).text, earlier: earlier?.text }
+}
+
+test('a terminal found running on another machine is kept once, however often the app is opened', async () => {
+  save('s_far', 'still-running\r\n')
+  for (let run = 0; run < 3; run++) {
+    const { text, earlier } = await reopen('s_far', run, 'still-running\r\n')
+    // Said as nothing, not left out: the page drew the whole file before it knew.
+    assert.equal(earlier, '')
+    assert.equal(times(text, 'still-running'), 1)
+  }
+})
+
+test('what was before the process found running on another machine stays, once', async () => {
+  save('s_far_restart', 'before-restart\r\n')
+  await takeTerminalHistory('s_far_restart', 24)
+  noteTerminalOutput('s_far_restart', 'still-running\r\n', false)
+  saved('s_far_restart')
+  for (let run = 0; run < 3; run++) {
+    const { text, earlier } = await reopen('s_far_restart', run, 'still-running\r\n')
+    assert.equal(earlier, 'before-restart\r\n')
+    assert.equal(times(text, 'before-restart'), 1)
+    assert.equal(times(text, 'still-running'), 1)
+  }
+})
+
+test('a file read late for one found running gives only what was before', async () => {
+  mkdirSync(fileOf('s_far_busy'))
+  await takeTerminalHistory('s_far_busy', 24)
+  noteTerminalTakenUp('s_far_busy')
+  rmdirSync(fileOf('s_far_busy'))
+  save('s_far_busy', 'still-running\r\n')
+  noteTerminalOutput('s_far_busy', 'still-running\r\n', true)
+  assert.equal(times(saved('s_far_busy'), 'still-running'), 1)
 })

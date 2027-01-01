@@ -109,6 +109,24 @@ function readAtLast(sessionId: string, k: Kept): boolean {
   return true
 }
 
+/**
+ * The process that printed last is taken up, still running: what it printed is not from before it,
+ * as the host gives that again. So it is taken out of what was read of the file (a session of
+ * another machine, whose pane asked for the file before it was known to run on there).
+ */
+export function noteTerminalTakenUp(sessionId: string): void {
+  const k = kept.get(sessionId)
+  if (!k) return
+  // Not read yet: only what is from before is wanted of it now.
+  if (k.unread) k.unread = 'before'
+  if (k.before === undefined) return
+  k.before = undefined
+  if (!k.earlier) return
+  const { size, cleared } = k.earlier
+  // Kept even when empty: the page drew all of the file, and is told to draw none of it.
+  k.earlier = { text: beforeLastStart(k.earlier.text), ...(size ? { size } : {}), ...(cleared ? { cleared } : {}) }
+}
+
 /** A new process starts in a session: what was printed until now is from before it. */
 export function noteTerminalStarted(sessionId: string): void {
   const k = kept.get(sessionId)
@@ -138,7 +156,7 @@ export function noteTerminalOutput(sessionId: string, data: string, again: boole
     readAtLast(sessionId, k)
     k.tail = new OutputTail()
     k.before = undefined
-    if (k.earlier) k.tail.add(k.earlier.text + between(rowsOf(sessionId, k)))
+    if (k.earlier?.text) k.tail.add(k.earlier.text + between(rowsOf(sessionId, k)))
   } else if (k.before !== undefined) {
     // By the rows it really started with, not those the page had before it was fitted: moved up by
     // fewer, what was kept stays on the screen, and the new start clears it.

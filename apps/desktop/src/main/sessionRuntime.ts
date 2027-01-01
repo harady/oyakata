@@ -49,7 +49,7 @@ import { noteStartedAgain } from './hostStopped'
 import { forgetQuiet, noteChatOutput, noteMoved, noteTerminalMoved } from './quietSessions'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
-import { noteTerminalOutput, noteTerminalStarted } from './terminalHistory'
+import { noteTerminalOutput, noteTerminalStarted, noteTerminalTakenUp } from './terminalHistory'
 import { terminalOutput } from './viewers'
 import { trustRecordPlaces } from './trustRecords'
 import { sameFolder, worktreeForSetup } from './worktrees'
@@ -472,6 +472,7 @@ export function createSessionRuntime() {
       if (req.adopt) {
         terminalSizes.delete(req.sessionId)
         noteRanOn(req.sessionId)
+        if (!streamed) noteTerminalTakenUp(req.sessionId)
       }
       else {
         terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
