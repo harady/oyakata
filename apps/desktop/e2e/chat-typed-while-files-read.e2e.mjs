@@ -262,6 +262,36 @@ try {
   await claudeBox.pressSequentially(' next', { delay: 15 })
   check('sent with the words it had at Enter', await until(() => claudeReceived().some((t) => t.endsWith('look at this')), 20_000), JSON.stringify(claudeReceived()))
   check('and only what was typed after them stays in the box', await until(async () => (await claudeBox.inputValue()) === ' next', 5_000), JSON.stringify({ box: await claudeBox.inputValue(), received: claudeReceived() }))
+
+  const pasteAndType = async (words) => {
+    await claudeBox.fill('')
+    await claudeBox.pressSequentially(words)
+    await page.evaluate(() => {
+      const box = document.querySelector('.chat[data-session-id="s_claude"] .composer-box textarea')
+      const data = new DataTransfer()
+      data.items.add(window.__picture)
+      box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    await claudeBox.press('Enter')
+  }
+  // Enter pressed again while the picture is read: the words of the last Enter go, all of them. A larger picture, read for
+  // longer, and the words put in at once, so that the second Enter comes while it is read.
+  await page.evaluate(() => {
+    const bytes = new Uint8Array(19 * 1024 * 1024)
+    for (let i = 0; i < bytes.length; i += 65536) crypto.getRandomValues(bytes.subarray(i, i + 65536))
+    window.__picture = new File([bytes], 'large.png', { type: 'image/png' })
+  })
+  await pasteAndType('second')
+  await page.keyboard.insertText(' and more')
+  await claudeBox.press('Enter')
+  check('Enter again while it is read sends the words it has then', await until(() => claudeReceived().some((t) => t.endsWith('second and more')), 20_000), JSON.stringify(claudeReceived()))
+  check('and leaves nothing of them in the box', await until(async () => (await claudeBox.inputValue()) === '', 5_000) && !claudeReceived().some((t) => t.endsWith('second')), JSON.stringify({ box: await claudeBox.inputValue(), received: claudeReceived() }))
+  // Typing on quickly as it goes: nothing typed is lost, not even while the message leaves the box.
+  const typedOn = ' too, typed on quickly as the message goes, a letter every few milliseconds'
+  await pasteAndType('third')
+  await claudeBox.pressSequentially(typedOn, { delay: 5 })
+  check('typed on quickly, the message goes with the words it had at Enter', await until(() => claudeReceived().some((t) => t.endsWith('third')), 20_000), JSON.stringify(claudeReceived()))
+  check('and every letter typed since is in the box', await until(async () => (await claudeBox.inputValue()) === typedOn, 5_000), JSON.stringify({ box: await claudeBox.inputValue(), received: claudeReceived() }))
 } finally {
   if (app) await quit(app).catch(() => {
     if (alive(app.proc.pid)) process.kill(app.proc.pid)

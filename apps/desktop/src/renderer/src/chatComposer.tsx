@@ -661,19 +661,28 @@ export function Composer(props: {
     setSendQueued(false)
     const since = typedSince.current
     typedSince.current = ''
-    const putBack = () => {
-      if (!since) return
-      // Sent, the box holds only what was typed as it went; given back, the message is first.
-      const now = draftText(session.id)
-      setText(was !== null && now.startsWith(was) ? `${was}${since}${now.slice(was.length)}` : `${since}${now}`)
-    }
+    if (was !== null && since) typedBack.current = { was, since }
     // One of its files is not there after all, as the note over the box says: the person sends it without, or not.
-    if (props.attachmentsError || props.attachmentsTooLarge || props.refusedFolder || props.photoLost) return putBack()
-    void submit(submittedChord.current).finally(putBack)
+    if (props.attachmentsError || props.attachmentsTooLarge || props.refusedFolder || props.photoLost) return putTypedBack()
+    void submit(submittedChord.current).finally(putTypedBack)
   })
-  /** The words in the box as a message was sent that waits for its files, and what was typed after them since. */
+  /** The words in the box as the last Enter sent a message that waits for its files, and what was typed after them since. */
   const wordsWaiting = useRef<string | null>(null)
   const typedSince = useRef('')
+  /** What was typed after a message that went as it was, kept aside while it goes: back in the box as the message leaves it. */
+  const typedBack = useRef<{ was: string; since: string } | null>(null)
+  const putTypedBack = () => {
+    const back = typedBack.current
+    if (!back) return
+    typedBack.current = null
+    const now = ref.current?.value ?? draftText(session.id)
+    // Still in the box (it could not go): the words typed follow it. Typed on meanwhile: after them.
+    setText(now.startsWith(back.was) ? `${back.was}${back.since}${now.slice(back.was.length)}` : `${back.since}${now}`)
+  }
+  useEffect(() => {
+    const back = typedBack.current
+    if (back && text !== back.was) putTypedBack()
+  }, [text])
   // Whether the message waiting for its files was sent with Ctrl+Enter.
   const submittedChord = useRef(false)
   /**
@@ -755,7 +764,8 @@ export function Composer(props: {
     }
     if (!anyway && lookForSelector()) return false
     if (props.attachmentsLoading) {
-      if (!sendQueued) wordsWaiting.current = text
+      // Pressed again, it is these words that go.
+      wordsWaiting.current = text
       setSendQueued(true)
       return false
     }
