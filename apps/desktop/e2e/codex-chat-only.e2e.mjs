@@ -1720,6 +1720,9 @@ try {
   await editor.getByRole('textbox').fill('   ')
   check('an empty edit cannot be sent', await editor.getByRole('button', { name: 'Send', exact: true }).isDisabled())
   await editor.getByRole('textbox').fill(editedPrompt)
+  await originalTab.click()
+  await rewindSourceTab.click()
+  check('what was written over a sent message is there after another tab', await until(async () => (await editor.getByRole('textbox').inputValue({ timeout: 1000 })) === editedPrompt))
   await editor.getByRole('button', { name: 'Send', exact: true }).click()
   check('the edited chat answers the new message', await until(async () => (await history.innerText()).includes('Got it: ' + editedPrompt)))
   const editedTurns = sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === editedPrompt))
@@ -1729,6 +1732,7 @@ try {
   await rewindSourceTab.click()
   check('editing kept the original messages and the original draft', await until(async () =>
     (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
+  check('sent, the edit is not brought back', (await editor.count()) === 0)
   await page.keyboard.press(command('Control+Shift+D'))
   const right = page.locator('.right-side')
   const comparison = right.getByRole('combobox', { name: 'Compare changes with' })

@@ -52,6 +52,7 @@ import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
 import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, LiveOutput, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, ClearedFor, type RewindRequest } from './chatContexts'
+import { sentEdits } from './chatDraft'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -157,7 +158,7 @@ export function ChatView(props: {
   const view = session.vendor === 'claude' ? transcriptView : undefined
   const itemsNow = useRef(items)
   itemsNow.current = items
-  const edits = useMemo(() => new Map<string, string>(), [session.id, session.vendorSessionId])
+  const edits = useMemo(() => sentEdits(session.id, session.vendorSessionId), [session.id, session.vendorSessionId])
   const rewind = useMemo(
     () =>
       onRewind && session.chatOnly && session.vendorSessionId && (session.vendor === 'claude' || codexRewind)
