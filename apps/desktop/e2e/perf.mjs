@@ -197,6 +197,32 @@ function setUp(userData, work) {
   )
 }
 
+/**
+ * How long from the next click in the page until all of `wanted` is shown, each a selector and a text it holds.
+ * Timed in the page, with a look at each frame. Waiting for a locator looks after 20, 50, 100 and 100 ms and then
+ * every 500 ms: a time taken from it is one of a few steps, and a few ms more can read as twice as long.
+ */
+async function clickToShown(page, wanted, act, timeout = 30_000) {
+  await page.evaluate(([wanted, timeout]) => {
+    window.__clickToShown = new Promise((done) => {
+      addEventListener('click', () => {
+        const clicked = performance.now()
+        const look = () => {
+          const ms = performance.now() - clicked
+          const shown = wanted.every(([selector, text]) => [...document.querySelectorAll(selector)].some((el) => el.checkVisibility() && el.textContent.includes(text)))
+          if (shown || ms > timeout) done(shown ? ms : null)
+          else requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }, { capture: true, once: true })
+    })
+  }, [wanted, timeout])
+  await act()
+  const ms = await page.evaluate(() => window.__clickToShown)
+  if (ms === null) throw new Error(`Not shown within ${timeout} ms of the click: ${JSON.stringify(wanted)}`)
+  return ms
+}
+
 async function measureHistory(app, page) {
   await page.locator('.topbar .side-toggle').click()
   const side = page.locator('.right-side')
@@ -222,10 +248,7 @@ async function measureHistory(app, page) {
   let historyOpenMs
   let historyStallMs
   try {
-    const started = performance.now()
-    await tab.click({ force: true })
-    await side.locator('.history-list[aria-busy="false"] .history-row').first().waitFor({ timeout: 30_000 })
-    historyOpenMs = performance.now() - started
+    historyOpenMs = await clickToShown(page, [['.right-side .history-list[aria-busy="false"] .history-row', '']], () => tab.click({ force: true }))
   } finally {
     historyStallMs = await app.evaluate(() => {
       const result = globalThis.__stopHistoryPerf()
@@ -251,12 +274,12 @@ async function measureNewSession(page, pane) {
     add = page.getByRole('menuitem', { name: 'New session' })
     await add.waitFor()
   }
-  const started = performance.now()
-  await add.click({ force: true })
-  await start.click()
-  await pane.locator('.tab.on').filter({ hasText: 'Claude · work' }).waitFor({ timeout: 30_000 })
-  await pane.locator('.xterm-rows').getByText(/stand-in agent screen line/).first().waitFor({ timeout: 30_000 })
-  return performance.now() - started
+  // Marked here, as earlier releases give a pane nothing to be told by.
+  await pane.evaluate((el) => el.setAttribute('data-perf-pane', ''))
+  return clickToShown(page, [['[data-perf-pane] .tab.on', 'Claude · work'], ['[data-perf-pane] .xterm-rows', 'stand-in agent screen line']], async () => {
+    await add.click({ force: true })
+    await start.click()
+  })
 }
 
 async function measureTabSwitch(page, pane) {
@@ -367,10 +390,7 @@ async function measureOnce(history) {
     const used = after.reduce((n, m) => n + Math.max(0, m.cpuSeconds - (before.find((b) => b.pid === m.pid)?.cpuSeconds ?? m.cpuSeconds)), 0)
     const idleCpu = (used / (idleFor / 1000) / cpus().length) * 100
 
-    const opened = Date.now()
-    await page.locator('.pane .tab', { hasText: 'Long conversation' }).click()
-    await page.locator('.chat').getByText('END-OF-LONG').waitFor({ timeout: 60_000 })
-    const openLongMs = Date.now() - opened
+    const openLongMs = await clickToShown(page, [['.chat', 'END-OF-LONG']], () => page.locator('.pane .tab', { hasText: 'Long conversation' }).click(), 60_000)
 
     // A key in the chat's box: from the key going down to the frame that shows it.
     const box = page.locator('.chat').getByRole('textbox')
