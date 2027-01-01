@@ -25,6 +25,10 @@ export function setupScheduleHere(told: NonNullable<typeof tell>): void {
   tell = told
 }
 
+/** The sessions whose command waits on a card now: one no longer waited for stays open, but is not the person's turn. */
+const waitingSessions = new Set<string>()
+export const scheduleHereWaits = (sessionId: string): boolean => waitingSessions.has(sessionId)
+
 export const openScheduleAsks = (): ScheduleHereAsk[] => [...open.values()].map((o) => o.ask)
 
 const nameTaken = (name: string): boolean => scheduledTasks().tasks.some((t) => t.name.toLowerCase() === name.toLowerCase())
@@ -48,11 +52,13 @@ export function askScheduleHere(sessionId: string, request: ScheduleHereRequest,
       if (!waiting) return
       waiting = false
       clearTimeout(timer)
+      waitingSessions.delete(sessionId)
       tell?.waits(sessionId, false)
       resolve(said)
     }
     const timer = setTimeout(() => reply({ ok: true, message: 'Not added yet: the card is open in this chat, and the person can confirm it at any time. Say so and end your turn; do not ask again.' }), ANSWER_WAIT_MS)
     open.set(ask.id, { ask, reply })
+    waitingSessions.add(sessionId)
     tell!.asked(ask)
     tell!.waits(sessionId, true)
   })

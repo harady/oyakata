@@ -12,6 +12,7 @@ import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, forgetStoppedWork, isWorkingStatus, keepState, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { endAsKept, notePrompt, noteStatus } from './attention'
+import { shownStatus } from './openCards'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
 import { codexInfoOf, refreshChatFolders } from './chatWatch'
@@ -48,7 +49,7 @@ import { noteStartedAgain } from './hostStopped'
 import { forgetQuiet, noteChatOutput, noteMoved, noteTerminalMoved } from './quietSessions'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
-import { noteTerminalOutput } from './terminalHistory'
+import { noteTerminalOutput, noteTerminalStarted } from './terminalHistory'
 import { terminalOutput } from './viewers'
 import { trustRecordPlaces } from './trustRecords'
 import { sameFolder, worktreeForSetup } from './worktrees'
@@ -471,7 +472,11 @@ export function createSessionRuntime() {
         terminalSizes.delete(req.sessionId)
         noteRanOn(req.sessionId)
       }
-      else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
+      else {
+        terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
+        // A new process: what this terminal printed until now is not among what the host gives again.
+        if (!streamed) noteTerminalStarted(req.sessionId)
+      }
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
       refreshChatFolders()
@@ -514,8 +519,8 @@ export function createSessionRuntime() {
           } else markTails.set(req.sessionId, read.tail)
         }
         if (!again) noteTerminalMoved(req.sessionId)
-        noteTerminalOutput(req.sessionId, data, again)
-        terminalOutput(req.sessionId, data, again, size)
+        const earlier = noteTerminalOutput(req.sessionId, data, again)
+        terminalOutput(req.sessionId, data, again, size, earlier)
       })
       p.onStatus((status) => {
         if (ptys.get(req.sessionId) !== p) return
@@ -531,12 +536,13 @@ export function createSessionRuntime() {
         // The host reports idle before forwarding the stream result. Its flag covers both
         // failure and interruption: wait for the result to distinguish them.
         const awaitResult = !!(req.stream && req.vendor === 'claude' && status.turnFailed)
-        send('agent:status', req.sessionId, status.status, status.source, awaitResult, status.end, status.resetsAt)
+        const shown = shownStatus(req.sessionId, status.status)
+        send('agent:status', req.sessionId, shown, status.source, awaitResult && shown === status.status, status.end, status.resetsAt)
         mobileChanged()
         // Only more is known of the turn that ended: it is not over once more.
         if (before === status.status && status.end) return
         noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, before, status.status, undefined, status.end)
+        noteStatus(req.sessionId, shownStatus(req.sessionId, before), shown, undefined, status.end)
         // Told once its move is over (see workLocation.ts).
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
