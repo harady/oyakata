@@ -161,8 +161,9 @@ try {
   const left = async () => (await after.locator('.queued-message-row .chat-sent-text').allInnerTexts()).map((s) => s.trim()).join()
   check('closed while it is changed, after the restart what was written is in the box', await until(async () => (await boxAfter.inputValue()) === 'fourth, rewritten'), JSON.stringify(await boxAfter.inputValue()))
   check('and the message as it was is not in the queue any more', await until(async () => (await left()) === 'fifth'), await left())
-  await sleep(2000)
-  check('nothing was sent by itself', received().length === 3, received().join(' | '))
+  // The app asks the agent cut off to go on, and the queue follows that turn: long enough for both.
+  await until(() => received().includes('fifth'), 30_000)
+  check('and it is never sent as it was', !received().some((m) => m.startsWith('fourth')), received().join(' | '))
 } catch (err) {
   check('the check went through', false, String(err))
 } finally {
