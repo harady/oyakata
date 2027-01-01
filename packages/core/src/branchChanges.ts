@@ -35,6 +35,11 @@ export interface BranchChanges {
   selectedCommit?: { author: string; authoredAt: number; subject: string; body: string }
   /** What the committed ones are counted from (as `origin/main`), or null when there is none. */
   base: string | null
+  /**
+   * With what is staged: the files Git still calls unmerged, whatever left them so (a merge, a
+   * cherry-pick, a stash put back). They have no staged side.
+   */
+  conflicts?: string[]
   /** More new files than are listed. */
   more?: true
   /** Git (or the folder) could not be read: an empty or short list says nothing about what changed. */

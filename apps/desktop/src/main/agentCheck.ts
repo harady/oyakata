@@ -4,6 +4,7 @@
 // `agy models`), in the same shell the sessions use, so PATH resolves the
 // same way.
 
+import { StringDecoder } from 'node:string_decoder'
 import { killTree, withDeadline } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -246,8 +247,9 @@ function runAgentCommand(commandLine: string, background = false, maxOutput = 64
     let output = ''
     const run = runHidden(commandLine, { stderr: true, env: { ...process.env, ...env, NO_COLOR: '1' }, background })
     const deadline = withDeadline(CHECK_TIMEOUT_MS, () => run.kill())
+    const text = new StringDecoder('utf8')
     run.onData((chunk) => {
-      if (output.length < maxOutput) output += chunk.toString('utf8')
+      if (output.length < maxOutput) output += text.write(chunk)
     })
     run.onExit((code) => {
       deadline.cancel()
@@ -272,11 +274,11 @@ function runInShell(commandLine: string): Promise<{ output: string; code: number
     const child = spawnHidden(file, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_COLOR: '1' } })
     // With what the shell started (on Windows, PowerShell's own programs outlive it otherwise).
     const deadline = withDeadline(CHECK_TIMEOUT_MS, () => killTree(child, { signal: 'SIGTERM' }))
-    const take = (chunk: Buffer) => {
-      if (output.length < 64_000) output += chunk.toString('utf8')
+    const take = (text: StringDecoder) => (chunk: Buffer) => {
+      if (output.length < 64_000) output += text.write(chunk)
     }
-    child.stdout?.on('data', take)
-    child.stderr?.on('data', take)
+    child.stdout?.on('data', take(new StringDecoder('utf8')))
+    child.stderr?.on('data', take(new StringDecoder('utf8')))
     child.on('error', () => {
       deadline.cancel()
       resolve({ output, code: 127, timedOut: deadline.timedOut() })

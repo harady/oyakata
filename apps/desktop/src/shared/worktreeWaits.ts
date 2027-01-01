@@ -16,6 +16,6 @@ export const SUBMODULES_MS = 60_000
 
 /**
  * How long a scheduled run, a session started from the phone and `oyakata session new` wait for
- * their session. Shorter than the session host waits for the command's answer (CLI_ANSWER_MS).
+ * their session. Shorter than the session host waits for the command's answer (cliAnswerMs in @oyakata/core).
  */
 export const START_WAIT_MS = 140_000

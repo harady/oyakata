@@ -5,7 +5,7 @@
 import { matchShortcut, matchShortcutWith, type ShortcutId, type ShortcutKeyChoices } from '@oyakata/core'
 import { isPaneMove, type PaneMove } from '../shared/api/browser.ts'
 
-export type BrowserKey = PaneMove | 'copy-url' | 'reopen' | 'annotate' | 'find' | 'address' | 'new-tab' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
+export type BrowserKey = PaneMove | 'copy-url' | 'reopen' | 'annotate' | 'find' | 'address' | 'new-tab' | 'close-tab' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
 
 /** The parts of an Electron key press that matter here. */
 export interface BrowserInput {
@@ -25,6 +25,7 @@ const CHOSEN: Partial<Record<ShortcutId, BrowserKey>> = {
   annotateBrowser: 'annotate',
   findInTerminal: 'find',
   newTerminalTab: 'new-tab',
+  closeTab: 'close-tab',
   copyPageUrl: 'copy-url',
   nextArea: 'area-next',
   previousArea: 'area-previous',
@@ -74,5 +75,6 @@ export function browserKeyFor(input: BrowserInput, choices: ShortcutKeyChoices |
   if (key === 'f') return moved('findInTerminal') ? null : 'find'
   if (key === 'l') return 'address'
   if (key === 't') return moved('newTerminalTab') ? null : 'new-tab'
+  if (key === 'w') return moved('closeTab') ? null : 'close-tab'
   return null
 }
