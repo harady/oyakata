@@ -62,6 +62,20 @@ test('the address field searches words and an explicit query while retaining add
   }
 })
 
+test('a local address with a query or fragment right after it opens as that page', () => {
+  for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+    for (const port of ['', ':5173']) {
+      for (const rest of ['?view=sample', '#sample']) {
+        const input = host + port + rest
+        assert.equal(browserAddress(input), `http://${input}`, input)
+        assert.equal(browserAddressOrSearch(input), `http://${input}`, input)
+      }
+    }
+  }
+  // A leading question mark still searches.
+  assert.equal(new URL(browserAddressOrSearch('?localhost?view=sample')!).hostname, 'www.google.com')
+})
+
 test('history ranks exact matches first and web tabs keep distinct destinations', () => {
   const approximate = 'http://localhost:3000/newest-page'
   const exact = 'http://localhost:3000/nepa'
