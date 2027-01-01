@@ -155,7 +155,7 @@ try {
   })
   await box.press('Enter')
   const said = () => phone.locator('.phone-chat .composer-note').allInnerTexts()
-  check('a photo the computer no longer has is said to be why', await until(async () => (await said()).some((t) => t.includes('A photo is gone. Send it again.'))), JSON.stringify(await said()))
+  check('a photo the computer no longer has is said to be why', await until(async () => (await said()).some((t) => t.includes('A photo is no longer on the computer. Remove it and add it again.'))), JSON.stringify(await said()))
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
   await closeApp(app)
