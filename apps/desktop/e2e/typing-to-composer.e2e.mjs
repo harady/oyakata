@@ -142,23 +142,38 @@ try {
   const selected = () => page.evaluate(() => String(window.getSelection()))
   const word = await selected()
   check('a double click still selects a word', word.trim() === 'Reply', word)
-  await page.keyboard.press('Control+c')
-  check('Ctrl+C keeps the selection where it is', !(await inBox(one)) && (await one.inputValue()) === '' && (await selected()) === word, await focused())
+  // The clipboard is the computer's own: only on a test machine is it written over.
+  const copies = async (what) => {
+    if (!process.env.CI) return
+    const words = await selected()
+    await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+    await page.keyboard.press('Control+c')
+    check(`Ctrl+C copies what ${what} selected`, words !== '' && await until(async () => (await app.evaluate(({ clipboard }) => clipboard.readText())) === words, 3000)
+      && (await selected()) === words, JSON.stringify(words))
+  }
+  await copies('a double click')
   await page.keyboard.type('de')
   check('typing with words selected goes into the box', (await one.inputValue()) === 'de', await one.inputValue())
   await one.fill('')
 
+  // A drag over the words selects them, and they stay selected.
   await nowhere()
-  await page.keyboard.press('Control+v')
-  check('Ctrl+V takes the box before it pastes', await inBox(one) || await inBox(two), await focused())
-  // The clipboard is the computer's own: only on a test machine is it written over.
+  const line = await reply('s_one', 'Reply number 1 to read.').boundingBox()
+  await page.mouse.move(line.x + 2, line.y + line.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(line.x + 110, line.y + line.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await wait(300)
+  check('a drag still selects words, and the box leaves them', (await selected()).length > 3 && !(await inBox(one)), JSON.stringify(await selected()))
+  await copies('a drag')
+
   if (process.env.CI) {
     await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
     await one.fill('')
     await two.fill('')
     await nowhere()
     await page.keyboard.press('Control+v')
-    check('and what was copied is pasted there', await until(async () => (await one.inputValue()) + (await two.inputValue()) === 'pasted words', 3000),
+    check('what was copied is pasted into the box from outside it', await until(async () => (await one.inputValue()) + (await two.inputValue()) === 'pasted words', 3000),
       `${await one.inputValue()} | ${await two.inputValue()}`)
   }
   await one.fill('kept')
@@ -190,6 +205,14 @@ try {
   await page.keyboard.press('ArrowUp')
   check('Up in the box of a conversation just chosen recalls its last prompt', (await one.inputValue()) === 'first prompt', await one.inputValue())
   await one.fill('')
+
+  await page.locator('.sidebar button.session[data-session-id="s_one"]').click()
+  await until(() => inBox(one), 8000)
+  await page.keyboard.press('F2')
+  const name = page.getByRole('textbox', { name: 'Session name' })
+  check('F2 just after a click on a row still renames it', await until(async () => (await name.inputValue()) === 'First chat', 3000), await focused())
+  await page.keyboard.press('Escape')
+  await until(async () => (await name.count()) === 0)
 
   // A draft left in the box is not sent by an Enter after a click elsewhere.
   await one.fill('a draft')
@@ -263,13 +286,38 @@ try {
   const at = () => list.evaluate((el) => Math.round(el.scrollTop))
   await reply('s_one', 'Line 119 of a long reply.').click()
   await until(() => inBox(one), 3000)
-  const end = await at()
+  const latest = async () => {
+    const button = chatOf('s_one').getByRole('button', { name: 'Jump to the latest' })
+    if (await button.isVisible()) await button.click()
+    await wait(800)
+  }
+  const height = () => list.evaluate((el) => el.scrollHeight - el.clientHeight)
+  for (const draft of ['', 'a draft']) {
+    for (const [key, back] of [['PageUp', true], ['ArrowUp', true], ['Home', true], ['Shift+Space', true], ['PageDown', false], ['ArrowDown', false], ['End', false], ['Space', false]]) {
+      await latest()
+      await one.fill(draft)
+      await nowhere()
+      // The keys that go on need somewhere to go.
+      if (!back) await list.evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 900 })
+      await wait(500)
+      const box = await list.boundingBox()
+      await page.mouse.click(box.x + 40, box.y + box.height / 2)
+      await until(() => inBox(one), 3000)
+      const was = await at()
+      await page.keyboard.press(key)
+      const moved = await until(async () => back ? (await at()) < was - 20 : (await at()) > was + 20, 3000)
+      check(`${key} just after a click reads on${draft ? ', with a draft in the box' : ''}`, moved && (await one.inputValue()) === draft, `${was} -> ${await at()} of ${await height()}`)
+    }
+  }
+  await one.fill('')
+  await latest()
+  await reply('s_one', 'Line 119 of a long reply.').click()
+  await until(() => inBox(one), 3000)
   await page.keyboard.press('PageUp')
-  check('PageUp after a click scrolls the conversation', await until(async () => (await at()) < end - 100, 3000), `${end} -> ${await at()}`)
   await wait(500)
   const up = await at()
   await page.keyboard.press('PageUp')
-  check('and goes on scrolling it', await until(async () => (await at()) < up - 100, 3000), `${up} -> ${await at()}`)
+  check('and the next one goes on', await until(async () => (await at()) < up - 100, 3000), `${up} -> ${await at()}`)
   await page.keyboard.type('r')
   check('and typing still goes to the box', (await one.inputValue()) === 'r', await one.inputValue())
   await one.fill('')
@@ -281,6 +329,7 @@ try {
   await wait(200)
   const range = await selected()
   check('Shift+click still selects from the click before it', range.includes('Line 117'), JSON.stringify(range))
+  await copies('a Shift+click')
 
   // Cards: their numbers and Enter go neither into the box nor to a button.
   for (const [what, card] of [['permission', '.approval'], ['question', '.question-card']]) {

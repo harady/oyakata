@@ -44,15 +44,20 @@ function boxInUse(): { chat: HTMLElement; box: HTMLTextAreaElement } | null {
   return null
 }
 
+/** The row or tab whose click lent a box the keyboard: its own keys are still meant for it. */
+const pressed = new WeakMap<HTMLTextAreaElement, HTMLElement>()
+
 /**
  * Gives the box the keyboard after a press that was not on it, until something is typed, the box is
  * pressed or the keyboard goes elsewhere. `words`: after a click on the words of a conversation.
  */
-function lend(box: HTMLTextAreaElement, how: 'words' | 'chosen'): void {
+function lend(box: HTMLTextAreaElement, how: 'words' | 'chosen', from?: HTMLElement): void {
   box.focus({ preventScroll: true })
+  if (from) pressed.set(box, from)
   box.dataset.lent = how
   const done = () => {
     delete box.dataset.lent
+    pressed.delete(box)
     for (const what of ENDS_THE_LOAN) box.removeEventListener(what, done)
   }
   for (const what of ENDS_THE_LOAN) box.addEventListener(what, done)
@@ -73,7 +78,18 @@ function whileLent(e: KeyboardEvent): void {
     delete box.dataset.lent
     return
   }
-  if (box.dataset.lent !== 'words' || box.value || !SCROLL_KEYS.has(e.key) || e.ctrlKey || e.altKey || e.metaKey) return
+  // Just after a row or a tab was clicked, its keys (rename, its menu) still act on it.
+  const row = pressed.get(box)
+  if (row?.isConnected && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'F2' || e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) {
+    e.preventDefault()
+    e.stopPropagation()
+    row.focus()
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code, shiftKey: e.shiftKey, bubbles: true, cancelable: true }))
+    return
+  }
+  // After a click on the words, the keys that scroll read on, also with a draft in the box.
+  const ends = e.key === 'Home' || e.key === 'End'
+  if (box.dataset.lent !== 'words' || !SCROLL_KEYS.has(e.key) || e.altKey || ((e.ctrlKey || e.metaKey) && !ends)) return
   const list = box.closest('.chat')?.querySelector<HTMLElement>('.chat-list')
   if (!list) return
   e.preventDefault()
@@ -141,7 +157,7 @@ export function typeIntoComposer(): () => void {
       const found = boxInUse()
       if (found && !anyShown(found.chat, ASKING)) {
         if (words) clicked = at
-        lend(found.box, words ? 'words' : 'chosen')
+        lend(found.box, words ? 'words' : 'chosen', another ?? undefined)
       } else if (!found && another && tries > 1) setTimeout(() => give(tries - 1), 100)
     }
     setTimeout(() => give(5), 0)
