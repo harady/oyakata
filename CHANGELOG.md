@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- A message the agent had not read when the app closed goes back into the box with its attached files, and one of files alone is shown as not delivered too.
+
 ## [0.5.6] - 2027-01-01
 
 ### Changed
@@ -13,9 +16,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - When a restart to update does not begin its installer, Oyakata starts again in the same version, and the update button reads **Update not installed · Restart**.
-
-### Fixed
-- A message the agent had not read when the app closed goes back into the box with its attached files, and one of files alone is shown as not delivered too.
 
 ## [0.5.5] - 2027-01-01
 
