@@ -82,6 +82,8 @@ try {
   const code = await page.evaluate(async () => (await window.oyakata.mobilePair())?.code)
   const phone = await openPhone(`${base}/#pair=${code}`)
   phone.setDefaultTimeout(10_000)
+  // Paired, before it is loaded anew.
+  await phone.locator('.phone-session').first().waitFor({ timeout: 30_000 })
   const errors = []
   phone.on('pageerror', (e) => errors.push(e.message))
   const box = phone.locator('.phone-chat .composer-box textarea')
