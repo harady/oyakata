@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host reads from Codex's lines only that a turn began or ended, how it ended, and that an approval is waited for, and that is the same. The code it shares with the app also gained two things it does not use: whether a turn got no reply, and the command inside a shell call. The app reads those lines itself, so both work with an earlier host too. Some patterns are made later than before, or not at all, with the same results. So running sessions stay in the hosts they are in.",
-  "script": "5a824b5c7a989792",
+  "why": "The code the host shares with the app gained two functions that only the app's page uses: they find the pictures a sent message names by their paths. What the host runs is otherwise the same, so running sessions stay in the hosts they are in.",
+  "script": "bc18933fd6216942",
   "terminalLibrary": "1.1.0, patch 1ff2283527047958, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

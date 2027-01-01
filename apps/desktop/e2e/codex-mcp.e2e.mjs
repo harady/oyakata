@@ -7,6 +7,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } fro
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { sizeFirstWindow } from './windowSize.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -64,7 +65,7 @@ async function open(language, words, trusted = '1') {
     },
   })
   const page = await app.firstWindow()
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1180, 900))
+  await sizeFirstWindow(app, 1180, 900)
   await page.getByRole('button', { name: words.settings, exact: true }).click()
   const modal = page.locator('.modal.settings')
   await modal.locator('.settings-nav').getByRole('button', { name: words.agents, exact: true }).click()

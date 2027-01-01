@@ -87,3 +87,14 @@ test('one sent into a conversation that was begun anew, nothing recorded in it, 
   beganAnew('s_new', 'c1', s.read, s.write)
   assert.deepEqual(ofConversation(restoredSentCards('s_new', s.read), 'c2').map((c) => c.text), ['first'])
 })
+
+test('files sent with a message come back after a restart, and so does a message of files alone', () => {
+  const s = store()
+  keepSentCards('s_a', [{ id: 1, text: 'see these', before: [], files: 2, paths: ['/a/note.txt', '/a/dot.png'] }, { id: 2, text: '', before: [], files: 1, paths: ['/a/dot.png'] }], s.read, s.write)
+  assert.deepEqual(restoredSentCards('s_a', s.read), [
+    { id: 1, text: 'see these', files: 2, paths: ['/a/note.txt', '/a/dot.png'], before: [], kept: true },
+    { id: 2, text: '', files: 1, paths: ['/a/dot.png'], before: [], kept: true },
+  ])
+  // As a version that did not keep the paths wrote it.
+  assert.deepEqual(restoredSentCards('s_a', () => ({ s_a: [{ text: 'see these', before: [], files: 2 }] })), [{ id: 1, text: 'see these', files: 2, before: [], kept: true }])
+})

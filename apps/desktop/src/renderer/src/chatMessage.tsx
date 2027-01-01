@@ -90,10 +90,11 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
   const replyLocked = useSyncExternalStore(subscribeQueueing, () => !!replyTo && isReplyLocked(replyTo.sessionId))
   const [open, setOpen] = useState(false)
   const pencil = useRef<HTMLButtonElement>(null)
-  const [editing, setEditing] = useState(() => !!rewind?.edits.has(props.item.id))
+  const { item } = props
+  const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
+  const [editing, setEditing] = useState(() => rewind?.edits.get(item.id, text) !== undefined)
   const [doing, setDoing] = useState(false)
   const [failed, setFailed] = useState('')
-  const { item } = props
   const codex = rewind?.vendor === 'codex'
   const point = codex ? item.codexTurnId : item.after
   const [{ files, all: allFiles, late }, setFiles] = useState<{ files: FileToRestore[]; all: boolean; late?: true }>({ files: [], all: true })
@@ -118,7 +119,6 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
     return () => { watching = false; stop() }
   }, [open, rewind, codex, noFiles, item.id])
   const copyable = !!item.text && !chatTerminal().remote
-  const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
   const canReply = !!replyTo && !!text.trim()
   const bubble = (actions?: ReactNode) => (
     <>
@@ -189,9 +189,9 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
     </button>
   )
   if (editing) {
-    const draft = rewind.edits.get(item.id)
+    const draft = rewind.edits.get(item.id, text)
     return (
-      <EditMessage text={draft ?? text} restored={draft !== undefined} change={(value) => rewind.edits.set(item.id, value)}
+      <EditMessage text={draft ?? text} restored={draft !== undefined} change={(value) => rewind.edits.set(item.id, text, value)}
         images={item.images.length > 0} codex={codex} busy={busy} doing={doing} failed={failed}
         close={() => { close(); requestAnimationFrame(() => pencil.current?.focus({ preventScroll: true })) }}
         send={(value) => go('conversation', value)} />
