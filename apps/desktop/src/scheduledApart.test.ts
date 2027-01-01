@@ -117,7 +117,9 @@ test('at a later time only the later run waits, and past its time none does', as
   assert.deepEqual(told, [['box-1', due]])
   assert.equal(started.length, 0)
   stopScheduledTasks()
-  const once = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 5, schedule: { kind: 'cron', expression: '0 0 1 1 *' } } }, { waiting: { 'box-1': Date.now() - 10 * 60_000 }, apart: { 'box-1': { since: 1, triedAt: Date.now() } } })
+  // A yearly task whose day is half a year off, so that no new run of it comes due here.
+  const farDay = `0 0 1 ${(new Date().getMonth() + 6) % 12 + 1} *`
+  const once = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 5, schedule: { kind: 'cron', expression: farDay } } }, { waiting: { 'box-1': Date.now() - 10 * 60_000 }, apart: { 'box-1': { since: 1, triedAt: Date.now() } } })
   assert.deepEqual(runs('box-1'), ['skipped-apart'])
   assert.deepEqual([once.started.length, Object.keys(once.kept().waiting).length, Object.keys(once.kept().apart).length], [0, 0, 0])
   stopScheduledTasks()
