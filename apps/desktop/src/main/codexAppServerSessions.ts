@@ -1393,11 +1393,18 @@ function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
     s.reportFollowUps()
     if (steering) advanceFollowUps(sessionId, s)
   }
-  const sent = codexServerSend(sessionId, item.text, item.attachments, 'composer', restore)
+  // Taken, it never comes back: where it stood is not needed any more.
+  const taken = () => { s.followUpsAhead.delete(item.id) }
+  const sent = codexServerSend(sessionId, item.text, item.attachments, 'composer', restore, undefined, taken)
   if (sent) {
     s.reportFollowUps()
   } else restore()
   return sent
+}
+
+/** How many sent follow-ups the chat still remembers the place of, for a refusal to put them back by: for the tests. */
+export function codexFollowUpsOnTheirWay(sessionId: string): number {
+  return sessions.get(sessionId)?.followUpsAhead.size ?? 0
 }
 
 export function codexPlanMode(sessionId: string, toggle: boolean | 'plan'): { enabled: boolean; error?: string } {
@@ -1417,7 +1424,7 @@ export function codexPlanMode(sessionId: string, toggle: boolean | 'plan'): { en
  * paths; other files are named at its top. False when the session does not run. `onceOpen` hears what
  * became of one that waits for the conversation to open (see codexServerOpening).
  */
-export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: unknown, onRejected?: () => void, onceOpen?: OnceOpen): boolean {
+export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: unknown, onRejected?: () => void, onceOpen?: OnceOpen, onTaken?: () => void): boolean {
   const s = sessions.get(sessionId)
   if (!s || reopening(s)) return false
   if (!onRejected && isCodexCompactCommand(text, attachments.length)) {
@@ -1447,7 +1454,10 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
     s.pendingChatSteers++
     s.answers.set(id, (_result, error) => {
       s.pendingChatSteers--
-      if (!error) return advanceFollowUps(sessionId, s)
+      if (!error) {
+        onTaken?.()
+        return advanceFollowUps(sessionId, s)
+      }
       undo?.()
       if (onRejected) return onRejected()
       // Not taken into this turn (just over, or a review this app did not see begin): it starts the next one.
@@ -1465,7 +1475,7 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
       return false
     }
   } else {
-    startChatTurn(sessionId, s, input, source, onRejected)
+    startChatTurn(sessionId, s, input, source, onRejected, onTaken)
   }
   return true
 }
