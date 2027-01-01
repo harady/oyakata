@@ -11,10 +11,13 @@ import { SIDE_HISTORY_MAX, sideQuestionText, sideQuote, sideTooLong, type SideAs
 
 export type SideProblem = Extract<CodexSideReply, { ok: false }>['error'] | 'too-long'
 
+/** A question and its answer; or one that got none, with why, kept to be read. */
+export type SideExchange = SideAsked & ({ answer: string; failed?: never } | { answer?: never; failed: SideProblem })
+
 export interface SideChatState {
   /** The conversation it is beside: another one of the same session has a side chat of its own. */
   of: string | undefined
-  exchanges: readonly (SideAsked & { answer: string })[]
+  exchanges: readonly SideExchange[]
   /** What is asked now. */
   asking?: SideAsked & { id: string }
   problem?: SideProblem
@@ -89,15 +92,18 @@ export function askSideChat(session: Session, asked: SideAsked): boolean {
     return false
   }
   const id = crypto.randomUUID()
-  const before = chat.exchanges.slice(-SIDE_HISTORY_MAX).map((e) => ({ question: sideQuestionText(e), answer: e.answer }))
+  const before = chat.exchanges.filter((e) => e.failed === undefined).slice(-SIDE_HISTORY_MAX).map((e) => ({ question: sideQuestionText(e), answer: e.answer! }))
   change(session.id, { of: session.vendorSessionId, asking: { ...asked, id }, problem: undefined })
   void ask(session, id, sideQuestionText(asked), before).catch((): CodexSideReply => ({ ok: false, error: 'failed' })).then((reply) => {
     const now = chats.get(session.id)
     // Started anew, or of another conversation by now.
     if (!now || now.asking?.id !== id) return
     if (reply.ok) return change(session.id, { asking: undefined, exchanges: [...now.exchanges, { ...asked, answer: reply.answer }] })
-    // Not answered: what was asked goes back in the box, to ask again, unless something else is typed there by now.
-    change(session.id, { asking: undefined, problem: reply.error, ...(now.text ? {} : { text: asked.text, quoted: now.quoted || asked.quote }) })
+    // Not answered: what was asked goes back in the box, to ask again. With something else typed there by now,
+    // it stays above instead, with why it has no answer.
+    change(session.id, now.text
+      ? { asking: undefined, exchanges: [...now.exchanges, { ...asked, failed: reply.error }] }
+      : { asking: undefined, problem: reply.error, text: asked.text, quoted: now.quoted || asked.quote })
   })
   return true
 }
