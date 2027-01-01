@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { itemAnswerMessage } from '@oyakata/core'
-import { ownMessage, ownWords, railIndexAt, railItem, railLength, railMarks, railReader, railRows, wheelSteps } from './shared/messageRail.ts'
+import { ownMessage, ownWords, railItem, railLength, railMarks, railPlaceAt, railReader, railRows, wheelSteps } from './shared/messageRail.ts'
 
 test('a message the person wrote is kept in one line', () => {
   assert.equal(ownMessage('Fix the\n\nsettings page'), 'Fix the settings page')
@@ -91,14 +91,16 @@ test('a picture sent by its path is not among the words, and alone it is listed 
   assert.equal(ownMessage('Compare with C:\\chat\\a.png'), 'Compare with C:\\chat\\a.png')
 })
 
-test('the pointer on the marks points at messages in step with them', () => {
-  // 5 marks of 9 px and 2 px above and below: the first mark's middle is at 6.5, the last one's at 42.5.
-  const tall = 5 * 9 + 4
-  assert.equal(railIndexAt(6.5, tall, 100, 2), 0)
-  assert.equal(railIndexAt(42.5, tall, 100, 2), 99)
-  assert.equal(railIndexAt(24.5, tall, 100, 2), 50)
-  assert.equal(railIndexAt(-10, tall, 100, 2), 0)
-  assert.equal(railIndexAt(500, tall, 100, 2), 99)
+test('the pointer on the marks points at one mark at a time, the whole of each', () => {
+  // 5 marks of 9 px and 2 px above: the first mark's middle is at 6.5, the last one's at 42.5.
+  assert.equal(railPlaceAt(6.5, 5, 2), 0)
+  assert.equal(railPlaceAt(42.5, 5, 2), 4)
+  assert.equal(railPlaceAt(24.5, 5, 2), 2)
+  // Along one mark, the same one.
+  assert.equal(railPlaceAt(20.5, 5, 2), 2)
+  assert.equal(railPlaceAt(28.5, 5, 2), 2)
+  assert.equal(railPlaceAt(-10, 5, 2), 0)
+  assert.equal(railPlaceAt(500, 5, 2), 4)
 })
 
 test('a notch of the wheel steps one message', () => {
