@@ -3,6 +3,7 @@
 // Each context is made once, here, and imported by the parts that give or use it.
 import { createContext, useContext, useEffect } from 'react'
 import type { FileToRestore } from '@oyakata/core'
+import type { SentEdits } from './chatDraft'
 import type { ChatFileOrigin } from './files'
 
 /** Where the conversation and the files it names belong. */
@@ -51,8 +52,8 @@ export const ReplyTo = createContext<{ sessionId: string; start: (sent: string) 
 export const Rewind = createContext<{
   vendor: 'claude' | 'codex'
   busy: boolean
-  /** Unsaved edits survive rows scrolling out of the rendered window. */
-  edits: Map<string, string>
+  /** Unsaved edits survive rows scrolling out of the rendered window, and the chat leaving the page. */
+  edits: SentEdits
   /** Resolves with why it could not, or null once done. */
   go: (req: RewindRequest) => Promise<string | null>
   /** The files putting the code back to before this message changes, asked anew each time. `all`: the agent itself named them. */

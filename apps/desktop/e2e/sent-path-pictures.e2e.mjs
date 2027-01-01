@@ -202,8 +202,7 @@ const submitted = (folder) => {
 
 try {
   const page = await app.firstWindow()
-  // Each chat wide enough for the marks at its right.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 760))
+  // The window keeps the size it opens at: each chat is wide enough in it for the marks at its right.
   const chat = (id) => page.locator(`.chat[data-session-id="${id}"]`)
   /** The person's messages of a chat as they show: each picture's place (`read`: it is there), and the words. */
   const messages = (id) => chat(id).locator('.chat-user').evaluateAll((rows) => rows.map((row) => ({

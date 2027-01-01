@@ -58,8 +58,9 @@ import { noteSignIn, signInStateOf } from './signIn'
 import { noteUnreached } from './unreachedBar'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { giveWaitingBack, noteConnecting, noteConnectingAgain } from './heldUntilConnected'
-import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
-import { addToChatDraft } from './chatDraft'
+import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setEditTaker, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { addBeforeChatDraft, addToChatDraft } from './chatDraft'
+import { attachDraftPaths } from './draftAttachments'
 import { setStartAgain } from './codexStartAgain'
 import { beganAnew, restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
@@ -252,6 +253,10 @@ function wireIpc(): void {
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   setQueueKeeper({ keep: (id, messages, pause) => window.oyakata.keepQueued(id, messages, pause), take: (ids, anew) => window.oyakata.takeQueued(ids, anew) })
   setFirstTaker(takeFirstMessage)
+  setEditTaker((id, text, message) => {
+    addBeforeChatDraft(id, [text])
+    if (message.attachments?.length) attachDraftPaths(id, message.attachments.map((a) => a.path))
+  })
   setStartAgain(async (id, permission) => {
     const session = sessionsSource().find((s) => s.id === id)
     if (!session || session.archived) return

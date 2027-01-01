@@ -59,6 +59,7 @@ import { McpAskCard } from './mcpAskCard'
 import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { quoteShown } from '../../shared/chatFindText'
 import { usePictureLines } from './sentPictures'
+import { keepQueuedEdit, takeQueuedEdit } from './queuedEdits'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
@@ -172,6 +173,8 @@ export function Composer(props: {
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
+  /** The files of a message that did not arrive, put back. */
+  onAddSentPaths: (paths: readonly string[]) => void
   /** The agent's latest checklist and written plan. */
   todos: readonly ChatTodo[] | null
   plan?: string
@@ -354,7 +357,7 @@ export function Composer(props: {
       window.removeEventListener(MESSAGE_BOX_EVENT, back)
     }
   }, [session.id, addQuote])
-  const followUps = useCodexFollowUps(session.id, codex)
+  const { entries: followUps, read: followUpsRead } = useCodexFollowUps(session.id, codex)
   const heldPaused = useQueuePaused(session.id)
   /** The files Codex's queue lacks; the page's own queue knows its own. */
   const goneFiles = followUps.flatMap((f) => f.gone ?? [])
@@ -548,12 +551,24 @@ export function Composer(props: {
     setFollowUpError(!ok)
     return ok
   }
-  const leftFollowUp = (edit: OpenEdit) => {
+  const leftFollowUp = async (edit: OpenEdit) => {
     const m = followUps.find((one) => one.id === edit.id)
-    if (m) void editFollowUp({ kind: 'delete', id: m.id })
+    if (m) {
+      // Kept until it is out of the queue: as the app closes it is not, and the next page takes the change up.
+      keepQueuedEdit(session.id, { text: edit.text, was: m.text }, true)
+      if (!(await editFollowUp({ kind: 'delete', id: m.id }))) return
+      keepQueuedEdit(session.id, null, true)
+    }
     addBeforeChatDraft(session.id, [edit.text])
     if (m?.attachments.length) props.onAddPaths(m.attachments.map((a) => a.path))
   }
+  // One being changed to a Codex follow-up as the app closed, say: the app keeps its queue, and hands this page it.
+  useEffect(() => {
+    // Used, or let go, with the first word of what the queue holds.
+    if (!followUpsRead) return
+    const left = takeQueuedEdit(session.id, followUps, true)
+    if (left) void leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+  }, [followUps, followUpsRead])
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)
@@ -1067,7 +1082,7 @@ export function Composer(props: {
   const putBack = (m: SentMessage) => {
     typedInBox(session.id)
     if (m.text) setText(text.trim() ? `${text}\n${m.text}` : m.text)
-    if (m.paths?.length) props.onAddPaths(m.paths)
+    if (m.paths?.length) props.onAddSentPaths(m.paths)
     props.onDropSent(m.id)
     ref.current?.focus()
   }
@@ -1244,7 +1259,7 @@ export function Composer(props: {
       )}
       {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
-          <QueuedMessageRows entries={props.held} held onEditing={(open) => keepWhileChanging(session.id, open)} onLeft={leftHeld} onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
+          <QueuedMessageRows entries={props.held} held onEditing={(open) => keepWhileChanging(session.id, open)} onTyped={(edit) => keepQueuedEdit(session.id, edit)} onLeft={leftHeld} onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
             <>
               {m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
               <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => takeBackHeld(m)}>
@@ -1265,9 +1280,12 @@ export function Composer(props: {
               <span className="chat-sent-text">{[m.files ? t('{count} attached', { count: m.files }) : '', m.text].filter(Boolean).join(' · ')}</span>
               {m.lost && (
                 <>
-                  <button type="button" className="mini" title={t('The conversation does not show this message. Puts it back in the box to send again.')} onClick={() => putBack(m)}>
-                    {t('Put back in the box')}
-                  </button>
+                  {/* Files sent from a phone are not kept here: with no words either, there is nothing to put back. */}
+                  {(m.text || !!m.paths?.length) && (
+                    <button type="button" className="mini" title={t('The conversation does not show this message. Puts it back in the box to send again.')} onClick={() => putBack(m)}>
+                      {t('Put back in the box')}
+                    </button>
+                  )}
                   <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => props.onDropSent(m.id)}>
                     ×
                   </button>
