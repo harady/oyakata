@@ -56,7 +56,7 @@ import { openFile } from './files'
 import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
-import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftEmptiedElsewhere, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, sentEdits, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, sentEdits, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { quoteShown } from '../../shared/chatFindText'
 import { usePictureLines } from './sentPictures'
 import { keepQueuedEdit, takeQueuedEdit } from './queuedEdits'
@@ -204,10 +204,7 @@ export function Composer(props: {
 }) {
   const { session, status } = props
   const [text, setTextState] = useState(() => draftText(session.id))
-  /** The words this window last put in the draft itself: typed, quoted or put there here. Null for those it read. */
-  const wrote = useRef<string | null>(null)
   const setText = (value: string) => {
-    wrote.current = value
     setTextState(value)
     saveDraftText(session.id, value)
   }
@@ -446,20 +443,6 @@ export function Composer(props: {
       offExit()
     }
   }, [codex, session.id])
-  // The same chat in another window, its box emptied: the words in this box are put back as the draft,
-  // if this window wrote them and they are not the very words taken there (sent or cleared from that window).
-  // Words it only read from the draft are the other window's: once taken there, they are not brought back.
-  const textNow = useRef(text)
-  textNow.current = text
-  useEffect(() => {
-    const other = (e: StorageEvent) => {
-      const taken = draftEmptiedElsewhere(e, session.id)
-      const mine = textNow.current
-      if (taken !== null && mine.trim() && mine !== taken && mine === wrote.current && !draftText(session.id).trim()) saveDraftText(session.id, mine)
-    }
-    window.addEventListener('storage', other)
-    return () => window.removeEventListener('storage', other)
-  }, [session.id])
   // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
   useEffect(() => {
     const put = (e: Event) => {
@@ -467,8 +450,6 @@ export function Composer(props: {
       if (update.sessionId !== session.id) return
       const value = draftText(session.id)
       typedInBox(session.id)
-      // Put there in this window (a quote, a message to fix the checks, one put back in the box).
-      wrote.current = value
       setTextState(value)
       if (update.sent) setFailed(false)
       if (update.clearAttachments || update.wordsOnly) return

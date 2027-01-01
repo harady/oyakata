@@ -7,7 +7,7 @@ const kept = new Map<string, string>()
 Object.assign(globalThis, {
   localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) },
 })
-const { draftEmptiedElsewhere, isItemReply, quoteItemQuestion, draftCaret, draftReply, draftText, forgetChatDrafts, saveDraftReply, saveDraftText, sentEdits, setDraftCaret } = await import('./renderer/src/chatDraft.ts')
+const { isItemReply, quoteItemQuestion, draftCaret, draftReply, draftText, forgetChatDrafts, saveDraftReply, saveDraftText, sentEdits, setDraftCaret } = await import('./renderer/src/chatDraft.ts')
 
 test('drafts let go leave nothing behind', () => {
   saveDraftText('one', 'half a message')
@@ -60,14 +60,4 @@ test('an edit of a sent message is given back to that message only', () => {
   assert.deepEqual([here.get('n4', 'said'), here.get('n5', 'said'), here.get('n24', 'said')], [undefined, 'rewritten', 'rewritten'])
   forgetChatDrafts()
   assert.deepEqual([...kept], [])
-})
-
-test('another window emptying a chat\'s draft is told apart from its other changes', () => {
-  const change = (was: Record<string, string>, now: Record<string, string>, key = 'oyakata.chatDrafts') => ({ key, oldValue: JSON.stringify(was), newValue: JSON.stringify(now) })
-  assert.equal(draftEmptiedElsewhere(change({ a: 'x', b: 'kept' }, { b: 'kept' }), 'a'), 'x')
-  assert.equal(draftEmptiedElsewhere(change({ a: 'x' }, { a: '   ' }), 'a'), 'x')
-  assert.equal(draftEmptiedElsewhere(change({ a: 'x' }, { a: 'xy' }), 'a'), null)
-  assert.equal(draftEmptiedElsewhere(change({ b: 'x' }, {}), 'a'), null)
-  assert.equal(draftEmptiedElsewhere(change({ a: 'x' }, {}, 'oyakata.other'), 'a'), null)
-  assert.equal(draftEmptiedElsewhere({ key: 'oyakata.chatDrafts', oldValue: '{', newValue: null }, 'a'), null)
 })
