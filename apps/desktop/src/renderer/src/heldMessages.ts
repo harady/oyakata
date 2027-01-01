@@ -226,7 +226,9 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
       if (edited) keepBeside(id)
       continue
     }
-    const lacks = [...new Set(messages.flatMap(lacking))]
+    // What this window already waits for without its files still waits so, together with what the taken ones lack.
+    const lackedBefore = paused.get(id) === 'files' && heldOf(id).length ? missing.get(id) ?? [] : []
+    const lacks = [...new Set([...lackedBefore, ...messages.flatMap(lacking)])]
     const status = chatTerminal().statusOf(id)
     if (lacks.length) {
       missing.set(id, lacks)
