@@ -653,10 +653,14 @@ export function Composer(props: {
     // Typed on after it while its files were read: it goes as it was, and what was typed since waits in the box.
     const was = wordsWaiting.current
     if (was !== null && text !== was && text.startsWith(was)) {
-      typedSince.current += text.slice(was.length)
+      const typed = text.slice(was.length)
+      // A key that came before the box showed the words as they were has what was set aside still in it.
+      typedSince.current += setAside.current && typed.startsWith(typedSince.current) ? typed.slice(typedSince.current.length) : typed
+      setAside.current = true
       setText(was)
       return
     }
+    setAside.current = false
     wordsWaiting.current = null
     setSendQueued(false)
     const since = typedSince.current
@@ -669,6 +673,8 @@ export function Composer(props: {
   /** The words in the box as the last Enter sent a message that waits for its files, and what was typed after them since. */
   const wordsWaiting = useRef<string | null>(null)
   const typedSince = useRef('')
+  /** What was typed since is set aside, and the box may not show the words without it yet. */
+  const setAside = useRef(false)
   /** What was typed after a message that went as it was, kept aside while it goes: back in the box as the message leaves it. */
   const typedBack = useRef<{ was: string; since: string } | null>(null)
   const putTypedBack = () => {
