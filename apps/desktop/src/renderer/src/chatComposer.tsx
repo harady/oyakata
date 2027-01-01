@@ -545,16 +545,23 @@ export function Composer(props: {
     setFollowUpError(!ok)
     return ok
   }
-  const leftFollowUp = (edit: OpenEdit) => {
+  const leftFollowUp = async (edit: OpenEdit) => {
     const m = followUps.find((one) => one.id === edit.id)
-    if (m) void editFollowUp({ kind: 'delete', id: m.id })
+    if (m) {
+      // Kept until it is out of the queue: as the app closes it is not, and the next page takes the change up.
+      keepQueuedEdit(session.id, { text: edit.text, was: m.text }, true)
+      if (!(await editFollowUp({ kind: 'delete', id: m.id }))) return
+      keepQueuedEdit(session.id, null, true)
+    }
     addBeforeChatDraft(session.id, [edit.text])
     if (m?.attachments.length) props.onAddPaths(m.attachments.map((a) => a.path))
   }
   // One being changed to a Codex follow-up as the app closed, say: the app keeps its queue, and hands this page it.
   useEffect(() => {
-    const left = takeQueuedEdit(session.id, followUps)
-    if (left) leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+    // Empty until the app has handed the queue over.
+    if (!followUps.length) return
+    const left = takeQueuedEdit(session.id, followUps, true)
+    if (left) void leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
   }, [followUps])
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)

@@ -203,7 +203,13 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
   const anew = !tookBefore
   tookBefore = true
   if (!sessionIds.length && !anew) return
-  const left = await keeper.take([...sessionIds], anew).catch(() => ({}) as Record<string, LeftQueue>)
+  let took = true
+  const left = await keeper.take([...sessionIds], anew).catch(() => {
+    took = false
+    return {} as Record<string, LeftQueue>
+  })
+  // A change left to a queue that is not there is let go now, not kept for a later message of the same words.
+  if (took) for (const id of sessionIds) if (!left[id]) takeQueuedEdit(id, [])
   for (const [id, { messages: all, pause, missing: gone = [] }] of Object.entries(left)) {
     const lacking = (m: QueuedMessage) => (m.attachments ?? []).map((a) => a.path).filter((p) => gone.includes(p))
     const first = all.find((m) => m.first)

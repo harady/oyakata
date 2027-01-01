@@ -11,10 +11,21 @@ const left = (edit: object) => stored.set(KEY, JSON.stringify({ s_a: { ...edit, 
 
 test('a change a page now gone left is taken once, with the message it is of', () => {
   left({ text: 'rewritten', was: 'queued' })
-  assert.equal(takeQueuedEdit('s_a', [{ text: 'another' }]), null)
   assert.equal(takeQueuedEdit('s_b', [{ text: 'queued' }]), null)
   assert.deepEqual(takeQueuedEdit('s_a', [{ text: 'another' }, { text: 'queued' }]), { text: 'rewritten', message: { text: 'queued' } })
   assert.equal(takeQueuedEdit('s_a', [{ text: 'queued' }]), null)
+})
+
+test('one whose message is not in the queue is forgotten, not taken for the same words queued later', () => {
+  left({ text: 'rewritten', was: 'continue' })
+  assert.equal(takeQueuedEdit('s_a', []), null)
+  assert.equal(takeQueuedEdit('s_a', [{ text: 'continue' }]), null)
+})
+
+test('one of a Codex follow-up is not taken with the other queue', () => {
+  left({ text: 'rewritten', was: 'queued', codex: true })
+  assert.equal(takeQueuedEdit('s_a', []), null)
+  assert.equal(takeQueuedEdit('s_a', [{ text: 'queued' }], true)?.text, 'rewritten')
 })
 
 test('a change under way in this page is not taken up, and is forgotten once there is none', () => {

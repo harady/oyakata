@@ -1310,7 +1310,8 @@ export function codexTurnDiff(sessionId: string): CodexTurnDiff | null {
 
 export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): boolean {
   const s = sessions.get(sessionId)
-  if (!s?.threadId) return false
+  // One can be taken out before the conversation is open, as a page does with one left half changed when the app closed.
+  if (!s || (!s.threadId && edit.kind !== 'delete')) return false
   if (edit.kind === 'add') {
     if ((!edit.text.trim() && !edit.attachments.length) || s.followUps.length >= 20) return false
     s.followUps.push({ id: s.nextFollowUp++, text: edit.text, attachments: edit.attachments })

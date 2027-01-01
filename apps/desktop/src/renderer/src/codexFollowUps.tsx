@@ -38,7 +38,7 @@ export function CodexFollowUpList({ sessionId, entries, working, sendDisabled, o
       <QueuedMessageRows entries={entries} onEditing={() => {
         hold(true)
         return () => hold(false)
-      }} onTyped={(edit) => keepQueuedEdit(sessionId, edit)} onLeft={onLeft} onChange={onEdit} actions={({ id }) => (
+      }} onTyped={(edit) => keepQueuedEdit(sessionId, edit, true)} onLeft={onLeft} onChange={onEdit} actions={({ id }) => (
         <>
           <button className="mini" onClick={() => void onEdit({ kind: 'send', id })} disabled={sendDisabled}>{working ? t('Steer') : t('Send')}</button>
           <button className="mini" onClick={() => void onEdit({ kind: 'delete', id })}>{t('Delete')}</button>

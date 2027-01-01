@@ -1,7 +1,7 @@
 // End-to-end check that messages queued in a Codex chat are not lost when the app goes. Restarted
 // while the chat runs on (an update, or OYAKATA_KEEP_SESSIONS=1): they go as the turn ends, in order
 // and once. Closed with its sessions: they are there, say why they wait, and go when the person says
-// so. Hidden like layout.e2e.mjs; no real agent is started: the Codex command is a stand-in.
+// so. One being changed as the app closed has what was typed in the message box. Hidden like layout.e2e.mjs; no real agent is started: the Codex command is a stand-in.
 //
 //   pnpm build && node e2e/codex-queue-kept.e2e.mjs
 
@@ -265,6 +265,24 @@ try {
   const whole = after.indexOf('the second half.')
   check('both are under the whole answer', whole >= 0 && after.indexOf('one more thing') > whole && after.split('one more thing').length === 3 && !(await lost()), after)
   await idle(page)
+  await quit(app)
+
+  // ---- Closed while a follow-up is being changed ----
+  app = await open('0')
+  await queueTwo(app.page, 'slow three')
+  hostNow()
+  const row = app.page.locator('.codex-follow-ups .queued-message-row', { hasText: 'then this' })
+  await row.getByRole('button', { name: 'Edit', exact: true }).click()
+  await app.page.getByRole('textbox', { name: 'Edit queued message' }).fill('then this, rewritten')
+  await quit(app)
+  app = await open('0')
+  const after3 = app.page
+  const typed = () => after3.locator('.composer textarea:not([aria-label="Edit queued message"])').inputValue()
+  check('closed while one is changed, after the restart what was written is in the box', await until(async () => (await typed()) === 'then this, rewritten'), await typed())
+  check('and the one as it was is not in the queue any more', await until(async () => (await queued(after3)) === 'and this'), await queued(after3))
+  await sleep(2000)
+  check('and it has not gone to the agent', !turns().some((t) => t.startsWith('then this,')) && last(1) === 'slow three', turns().join(' | '))
+  hostNow()
   await quit(app)
 } catch (err) {
   check('the check ran to its end', false, String(err))
