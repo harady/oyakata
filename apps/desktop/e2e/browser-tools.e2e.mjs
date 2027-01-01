@@ -201,6 +201,33 @@ try {
   check('declining refuses the agent', refused.ok === false, JSON.stringify(refused))
   check('and the card and the mark are gone', await until(async () => !(await card.isVisible()) && (await page.locator('.st-needs-approval').count()) === 0, 10000))
 
+  // Two cards in one chat: the session stays marked for as long as either of them waits.
+  const marked = async () => (await page.locator('.st-needs-approval').count()) > 0
+  const askToken = () => fetch(started.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: started.session, args: ['secret', 'request', '--label=Token'], cwd: work, polls: true }) }).then((r) => r.json())
+  const cards = page.locator('.composer .secret-card')
+  const tokenCard = cards.filter({ hasText: 'Token' })
+  const pageCard = cards.filter({ hasText: 'Allow in this chat' })
+  const pageAsked = call('open', address)
+  await until(async () => (await cards.count()) === 1, 20000)
+  const tokenAsked = askToken()
+  check('two cards ask at once', await until(async () => (await cards.count()) === 2, 20000))
+  await tokenCard.getByRole('button', { name: 'Decline' }).click()
+  await tokenAsked
+  await new Promise((r) => setTimeout(r, 1500))
+  check('with one of two cards answered, the session is still marked', (await cards.count()) === 1 && await marked())
+
+  // A permission asked and answered while a card waits leaves the mark too.
+  appendFileSync(asksFile, JSON.stringify({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Read', input: { file_path: join(work, 'notes.txt') }, tool_use_id: 'toolu_ask1' } }) + '\n')
+  const permission = page.locator('.composer .approval').filter({ hasText: 'wants to use Read' })
+  check('a permission is asked beside the card', await until(async () => (await permission.count()) === 1, 20000))
+  await permission.getByRole('button', { name: 'Yes', exact: true }).click()
+  await until(async () => (await permission.count()) === 0)
+  await new Promise((r) => setTimeout(r, 1500))
+  check('with the permission answered, the session is still marked for the card', (await pageCard.count()) === 1 && await marked())
+  await pageCard.getByRole('button', { name: 'Decline' }).click()
+  await pageAsked
+  check('with no card left, the mark goes', await until(async () => (await cards.count()) === 0 && !(await marked()), 10000))
+
   // Two calls at once (an agent may make its tool calls together): the second waits for the person's
   // answer too, and the two make one tab, not two.
   const opened = call('open', address)

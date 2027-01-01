@@ -26,7 +26,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { copyFile, cp, link, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, link, mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
@@ -128,13 +128,35 @@ const copyBundle: CopyBundle = async (from, into) => {
   }
 }
 
-/** A folder made whole, once: filled under another name, then renamed. */
-async function made(dir: string, fill: (to: string) => Promise<void>): Promise<string> {
-  if (existsSync(dir)) return dir
+/** Beside a copy that was made again, when: it is not made again within this long. */
+const REMADE = '.remade'
+const REMAKE_AFTER_MS = 24 * 60 * 60 * 1000
+
+/** Whether a copy that lost its program may be made again now, noting that it is. */
+async function remakeNow(dir: string): Promise<boolean> {
+  try {
+    const last = await stat(`${dir}${REMADE}`).then((s) => s.mtimeMs, () => 0)
+    if (Date.now() - last < REMAKE_AFTER_MS) return false
+    await writeFile(`${dir}${REMADE}`, '')
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A folder made whole: filled under another name, then renamed. Made once; but one whose `program`
+ * is gone (a security program took it, say) is made again, at most once a day.
+ */
+async function made(dir: string, fill: (to: string) => Promise<void>, program?: string): Promise<string> {
+  const whole = () => existsSync(dir) && (!program || existsSync(join(dir, program)))
+  if (whole() || (existsSync(dir) && !(await remakeNow(dir)))) return dir
   const part = `${dir}.part-${randomBytes(4).toString('hex')}`
   try {
     await mkdir(part, { recursive: true })
     await fill(part)
+    // What is left of the one before goes aside, to be removed with the copies no host uses.
+    if (existsSync(dir) && !whole()) await rename(dir, `${dir}.old-${randomBytes(4).toString('hex')}`)
     await rename(part, dir)
   } catch (err) {
     await removeTree(part).catch(() => {})
@@ -208,7 +230,7 @@ export async function copyHostFiles(o: { home: string; runtime: HostRuntime; scr
       else await copyFile(from, target)
     }
     if (!o.linkRuntime) await writtenOut(join(to, o.runtime.copyName))
-  })
+  }, o.runtime.copyName)
   const codeDir = await made(join(o.home, o.fingerprint), async (to) => {
     const base = dirname(o.script)
     for (const file of hostScriptFiles(o.script)) {
@@ -244,7 +266,7 @@ export async function pruneHostFiles(home: string, keep: string[]): Promise<void
     return
   }
   for (const name of names) {
-    if (keep.includes(name)) continue
+    if (keep.includes(name) || (name.endsWith(REMADE) && keep.includes(name.slice(0, -REMADE.length)))) continue
     // On Windows, a runtime a host still runs on is held by the system, and stays.
     await removeTree(join(home, name)).catch(() => {})
   }
