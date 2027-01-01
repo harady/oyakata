@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   activeWorkbench,
   defaultSessionView,
@@ -213,7 +214,7 @@ import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, noteBotWork, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
-import { paneOfKeyboard, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
+import { paneOfKeyboard, panesAsSplit, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
 import { isPaneMove } from '../../shared/api/browser'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import type { HistoryFind } from '../../shared/api'
@@ -779,7 +780,7 @@ export function App() {
   useCodexSandbox(stateRef)
   useHeldRelease()
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
-  const openPageRef = useRef<(url: string, reuse?: boolean, paneId?: string, beside?: boolean) => string | undefined>(() => undefined)
+  const openPageRef = useRef<(url: string, reuse?: boolean, paneId?: string, beside?: boolean, from?: { agent?: boolean }) => string | undefined>(() => undefined)
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
   const previewTerminalHtmlRef = useRef<(link: terminals.TerminalLink) => void>(() => {})
   useEffect(() => {
@@ -797,7 +798,7 @@ export function App() {
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     // A tab an agent asked for (it opens beside the chat); the main process works it once it is ready.
     const offAgentTab = window.oyakata.onAgentBrowserOpen((id, _sessionId, url) => {
-      const pageId = openPageRef.current(url, false, undefined, true)
+      const pageId = openPageRef.current(url, false, undefined, true, { agent: true })
       const started = Date.now()
       const wait = setInterval(() => {
         const guest = pageId ? guestIdOf(pageId) : undefined
@@ -956,6 +957,10 @@ export function App() {
     next.delete(wb.id)
     setMaximized(next)
   }
+  /** What the person opened is in this pane: all are shown again when that is another than the maximized one. */
+  const showPane = (paneId: string) => {
+    if (maximizedPane && paneId !== maximizedPane) setMaximized((was) => new Map([...was].filter(([id]) => id !== wb.id)))
+  }
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
   const { follow, openUnder, putDragged } = createTabCarry({ carry, stateRef, drag, shownId: wb.id, focusedId, changeLayout, update, setDrag, setFocusedPaneId, setArchiveUndo })
   /** Dropped here: a tab of another window leaves that one. */
@@ -1020,9 +1025,12 @@ export function App() {
    */
   /** The keyboard goes to the pane on that side, to where one writes in it. At the edge it stays. */
   const goToPane = (side: PaneSide) => () => {
-    const to = paneToward(panesOnScreen(), paneOfKeyboard() ?? focusedId, side)
+    const room = maximizedPane ? document.querySelector('.layout-root')?.getBoundingClientRect() : undefined
+    const to = paneToward(room ? panesAsSplit(wb.layout, room.width, room.height) : panesOnScreen(), paneOfKeyboard() ?? focusedId, side)
     if (!to) return
-    setFocusedPaneId(to)
+    // From a maximized pane the others have to be drawn first: what is hidden takes no focus.
+    if (room) flushSync(() => setFocusedPaneId(to))
+    else setFocusedPaneId(to)
     writtenIn(to)?.focus()
   }
   const keyboardToFocusedPane = () =>
@@ -1202,7 +1210,7 @@ export function App() {
   } : null
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
   const { pageNotesSending, sideNotes, notesOnFile } = createNotes({ state, stateRef, update, statuses, wb, shownSession, sideFolder, folderOfFile })
-  const { previewHtmlBeside, openEditorTab, openFileTab, keepFile } = createOpenFiles({ wb, focusedId, changeLayout, setFocusedPaneId, previewFiles, setPreviewFiles, setEditorJump, openChatEditorRef, previewTerminalHtmlRef })
+  const { previewHtmlBeside, openEditorTab, openFileTab, keepFile } = createOpenFiles({ wb, focusedId, changeLayout, setFocusedPaneId, showPane, previewFiles, setPreviewFiles, setEditorJump, openChatEditorRef, previewTerminalHtmlRef })
   /** Shows a session's changes in the right sidebar (its pane in use), or hides them. */
   const toggleChangesOf = (sessionId: string) => {
     const holder = paneHolding(wb.layout, sessionId)
@@ -1465,7 +1473,12 @@ export function App() {
     onDrop: (targetPaneId: string, side: DropSide) => {
       const from = drag?.wholePane && drag.fromPaneId
       if (from) changeLayout((l) => dropPane(l, from, targetPaneId, side))
-      else if (drag) putDragged((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
+      else if (drag) {
+        const drop = (l: LayoutNode) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId)
+        const holder = paneHolding(drop(wb.layout), drag.sessionId)
+        putDragged(drop)
+        if (holder) showPane(holder.id)
+      }
       setFocusedPaneId(from || targetPaneId)
       dropped()
     },
@@ -1885,7 +1898,7 @@ export function App() {
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens an address in the built-in browser, in a pane or beside the session it shows (see placeBeside). */
-  const openPage = (url: string, reuse = false, paneId = focusedId, beside = false, from?: { profile?: string }) => {
+  const openPage = (url: string, reuse = false, paneId = focusedId, beside = false, from?: { profile?: string; agent?: boolean }) => {
     const id = newId('w')
     const tab = webTabId(id)
     const address = reuse && /^https?:\/\//i.test(url) && URL.canParse(url) ? new URL(url) : null
@@ -1913,11 +1926,13 @@ export function App() {
         if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
       }
       // A page opened again stays in the profile it was in; a new one takes the one chosen for new tabs.
-      const opened = openBrowserPage(s, url, id, from ? from.profile : s.settings?.browserProfile)
+      const opened = openBrowserPage(s, url, id, from && !from.agent ? from.profile : s.settings?.browserProfile)
       return updateLayout(opened.state, wb.id, (layout) => (beside ? placeBeside(layout, paneId, tab).layout : setPaneSession(layout, targetPane(layout), tab)))
     })
-    // Beside a session, that one keeps the focus.
-    if (!beside) setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? targetPane(wb.layout))
+    // Beside a session, that one keeps the focus. An agent's page does not change what the person looks at.
+    const open = reuse ? findPage(wb.layout, shownPages)?.pane : undefined
+    if (!beside) setFocusedPaneId(open ?? targetPane(wb.layout))
+    else if (!from?.agent) showPane(open ?? placeBeside(wb.layout, paneId, tab).paneId)
     return id
   }
   openPageRef.current = openPage

@@ -613,7 +613,8 @@ export function dropSession(
 ): LayoutNode {
   const target = findPane(node, targetPaneId)
   if (!target) return node
-  const from = fromPaneId ? findPane(node, fromPaneId) : null
+  // From the sidebar the source pane is not given: for an edge it is the one holding the session now, if any.
+  const from = (fromPaneId ? findPane(node, fromPaneId) : null) ?? (side === 'center' ? null : paneHolding(node, sessionId)) ?? null
   // Its own pane: an edge splits the tab off into a new pane, but only when other tabs stay behind.
   if (from && from.id === target.id && (side === 'center' || tabsOf(from).length < 2)) return node
 
