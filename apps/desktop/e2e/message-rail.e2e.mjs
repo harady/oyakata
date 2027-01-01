@@ -225,6 +225,19 @@ try {
   await page.mouse.wheel(0, 100)
   await page.waitForFunction((n) => document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.startsWith(`${n} of`), pointed + 2, { timeout: 5_000 })
   await page.mouse.move(5, 5)
+  // Chosen with the wheel, it stays as the pointer goes sideways to the card, a hand's few pixels up
+  // or down with it; gone further up or down, the pointer says again which one.
+  await page.mouse.move(railBox.x + 16, railBox.y + railBox.height / 2)
+  await card.waitFor({ timeout: 5_000 })
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100)
+  await page.waitForFunction((n) => document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.startsWith(`${n} of`), pointed - 6, { timeout: 5_000 })
+  await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2 + 3, { steps: 3 })
+  await page.mouse.move(railBox.x + 4, railBox.y + railBox.height / 2 - 3, { steps: 3 })
+  await page.waitForTimeout(150)
+  assert.equal(await shownAt(), pointed - 6, 'the message the wheel chose stays as the pointer goes toward the card')
+  await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2 + 40, { steps: 4 })
+  await page.waitForFunction((n) => Number(document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.split(' of ')[0]) > n, pointed, { timeout: 5_000 })
+  await page.mouse.move(5, 5)
 
   // Filtered, the list has the messages with the words in them; Enter goes to the latest of them.
   await openList()
@@ -245,6 +258,20 @@ try {
   await page.mouse.move(20, 20)
   await page.waitForTimeout(200)
   assert.equal(await page.locator('.pane .chat .chat-rail-filter').inputValue(), 'answer number 7', 'the list stays as the pointer moves elsewhere')
+  // A press in it on what is no row (its margin, the words that say nothing matches) leaves it open, and the keys in its filter.
+  const listEdge = await chat.locator('.chat-rail-list').boundingBox()
+  await page.mouse.click(listEdge.x + 2, listEdge.y + 8)
+  await page.waitForTimeout(100)
+  await page.keyboard.type('zzz')
+  const none = chat.locator('.chat-rail-none')
+  await none.waitFor({ timeout: 5_000 })
+  await none.click()
+  await page.waitForTimeout(200)
+  assert.equal(await page.locator('.pane .chat .chat-rail-list').count(), 1, 'a press in the list on no row leaves it open')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  assert.equal(await page.locator('.pane .chat .chat-rail-filter').inputValue(), 'answer number 7', 'and the keys still go to its filter')
   // A press elsewhere closes it.
   const view = await chat.locator('.chat-list').boundingBox()
   await page.mouse.click(view.x + view.width / 3, view.y + view.height / 2)

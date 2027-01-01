@@ -6,6 +6,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - What you type while rewriting a sent message (**Edit message**) is kept when you look at another tab: on coming back, the editor shows it.
+- A message the agent had not read when the app closed goes back into the box with its attached files, and one of files alone is shown as not delivered too.
 
 ## [0.5.6] - 2027-01-01
 
