@@ -1208,6 +1208,11 @@ export function codexFollowUps(sessionId: string): CodexFollowUp[] {
   return s ? shownFollowUps(s) : []
 }
 
+/** For a page: null while the session is not here yet and messages are kept for it, which is not an empty queue. */
+export function codexQueueForPage(sessionId: string): CodexFollowUp[] | null {
+  return sessions.has(sessionId) || !leftCodexQueue(sessionId).messages.length ? codexFollowUps(sessionId) : null
+}
+
 const shownFollowUps = (s: CodexSession): CodexFollowUp[] => (s.followUpsClosed ? s.followUps.map((f) => ({ ...f, closed: true })) : s.followUps)
 
 function keepFollowUps(sessionId: string, s: CodexSession): void {
@@ -1310,7 +1315,8 @@ export function codexTurnDiff(sessionId: string): CodexTurnDiff | null {
 
 export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): boolean {
   const s = sessions.get(sessionId)
-  if (!s?.threadId) return false
+  // One can be taken out before the conversation is open, as a page does with one left half changed when the app closed.
+  if (!s || (!s.threadId && edit.kind !== 'delete')) return false
   if (edit.kind === 'add') {
     if ((!edit.text.trim() && !edit.attachments.length) || s.followUps.length >= 20) return false
     s.followUps.push({ id: s.nextFollowUp++, text: edit.text, attachments: edit.attachments })

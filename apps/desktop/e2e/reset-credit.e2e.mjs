@@ -333,6 +333,27 @@ try {
   await bandUse.click()
   await dialog.getByRole('button', { name: 'Use reset', exact: true }).click()
   check('a yes there resets it, and the chat says no more of the limit', await until(async () => (await band.count()) === 0) && limits(usual).credits === left - 1 && asked(usual).length === spent + 1, JSON.stringify(limits(usual)))
+  // The last reset, spent with its answer lost: none is left, and the try again can still be pressed.
+  limits(usual, { used: 100, credits: 1 })
+  writeFileSync(join(usual, 'lose-answer'), '')
+  check('the last reset is offered', await refreshUntil(() => use().isVisible()))
+  const beforeLast = asked(usual).length
+  await use().click()
+  await yes()
+  check('its answer lost, a try again is offered', await until(() => tryAgain.isVisible()) && limits(usual).credits === 0, JSON.stringify(limits(usual)))
+  // Read again, the account holds none.
+  check('read again, none is left and the try again stays', await refreshUntil(async () => !(await row().innerText()).includes('reset available') && await tryAgain.isVisible()), await row().innerText().catch(() => ''))
+  const lastOne = lastKey()
+  await tryAgain.click()
+  await dialog.waitFor()
+  const confirm = dialog.getByRole('button', { name: 'Use reset', exact: true })
+  const enabled = await until(() => confirm.isEnabled())
+  check('with none left, the try again can be confirmed', enabled, await dialog.innerText())
+  if (enabled) await confirm.click()
+  else await page.keyboard.press('Escape')
+  check('and says what came of it', await says('Codex limits were reset.'), await row().innerText().catch(() => ''))
+  check('as the same attempt, with no other offered', asked(usual).length === beforeLast + 2 && lastKey() === lastOne && limits(usual).credits === 0 && (await use().count()) === 0, JSON.stringify([asked(usual), limits(usual)]))
+
 } finally {
   await app.close()
 }

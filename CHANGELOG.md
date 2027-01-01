@@ -4,8 +4,27 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- When the answer to using your last Codex reset does not arrive, **Try again** can now be confirmed. It asks for the same reset, so no more are used.
+- A picture attached by its path stays so when you take a queued message back into the box, and pressing Up while you change a queued message brings your new words once.
+- Closing the app while you change a queued message keeps what you typed: after the restart it is in the message box, and the message has left the queue.
+- What you type while rewriting a sent message (**Edit message**) is kept when you look at another tab: on coming back, the editor shows it.
+- A message the agent had not read when the app closed goes back into the box with its attached files, and one of files alone is shown as not delivered too.
+- What you are typing in an item’s **Edit…** form stays while the item changes state or another tab is shown.
+- With more than one window open, the windows come to rest after a pane is split, moved or closed, and a tab you open or close stays so.
+- A pull request merged on GitHub also leaves the list narrowed to its repository at the next reading.
+- With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
+- A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
+
+## [0.5.6] - 2027-01-01
+
 ### Changed
 - In a chat, a message sent with an image dragged from a chat shows the picture above your words, as an attached one does, instead of its path. The list of your messages at the right of the chat leaves the path out too. The agent still gets it.
+- In a chat, the marks at the right show the message you point at beside the pointer, with the start of its answer; the wheel steps one message at a time, and **Find in your messages** filters them by words.
+- After an edit, the **Changes** panel shows it sooner, and what an agent wrote last no longer waits out the pause between readings.
+
+### Fixed
+- When a restart to update does not begin its installer, Oyakata starts again in the same version, and the update button reads **Update not installed · Restart**.
 
 ### Fixed
 - A file whose change the agent showed in the **Changes** panel with `oyakata file diff` goes from the list once it is staged, committed or put back, instead of staying under Unstaged changes.
@@ -16,12 +35,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - In a Claude Code or Codex chat, open the row of a command while it runs to see what it has written so far, and more as it comes.
 - What **/code-review** found shows in the chat like a reply. A path with a line number in plain words, such as `src/app.ts:12`, opens at that line, in replies too.
 - In a card asking to allow an edit, removed and added lines have the colors of the diffs in the chat, on the phone too.
-
-### Changed
-- In a chat, the marks at the right show the message you point at beside the pointer, with the start of its answer; the wheel steps one message at a time, and **Find in your messages** filters them by words.
-
-### Changed
-- After an edit, the **Changes** panel shows it sooner, and what an agent wrote last no longer waits out the pause between readings.
 
 ### Fixed
 - After **Resume all**, a session put to sleep or archived while it waits to be started stays as it is: only the others start.

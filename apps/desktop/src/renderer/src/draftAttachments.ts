@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ChatAttachment } from '@oyakata/core'
+import { isImageFile, type ChatAttachment } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type DraftAttachmentSource, type RefusedFolder } from '../../shared/api'
 import { folderAttachment, pickedAttachment, type PendingAttachment } from './attachments'
 import { PASTED_IMAGE_TYPES } from './files'
@@ -21,6 +21,14 @@ interface Addition {
   size?: number
   /** An image the agent gets by its path (see addNamedImages). */
   named?: boolean
+  /** One of a message put back (see addSentPaths). */
+  sent?: boolean
+}
+
+/** Whether a file or folder of this computer is no longer there. One on another computer's share is not looked at. */
+async function isGone(path: string): Promise<boolean> {
+  if (/^[\\/]{2}/.test(path)) return false
+  return !(await window.oyakata.fileExists(path)) && !(await window.oyakata.isFolder(path))
 }
 
 const empty: Snapshot = { files: [], loading: false, error: false, tooLarge: false }
@@ -91,7 +99,7 @@ class AttachmentDraft {
     this.beginReading()
     this.additions = this.additions.then(async () => {
       await this.start()
-      for (const { source: getSource, size, named } of additions) {
+      for (const { source: getSource, size, named, sent } of additions) {
         if (this.closed) break
         const source = await getSource()
         if (source === 'too-large') {
@@ -107,6 +115,10 @@ class AttachmentDraft {
         const record = await window.oyakata.addDraftAttachment(this.sessionId, source)
         if (record && 'refused' in record) {
           this.update({ refusedFolder: record })
+          continue
+        }
+        if (sent && !record && path && (await isGone(path))) {
+          this.update({ error: true })
           continue
         }
         const file = record ? await this.pending(record, path) : path ? { ...await pickedAttachment(path), temporary: true, size, ...(named ? { image: false } : {}) } : null
@@ -131,6 +143,15 @@ class AttachmentDraft {
   })))
 
   addPaths = (paths: readonly string[]) => this.addSources(paths.map((path) => ({ source: async () => ({ path }) })))
+
+  /** The files of a message put back: one that is gone since is said, not shown as attached. */
+  addSentPaths = (paths: readonly string[]) => this.addSources(paths.map((path) => ({ sent: true, source: async () => ({ path }) })))
+
+  /** The files of a message taken out of the queue: an image given by its path stays so. */
+  addAttachments = (files: readonly ChatAttachment[]) => this.addSources(files.map(({ path, image }) => {
+    const named = !image && isImageFile(path)
+    return { named, source: async () => ({ path, named }) }
+  }))
 
   /**
    * Images of the chat (dragged from a conversation): each is named in the message by its path
@@ -187,6 +208,12 @@ function watchDraftAttachments(): void {
   })
 }
 
+/** Files put into a session's box while no chat of it may be on the page. */
+export function attachDraftFiles(sessionId: string, files: readonly ChatAttachment[]): void {
+  watchDraftAttachments()
+  attachmentDraft(sessionId).addAttachments(files)
+}
+
 /** Attach a drop even when the target chat has yet to mount. */
 export function attachDroppedFiles(sessionId: string, files: readonly File[]): void {
   watchDraftAttachments()
@@ -210,6 +237,8 @@ export function useSessionAttachments(sessionId: string, desktop: boolean) {
     addFiles: draft?.addFiles ?? (() => {}),
     addPaths: draft?.addPaths ?? (() => {}),
     addNamedImages: draft?.addNamedImages ?? (() => {}),
+    addSentPaths: draft?.addSentPaths ?? (() => {}),
+    addAttachments: draft?.addAttachments ?? (() => {}),
     remove: draft?.remove ?? (() => {}),
     discard: draft?.discard ?? (() => {}),
   }

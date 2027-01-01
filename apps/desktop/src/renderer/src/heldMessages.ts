@@ -10,6 +10,7 @@ import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
+import { takeQueuedEdit } from './queuedEdits.ts'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -181,6 +182,13 @@ function takeFirst(sessionId: string, message: QueuedMessage, pause: QueuePause 
   else give()
 }
 
+/** What a message changed but not saved, as the page that had it went, is given to: the words as they were left. */
+type EditTaker = (sessionId: string, text: string, message: QueuedMessage) => void
+let editTaker: EditTaker = () => {}
+export function setEditTaker(taker: EditTaker): void {
+  editTaker = taker
+}
+
 export function setQueueKeeper(to: QueueKeeper): void {
   keeper = to
   tookBefore = false
@@ -195,13 +203,29 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
   const anew = !tookBefore
   tookBefore = true
   if (!sessionIds.length && !anew) return
-  const left = await keeper.take([...sessionIds], anew).catch(() => ({}) as Record<string, LeftQueue>)
+  let took = true
+  const left = await keeper.take([...sessionIds], anew).catch(() => {
+    took = false
+    return {} as Record<string, LeftQueue>
+  })
+  // A change left to a queue that is not there is let go now, not kept for a later message of the same words.
+  if (took) for (const id of sessionIds) if (!left[id]) takeQueuedEdit(id, [])
   for (const [id, { messages: all, pause, missing: gone = [] }] of Object.entries(left)) {
     const lacking = (m: QueuedMessage) => (m.attachments ?? []).map((a) => a.path).filter((p) => gone.includes(p))
     const first = all.find((m) => m.first)
     if (first && !firsts.has(id)) takeFirst(id, first, pause, lacking(first).length > 0)
     const messages = all.filter((m) => !m.first)
-    if (!messages.length) continue
+    // One changed but not saved does not go as it was: it leaves the queue for the message box, as when its tab is left.
+    const edited = takeQueuedEdit(id, messages)
+    if (edited) {
+      messages.splice(messages.indexOf(edited.message), 1)
+      editTaker(id, edited.text, edited.message)
+    }
+    if (!messages.length) {
+      // What the app keeps beside this page still has it.
+      if (edited) keepBeside(id)
+      continue
+    }
     const lacks = [...new Set(messages.flatMap(lacking))]
     const status = chatTerminal().statusOf(id)
     if (lacks.length) {
@@ -331,6 +355,14 @@ const afterChange = new Map<string, () => void>()
 export function onceNotChanging(sessionId: string, then: () => void): void {
   if (changing.has(sessionId)) afterChange.set(sessionId, then)
   else then()
+}
+
+/** The words being written into this one, taken with it: nothing is then left of the change to give back. */
+export function takeOpenEdit(sessionId: string, id: number): string | undefined {
+  const open = changing.get(sessionId)?.()
+  if (open?.id !== id || !open.text.trim()) return undefined
+  open.went = true
+  return open.text
 }
 
 /** Keeps a session's messages back while one is changed, which `open` reads; the returned function ends that. */

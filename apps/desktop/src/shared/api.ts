@@ -950,7 +950,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   acpSideQuestion(req: AcpSideQuestion): Promise<CodexSideReply>
   enterPlan(sessionId: string): Promise<{ error?: string; command?: boolean }>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
-  codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
+  /** null: not known yet, as the session is not here and messages are kept for it. */
+  codexFollowUps(sessionId: string): Promise<CodexFollowUp[] | null>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
   onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
   /** A chat-only Codex session's goal (/goal); null with none, or while it does not run. */

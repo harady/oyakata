@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright-core'
 import { tempFolder } from './testData.mjs'
+import { sizeFirstWindow } from './windowSize.mjs'
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shots = resolve(desktop, '../../.scratch/e2e')
@@ -29,7 +30,7 @@ try {
   const page = await app.firstWindow()
   const header = page.locator('.pane-head.tabbed')
   const last = header.getByRole('tab').last()
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1150, 700))
+  await sizeFirstWindow(app, 1150, 700)
   await last.click()
   await page.waitForFunction(() => document.querySelector('.tab.on .tab-title')?.textContent === 'Client · Notifications')
   assert.equal(await header.getByRole('tab').count(), 5)

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChatShown, ChatText } from '@oyakata/core'
 import type { ChatFound, HistoryFind } from '../../shared/api'
-import { countMatches, findPattern, replyText, type ChatFindHit } from '../../shared/chatFindText'
+import { countMatches, findPattern, replyText, userText, type ChatFindHit, type PictureLines } from '../../shared/chatFindText'
+import { usePictureLines } from './sentPictures'
 import { t } from './i18n'
 
 export interface ChatFindMatch {
@@ -40,7 +41,7 @@ function replyTextOf(item: ChatText): string {
 }
 
 /** Search the conversation model, including messages in folded turns and outside the visible window. */
-function matchesOf(blocks: readonly ChatShown[], query: string): ChatFindMatch[] {
+function matchesOf(blocks: readonly ChatShown[], query: string, pictures: PictureLines): ChatFindMatch[] {
   if (!query.trim()) return []
   const pattern = findPattern(query)
   const results: ChatFindMatch[] = []
@@ -48,7 +49,7 @@ function matchesOf(blocks: readonly ChatShown[], query: string): ChatFindMatch[]
     const messages = block.kind === 'turn-steps' ? block.blocks : [block]
     for (const item of messages) {
       if (item.kind !== 'user' && item.kind !== 'text') continue
-      const count = countMatches(item.kind === 'text' ? replyTextOf(item) : item.text, pattern)
+      const count = countMatches(item.kind === 'text' ? replyTextOf(item) : userText(item, pictures), pattern)
       for (let occurrence = 0; occurrence < count; occurrence++) results.push({ blockIndex, itemId: item.id, occurrence, query })
     }
   })
@@ -162,8 +163,9 @@ export function ChatFind(props: {
     }
   }, [find, query, before, after, found])
 
+  const pictures = usePictureLines()
   const matches = useMemo(() => {
-    const read = matchesOf(props.blocks, query)
+    const read = matchesOf(props.blocks, query, pictures)
     if (!outside || found.query !== query || !found.hits.length) return read
     // Those in the parts not read, before and after the part read; those read are among the blocks.
     const earlier: ChatFindMatch[] = []
@@ -173,7 +175,7 @@ export function ChatFind(props: {
       for (let occurrence = 0; list && occurrence < hit.count; occurrence++) list.push({ blockIndex: -1, itemId: hit.id, occurrence, query, at: hit.at })
     }
     return [...earlier, ...read, ...later]
-  }, [props.blocks, query, outside, found, before, after])
+  }, [props.blocks, query, pictures, outside, found, before, after])
 
   // The match chosen; at first the first one read (else the nearest not read before it, else the
   // first): the chat does not go elsewhere as the parts not read are looked in.

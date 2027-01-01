@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
+import { sizeFirstWindow } from './windowSize.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shots = resolve(appDir, '../../.scratch/e2e')
@@ -98,7 +99,7 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1180, 900))
+  await sizeFirstWindow(app, 1180, 900)
 
   // In a chat, signing in to a server is for the account the chat runs with.
   const box = page.locator('.composer textarea')
