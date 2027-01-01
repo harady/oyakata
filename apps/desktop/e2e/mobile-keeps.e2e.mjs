@@ -120,7 +120,8 @@ try {
   }
   await toCommit()
   await message.fill('Explain why the title changed')
-  await phone.evaluate(() => { location.hash = '#session=s_ask' })
+  // As a tap on a note reaches a page that is open: told by its service worker (see public/mobile-sw.js).
+  await phone.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { kind: 'open-session', session: 's_ask' } })))
   await until(async () => (await message.count()) === 0)
   for (let i = 0; i < 3 && !(await phone.locator('.phone-session', { hasText: 'Other' }).count()); i++) {
     await phone.evaluate(() => history.back())
