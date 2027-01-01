@@ -24,6 +24,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - What you type while changing a goal (**/goal**'s **Edit**) is kept when you look at another tab: on coming back, the editor shows it.
 - A message the agent had not read when the app closed goes back into the box with its attached files, and one of files alone is shown as not delivered too.
 - What you are typing in an item’s **Edit…** form stays while the item changes state or another tab is shown.
+- In the **Changes** panel, a file that clashes in a cherry-pick, a revert, a stash put back or a squash merge is listed as unstaged only, with **Compare and resolve**, as in a merge. Unstaging it there took the clash out of Git's index.
 - With more than one window open, the windows come to rest after a pane is split, moved or closed, and a tab you open or close stays so.
 - A pull request merged on GitHub also leaves the list narrowed to its repository at the next reading.
 - Renaming a file or folder in the file tree never replaces another that takes the new name at the same moment: you are told the name is in use.

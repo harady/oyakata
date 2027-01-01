@@ -494,7 +494,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const committed = !comparison ? all : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
   const selected = requestedChange ?? selectedChange
   const asked = selected?.folder === folder ? selected : undefined
-  const conflicts = operation?.conflicts
+  // As Git has them, whatever is going on; a computer with an earlier version tells them only of a merge or rebase.
+  const conflicts = stagedRead.conflicts ?? operation?.conflicts
   // A file in conflict has no staged side: it is listed as unstaged, where it is resolved and staged.
   const stagedFiles = useMemo(() => conflicts?.length ? stagedRead.uncommitted.filter((file) => !conflicts.includes(file.path)) : stagedRead.uncommitted,
     [stagedRead.uncommitted, conflicts])

@@ -192,7 +192,8 @@ try {
   await stage.dblclick()
   check('pressed twice in a row, the hunk is staged and nothing is said', await until(() => git('diff', '--cached', '--name-only').trim() === 'a-short.txt') &&
     await until(async () => await side.getByRole('region', { name: 'Unstaged changes', exact: true }).locator('.changes-file', { hasText: 'a-short.txt' }).count() === 0) &&
-    await side.getByRole('region', { name: 'Staged changes', exact: true }).locator('.changes-file', { hasText: 'a-short.txt' }).count() === 1 && await side.locator('[role="alert"]').count() === 0)
+    // The two lists are read on their own, and either may come first.
+    await until(async () => await side.getByRole('region', { name: 'Staged changes', exact: true }).locator('.changes-file', { hasText: 'a-short.txt' }).count() === 1) && await side.locator('[role="alert"]').count() === 0)
 
   git('add', '.')
   git('commit', '-q', '-m', 'second')
