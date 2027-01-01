@@ -543,7 +543,8 @@ export function createSessionRuntime() {
         // Only more is known of the turn that ended: it is not over once more.
         if (before === status.status && status.end) return
         noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, shownStatus(req.sessionId, before), shown, undefined, status.end)
+        // A turn that ends is told as ended from where its agent was, not as a question answered.
+        noteStatus(req.sessionId, shown === 'needs-approval' ? shownStatus(req.sessionId, before) : before, shown, undefined, status.end)
         // Told once its move is over (see workLocation.ts).
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
