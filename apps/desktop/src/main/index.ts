@@ -794,7 +794,12 @@ app.whenReady().then(async () => {
   watchClaudeNames((names) => send('claude:names', names))
   watchCodexNames((names) => send('codex:names', names))
   // Read before old copies of attached files go: those of a message still queued stay.
-  startQueuedMessages(join(app.getPath('userData'), 'queued-messages.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed())
+  startQueuedMessages(join(app.getPath('userData'), 'queued-messages.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed(), (page, sessionId) => {
+    // Not known yet (its page has not had the state): taken to show it still, as before it loaded again.
+    const workbench = openWindows().find((w) => w.pageId === page)?.workbenchId
+    const shown = workbench ? (appState() as AppState | null)?.workbenches.find((w) => w.id === workbench) : undefined
+    return !shown || sessionsInLayout(shown.layout).includes(sessionId)
+  })
   cleanAttachments(app.getPath('userData'), queuedFile)
   void draftAttachments.prune(queuedFile).catch(() => {})
   startPhone({ phoneTerminal, recentOutput })
