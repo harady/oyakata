@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
+import { sizeFirstWindow } from './windowSize.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -56,7 +57,7 @@ try {
   const page = await app.firstWindow()
   // The size of a small laptop's window, where the rows drawn first once ended above the view while
   // the room above them was none (they start at the first): on a larger screen that went unseen.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1024, 768))
+  await sizeFirstWindow(app, 1024, 768)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   const list = page.locator('.chat[data-session-id="s-first"] .chat-list')
