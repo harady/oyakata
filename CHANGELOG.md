@@ -15,6 +15,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A pull request merged on GitHub also leaves the list narrowed to its repository at the next reading.
 - With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
+- A file whose change the agent showed in the **Changes** panel with `oyakata file diff` goes from the list once it is staged, committed or put back, instead of staying under Unstaged changes.
 
 ## [0.5.6] - 2027-01-01
 
@@ -25,9 +26,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - When a restart to update does not begin its installer, Oyakata starts again in the same version, and the update button reads **Update not installed · Restart**.
-
-### Fixed
-- A file whose change the agent showed in the **Changes** panel with `oyakata file diff` goes from the list once it is staged, committed or put back, instead of staying under Unstaged changes.
 
 ## [0.5.5] - 2027-01-01
 
