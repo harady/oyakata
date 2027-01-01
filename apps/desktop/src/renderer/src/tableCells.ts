@@ -140,3 +140,16 @@ export function cellEdit(text: string, shown: string, delimiter: string, row: nu
   const same = after.length === rows.length && after.every((cells, i) => cells.length === rows[i]!.length)
   return same && after[row]![column]!.value === value ? edit : null
 }
+
+/**
+ * The same change in the file's own text, whose line breaks are of more than one kind (the editor
+ * holds one): the whole new text. New lines in the value are of the kind the cell had, or else the
+ * first found within a cell, or else `usual`.
+ */
+export function cellEditOnDisk(text: string, delimiter: string, row: number, column: number, value: string, usual: string): string | null {
+  const within = (cell: TableCell | undefined) => cell?.value.match(/\r\n|\r|\n/)?.[0]
+  const rows = tableCells(text, delimiter)
+  const kind = within(rows[row]?.[column]) ?? within(rows.flat().find(within)) ?? usual
+  const edit = cellEdit(text, text, delimiter, row, column, value.replace(/\r\n|\r|\n/g, kind))
+  return edit && text.slice(0, edit.start) + edit.text + text.slice(edit.end)
+}

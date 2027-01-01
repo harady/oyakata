@@ -7,6 +7,7 @@ import { reportOpenChats } from '../approvals'
 import { setChatTerminal } from '../chatTerminal'
 import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
+import { takeSentAnswer } from '../answerDrafts'
 import { addBeforeChatDraft, addToChatDraft, takeSentFromDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
 import { isPhotoFile, phoneFile, phonePhoto } from './phonePhoto'
@@ -162,7 +163,9 @@ const messages = new MessagesOnce({
   settled: (m, answer) => waitingMessages.settled(m.id, answer),
   // One with photos stays in the box with them: sent again from there, it is found to have gone.
   arrived: (m) => {
-    if (!m.photos.length) takeSentFromDraft(m.sessionId, m.text)
+    if (m.photos.length) return
+    takeSentFromDraft(m.sessionId, m.text)
+    takeSentAnswer(m.sessionId, m.text)
   },
 })
 

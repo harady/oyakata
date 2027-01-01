@@ -4,6 +4,7 @@ import type * as Monaco from 'monaco-editor/editor/editor.api'
 import { isProtectedFile, type TextFile } from '@oyakata/core'
 import type { FileContentMatch } from '../../shared/api'
 import { formatterFor, type TextChange } from './formatEdits.ts'
+import { keepOnDisk, onDisk, textToSave } from './lineBreaksOnDisk.ts'
 import { loadItem, saveItem } from './storage.ts'
 import { nameModel } from './codeNavigation.ts'
 
@@ -124,6 +125,9 @@ export class EditorDocument {
 
   private lineEnds: typeof Monaco.editor.EndOfLineSequence
 
+  /** A file whose cells the table preview changes: its line breaks are kept as the disk has them. */
+  private table: boolean
+
   private path: string
 
   private api: typeof Monaco
@@ -136,6 +140,8 @@ export class EditorDocument {
     this.bom = read.bom === true
     this.model = api.editor.createModel(read.text, undefined, api.Uri.file(path))
     nameModel(this.model, path)
+    this.table = /\.[ct]sv$/i.test(path)
+    if (this.table) keepOnDisk(this.model, read.text)
     const name = path.split(/[/\\]/).at(-1)?.toLowerCase() ?? ''
     // Preserve Monaco's known extensions and leave Docker's ignore files as plain text.
     if (this.model.getLanguageId() === 'plaintext' && name.startsWith('dockerfile.') && !name.endsWith('.dockerignore')) {
@@ -209,7 +215,7 @@ export class EditorDocument {
     clearTimeout(this.timer)
     this.addFinalNewline()
     const version = this.model.getVersionId()
-    const typed = { text: this.model.getValue(), at: this.model.getAlternativeVersionId() }
+    const typed = { text: textToSave(this.model), at: this.model.getAlternativeVersionId() }
     this.byHand++
     this.byHandVersion = version
     const taken = this.taken
@@ -225,7 +231,7 @@ export class EditorDocument {
         let saving = typed
         if (this.model.getVersionId() === version) {
           if (changes?.length) this.apply(changes)
-          saving = { text: this.model.getValue(), at: this.model.getAlternativeVersionId() }
+          saving = { text: textToSave(this.model), at: this.model.getAlternativeVersionId() }
         }
         await this.write(saving.text, saving.at, overwrite)
       } finally {
@@ -262,6 +268,7 @@ export class EditorDocument {
   private addFinalNewline() {
     const text = this.model.getValue()
     if (!finalNewline || !text || text.endsWith('\n')) return
+    const kept = onDisk(this.model)
     const line = this.model.getLineCount()
     const column = this.model.getLineMaxColumn(line)
     this.model.pushStackElement()
@@ -270,6 +277,7 @@ export class EditorDocument {
       text: this.model.getEOL(),
     }], () => null)
     this.model.pushStackElement()
+    if (kept !== undefined) keepOnDisk(this.model, kept + this.model.getEOL())
   }
 
   /** Not saved by itself: changed on disk (until the person chooses), or gone from it (until asked to write it anew). */
@@ -283,7 +291,7 @@ export class EditorDocument {
     if (this.byHand || !this.dirty || (this.held() && !overwrite)) return
     this.addFinalNewline()
     clearTimeout(this.timer)
-    const text = this.model.getValue()
+    const text = textToSave(this.model)
     const at = this.model.getAlternativeVersionId()
     this.enqueue(async () => {
       if (this.dirty) await this.write(text, at, overwrite)
@@ -295,7 +303,7 @@ export class EditorDocument {
     if (this.problem !== 'missing') return
     clearTimeout(this.timer)
     this.addFinalNewline()
-    const text = this.model.getValue()
+    const text = textToSave(this.model)
     const at = this.model.getAlternativeVersionId()
     // Pressed again while the first was on its way: once that is written, the file is there, and
     // what this press asked for is saved as a press of Save is (nothing typed after it, and
@@ -402,6 +410,7 @@ export class EditorDocument {
         const crlf = (read.text.match(/\r\n/g) ?? []).length
         const lf = (read.text.match(/\n/g) ?? []).length - crlf
         if (crlf + lf > 0) this.model.setEOL(crlf > lf ? this.lineEnds.CRLF : this.lineEnds.LF)
+        if (this.table) keepOnDisk(this.model, read.text)
         this.known = read.text
         this.taken++
         this.savedVersion = this.model.getAlternativeVersionId()

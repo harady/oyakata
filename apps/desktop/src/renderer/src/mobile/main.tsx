@@ -28,7 +28,8 @@ import { setLanguage, systemLanguage, t } from '../i18n'
 import { quietText } from '../quietText'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { forgetTheComputers, TOKEN_KEY, UNHEARD_KEY } from './phoneKeeps'
-import { forgetTurnAnswerDrafts, TurnAnswer } from '../turnAnswer'
+import { forgetAnswerDrafts } from '../answerDrafts'
+import { TurnAnswer } from '../turnAnswer'
 import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { reconnectingWords, useReconnecting } from '../reconnecting'
@@ -85,7 +86,7 @@ function forgetComputer(): void {
   forgetChatDrafts()
   forgetSidebarDrafts()
   forgetKeptPhotos()
-  forgetTurnAnswerDrafts()
+  forgetAnswerDrafts()
   forgetCardDrafts()
   forgetTheComputers()
 }
@@ -797,6 +798,8 @@ function PhoneTurns(props: {
               <ItemAnswer
                 key={askKey(a)}
                 item={{ n: a.n, ask: a }}
+                // Being written in: it stays open, whatever comes to wait above it.
+                onWriting={() => props.onPick(askKey(a))}
                 answer={(given) => answerPhoneItem(a.n, a.at, given)}
                 onAnswering={() => {
                   setHeld((was) => new Map(was).set(a.n, a))
