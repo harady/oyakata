@@ -132,7 +132,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Inspect each turn's changed files and diffs, including edits an ACP agent reports with a diff. Press F7 or Shift+F7 to move between changes.
 - Hover over a local PNG or JPEG path in a reply for a preview when the file is small enough and inside the session folder.
 - Open an image to zoom in or step through several images. In a chat, choose **Annotate** to mark points or boxes and **Add to message** to include the marked copy and notes.
-- Drag an image from a chat into another message to share its file path.
+- Drag an image from a chat into another message to share its file path. The message you sent [shows the picture](chat.md#attach-files-and-images), and the agent gets the path.
 - Claude Code can show a small HTML page in the chat or a preview tab. The preview blocks scripts, links and network requests.
 
 ### Try another approach

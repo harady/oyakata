@@ -146,11 +146,12 @@ function Thumb(props: { src: string; name: string; read?: { source: string; at?:
   )
 }
 
-/** One image the user attached, shown large above their message; opened over the app when clicked, and dragged to a message box as its path. */
-export function ChatImage(props: { src: string; name: string }) {
+/** One image the user attached, shown large above their message; opened over the app when clicked, and dragged to a message box as its path. `path`: it was sent as this path, not as the picture. */
+export function ChatImage(props: { src: string; name: string; path?: string }) {
   if (!SAFE_CHAT_IMAGE.test(props.src)) return null
+  const { path } = props
   return (
-    <button type="button" className="chat-image" title={t('Click to enlarge')} data-viewer-url={props.src} data-viewer-name={props.name} {...chatImageDrag(props.src)} onClick={(e) => showChatImage(props.src, props.name, e.currentTarget)}>
+    <button type="button" className="chat-image" title={path ? `${t('Sent as its path, not as the picture')}\n${path}` : t('Click to enlarge')} data-viewer-url={props.src} data-viewer-name={props.name} data-viewer-source={path} {...chatImageDrag(props.src, path ? { source: path } : null)} onClick={(e) => showChatImage(props.src, props.name, e.currentTarget)}>
       <img src={props.src} alt={props.name} decoding="async" draggable={false} />
     </button>
   )

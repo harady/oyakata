@@ -7,11 +7,12 @@ import { compactNumber, shortPath } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
-import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
+import { LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
 import { dateLocale, t } from './i18n'
 import { standIn } from './ownWords'
 import { someNames } from './someNames'
 import { FILES_KEPT_DAYS } from '../../shared/filesBefore'
+import { SentPictures, usePicturesByPath } from './sentPictures'
 import { BotWakeCard, PullRequestAskCard, SessionMailCard } from './sessionMailCard'
 import { agoText } from './usage'
 
@@ -348,6 +349,25 @@ function shownItem(item: ChatItem): ChatItem {
   return answered ? { ...item, text: withReply(answered.excerpt, answered.answer) } : item
 }
 
+/** What a message shows of what was sent: its pictures, then its words. */
+function SentWords({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
+  // Paths of pictures are at the top of what was typed.
+  const first = item.parts ? (item.parts[0]!.pasted ? '' : item.parts[0]!.text) : item.text
+  const { pictures, words } = usePicturesByPath(first)
+  return (
+    <>
+      <SentPictures images={item.images} byPath={pictures} />
+      {item.parts
+        ? item.parts.map((part, i) => {
+          if (part.pasted) return <PastedText key={i} text={part.text} />
+          const text = i === 0 ? words : part.text
+          return text && <div key={i} className="chat-user-text" dir="auto">{text}</div>
+        })
+        : words && <div className="chat-user-text" dir="auto">{words}</div>}
+    </>
+  )
+}
+
 export function ChatMessage(props: { item: ChatItem }) {
   const item = shownItem(props.item)
   const sentNow = useContext(SentNow)
@@ -366,18 +386,11 @@ export function ChatMessage(props: { item: ChatItem }) {
       }
       // The pictures given in the conversation go with a brief (see handoff.tsx).
       const handoff = parseHandoff(item.text)
-      const images = item.images.length > 0 && (
-        <div className={`chat-images${item.images.length > 1 ? ' many' : ''}`}>
-          {item.images.map((src, i) => (
-            <ChatImage key={i} src={src} name={t('Pasted image {n}', { n: i + 1 })} />
-          ))}
-        </div>
-      )
       if (handoff) {
         return (
           <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
             <SessionMailCard mail={handoff} handoff />
-            {images}
+            <SentPictures images={item.images} />
           </div>
         )
       }
@@ -401,10 +414,7 @@ export function ChatMessage(props: { item: ChatItem }) {
         <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`} data-chat-find-current={findCurrent ? '' : undefined}>
           <SentMessage item={item}>
             {sentNow.has(item.id) && <span className="chat-sent-now-label">{t('Sent now')}</span>}
-            {images}
-            {item.parts
-              ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text" dir="auto">{part.text}</div>))
-              : item.text && <div className="chat-user-text" dir="auto">{item.text}</div>}
+            <SentWords item={item} />
           </SentMessage>
         </div>
       )

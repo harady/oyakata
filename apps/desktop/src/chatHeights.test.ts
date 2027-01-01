@@ -17,6 +17,7 @@ test('rows are estimated from what they show', () => {
   // A line break starts a line, and a question with pictures takes their room too.
   assert.ok(estimatedHeight(reply('c', 'a\nb\nc'), columns) > short)
   assert.ok(estimatedHeight(question('d', 'Look', ['data:image/png;base64,']), columns) > estimatedHeight(question('e', 'Look'), columns))
+  assert.equal(estimatedHeight(question('d2', 'C:\\a\\b.png\nLook'), columns), estimatedHeight(question('d', 'Look', ['data:image/png;base64,']), columns), 'a picture sent by its path takes the room of one')
   // A call folds to one row whatever its result; a plan shows its first lines only.
   assert.equal(estimatedHeight({ kind: 'tool', id: 'f', name: 'Bash', summary: 'ls', result: 'x\n'.repeat(500) }, columns), estimatedHeight(call('g'), columns))
   const plan = (text: string): ChatShown => ({ kind: 'tool', id: 'h', name: 'ExitPlanMode', summary: '', plan: text })
