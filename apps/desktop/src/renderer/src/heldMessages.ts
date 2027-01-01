@@ -10,7 +10,7 @@ import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
-import { takeQueuedEdit } from './queuedEdits.ts'
+import { livePages, takeQueuedEdit } from './queuedEdits.ts'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -204,19 +204,21 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
   tookBefore = true
   if (!sessionIds.length && !anew) return
   let took = true
+  // Asked before the queues are taken: nothing is waited for between taking them and holding them.
+  const live = await livePages()
   const left = await keeper.take([...sessionIds], anew).catch(() => {
     took = false
     return {} as Record<string, LeftQueue>
   })
   // A change left to a queue that is not there is let go now, not kept for a later message of the same words.
-  if (took) for (const id of sessionIds) if (!left[id]) takeQueuedEdit(id, [])
+  if (took) for (const id of sessionIds) if (!left[id]) takeQueuedEdit(id, [], live)
   for (const [id, { messages: all, pause, missing: gone = [] }] of Object.entries(left)) {
     const lacking = (m: QueuedMessage) => (m.attachments ?? []).map((a) => a.path).filter((p) => gone.includes(p))
     const first = all.find((m) => m.first)
     if (first && !firsts.has(id)) takeFirst(id, first, pause, lacking(first).length > 0)
     const messages = all.filter((m) => !m.first)
     // One changed but not saved does not go as it was: it leaves the queue for the message box, as when its tab is left.
-    const edited = takeQueuedEdit(id, messages)
+    const edited = takeQueuedEdit(id, messages, live)
     if (edited) {
       messages.splice(messages.indexOf(edited.message), 1)
       editTaker(id, edited.text, edited.message)
@@ -226,7 +228,9 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
       if (edited) keepBeside(id)
       continue
     }
-    const lacks = [...new Set(messages.flatMap(lacking))]
+    // What this window already waits for without its files still waits so, together with what the taken ones lack.
+    const lackedBefore = paused.get(id) === 'files' && heldOf(id).length ? missing.get(id) ?? [] : []
+    const lacks = [...new Set([...lackedBefore, ...messages.flatMap(lacking)])]
     const status = chatTerminal().statusOf(id)
     if (lacks.length) {
       missing.set(id, lacks)

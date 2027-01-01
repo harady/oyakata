@@ -124,7 +124,8 @@ function readEdits(): Record<string, [was: string, text: string]> {
 export interface SentEdits {
   get(messageId: string, was: string): string | undefined
   set(messageId: string, was: string, text: string): void
-  delete(messageId: string): void
+  /** With `only`, let go only while those are the words kept: another window may have written its own since. */
+  delete(messageId: string, only?: string): void
 }
 
 /** The edits of one conversation's sent messages. */
@@ -145,7 +146,10 @@ export function sentEdits(sessionId: string, conversationId: string | undefined)
       return edit?.[0] === was ? edit[1] : undefined
     },
     set: (messageId, was, text) => write(key(messageId), [was, text]),
-    delete: (messageId) => write(key(messageId)),
+    delete: (messageId, only) => {
+      const id = key(messageId)
+      if (only === undefined || (unsavedEdits.get(id) ?? readEdits()[id])?.[1] === only) write(id)
+    },
   }
 }
 

@@ -1,19 +1,33 @@
-// A queued message being changed, kept in this window's storage as it is typed, so that closing the app does not lose
-// the words. One saved, canceled or put into the message box is forgotten. One a page now gone left is taken up by the
-// page that takes its queue, the first time it gets that queue; found there or not, it is then forgotten, so that it
-// is never taken for a message of the same words queued later.
+// A queued message being changed, kept in the app's page storage as it is typed, so that closing the app does not
+// lose the words. One saved, canceled or put into the message box is forgotten. One a page now gone left (the app
+// closed, its window closed or loaded again) is taken up by the page that takes its queue; found there or not, it is
+// then forgotten, so that it is never taken for a message of the same words queued later. While the page that keeps
+// it is still there, another window leaves it alone.
 
 import { loadJson, saveJson } from './storage.ts'
 
 const KEY = 'oyakata.queuedEdits'
 /** Tells what this page keeps from what one before it left: a change under way here is not taken up. */
 const PAGE = Math.random().toString(36).slice(2)
+/** Each page holds a lock of its own name while it is there: it goes with the page, however that goes. */
+const LOCK = 'oyakata.page.'
+void globalThis.navigator?.locks?.request(LOCK + PAGE, () => new Promise<never>(() => {}))
+
+/** The pages there are now, of every window. */
+export async function livePages(): Promise<ReadonlySet<string>> {
+  const held = (await globalThis.navigator?.locks?.query())?.held ?? []
+  return new Set(held.flatMap((l) => (l.name?.startsWith(LOCK) ? [l.name.slice(LOCK.length)] : [])))
+}
 
 export interface QueuedEdit {
   /** The words as they are now, and as they were queued. */
   text: string
   was: string
+  /** The paths of the files queued with them: two messages may have the same words. */
+  files?: readonly string[]
 }
+
+const filesOf = (message: { attachments?: readonly { path: string }[] }): string[] => (message.attachments ?? []).map((a) => a.path)
 
 /** `codex`: of a Codex follow-up, whose queue the app keeps and hands the page by another way. */
 type Kept = Record<string, QueuedEdit & { page: string; codex?: true }>
@@ -26,22 +40,22 @@ function readKept(): Kept {
 /** The change under way in a session's queue; null once there is none. */
 export function keepQueuedEdit(sessionId: string, edit: QueuedEdit | null, codex = false): void {
   const kept = readKept()
-  if (edit) kept[sessionId] = { text: edit.text, was: edit.was, page: PAGE, ...(codex ? { codex: true as const } : {}) }
+  if (edit) kept[sessionId] = { text: edit.text, was: edit.was, files: edit.files ?? [], page: PAGE, ...(codex ? { codex: true as const } : {}) }
   else if (kept[sessionId]?.page === PAGE) delete kept[sessionId]
   else return
   saveJson(KEY, kept)
 }
 
 /**
- * The change a page now gone left to one of these messages, which are the queue as this page first gets it: with the
- * message it is of. Forgotten either way.
+ * The change a page now gone left to one of these messages, which are the queue as this page gets it: with the
+ * message it is of. Forgotten either way. `live`: the pages there are (see livePages).
  */
-export function takeQueuedEdit<T extends { text: string }>(sessionId: string, messages: readonly T[], codex = false): { text: string; message: T } | null {
+export function takeQueuedEdit<T extends { text: string; attachments?: readonly { path: string }[] }>(sessionId: string, messages: readonly T[], live: ReadonlySet<string>, codex = false): { text: string; message: T } | null {
   const kept = readKept()
   const edit = kept[sessionId]
-  if (!edit || edit.page === PAGE || !!edit.codex !== codex) return null
+  if (!edit || edit.page === PAGE || live.has(edit.page) || !!edit.codex !== codex) return null
   delete kept[sessionId]
   saveJson(KEY, kept)
-  const message = messages.find((m) => m.text === edit.was)
+  const message = messages.find((m) => m.text === edit.was && JSON.stringify(filesOf(m)) === JSON.stringify(edit.files ?? []))
   return message && typeof edit.text === 'string' ? { text: edit.text, message } : null
 }

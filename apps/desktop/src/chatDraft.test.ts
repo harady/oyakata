@@ -61,3 +61,13 @@ test('an edit of a sent message is given back to that message only', () => {
   forgetChatDrafts()
   assert.deepEqual([...kept], [])
 })
+
+test('an edit is let go by the one whose words are kept, not over another window’s', () => {
+  const here = sentEdits('five', 'conversation')
+  here.set('m1', 'said', 'written in another window')
+  here.delete('m1', 'written here')
+  assert.equal(here.get('m1', 'said'), 'written in another window')
+  here.delete('m1', 'written in another window')
+  assert.equal(here.get('m1', 'said'), undefined)
+  forgetChatDrafts()
+})

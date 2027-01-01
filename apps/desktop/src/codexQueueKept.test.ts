@@ -193,6 +193,23 @@ test('a direct steer refused after the turn ends starts before the waiting follo
   p.end()
 })
 
+test('a follow-up that was taken is not remembered, into the turn or as the next one', async () => {
+  const p = await inTurn()
+  for (let i = 0; i < 5; i++) {
+    assert.ok(add(`later ${i}`))
+    assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
+    await settled()
+    await p.answerSteer(true)
+  }
+  assert.equal(codex.codexFollowUpsOnTheirWay('s'), 0)
+  // The turn over, those that wait start turns of their own.
+  await p.endTurn()
+  await p.endTurn()
+  assert.deepEqual([turns, kept()], [['first', 'later 3', 'later 4'], undefined])
+  assert.equal(codex.codexFollowUpsOnTheirWay('s'), 0)
+  p.end()
+})
+
 test('a late acceptance lets the next queued message start exactly once', async () => {
   const p = await inTurn()
   assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))

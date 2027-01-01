@@ -49,7 +49,7 @@ import { noteStartedAgain } from './hostStopped'
 import { forgetQuiet, noteChatOutput, noteMoved, noteTerminalMoved } from './quietSessions'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
-import { noteTerminalOutput, noteTerminalStarted } from './terminalHistory'
+import { noteTerminalOutput, noteTerminalStarted, noteTerminalTakenUp } from './terminalHistory'
 import { terminalOutput } from './viewers'
 import { trustRecordPlaces } from './trustRecords'
 import { sameFolder, worktreeForSetup } from './worktrees'
@@ -472,6 +472,7 @@ export function createSessionRuntime() {
       if (req.adopt) {
         terminalSizes.delete(req.sessionId)
         noteRanOn(req.sessionId)
+        if (!streamed) noteTerminalTakenUp(req.sessionId)
       }
       else {
         terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
@@ -543,7 +544,8 @@ export function createSessionRuntime() {
         // Only more is known of the turn that ended: it is not over once more.
         if (before === status.status && status.end) return
         noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, shownStatus(req.sessionId, before), shown, undefined, status.end)
+        // A turn that ends is told as ended from where its agent was, not as a question answered.
+        noteStatus(req.sessionId, shown === 'needs-approval' ? shownStatus(req.sessionId, before) : before, shown, undefined, status.end)
         // Told once its move is over (see workLocation.ts).
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
