@@ -68,6 +68,7 @@ The same thing can be changed from two windows, or by a person and an agent, bef
 - Send what was changed, not all that was shown: the fields set and those taken away, or the act itself (this tab, from here to there). With it goes what the change relies on, such as that the thing is still there, or the version that was read.
 - The side that saves puts the change to what is saved now, not to what the sender saw. Changes to different things both stand.
 - When what the change relies on no longer holds, nothing of it is saved. The sender is told, and what was typed stays where it was typed.
+- Reading what was read before gives the same again, to the last digit of a number. A window takes any other value for a change made in it, and sends it.
 
 A test makes both changes from the same start and saves them in both orders. `bothStand` in `packages/core/src/bothOrders.ts` does this; `statePatch.test.ts` uses it for the settings. Look for each change by its value. That every window shows the same is not enough: they can all have lost it.
 
