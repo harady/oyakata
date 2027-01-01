@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatShown } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
-import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, headsOf, ownWords, railIndexAt, railMarks, railItem, railLength, railReader, railRow, wheelSteps, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
+import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, headsOf, ownWords, railMarks, railItem, railLength, railReader, railRow, wheelSteps, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
 import { t } from './i18n'
 
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
@@ -123,6 +123,8 @@ const MessageRail = memo(function MessageRail(props: {
 
 /** How many messages the card shows above and below the one pointed at. */
 const NEAR = 2
+/** How far the card's words come from as it goes to the next message. */
+const SLIDE_PX = 6
 
 /** All the list keeps of a message, for the tip of its row. */
 function fullText(text: string) {
@@ -171,12 +173,18 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   const [mode, setMode] = useState<'card' | 'list'>('card')
   /** The message the card shows, which a press goes to. */
   const [at, setAt] = useState(active)
-  /** Where the card is, from the top of the marks. */
-  const [y, setY] = useState(0)
   const [query, setQuery] = useState('')
   const railBox = useRef<HTMLDivElement>(null)
   const listBox = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLDivElement>(null)
+  /** The card's messages, one strip, in the frame that shows them. */
+  const view = useRef<HTMLDivElement>(null)
+  const strip = useRef<HTMLDivElement>(null)
+  /** The message the card showed last, and how far down the card the middle of its row was. */
+  const shownBefore = useRef<number | null>(null)
+  const middleBefore = useRef<number | null>(null)
+  /** The wheel is stepping: the card does not get smaller meanwhile. */
+  const wheeling = useRef(false)
   const filter = useRef<HTMLInputElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const resting = useRef<number | undefined>(undefined)
@@ -198,19 +206,19 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   const marks = railMarks(count, Math.floor((height * 0.7) / RAIL_MARK_PX), open && !listing ? at : active)
   const tall = marks.length * RAIL_MARK_PX + RAIL_PAD * 2
   const railTop = Math.round((height - tall) / 2)
-  const indexAt = (py: number) => railIndexAt(py, tall, count, RAIL_PAD)
-  const yOf = (i: number) => RAIL_PAD + RAIL_MARK_PX / 2 + (count > 1 ? (i * (tall - RAIL_PAD * 2 - RAIL_MARK_PX)) / (count - 1) : 0)
+  const placeAt = (py: number) => Math.max(0, Math.min(marks.length - 1, Math.round((py - RAIL_PAD - RAIL_MARK_PX / 2) / RAIL_MARK_PX)))
+  /** The message of the mark under the pointer: one a mark. Those between are a notch of the wheel away, or in the list. */
+  const indexAt = (py: number) => marks[placeAt(py)]!
   const clamp = (i: number) => Math.max(0, Math.min(count - 1, i))
-  const openCard = (from: number, py: number) => {
+  const openCard = (from: number) => {
     window.clearTimeout(resting.current)
     resting.current = undefined
     setAt(clamp(from))
-    setY(py)
     setMode('card')
     setOpen(true)
   }
-  const now = useRef({ open, listing, at, active, count, openCard, indexAt, yOf, clamp })
-  now.current = { open, listing, at, active, count, openCard, indexAt, yOf, clamp }
+  const now = useRef({ open, listing, at, active, count, openCard, indexAt, clamp })
+  now.current = { open, listing, at, active, count, openCard, indexAt, clamp }
 
   // The wheel on the marks or the card goes from message to message (one a notch), not through the chat.
   // It is listened to only while the pointer is on them: a wheel listener that may stop the scroll makes
@@ -223,10 +231,9 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
     const steps = Math.trunc(wheel.current)
     wheel.current -= steps
     if (pointer.current !== null) wheeledAt.current = pointer.current
-    if (!c.open) {
-      const py = pointer.current ?? c.yOf(c.active)
-      c.openCard((pointer.current === null ? c.active : c.indexAt(py)) + steps, py)
-    } else if (steps) setAt((a) => c.clamp(a + steps))
+    wheeling.current = true
+    if (!c.open) c.openCard((pointer.current === null ? c.active : c.indexAt(pointer.current)) + steps)
+    else if (steps) setAt((a) => c.clamp(a + steps))
   }).current
   const listen = (on: boolean) => {
     const rail = railBox.current
@@ -236,12 +243,47 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   }
   useEffect(() => () => railBox.current?.removeEventListener('wheel', turned), [turned])
 
-  // The card stays beside the pointer, within the pane.
+  // The card's message is level with its mark, within the pane, and moves only as the mark does. Its words
+  // slide from the message before as one strip, and its place and height follow (see chat.css).
   useLayoutEffect(() => {
     const box = card.current
-    if (!box) return
-    const h = box.offsetHeight
-    box.style.top = `${Math.round(Math.max(8 - railTop, Math.min(height - railTop - h - 8, y - h / 2)))}px`
+    const frame = view.current
+    const inner = strip.current
+    const here = inner?.querySelector<HTMLElement>(':scope > .here')
+    if (!box || !frame || !inner || !here) {
+      shownBefore.current = middleBefore.current = null
+      wheeling.current = false
+      return
+    }
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    // Measured in the strip, apart from the frame that moves: its wrapping does not come back to the height.
+    const needed = inner.offsetHeight
+    const kept = wheeling.current ? Math.max(needed, frame.offsetHeight) : needed
+    const rest = box.offsetHeight - frame.offsetHeight
+    frame.style.height = `${kept}px`
+    const mark = RAIL_PAD + Math.max(0, marks.indexOf(clamp(at))) * RAIL_MARK_PX + RAIL_MARK_PX / 2
+    const middle = frame.offsetTop + here.offsetTop + here.offsetHeight / 2
+    // Rows above it that came or went, or a row of another height, move the card at once by as much: the row shown does not jump, and only goes on to its mark.
+    const moved = middleBefore.current === null ? 0 : middle - middleBefore.current
+    middleBefore.current = middle
+    if (moved && !still) {
+      box.style.transition = 'none'
+      box.style.top = `${parseFloat(getComputedStyle(box).top) - moved}px`
+      void box.offsetHeight
+      box.style.transition = ''
+    }
+    box.style.top = `${Math.round(Math.max(8 - railTop, Math.min(height - railTop - rest - kept - 8, mark - middle)))}px`
+    const before = shownBefore.current
+    shownBefore.current = clamp(at)
+    if (before === null || before === clamp(at) || still) return
+    // The words come a little from the side they were in, from where the last step had got to: the one shown stays level with its mark.
+    const going = new DOMMatrixReadOnly(getComputedStyle(inner).transform).m42
+    const from = Math.max(-SLIDE_PX, Math.min(SLIDE_PX, going + Math.sign(clamp(at) - before) * SLIDE_PX))
+    inner.style.transition = 'none'
+    inner.style.transform = `translateY(${from}px)`
+    void inner.offsetHeight
+    inner.style.transition = ''
+    inner.style.transform = ''
   })
   // Opened, the whole list shows the message being read, and is ready to be filtered: in the same
   // frame, so that no key typed right after the press is lost.
@@ -260,7 +302,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
     resting.current = window.setTimeout(() => {
       resting.current = undefined
       const py = pointer.current
-      if (py !== null) now.current.openCard(now.current.indexAt(py), py)
+      if (py !== null) now.current.openCard(now.current.indexAt(py))
     }, OPEN_DELAY_MS)
   }
   const close = () => {
@@ -300,7 +342,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   const near = (i: number) => {
     const row = rowAt!(i)
     return (
-      <button key={row.key} className="near" tabIndex={-1} onClick={() => picked(i)}>
+      <button key={row.key} className="near" data-i={i} tabIndex={-1} onClick={() => picked(i)}>
         {shownText(row.text)}
       </button>
     )
@@ -377,10 +419,8 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
             const from = wheeledAt.current
             if (from !== null && Math.abs(py - from) < WHEEL_KEPT_PX) return
             wheeledAt.current = null
-            if (open && !listing) {
-              setAt(indexAt(py))
-              setY(py)
-            }
+            wheeling.current = false
+            if (open && !listing) setAt(indexAt(py))
           }}
           onClick={(e) => {
             // Pressed, the message the card shows is gone to; from the keyboard, the whole list opens.
@@ -395,12 +435,16 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
         </button>
         {shownRow && (
           <div className="chat-rail-card" ref={card}>
-            {Array.from({ length: NEAR }, (_, k) => at - NEAR + k).filter((i) => i >= 0).map(near)}
-            <button className="here" onClick={() => picked(clamp(at))}>
-              <span className="chat-rail-said">{shownText(shownRow.text)}</span>
-              {shownRow.reply && <small className="chat-rail-reply">{shownRow.reply}</small>}
-            </button>
-            {Array.from({ length: NEAR }, (_, k) => at + 1 + k).filter((i) => i < count).map(near)}
+            <div className="chat-rail-card-view" ref={view}>
+              <div className="chat-rail-card-strip" ref={strip}>
+                {Array.from({ length: NEAR }, (_, k) => at - NEAR + k).filter((i) => i >= 0).map(near)}
+                <button className="here" data-i={clamp(at)} onClick={() => picked(clamp(at))}>
+                  <span className="chat-rail-said">{shownText(shownRow.text)}</span>
+                  {shownRow.reply && <small className="chat-rail-reply">{shownRow.reply}</small>}
+                </button>
+                {Array.from({ length: NEAR }, (_, k) => at + 1 + k).filter((i) => i < count).map(near)}
+              </div>
+            </div>
             <div className="chat-rail-card-foot">
               <span>{t('{n} of {total}', { n: clamp(at) + 1, total: count })}</span>
               <button className="chat-rail-find" tabIndex={-1} onClick={() => showList()}>{t('Find in your messages')}</button>

@@ -363,16 +363,20 @@
 .chat-rail-marks path { fill: var(--muted); opacity: .55; }
 .chat-rail-marks path.on { fill: var(--ink); opacity: 1; }
 /* Pointed at, a message shows in a card beside the pointer, between the ones before and after it. */
-.chat-rail-card { position: absolute; right: 100%; width: 360px; display: flex; flex-direction: column; gap: 1px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0006; }
+/* Going from message to message, its words slide as one strip, and its place and height follow. */
+.chat-rail-card { position: absolute; right: 100%; width: 360px; display: flex; flex-direction: column; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0006; transition: top 200ms ease-out; }
+.chat-rail-card-view { position: relative; overflow: hidden; transition: height 200ms ease-out; }
+.chat-rail-card-strip { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-direction: column; gap: 1px; transition: transform 150ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .chat-rail-card, .chat-rail-card-view, .chat-rail-card-strip { transition: none; } }
 /* Each rule ends with a class of the rail's own, so that it is not tried on every element of the chat as it is styled. */
-.chat-rail-card > .near, .chat-rail-card > .here { text-align: left; background: none; border: 0; border-radius: 6px; cursor: pointer; color: var(--muted); }
-.chat-rail-card > .near { padding: 3px 10px; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.chat-rail-card > .near:hover { color: var(--ink); background: var(--accent-soft); }
-.chat-rail-card > .here { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; margin: 2px 0; background: var(--accent-soft); color: var(--ink); }
-.chat-rail-card > .here > .chat-rail-said, .chat-rail-card > .here > .chat-rail-reply { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.chat-rail-card > .here > .chat-rail-said { font-weight: 600; }
-.chat-rail-card > .here > .chat-rail-reply { color: var(--muted); font-size: 12px; }
-.chat-rail-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 0 10px; margin-top: 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chat-rail-card-strip > .near, .chat-rail-card-strip > .here { text-align: left; background: none; border: 0; border-radius: 6px; cursor: pointer; color: var(--muted); }
+.chat-rail-card-strip > .near { padding: 3px 10px; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chat-rail-card-strip > .near:hover { color: var(--ink); background: var(--accent-soft); }
+.chat-rail-card-strip > .here { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; margin: 2px 0; background: var(--accent-soft); color: var(--ink); }
+.chat-rail-card-strip > .here > .chat-rail-said, .chat-rail-card-strip > .here > .chat-rail-reply { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.chat-rail-card-strip > .here > .chat-rail-said { font-weight: 600; }
+.chat-rail-card-strip > .here > .chat-rail-reply { color: var(--muted); font-size: 12px; }
+.chat-rail-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 0 10px; margin-top: 3px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chat-rail-find { padding: 3px 6px; background: none; border: 0; border-radius: 6px; color: var(--muted); font-size: 11px; cursor: pointer; }
 .chat-rail-find:hover { color: var(--ink); background: var(--accent-soft); }
 .chat-rail-panel { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 360px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0006; }

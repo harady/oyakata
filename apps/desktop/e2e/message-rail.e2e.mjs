@@ -211,32 +211,71 @@ try {
   await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2 + 4)
   await card.waitFor({ timeout: 5_000 })
   // The wheel opens it too, without the wait: the first notch right after coming onto the marks is
-  // not lost, and the chat behind does not scroll.
+  // not lost, and the chat behind does not scroll. A mark stands for one message, and the one being
+  // read has the mark nearest it: that one is pointed at now.
+  await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2)
+  await page.waitForTimeout(150)
+  const pointedNow = await shownAt()
   await page.mouse.move(5, 5)
   await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2)
   const under = await page.evaluate(() => document.querySelector('.pane .chat .chat-list')?.scrollTop ?? -1)
   await page.mouse.wheel(0, 100)
   await card.waitFor({ timeout: 1_000 })
-  assert.equal(await shownAt(), pointed + 1, 'the first notch opens the card one past the message pointed at')
+  assert.equal(await shownAt(), pointedNow + 1, 'the first notch opens the card one past the message pointed at')
   assert.equal(await page.evaluate(() => document.querySelector('.pane .chat .chat-list')?.scrollTop ?? -1), under, 'the chat does not scroll under the marks')
   // On the card, the wheel steps too.
   const cardBox = await card.boundingBox()
   await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2)
   await page.mouse.wheel(0, 100)
-  await page.waitForFunction((n) => document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.startsWith(`${n} of`), pointed + 2, { timeout: 5_000 })
+  await page.waitForFunction((n) => document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.startsWith(`${n} of`), pointedNow + 2, { timeout: 5_000 })
   await page.mouse.move(5, 5)
   // Chosen with the wheel, it stays as the pointer goes sideways to the card, a hand's few pixels up
   // or down with it; gone further up or down, the pointer says again which one.
   await page.mouse.move(railBox.x + 16, railBox.y + railBox.height / 2)
   await card.waitFor({ timeout: 5_000 })
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100)
-  await page.waitForFunction((n) => document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.startsWith(`${n} of`), pointed - 6, { timeout: 5_000 })
+  await page.waitForFunction((n) => document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.startsWith(`${n} of`), pointedNow - 6, { timeout: 5_000 })
   await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2 + 3, { steps: 3 })
   await page.mouse.move(railBox.x + 4, railBox.y + railBox.height / 2 - 3, { steps: 3 })
   await page.waitForTimeout(150)
-  assert.equal(await shownAt(), pointed - 6, 'the message the wheel chose stays as the pointer goes toward the card')
+  assert.equal(await shownAt(), pointedNow - 6, 'the message the wheel chose stays as the pointer goes toward the card')
   await page.mouse.move(railBox.x + 12, railBox.y + railBox.height / 2 + 40, { steps: 4 })
-  await page.waitForFunction((n) => Number(document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.split(' of ')[0]) > n, pointed, { timeout: 5_000 })
+  await page.waitForFunction((n) => Number(document.querySelector('.pane .chat .chat-rail-card-foot > span')?.textContent.split(' of ')[0]) > n, pointedNow, { timeout: 5_000 })
+  await page.mouse.move(5, 5)
+
+  // The message shown is level with its mark, a mark goes to one message however many there are, and the
+  // card moves only from mark to mark. Stepped with the wheel, the card does not get smaller meanwhile.
+  const markMiddle = (place) => railBox.y + 2 + place * 9 + 4.5
+  const levels = () => page.evaluate(() => {
+    const here = document.querySelector('.pane .chat .chat-rail-card .here')?.getBoundingClientRect()
+    const lit = document.querySelector('.pane .chat .chat-rail-marks path.on')?.getBoundingClientRect()
+    return here && lit ? Math.abs(here.top + here.height / 2 - (lit.top + lit.height / 2)) : 999
+  })
+  await page.mouse.move(railBox.x + 12, markMiddle(14))
+  await card.waitFor({ timeout: 5_000 })
+  await page.waitForTimeout(400)
+  const onMark = await shownAt()
+  assert.ok(await levels() <= 2, `the message shown is level with its mark: ${await levels()} px apart`)
+  const cardTop = (await card.boundingBox()).y
+  await page.mouse.move(railBox.x + 12, markMiddle(14) + 3)
+  await page.waitForTimeout(300)
+  assert.equal(await shownAt(), onMark, 'a few pixels along the same mark, the card shows the same message')
+  assert.equal((await card.boundingBox()).y, cardTop, 'and it stays where it is')
+  await page.mouse.move(railBox.x + 12, markMiddle(15))
+  await page.waitForTimeout(400)
+  assert.ok(await shownAt() > onMark + 1, 'the next mark shows the message that mark stands for')
+  assert.ok(await levels() <= 2, 'level with its mark there too')
+  const viewHeights = []
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.wheel(0, i % 2 ? 100 : -100)
+    await page.waitForTimeout(60)
+    viewHeights.push(await chat.locator('.chat-rail-card-view').evaluate((el) => el.getBoundingClientRect().height))
+  }
+  assert.ok(viewHeights.every((h, i) => i === 0 || h >= viewHeights[i - 1] - 0.5), `stepped with the wheel, the card does not get smaller: ${viewHeights}`)
+  // With less motion asked for in the system, it does not move: it is simply there.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  assert.deepEqual(await page.evaluate(() => ['.chat-rail-card', '.chat-rail-card-view', '.chat-rail-card-strip'].map((s) => getComputedStyle(document.querySelector(`.pane .chat ${s}`)).transitionDuration)), ['0s', '0s', '0s'], 'with less motion, the card does not move')
+  await page.emulateMedia({ reducedMotion: null })
   await page.mouse.move(5, 5)
 
   // Filtered, the list has the messages with the words in them; Enter goes to the latest of them.
