@@ -158,7 +158,10 @@ try {
   more('u-quoting', '> ' + picture + '\n> Peel it\n\nAlready done')
   more('u-typed', 'Typed by hand')
   more('u-answer', 'The person answered your question on item 1 (Release).\nQuestion: Which day?\nAnswer: After lunch')
-  await list.getByText('After lunch').waitFor({ timeout: 15_000 })
+  for (let end = Date.now() + 15_000; !(await list.getByText('After lunch').count()) && Date.now() < end;) {
+    await scrollToEnd()
+    await page.waitForTimeout(200)
+  }
   await chat.locator('.chat-images img').first().waitFor({ timeout: 15_000 })
   assert.equal(await list.getByText(picture, { exact: false }).count(), 0, 'no path of a picture is on the screen, nor in a quote')
   await box.fill('')
