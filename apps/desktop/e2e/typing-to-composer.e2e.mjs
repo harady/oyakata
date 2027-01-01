@@ -1,0 +1,305 @@
+// End-to-end check that what is typed or pasted in a conversation goes into its message box, also
+// after a click on the words of a reply or another conversation chosen with the mouse, and that the
+// keys of cards, terminals, menus and other boxes stay their own. Drives a build of the app with
+// Playwright, hidden like layout.e2e.mjs. No real agent: a stand-in that speaks stream-json.
+//
+//   pnpm build && node e2e/typing-to-composer.e2e.mjs
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder()
+const claudeConfig = join(userData, 'claude-config')
+const project = join(userData, 'projects', 'frontend')
+mkdirSync(project, { recursive: true })
+writeFileSync(join(project, 'readme.md'), 'hello\n')
+
+const standIn = `const fs = require('fs')
+const path = require('path')
+const args = process.argv.slice(2)
+if (args.includes('--version')) { console.log('2.1.333 (Claude Code)'); process.exit(0) }
+if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })); process.exit(0) }
+if (!args.includes('-p')) setInterval(() => {}, 1000)
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+const id = args[args.indexOf('--session-id') + 1] || args[args.indexOf('--resume') + 1]
+const dir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
+fs.mkdirSync(dir, { recursive: true })
+let last = null
+const record = (o) => {
+  const uuid = require('crypto').randomUUID()
+  fs.appendFileSync(path.join(dir, id + '.jsonl'), JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
+  last = uuid
+}
+out({ type: 'system', subtype: 'init', model: 'claude-sample', permissionMode: 'default', slash_commands: [] })
+let rest = ''
+let n = 0
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    if (m.type === 'control_request') { out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } }); continue }
+    if (m.type !== 'user') continue
+    n++
+    const said = JSON.stringify(m.message.content)
+    record({ type: 'user', message: m.message })
+    const ask = (tool_name, input) => out({ type: 'control_request', request_id: 'w' + n, request: { subtype: 'can_use_tool', tool_name, input, tool_use_id: 'toolu_w' + n } })
+    if (said.includes('permission please')) { setTimeout(() => ask('Bash', { command: 'npm test', description: 'Run the tests' }), 2500); continue }
+    if (said.includes('question please')) { setTimeout(() => ask('AskUserQuestion', { questions: [{ question: 'Which color?', header: 'Color', options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }], multiSelect: false }] }), 2500); continue }
+    const text = said.includes('long please') ? Array.from({ length: 120 }, (_, k) => 'Line ' + k + ' of a long reply.').join('\\n\\n') : 'Reply number ' + n + ' to read.'
+    const message = { id: 'a' + n + id, role: 'assistant', content: [{ type: 'text', text }] }
+    record({ type: 'assistant', message })
+    out({ type: 'assistant', message })
+    out({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })
+  }
+})
+`
+const fake = join(userData, 'fake-claude.cjs')
+writeFileSync(fake, standIn)
+const chat = (id, title) => ({ id, vendor: 'claude', cwd: project, title, createdAt: 1, view: 'chat', chatOnly: true })
+const pane = (id, sessionId) => ({ kind: 'pane', id, sessionId })
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [chat('s_one', 'First chat'), chat('s_two', 'Second chat'), chat('s_three', 'Third chat'), chat('s_far', 'Window chat'),
+    { id: 's_sh', vendor: 'shell', cwd: project, title: 'Shell', createdAt: 1 }],
+  workbenches: [
+    { id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.4, 0.4, 0.2], children: [pane('p1', 's_one'), pane('p2', 's_two'), pane('p3', 's_sh')] } },
+    { id: 'wb_two', name: 'Other', layout: pane('p9', 's_far') },
+  ],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { claude: `node "${fake}"`, codex: 'sample-not-installed', grok: 'sample-not-installed', antigravity: 'sample-not-installed' } },
+}))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok || !detail ? '' : `: ${detail}`}`)
+  if (!ok) failed++
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (fn, ms = 20_000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await fn().catch(() => false)) return true
+    await wait(100)
+  }
+  return false
+}
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [...rootArgs, appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1' },
+})
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  const chatOf = (id) => page.locator(`.chat[data-session-id="${id}"]`)
+  const boxOf = (id) => chatOf(id).locator('.composer-box textarea')
+  const one = boxOf('s_one')
+  const two = boxOf('s_two')
+  const inBox = (box) => box.evaluate((el) => el === document.activeElement)
+  const focused = () => page.evaluate(() => {
+    const el = document.activeElement
+    return !el || el === document.body ? 'body' : `${el.tagName.toLowerCase()}.${el.className}`
+  })
+  const nowhere = () => page.evaluate(() => { document.activeElement?.blur(); window.getSelection()?.removeAllRanges() })
+  const say = async (box, words) => {
+    await box.fill(words)
+    await box.press('Enter')
+  }
+  const reply = (id, text) => chatOf(id).locator('.chat-list').getByText(text, { exact: true })
+  await until(() => one.isEnabled())
+  await say(one, 'first prompt')
+  await until(() => reply('s_one', 'Reply number 1 to read.').isVisible())
+  await until(() => two.isEnabled())
+  await say(two, 'first prompt')
+  await until(() => reply('s_two', 'Reply number 1 to read.').isVisible())
+
+  await reply('s_one', 'Reply number 1 to read.').click()
+  check('after a click on the words of a reply, the box has the keyboard', await until(() => inBox(one), 3000), await focused())
+  await page.keyboard.type('abc')
+  check('and what is typed is in it', (await one.inputValue()) === 'abc', await one.inputValue())
+  await one.fill('')
+
+  await reply('s_two', 'Reply number 1 to read.').click()
+  await until(() => inBox(two), 3000)
+  await page.keyboard.type('xy')
+  check('with two panes, the chosen pane’s box takes it', (await two.inputValue()) === 'xy' && (await one.inputValue()) === '',
+    `${await one.inputValue()} | ${await two.inputValue()}`)
+  await two.fill('')
+
+  // A selection stays (to be copied), and typing still goes to the box.
+  await reply('s_one', 'Reply number 1 to read.').dblclick({ position: { x: 10, y: 8 } })
+  await wait(200)
+  const selected = () => page.evaluate(() => String(window.getSelection()))
+  const word = await selected()
+  check('a double click still selects a word', word.trim() === 'Reply', word)
+  await page.keyboard.press('Control+c')
+  check('Ctrl+C keeps the selection where it is', !(await inBox(one)) && (await one.inputValue()) === '' && (await selected()) === word, await focused())
+  await page.keyboard.type('de')
+  check('typing with words selected goes into the box', (await one.inputValue()) === 'de', await one.inputValue())
+  await one.fill('')
+
+  await nowhere()
+  await page.keyboard.press('Control+v')
+  check('Ctrl+V takes the box before it pastes', await inBox(one) || await inBox(two), await focused())
+  // The clipboard is the computer's own: only on a test machine is it written over.
+  if (process.env.CI) {
+    await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
+    await nowhere()
+    await page.keyboard.press('Control+v')
+    check('and what was copied is pasted there', await until(async () => (await one.inputValue()) + (await two.inputValue()) === 'pasted words', 3000),
+      `${await one.inputValue()} | ${await two.inputValue()}`)
+  }
+  await one.fill('kept')
+  await two.fill('kept')
+  await nowhere()
+  await page.keyboard.press('Backspace')
+  check('Backspace outside takes the box and deletes nothing',
+    (await inBox(one) || await inBox(two)) && (await one.inputValue()) === 'kept' && (await two.inputValue()) === 'kept')
+  await one.fill('')
+  await two.fill('')
+
+  await nowhere()
+  await page.keyboard.press('Space')
+  check('a space alone stays with the page', (await focused()) === 'body' && (await one.inputValue()) === '' && (await two.inputValue()) === '', await focused())
+
+  // Another conversation chosen with the mouse.
+  await page.locator('.sidebar button.session[data-session-id="s_three"]').click()
+  const three = boxOf('s_three')
+  check('choosing a conversation in the sidebar puts the keyboard in its box', await until(() => inBox(three), 8000), await focused())
+  await page.keyboard.type('hi')
+  check('and what is typed is there', (await three.inputValue()) === 'hi', await three.inputValue())
+  await three.fill('')
+  const paneWith = page.locator('.pane.focused')
+  await paneWith.locator('.tab-row [role="tab"]').first().click()
+  const first = boxOf(await paneWith.locator('.chat[data-session-id]').first().getAttribute('data-session-id'))
+  check('so does choosing its tab', await until(() => inBox(first), 8000), await focused())
+  await page.locator('.sidebar button.session[data-session-id="s_one"]').click()
+  await until(() => inBox(one), 8000)
+
+  // Other places keep their keys.
+  await page.locator('.pane[data-pane-id="p3"] .xterm-screen').click()
+  await page.keyboard.type('echo')
+  check('a terminal keeps what is typed in it', (await one.inputValue()) === '' && (await two.inputValue()) === '' && (await focused()).includes('xterm'), await focused())
+  await reply('s_one', 'Reply number 1 to read.').click()
+  await until(() => inBox(one), 3000)
+  await page.keyboard.press('Control+f')
+  const find = chatOf('s_one').locator('.terminal-search input')
+  await find.waitFor()
+  await page.keyboard.type('zz')
+  check('the find box keeps what is typed in it', (await find.inputValue()) === 'zz' && (await one.inputValue()) === '')
+  await page.keyboard.press('Escape')
+  await nowhere()
+  await chatOf('s_one').getByRole('button', { name: 'Add', exact: true }).click()
+  await page.keyboard.type('q')
+  check('an open menu keeps its keys', (await one.inputValue()) === '', await one.inputValue())
+  await page.keyboard.press('Escape')
+
+  // An input method composes in the box that was given the keyboard by a click.
+  await reply('s_one', 'Reply number 1 to read.').click()
+  await until(() => inBox(one), 3000)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.imeSetComposition', { text: 'きょう', selectionStart: 3, selectionEnd: 3 })
+  await cdp.send('Input.insertText', { text: '今日' })
+  check('a composition after a click lands whole in the box', (await one.inputValue()) === '今日', await one.inputValue())
+  await one.fill('')
+
+  // The list of files for `@` is held back: Enter is not a send meanwhile.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('composer:files')
+    ipcMain.handle('composer:files', () => new Promise((done) => setTimeout(() => done(['readme.md']), 2500)))
+  })
+  await one.click()
+  await page.keyboard.type('see @read')
+  await page.keyboard.press('Enter')
+  await wait(300)
+  check('Enter before the list of files has come sends nothing', (await one.inputValue()) === 'see @read', await one.inputValue())
+  await until(() => page.locator('.picker').isVisible(), 8000)
+  await page.keyboard.press('Enter')
+  check('and once it has, Enter picks from it', (await one.inputValue()).startsWith('see @readme.md'), await one.inputValue())
+  await one.fill('')
+
+  // Keys that scroll still scroll after a click.
+  await say(one, 'long please')
+  await until(() => reply('s_one', 'Line 119 of a long reply.').isVisible())
+  await wait(800)
+  const list = chatOf('s_one').locator('.chat-list')
+  const at = () => list.evaluate((el) => Math.round(el.scrollTop))
+  await reply('s_one', 'Line 119 of a long reply.').click()
+  await until(() => inBox(one), 3000)
+  const end = await at()
+  await page.keyboard.press('PageUp')
+  check('PageUp after a click scrolls the conversation', await until(async () => (await at()) < end - 100, 3000), `${end} -> ${await at()}`)
+  await wait(500)
+  const up = await at()
+  await page.keyboard.press('PageUp')
+  check('and goes on scrolling it', await until(async () => (await at()) < up - 100, 3000), `${up} -> ${await at()}`)
+  await page.keyboard.type('r')
+  check('and typing still goes to the box', (await one.inputValue()) === 'r', await one.inputValue())
+  await one.fill('')
+  await chatOf('s_one').getByRole('button', { name: 'Jump to the latest' }).click()
+  await wait(800)
+  await reply('s_one', 'Line 116 of a long reply.').click({ position: { x: 2, y: 8 } })
+  await until(() => inBox(one), 3000)
+  await reply('s_one', 'Line 118 of a long reply.').click({ modifiers: ['Shift'] })
+  await wait(200)
+  const range = await selected()
+  check('Shift+click still selects from the click before it', range.includes('Line 117'), JSON.stringify(range))
+
+  // Cards: their numbers and Enter go neither into the box nor to a button.
+  for (const [what, card] of [['permission', '.approval'], ['question', '.question-card']]) {
+    const shownCard = chatOf('s_two').locator(card)
+    await say(two, `${what} please`)
+    await reply('s_two', 'Reply number 1 to read.').click()
+    await until(() => inBox(two), 2000)
+    await shownCard.waitFor({ timeout: 15_000 })
+    await wait(300)
+    check(`a ${what} card that comes takes back a box only lent`, !(await inBox(two)), await focused())
+    if (what === 'permission') {
+      await page.keyboard.press('1')
+      await page.keyboard.press('Enter')
+      await wait(300)
+      check('1 and Enter neither answer the permission card nor reach the box', await shownCard.isVisible() && (await two.inputValue()) === '', await two.inputValue())
+      await page.locator('.sidebar button.session[data-session-id="s_two"]').click()
+      await wait(600)
+      check('choosing its conversation leaves the keyboard out of the box', !(await inBox(two)), await focused())
+      await page.keyboard.press('1')
+      await page.keyboard.press('Enter')
+      await wait(300)
+      check('and 1 and Enter still go nowhere', await shownCard.isVisible() && (await two.inputValue()) === '', await two.inputValue())
+      await shownCard.getByRole('button', { name: 'Yes', exact: true }).click()
+    } else {
+      await page.keyboard.press('1')
+      check('1 still answers the question card', await until(async () => (await shownCard.count()) === 0, 5000) && (await two.inputValue()) === '', await two.inputValue())
+    }
+    await until(async () => (await shownCard.count()) === 0, 8000)
+  }
+
+  // A second window: its own box takes what is typed in it.
+  const opened = app.waitForEvent('window')
+  await page.evaluate(() => void window.oyakata.openWindow('wb_two'))
+  const second = await opened
+  await second.waitForSelector('.sidebar')
+  const far = second.locator('.chat[data-session-id="s_far"] .composer-box textarea')
+  await until(() => far.isEnabled())
+  await say(far, 'first prompt')
+  await until(() => second.locator('.chat-list').getByText('Reply number 1 to read.').isVisible())
+  await one.fill('')
+  await second.locator('.chat-list').getByText('Reply number 1 to read.').click()
+  await until(() => inBox(far), 3000)
+  await second.keyboard.type('two')
+  check('in a second window, its own box takes it', (await far.inputValue()) === 'two' && (await one.inputValue()) === '', `${await far.inputValue()} | ${await one.inputValue()}`)
+} finally {
+  await closeApp(app)
+}
+console.log(failed ? `${failed} check(s) failed` : 'All checks passed')
+process.exit(failed ? 1 : 0)

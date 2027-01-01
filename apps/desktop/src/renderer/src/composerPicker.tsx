@@ -51,6 +51,8 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   const includeFolders = session.vendor === 'claude'
   const paths = useMemo(() => files && includeFolders ? withFolderMentions(files) : files, [files, includeFolders])
   const filesAt = useRef(0)
+  // While the folder's files are being read for the first time, for an `@` that has no list yet.
+  const filesComing = useRef(false)
 
   // Esc closes the picker until the text changes.
   const found = mode === 'off' || dismissed === text ? null : pickerTrigger(text.slice(0, caret), session.vendor === 'codex')
@@ -85,7 +87,9 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   useEffect(() => {
     if (trigger?.kind === 'file' && (files === null || Date.now() - filesAt.current > (chatTerminal().remote ? PHONE_FILES_FRESH_MS : FILES_FRESH_MS))) {
       filesAt.current = Date.now()
+      filesComing.current = true
       void window.oyakata.composerFiles(session.cwd, session.id).then(setFiles, () => setFiles(null)) // Asked again at the next "@".
+        .finally(() => { filesComing.current = false })
     }
   }, [trigger?.kind, files, session.cwd, session.id])
   // The main process reads GitHub at most once a minute for a repository, whatever is typed; a
@@ -232,7 +236,13 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     onCaret: () => setCaret(box.current?.selectionStart ?? text.length),
     caretAt: setCaret,
     onKeyDown: (e) => {
-      if (!open || e.nativeEvent.isComposing || e.keyCode === 229) return false
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return false
+      // Enter right after an `@`, before its list has come, was meant for the list: nothing is sent.
+      if (trigger?.kind === 'file' && files === null && filesComing.current && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault()
+        return true
+      }
+      if (!open) return false
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
         setIndex((at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length)
