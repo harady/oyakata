@@ -247,10 +247,33 @@ try {
   // card moves only from mark to mark. Stepped with the wheel, the card does not get smaller meanwhile.
   const markMiddle = (place) => railBox.y + 2 + place * 9 + 4.5
   const levels = () => page.evaluate(() => {
-    const here = document.querySelector('.pane .chat .chat-rail-card .here')?.getBoundingClientRect()
+    const said = document.querySelector('.pane .chat .chat-rail-card .here > .chat-rail-said')
     const lit = document.querySelector('.pane .chat .chat-rail-marks path.on')?.getBoundingClientRect()
-    return here && lit ? Math.abs(here.top + here.height / 2 - (lit.top + lit.height / 2)) : 999
+    if (!said || !lit) return 999
+    const line = parseFloat(getComputedStyle(said).lineHeight)
+    const first = said.getBoundingClientRect().top + (Number.isFinite(line) ? line : said.getBoundingClientRect().height) / 2
+    return Math.abs(first - (lit.top + lit.height / 2))
   })
+  // The card's edges follow the mark a little at a time, frame by frame, even where the rows above it
+  // change, as they do at the first marks: it never leaps by a row's height at once.
+  const edgeSteps = async (places) => {
+    await page.evaluate(() => {
+      const out = []; window.__railEdges = out
+      let last = null
+      const tick = () => {
+        const box = document.querySelector('.pane .chat .chat-rail-card')?.getBoundingClientRect()
+        if (box && last) out.push(Math.max(Math.abs(box.top - last.top), Math.abs(box.bottom - last.bottom)))
+        last = box ?? null
+        if (window.__railEdges === out) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+    for (const place of places) {
+      await page.mouse.move(railBox.x + 12, markMiddle(place))
+      await page.waitForTimeout(300)
+    }
+    return page.evaluate(() => { const out = window.__railEdges; window.__railEdges = null; return Math.max(0, ...out) })
+  }
   await page.mouse.move(railBox.x + 12, markMiddle(14))
   await card.waitFor({ timeout: 5_000 })
   await page.waitForTimeout(400)
@@ -276,6 +299,10 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   assert.deepEqual(await page.evaluate(() => ['.chat-rail-card', '.chat-rail-card-view', '.chat-rail-card-strip'].map((s) => getComputedStyle(document.querySelector(`.pane .chat ${s}`)).transitionDuration)), ['0s', '0s', '0s'], 'with less motion, the card does not move')
   await page.emulateMedia({ reducedMotion: null })
+  await page.mouse.move(railBox.x + 12, markMiddle(0))
+  await page.waitForTimeout(400)
+  const leap = await edgeSteps([1, 2, 3, 2, 1, 0])
+  assert.ok(leap < 10, `at the first marks, where the rows above change, the card's edges never leap: ${leap} px in one frame`)
   await page.mouse.move(5, 5)
 
   // Filtered, the list has the messages with the words in them; Enter goes to the latest of them.

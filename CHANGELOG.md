@@ -5,7 +5,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Changed
-- In a chat, the card beside the marks at the right moves smoothly: the message it shows stays level with its mark, the words slide a little as it goes to the next one, and it keeps its size while the wheel steps. Each mark stands for one message; the wheel still reaches those between. Nothing moves when the system asks for less motion.
+- In a chat, the card beside the marks at the right moves smoothly: the message it shows stays level with its mark by its first line, its edges follow a little at a time, the words slide a little as it goes to the next one, and it keeps its size while the wheel steps. Each mark stands for one message; the wheel still reaches those between. Nothing moves when the system asks for less motion.
 
 ### Fixed
 - On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.

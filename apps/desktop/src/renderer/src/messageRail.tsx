@@ -180,9 +180,9 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   /** The card's messages, one strip, in the frame that shows them. */
   const view = useRef<HTMLDivElement>(null)
   const strip = useRef<HTMLDivElement>(null)
-  /** The message the card showed last, and how far down the card the middle of its row was. */
+  /** The message the card showed last, and how far down the strip the first line of its row was. */
   const shownBefore = useRef<number | null>(null)
-  const middleBefore = useRef<number | null>(null)
+  const firstBefore = useRef<number | null>(null)
   /** The wheel is stepping: the card does not get smaller meanwhile. */
   const wheeling = useRef(false)
   const filter = useRef<HTMLInputElement>(null)
@@ -242,7 +242,9 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   }
   useEffect(() => () => railBox.current?.removeEventListener('wheel', turned), [turned])
 
-  // The card's message is level with its mark, within the pane, and moves only as the mark does. Its words
+  // The first line of the card's message is level with its mark, within the pane, and the card moves only
+  // as the mark does. The rows above it are of one line each, so its top keeps to the mark, and a message of
+  // another height changes only its bottom. Its words
   // slide a little from the side they came from, and its place and height follow (see chat.css).
   useLayoutEffect(() => {
     const box = card.current
@@ -250,7 +252,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
     const inner = strip.current
     const here = inner?.querySelector<HTMLElement>(':scope > .here')
     if (!box || !frame || !inner || !here) {
-      shownBefore.current = middleBefore.current = null
+      shownBefore.current = firstBefore.current = null
       wheeling.current = false
       return
     }
@@ -261,23 +263,20 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
     const rest = box.offsetHeight - frame.offsetHeight
     frame.style.height = `${kept}px`
     const mark = RAIL_PAD + Math.max(0, marks.indexOf(clamp(at))) * RAIL_MARK_PX + RAIL_MARK_PX / 2
-    const middle = frame.offsetTop + here.offsetTop + here.offsetHeight / 2
-    // Rows above it that came or went, or a row of another height, move the card at once by as much: the row shown does not jump, and only goes on to its mark.
-    const moved = middleBefore.current === null ? 0 : middle - middleBefore.current
-    middleBefore.current = middle
-    if (moved && !still) {
-      box.style.transition = 'none'
-      box.style.top = `${parseFloat(getComputedStyle(box).top) - moved}px`
-      void box.offsetHeight
-      box.style.transition = ''
-    }
-    box.style.top = `${Math.round(Math.max(8 - railTop, Math.min(height - railTop - rest - kept - 8, mark - middle)))}px`
+    const said = here.querySelector<HTMLElement>(':scope > .chat-rail-said')
+    const line = said ? parseFloat(getComputedStyle(said).lineHeight) : NaN
+    const first = said ? said.offsetTop + (Number.isFinite(line) ? line : said.offsetHeight) / 2 : here.offsetTop + here.offsetHeight / 2
+    box.style.top = `${Math.round(Math.max(8 - railTop, Math.min(height - railTop - rest - kept - 8, mark - frame.offsetTop - first)))}px`
     const before = shownBefore.current
     shownBefore.current = clamp(at)
-    if (before === null || before === clamp(at) || still) return
-    // The words come a little from the side they were in, from where the last step had got to: the one shown stays level with its mark.
+    // Rows that came or went above it (at the ends of the marks) move it in the strip: the strip starts as far
+    // the other way, so the row does not jump while the card goes to its new place.
+    const shift = firstBefore.current === null ? 0 : firstBefore.current - first
+    firstBefore.current = first
+    if (before === null || still || (before === clamp(at) && !shift)) return
+    // The words come a little from the side they were in, from where the last step had got to.
     const going = new DOMMatrixReadOnly(getComputedStyle(inner).transform).m42
-    const from = Math.max(-SLIDE_PX, Math.min(SLIDE_PX, going + Math.sign(clamp(at) - before) * SLIDE_PX))
+    const from = shift + Math.max(-SLIDE_PX, Math.min(SLIDE_PX, going + Math.sign(clamp(at) - before) * SLIDE_PX))
     inner.style.transition = 'none'
     inner.style.transform = `translateY(${from}px)`
     void inner.offsetHeight
