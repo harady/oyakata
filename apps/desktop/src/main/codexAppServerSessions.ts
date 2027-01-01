@@ -1208,6 +1208,11 @@ export function codexFollowUps(sessionId: string): CodexFollowUp[] {
   return s ? shownFollowUps(s) : []
 }
 
+/** For a page: null while the session is not here yet and messages are kept for it, which is not an empty queue. */
+export function codexQueueForPage(sessionId: string): CodexFollowUp[] | null {
+  return sessions.has(sessionId) || !leftCodexQueue(sessionId).messages.length ? codexFollowUps(sessionId) : null
+}
+
 const shownFollowUps = (s: CodexSession): CodexFollowUp[] => (s.followUpsClosed ? s.followUps.map((f) => ({ ...f, closed: true })) : s.followUps)
 
 function keepFollowUps(sessionId: string, s: CodexSession): void {

@@ -351,7 +351,7 @@ export function Composer(props: {
       window.removeEventListener(MESSAGE_BOX_EVENT, back)
     }
   }, [session.id, addQuote])
-  const followUps = useCodexFollowUps(session.id, codex)
+  const { entries: followUps, read: followUpsRead } = useCodexFollowUps(session.id, codex)
   const heldPaused = useQueuePaused(session.id)
   /** The files Codex's queue lacks; the page's own queue knows its own. */
   const goneFiles = followUps.flatMap((f) => f.gone ?? [])
@@ -558,11 +558,11 @@ export function Composer(props: {
   }
   // One being changed to a Codex follow-up as the app closed, say: the app keeps its queue, and hands this page it.
   useEffect(() => {
-    // Empty until the app has handed the queue over.
-    if (!followUps.length) return
+    // Used, or let go, with the first word of what the queue holds.
+    if (!followUpsRead) return
     const left = takeQueuedEdit(session.id, followUps, true)
     if (left) void leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
-  }, [followUps])
+  }, [followUps, followUpsRead])
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)

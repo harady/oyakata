@@ -284,6 +284,31 @@ try {
   check('and it has not gone to the agent', !turns().some((t) => t.startsWith('then this,')) && last(1) === 'slow three', turns().join(' | '))
   hostNow()
   await quit(app)
+
+  // ---- The follow-up being changed is gone by the time the chat opens ----
+  rmSync(join(data, 'queued-messages.json'), { force: true })
+  app = await open('0')
+  await queueTwo(app.page, 'slow four')
+  await app.page.locator('.codex-follow-ups .queued-message-row', { hasText: 'then this' }).getByRole('button', { name: 'Edit', exact: true }).click()
+  await app.page.getByRole('textbox', { name: 'Edit queued message' }).fill('then this, once more')
+  await quit(app)
+  rmSync(join(data, 'queued-messages.json'), { force: true })
+  app = await open('0')
+  const after4 = app.page
+  const box4 = after4.locator('.composer textarea:not([aria-label="Edit queued message"])')
+  await until(() => box4.isEnabled())
+  await sleep(2000)
+  await box4.fill('')
+  rmSync(join(data, 'finish'), { force: true })
+  await box4.fill('slow five')
+  await box4.press('Enter')
+  await until(() => turns().includes('slow five') && after4.locator('.composer .stop').isVisible())
+  await box4.fill('then this')
+  await box4.press('Control+Enter')
+  await sleep(2000)
+  check('the same words queued later stay queued, and nothing old comes into the box', (await queued(after4)) === 'then this' && (await box4.inputValue()) === '', `${await queued(after4)} / ${await box4.inputValue()}`)
+  hostNow()
+  await quit(app)
 } catch (err) {
   check('the check ran to its end', false, String(err))
 } finally {
