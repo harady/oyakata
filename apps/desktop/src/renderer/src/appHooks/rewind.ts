@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import { claudeLeftFiles, forkClaudeChat, forkCodexChat, isOverSsh, newId, createInitialState, vendorCommand, vendorEnv, rewindConversation, type AppState, type Session } from '@oyakata/core'
 import { conversationFor } from '../chatConversation'
-import { phoneSent } from '../sentCards'
+import { phoneSent, sentCards } from '../sentCards'
 import * as terminals from '../terminalPool'
 import { isCompacting } from '../compacting'
 import { shortPath } from '../chatFormat'
@@ -38,6 +38,8 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
         }
         // Shown as any message sent from the box is, until its conversation has it: an agent that
         // ends before it reads it leaves it said to be not delivered, to be put back in the box.
+        // A chat opened while it waited already shows it, as a first message (chat.tsx).
+        if (sentCards.get(id)?.some((m) => m.text === req.text && !m.lost)) return
         phoneSent(id, { text: req.text, before, files: 0, ...(target.vendorSessionId ? { conversation: target.vendorSessionId } : {}), ...(!isOverSsh(target.cwd) ? { sentAt } : {}) })
       }, { vendor: session.vendor, attachments: [], source: 'composer' }, () => {
         const target = stateRef.current?.sessions.find((s) => s.id === id)

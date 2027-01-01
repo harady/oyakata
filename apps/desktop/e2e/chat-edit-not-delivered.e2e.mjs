@@ -103,11 +103,11 @@ const received = () => {
     return []
   }
 }
-const start = async () => {
+const start = async (more = {}) => {
   const app = await electron.launch({
     executablePath: createRequire(join(appDir, 'package.json'))('electron'),
     args: [...rootArgs, appDir],
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' },
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0', ...more },
   })
   const page = await app.firstWindow()
   page.setDefaultTimeout(15_000)
@@ -157,6 +157,115 @@ try {
     JSON.stringify(await t.chat.locator('.chat-sent-card').allInnerTexts()))
   await card.getByRole('button', { name: 'Put back in the box' }).click()
   check('put back, it is in the box', await until(async () => (await t.box.inputValue()).includes(EDITED)))
+} finally {
+  await closeApp(t.app)
+}
+// Codex: an edit opens a new chat, drawn while the edit waits for the agent. One card there too, while it waits and
+// when the agent ends not having read it.
+const codexHome = join(data, 'codex-home')
+const day = join(codexHome, 'sessions', '2026', '11', '30')
+mkdirSync(day, { recursive: true })
+const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
+const rollout = (id) => join(day, 'rollout-2026-11-30T09-00-00-' + id + '.jsonl')
+const item = (o, type = 'response_item') => JSON.stringify({ timestamp: new Date().toISOString(), type, payload: o }) + '\n'
+const turnLines = (id, text, answer) => item({ type: 'task_started', turn_id: id }, 'event_msg') +
+  item({ type: 'message', role: 'user', id: 'u-' + id, content: [{ type: 'input_text', text }] }) +
+  item({ type: 'message', role: 'assistant', id: 'a-' + id, content: [{ type: 'output_text', text: answer }] }) +
+  item({ type: 'task_complete', turn_id: id }, 'event_msg')
+writeFileSync(rollout(THREAD), turnLines('0a0b0c0d-2222-7222-8333-000000000001', 'First Codex question', 'Codex done one.') + turnLines('0a0b0c0d-2222-7222-8333-000000000002', 'Second Codex question', 'Codex done two.'))
+writeFileSync(join(data, 'fake-codex.mjs'), `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args.join(' ') === 'login status') { console.log('Logged in using ChatGPT'); process.exit(0) }
+if (!args.includes('app-server')) { setInterval(() => {}, 1000) }
+const data = ${JSON.stringify(data)}
+const day = ${JSON.stringify(day)}
+const rollout = (id) => join(day, 'rollout-2026-11-30T09-00-00-' + id + '.jsonl')
+let threadId = '${THREAD}'
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+const add = (type, payload) => appendFileSync(rollout(threadId), JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\\n')
+let turn = null, rest = ''
+process.stdin.setEncoding('utf8').on('data', async (d) => {
+  rest += d
+  for (let i; (i = rest.indexOf('\\n')) >= 0;) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.172.0 (fixtures)' } })
+    else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt' } } })
+    else if (m.method === 'account/rateLimits/read') out({ id: m.id, result: { rateLimits: { limitId: 'codex', primary: null, secondary: null } } })
+    else if (m.method === 'thread/start' || m.method === 'thread/resume') {
+      if (m.params.threadId) threadId = m.params.threadId
+      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } })
+    } else if (m.method === 'thread/read') out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: turn ? 'active' : m.params.threadId === threadId ? 'idle' : 'notLoaded' } } } })
+    else if (m.method === 'hooks/list') out({ id: m.id, result: { data: [{ cwd: m.params.cwds[0], hooks: [], warnings: [], errors: [] }] } })
+    else if (m.method === 'thread/fork') {
+      const lines = readFileSync(rollout(m.params.threadId), 'utf8').trimEnd().split('\\n')
+      const at = m.params.beforeTurnId ? lines.findIndex((l) => { const o = JSON.parse(l); return o.type === 'event_msg' && o.payload.type === 'task_started' && o.payload.turn_id === m.params.beforeTurnId }) : lines.length
+      threadId = randomUUID()
+      writeFileSync(rollout(threadId), lines.slice(0, at).map((l) => l + '\\n').join(''))
+      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd, forkedFromId: m.params.threadId } } })
+    } else if (m.method === 'turn/start') {
+      const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      appendFileSync(join(data, 'codex-received.log'), JSON.stringify(text) + '\\n')
+      // Asked to, it ends on the message, not having recorded it.
+      if (existsSync(join(data, 'codex-dies'))) { await new Promise((r) => setTimeout(r, 1500)); process.exit(1) }
+      turn = randomUUID()
+      out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
+      out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
+      // Slow to record it: the card waits meanwhile.
+      await new Promise((r) => setTimeout(r, 3000))
+      add('event_msg', { type: 'task_started', turn_id: turn })
+      add('response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
+      add('response_item', { type: 'message', role: 'assistant', id: 'a-' + turn, content: [{ type: 'output_text', text: 'Codex finished: ' + text }] })
+      add('event_msg', { type: 'task_complete', turn_id: turn })
+      out({ method: 'item/completed', params: { threadId, turnId: turn, item: { type: 'agentMessage', id: 'a-' + turn, text: 'Codex finished: ' + text, phase: 'final_answer' } } })
+      const done = turn
+      turn = null
+      out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'completed', error: null } } })
+    } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
+  }
+})
+setInterval(() => {}, 1000)
+`)
+const codexState = JSON.parse(readFileSync(join(data, 'state.json'), 'utf8'))
+codexState.sessions.push({ id: 's_codex', vendor: 'codex', title: 'Codex chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 2, vendorSessionId: THREAD })
+codexState.workbenches = [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_codex' } }]
+codexState.settings.commands.codex = `node '${join(data, 'fake-codex.mjs')}'`
+writeFileSync(join(data, 'state.json'), JSON.stringify(codexState))
+t = await start({ CODEX_HOME: codexHome })
+try {
+  const codex = t.page.locator('.chat[data-session-id="s_codex"]')
+  await codex.getByText('Codex done two.').waitFor()
+  const cards = () => t.page.locator('.chat:visible .chat-sent-card')
+  const editCodex = async (from, to) => {
+    const m = codex.locator('.chat-user', { hasText: from }).last()
+    await m.hover()
+    await m.getByRole('button', { name: 'Edit message' }).click()
+    await codex.getByRole('textbox', { name: 'Edit message' }).fill(to)
+    await codex.locator('.chat-edit').getByRole('button', { name: 'Send' }).click()
+  }
+  const SLOW = 'Codex edit read late'
+  await editCodex('Second Codex question', SLOW)
+  let most = 0
+  const seen = await until(async () => {
+    most = Math.max(most, await cards().count())
+    return (await t.page.locator('.chat:visible').getByText('Codex finished: ' + SLOW).count()) > 0
+  }, 40_000)
+  check('a Codex edit, in its new chat, reaches the agent', seen, JSON.stringify(await cards().allInnerTexts()))
+  check('and shows one card while it waits to be read', most === 1, String(most))
+  check('and none once it is in the conversation', await until(async () => (await cards().count()) === 0))
+  await sleep(1500)
+  writeFileSync(join(data, 'codex-dies'), '')
+  const DIES = 'Codex edit the agent ends on'
+  const shown = t.page.locator('.chat:visible')
+  const m = shown.locator('.chat-user', { hasText: SLOW }).last()
+  await m.hover()
+  await m.getByRole('button', { name: 'Edit message' }).click()
+  await shown.getByRole('textbox', { name: 'Edit message' }).fill(DIES)
+  await shown.locator('.chat-edit').getByRole('button', { name: 'Send' }).click()
+  check('a Codex edit whose agent ends shows one card, as not delivered', await until(async () => (await cards().count()) >= 1 && (await cards().first().innerText()).includes('Not delivered?'), 40_000) &&
+    await sleep(1500).then(async () => (await cards().count()) === 1), JSON.stringify(await cards().allInnerTexts()))
 } finally {
   await closeApp(t.app)
 }
