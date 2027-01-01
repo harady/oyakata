@@ -24,13 +24,13 @@ function codexDelete(id: string, home: string): Promise<void> {
 
 export function registerHistoryIpc(ipcMain: IpcMain): void {
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
-  ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors).then((list) => {
+  ipcMain.handle('history:list', (e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors, `window ${e.sender.id}`).then((list) => {
     const there = pastThere(vendors)
     return { ...historyTogether(list, there, limit), there: there.map((c) => c.file) }
   }))
   ipcMain.handle('history:ask', (_e, vendors: unknown, fresh: unknown) => askAgentConversations(vendors, fresh))
   ipcMain.handle('history:askThere', (_e, fresh: unknown) => askPastThere(machinesReached(), fresh === true))
-  ipcMain.handle('history:search', (_e, word: unknown, vendors: unknown) => searchPastConversations(word, vendors))
+  ipcMain.handle('history:search', (e, word: unknown, vendors: unknown) => searchPastConversations(word, vendors, `window ${e.sender.id}`))
   ipcMain.handle('history:folders', () => recentAgentFolders())
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
   ipcMain.handle('history:delete', (_e, file: unknown, vendor: unknown) => deletePastConversation(file, vendor, (target) => removeConversation(target, { trash: (path) => shell.trashItem(path), codexDelete })))
