@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GOAL_STATUS_LABEL, goalTime, type AgentGoal } from '@oyakata/core'
+import { type SentEdits } from './chatDraft'
 import { t } from './i18n'
 
 /** A chat-only Codex session's goal, as its app-server tells it. */
@@ -23,6 +24,9 @@ export function useCodexGoal(sessionId: string, enabled: boolean): AgentGoal | n
   return goal
 }
 
+/** The goal's place among the edits kept for a conversation (see sentEdits). */
+export const GOAL_EDIT = 'goal'
+
 /** What can be done with the goal: Codex pauses and resumes one, Claude Code only clears it. */
 export interface GoalActions {
   pause?: () => void
@@ -38,9 +42,11 @@ export interface GoalActions {
  * said, on a click), and what can be done with it. Its words are changed in the row itself, so
  * a message being written stays as it is.
  */
-export function GoalRow({ goal, actions, editing, onEditing, disabled }: {
+export function GoalRow({ goal, actions, edits, editing, onEditing, disabled }: {
   goal: AgentGoal
   actions: GoalActions
+  /** Where words not yet saved are kept while the chat is off the page. */
+  edits: SentEdits
   editing: boolean
   onEditing: (editing: boolean) => void
   /** The agent does not run: nothing can be changed. */
@@ -55,17 +61,22 @@ export function GoalRow({ goal, actions, editing, onEditing, disabled }: {
   const [began, setBegan] = useState<string | null>(null)
   if (began !== from) {
     setBegan(from)
-    if (from !== null) setWords(from)
+    if (from !== null) setWords(edits.get(GOAL_EDIT, from) ?? from)
+  }
+  /** Saved or left: the words are not brought back. */
+  const done = () => {
+    edits.delete(GOAL_EDIT)
+    onEditing(false)
   }
   const meta = goal.seconds ? goalTime(goal.seconds) : goal.checks ? (goal.checks === 1 ? t('1 check') : t('{count} checks', { count: goal.checks })) : ''
   const stopped = goal.status === 'paused' || goal.status === 'blocked' || goal.status === 'limited'
   const save = async () => {
     const next = words.trim()
     if (!next || saving) return
-    if (next === goal.objective) return onEditing(false)
+    if (next === goal.objective) return done()
     setSaving(true)
     const ok = await actions.save(next).finally(() => setSaving(false))
-    if (ok) onEditing(false)
+    if (ok) done()
   }
   return (
     <section className={`chat-goal ${goal.status}${open ? ' open' : ''}`} aria-label={t('Goal')}>
@@ -79,14 +90,17 @@ export function GoalRow({ goal, actions, editing, onEditing, disabled }: {
             rows={Math.min(6, Math.max(1, words.split('\n').length))}
             autoFocus
             disabled={saving}
-            onChange={(e) => setWords(e.target.value)}
+            onChange={(e) => {
+              setWords(e.target.value)
+              edits.set(GOAL_EDIT, goal.objective, e.target.value)
+            }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return
               if (e.key === 'Escape') {
                 // Not the agent's: Esc in the message box stops its turn.
                 e.preventDefault()
                 e.stopPropagation()
-                onEditing(false)
+                done()
               } else if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
                 void save()
@@ -108,7 +122,7 @@ export function GoalRow({ goal, actions, editing, onEditing, disabled }: {
         {editing ? (
           <>
             <button type="button" className="mini" disabled={saving || !words.trim()} onClick={() => void save()}>{t('Save')}</button>
-            <button type="button" className="mini" disabled={saving} onClick={() => onEditing(false)}>{t('Cancel')}</button>
+            <button type="button" className="mini" disabled={saving} onClick={done}>{t('Cancel')}</button>
           </>
         ) : (
           <>
