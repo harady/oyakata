@@ -1,7 +1,8 @@
 // End-to-end check that messages queued in a Codex chat are not lost when the app goes. Restarted
 // while the chat runs on (an update, or OYAKATA_KEEP_SESSIONS=1): they go as the turn ends, in order
 // and once. Closed with its sessions: they are there, say why they wait, and go when the person says
-// so. One being changed as the app closed has what was typed in the message box. Hidden like layout.e2e.mjs; no real agent is started: the Codex command is a stand-in.
+// so. One being changed as the app closed has what was typed in the message box; one being changed in a
+// window still open is left to that window. Hidden like layout.e2e.mjs; no real agent is started: the Codex command is a stand-in.
 //
 //   pnpm build && node e2e/codex-queue-kept.e2e.mjs
 
@@ -160,7 +161,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
   sessions: [{ id: 's_codex', vendor: 'codex', title: 'Codex chat', view: 'chat', chatOnly: true, cwd: join(data, 'work'), createdAt: 1, launch: { model: 'plain-model', effort: 'medium' } }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_codex' } }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_codex' } }, { id: 'wb_second', name: 'Second', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { codex: process.platform === 'win32' ? `node "${join(data, 'codex-stand-in.mjs')}"` : `node '${join(data, 'codex-stand-in.mjs')}'` }, trustedFolders: [join(data, 'work')], continueAfterRestart: false },
 }))
@@ -307,6 +308,64 @@ try {
   await box4.press('Control+Enter')
   await sleep(2000)
   check('the same words queued later stay queued, and nothing old comes into the box', (await queued(after4)) === 'then this' && (await box4.inputValue()) === '', `${await queued(after4)} / ${await box4.inputValue()}`)
+  hostNow()
+  await quit(app)
+
+  // ---- Two windows on the chat, a follow-up being changed in one ----
+  rmSync(join(data, 'queued-messages.json'), { force: true })
+  app = await open('0')
+  const one = app.page
+  const pages = () => app.browser.contexts()[0].pages().filter((p) => !p.url().endsWith('previous.html'))
+  const openSecond = async () => {
+    await one.evaluate(() => void window.oyakata.openWindow('wb_second'))
+    await until(() => pages().length === 2)
+    const page = pages().find((p) => p !== one)
+    await page.locator('.composer textarea').first().waitFor()
+    await sleep(2000)
+    return page
+  }
+  const boxOf = (page) => page.locator('.composer textarea:not([aria-label="Edit queued message"])')
+  const editorOf = (page) => page.getByRole('textbox', { name: 'Edit queued message' })
+  const editIn = async (page, from, to) => {
+    await page.locator('.codex-follow-ups .queued-message-row', { hasText: from }).getByRole('button', { name: 'Edit', exact: true }).click()
+    await editorOf(page).fill(to)
+    await sleep(500)
+  }
+  const queueIn = async (page, text) => {
+    await boxOf(page).fill(text)
+    await boxOf(page).press('Control+Enter')
+    await sleep(1500)
+  }
+  await queueTwo(one, 'slow six')
+  await editIn(one, 'then this', 'then this, in the first')
+  let two = await openSecond()
+  const untouched = async (name) => check(name, (await editorOf(one).count()) === 1 && (await editorOf(one).inputValue()) === 'then this, in the first' && (await queued(two)).includes('then this') && (await boxOf(one).inputValue()) === '' && (await boxOf(two).inputValue()) === '', `${await editorOf(one).count()} / ${await queued(two)} / ${await boxOf(one).inputValue()} / ${await boxOf(two).inputValue()}`)
+  await untouched('a second window opened leaves the change under way to the first')
+  await queueIn(two, 'a third one')
+  await untouched('and so does a message queued in the second')
+  await two.reload()
+  await boxOf(two).waitFor()
+  await sleep(2000)
+  await untouched('and the second loaded again')
+  await editorOf(one).press('Tab')
+  await one.locator('.codex-follow-ups').getByRole('button', { name: 'Cancel', exact: true }).click()
+  // One being changed in a window that is closed is taken up by the one that stays.
+  await editIn(two, 'and this', 'and this, in the second')
+  await two.close()
+  await until(() => pages().length === 1)
+  await sleep(1000)
+  await queueIn(one, 'a fourth one')
+  check('a window closed while one is changed, the other has what was written', await until(async () => (await boxOf(one).inputValue()) === 'and this, in the second'), `${await boxOf(one).inputValue()} / ${await queued(one)}`)
+  check('and the one as it was has left the queue', !(await queued(one)).includes('and this'), await queued(one))
+  await boxOf(one).fill('')
+  // Both windows open, the change in one: closed and started again, what was written comes back.
+  await editIn(one, 'then this', 'then this, over a restart')
+  two = await openSecond()
+  hostNow()
+  await quit(app)
+  app = await open('0')
+  const over = boxOf(app.page)
+  check('the app closed with the change in one of two windows, it is in the box after the restart', await until(async () => (await over.inputValue()) === 'then this, over a restart'), await over.inputValue())
   hostNow()
   await quit(app)
 } catch (err) {
