@@ -3,8 +3,9 @@
 // (yourTurn.tsx) and the phone's page (mobile/main.tsx) both show it; each says how a reply gets to
 // the agent. (A secret and a browser tab are answered on the computer alone: the phone hears of neither.)
 
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keysForPlatform, vendorById, type SessionStatus, type VendorId } from '@oyakata/core'
+import { onSentAnswer, turnDrafts as drafts } from './answerDrafts'
 import * as approvals from './approvals'
 import { useBrowserAccess } from './browserAccess'
 import { BrowserAccessCard } from './browserAccessCard'
@@ -12,7 +13,6 @@ import { ApprovalCard, PlanCard, QuestionCard } from './chatCards'
 import { chatTerminal } from './chatTerminal'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
-import { keptWords } from './keptWords'
 import { McpAskCard } from './mcpAskCard'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
 import { SecretCard } from './secretCard'
@@ -28,11 +28,6 @@ function endOf(text: string): string {
   const end = lines.slice(-LAST_LINES).join('\n').slice(-LAST_CHARS)
   return end.length < text.trim().length ? `…${end}` : end
 }
-
-/** What is written for each session and not yet sent. */
-const drafts = keptWords('oyakata.turnAnswerDrafts')
-/** The phone's page leaves the computer they were for. */
-export const forgetTurnAnswerDrafts = (): void => drafts.clear()
 
 export function TurnAnswer(props: {
   session: { id: string; vendor: VendorId; title: string; endedMidway?: true }
@@ -53,6 +48,14 @@ export function TurnAnswer(props: {
   const [last, setLast] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  /** The words it could not be told to have sent. */
+  const unsent = useRef('')
+  // Found to have gone later: the box lets go of it, and no longer says it was not sent.
+  useEffect(() => onSentAnswer((id, text) => {
+    if (id !== session.id) return
+    setDraft(drafts.get(id) ?? '')
+    if (unsent.current === text) setFailed(false)
+  }), [session.id])
   const modifierSends = useSendWithModifierEnter()
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
   const justAnswered = approvals.useJustAnswered(session.id)
@@ -93,7 +96,10 @@ export function TurnAnswer(props: {
       drafts.delete(session.id, draft)
       setDraft(drafts.get(session.id) ?? '')
       props.onSent()
-    } else setFailed(true)
+    } else {
+      unsent.current = draft
+      setFailed(true)
+    }
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

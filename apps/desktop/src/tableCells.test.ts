@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { csvParseRows, dsvFormat, tsvParseRows } from 'd3-dsv'
-import { cellEdit, cellText, csvSeparator, tableCells } from './renderer/src/tableCells.ts'
+import { cellEdit, cellEditOnDisk, cellText, csvSeparator, tableCells } from './renderer/src/tableCells.ts'
 
 const values = (text: string, delimiter: string) => tableCells(text, delimiter).map((row) => row.map((cell) => cell.value))
 const apply = (text: string, edit: { start: number; end: number; text: string }) => text.slice(0, edit.start) + edit.text + text.slice(edit.end)
@@ -132,4 +132,14 @@ test('any value in any cell reads back in its place, the table otherwise the sam
     }
   })
   assert.ok(edited > texts.length, String(edited))
+})
+
+test('a changed cell leaves line breaks of another kind as they are', () => {
+  const text = 'name,comment\r\nA,"first\nsecond"\r\nB,end\r\n'
+  assert.equal(cellEditOnDisk(text, ',', 2, 1, 'edited', '\r\n'), text.replace('B,end', 'B,edited'))
+  // New lines in a value are of the kind the cell had, or the one cells have.
+  assert.equal(cellEditOnDisk(text, ',', 1, 1, 'one\r\ntwo', '\r\n'), text.replace('first\nsecond', 'one\ntwo'))
+  assert.equal(cellEditOnDisk(text, ',', 2, 1, 'one\ntwo', '\r\n'), text.replace('B,end', 'B,"one\ntwo"'))
+  assert.equal(cellEditOnDisk('a,b\r1,2\n', ',', 1, 1, 'x\ny', '\r\n'), 'a,b\r1,"x\r\ny"\n')
+  assert.equal(cellEditOnDisk(text, ',', 9, 0, 'x', '\r\n'), null)
 })
