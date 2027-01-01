@@ -36,6 +36,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - When the app is too busy to answer an `oyakata` command in time, the command says it is not known whether it was done.
 - With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
+- **Ctrl+W** closes a browser page, the items and the schedule too, also while the page has the keyboard.
 - With two cards waiting in one chat, answering one no longer takes the session's **Needs you** mark away while the other still waits.
 - After a restart, a chat whose work stopped partway is asked to continue only once, also when its agent is slow to open the conversation or to begin, and the window is loaded again or another one shows the chat meanwhile.
 - A chat of Antigravity, Grok Build, OpenCode or another agent over ACP whose agent ends before it opened the conversation is still asked to continue its stopped work when you start it again.

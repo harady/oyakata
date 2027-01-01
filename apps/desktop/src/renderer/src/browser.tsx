@@ -1169,7 +1169,7 @@ export function BrowserBar(props: {
       else if (action === 'zoom-in') stepPageZoom(props.pageId, 1)
       else if (action === 'zoom-out') stepPageZoom(props.pageId, -1)
       else if (action === 'zoom-reset') stepPageZoom(props.pageId, null)
-      else if (isPaneMove(action)) return // The window does it (App.tsx).
+      else if (isPaneMove(action) || action === 'close-tab') return // The window does it (App.tsx).
       else if (action === 'area-next' || action === 'area-previous') moveFocusArea(action === 'area-next' ? 1 : -1)
       else {
         input.current?.focus()

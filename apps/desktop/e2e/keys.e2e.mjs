@@ -184,6 +184,15 @@ try {
   await page.keyboard.press(command('Control+KeyW'))
   await settle(page)
   check('Ctrl+W closes it', (await page.locator('.new-page').count()) === 0)
+  // The items and the schedule are tabs too, which Ctrl+W closes.
+  const tabsOfMain = () => panes(mainPane()).flatMap((p) => p.tabs ?? (p.sessionId ? [p.sessionId] : []))
+  for (const [name, tab] of [['Items', 'items:'], ['Scheduled', 'scheduled:']]) {
+    await page.locator('.sidebar').getByRole('button', { name: new RegExp('^' + name + '$') }).first().click()
+    await until(() => tabsOfMain().includes(tab))
+    await settle(page)
+    await page.keyboard.press(command('Control+KeyW'))
+    check(`Ctrl+W closes the ${name} tab`, await until(() => !tabsOfMain().includes(tab)))
+  }
   await page.locator('.pane .tab', { hasText: 'Shell beta' }).click()
   await until(() => mainPane().sessionId === 's_beta')
   await settle(page)
