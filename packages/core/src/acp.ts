@@ -37,6 +37,8 @@ export type AcpUpdate =
       diffs?: { path: string; oldText?: string; newText: string }[]
       /** Images its result holds (an image file read), as data URLs. */
       images?: string[]
+      /** Said by the app with `images`: they are files a tool saved, which its content does not take away. */
+      imagesMade?: true
       /** Files it saved images to (an image made), when it says. */
       imageFiles?: string[]
       rawInput?: unknown

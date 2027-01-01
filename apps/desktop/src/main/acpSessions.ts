@@ -158,10 +158,16 @@ const CHAT_FLUSH_MS = 150
  * the files an image-making tool saved them to, or else the data an image file read returned.
  */
 function withImageAddresses(update: AcpUpdate, far?: true): AcpUpdate {
+  // A picture that is part of a reply, kept as one a tool gave is.
+  if (update.type === 'chunk' && update.role === 'agent' && update.image) {
+    const { image, ...rest } = update
+    const [address] = acpImageAddresses(undefined, [image])
+    return address ? { ...rest, image: address } : rest
+  }
   if (update.type !== 'tool-call' || (!update.images && !update.imageFiles)) return update
   const { images, imageFiles, ...rest } = update
   const addresses = acpImageAddresses(far ? undefined : imageFiles, images)
-  return addresses.length ? { ...rest, images: addresses } : rest
+  return addresses.length ? { ...rest, images: addresses, ...(imageFiles && !far ? { imagesMade: true as const } : {}) } : rest
 }
 
 /** Whether an agent's hello (`initialize`) says it loads a session it had (`session/load`). */
@@ -250,6 +256,8 @@ export interface AcpCallbacks {
   onCommands: (commands: CommandItem[]) => void
   /** Whether any messages wait in the main-process queue (keeps the composer card from timing out). */
   onQueued?: (pending: boolean) => void
+  /** A request to go on that waited goes to the agent now (true), or is left out: the conversation is a new one. */
+  onGoOn?: (goes: boolean) => void
   /** It asked for something no card shows, and was told so. */
   onUnanswered?: (what: string) => void
   onFailed: (message: string) => void
@@ -328,14 +336,18 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     write(line(id))
   }
   const drainQueue = (): boolean => {
-    if (!s.acpSessionId || s.turn || s.aside || s.setting !== undefined) return false
+    if (occupied(s)) return false
     if (!s.queued.length) return false
     let next = s.queued.shift()
-    while (next && ((next.restart && s.fresh) || next.onceOpen?.goes() === false)) next = s.queued.shift()
+    for (; next; next = s.queued.shift()) {
+      if (next.restart && s.fresh) on.onGoOn?.(false)
+      else if (next.onceOpen?.goes() !== false) break
+    }
     if (!s.queued.length) s.onQueued?.(false)
     if (!next) return false
     const m = next.again ? next.again() : next
     prompt(sessionId, m.text, m.images)
+    if (next.restart) on.onGoOn?.(true)
     return true
   }
   s.sendNext = drainQueue
@@ -439,7 +451,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     // and the agent's own history keep the same turn order. One sent while a command of the app's own
     // is answered waits that moment too, so what comes after belongs to it; and one sent while an
     // option is being set, so it runs with that.
-    if (!s.acpSessionId || s.turn || s.aside || s.setting !== undefined) {
+    if (!s.acpSessionId || occupied(s)) {
       s.queued.push({ text, images })
       if (s.queued.length === 1) s.onQueued?.(true)
       return
@@ -595,6 +607,16 @@ function promptFrom(s: AcpSession, text: string, attachments: readonly ChatAttac
   return { text: chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? '', images: pictures.filter((x): x is string => x !== null) }
 }
 
+/** Whether a message sent now waits: the conversation is not open yet, or something else is under way in it. */
+function occupied(s: AcpSession): boolean {
+  return !s.acpSessionId || s.turn || !!s.aside || s.setting !== undefined
+}
+
+/** Whether the request to go on is among the messages that wait for the session: it goes later, or is lost with them. */
+export function acpGoOnWaits(sessionId: string): boolean {
+  return !!sessions.get(sessionId)?.queued.some((m) => m.restart)
+}
+
 /** Whether the session's agent runs and has not opened its conversation yet: a message waits until then, and goes with it if that fails. */
 export function acpOpening(sessionId: string): boolean {
   const s = sessions.get(sessionId)
@@ -610,8 +632,9 @@ export function acpSend(sessionId: string, text: string, attachments: readonly C
   if (!s) return false
   // Asked to go on with a turn cut short, in a conversation that is not the one it was cut in.
   if (source === 'restart' && s.fresh) return false
-  // Before the session opens it is not known whether the conversation is the one it was cut in: it waits, marked.
-  if (source === 'restart' && !s.acpSessionId) {
+  // Before the session opens it is not known whether the conversation is the one it was cut in. It waits, marked:
+  // it counts as asked once it goes (see onGoOn), and is made again when the agent ends before that.
+  if (source === 'restart' && occupied(s)) {
     s.queued.push({ text, images: [], again: () => promptFrom(s, text, attachments), restart: true })
     if (s.queued.length === 1) s.onQueued?.(true)
     return true

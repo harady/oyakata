@@ -505,7 +505,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     void window.oyakata.changeDiff(folder, 'uncommitted', asked.file.path, undefined, asked.scope).then((patch) => { if (live && !patch) setGone(asked) }, () => {})
     return () => { live = false }
   }, [folder, asked, askedList])
-  const conflicts = operation?.conflicts
+  // As Git has them, whatever is going on; a computer with an earlier version tells them only of a merge or rebase.
+  const conflicts = stagedRead.conflicts ?? operation?.conflicts
   // A file in conflict has no staged side: it is listed as unstaged, where it is resolved and staged.
   const stagedFiles = useMemo(() => conflicts?.length ? stagedRead.uncommitted.filter((file) => !conflicts.includes(file.path)) : stagedRead.uncommitted,
     [stagedRead.uncommitted, conflicts])

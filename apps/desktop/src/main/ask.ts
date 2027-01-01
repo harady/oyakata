@@ -6,6 +6,7 @@
 // never reaches the shell. The vendor's sign-in is its own: nothing of it is read here. It is asked with
 // the account a session started from the same one would have (see accountStartedBy in @oyakata/core).
 
+import { StringDecoder } from 'node:string_decoder'
 import { withDeadline } from '../shared/childEnd'
 import { accountGone, agentHere } from './agentHere'
 import { appState } from './appState'
@@ -56,11 +57,14 @@ function run(line: string, input: string, cwd: string, env: NodeJS.ProcessEnv, t
     const child = runHidden(line, { cwd, stdin: input, stderr: 'apart', env: { ...env, NO_COLOR: '1' } })
     running.add(child)
     const deadline = withDeadline(timeoutMs, () => child.kill())
+    // A character's bytes may come in two pieces.
+    const out = new StringDecoder('utf8')
+    const err = new StringDecoder('utf8')
     child.onData((d) => {
-      if (stdout.length < OUTPUT_MAX) stdout += d.toString('utf8')
+      if (stdout.length < OUTPUT_MAX) stdout += out.write(d)
     })
     child.onErrorData((d) => {
-      if (stderr.length < OUTPUT_MAX) stderr += d.toString('utf8')
+      if (stderr.length < OUTPUT_MAX) stderr += err.write(d)
     })
     child.onExit((code) => {
       deadline.cancel()

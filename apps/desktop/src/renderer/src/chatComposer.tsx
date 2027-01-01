@@ -625,6 +625,13 @@ export function Composer(props: {
       const currentText = ref.current?.value ?? draftText(session.id)
       const current = draftFiles(session.id)
       props.onDiscardAttachments(attachments)
+      // Typed on after it while it was being queued: only that stays in the box.
+      if (currentText !== text && currentText.startsWith(text) && !current.loading && current.files === attachments) {
+        const rest = currentText.slice(text.length)
+        saveDraftText(session.id, rest)
+        window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
+        return
+      }
       if (currentText !== text || current.loading || current.files !== attachments) return
       // The draft that went into the queue may now be shown in a different composer.
       saveDraftText(session.id, '')
@@ -643,11 +650,45 @@ export function Composer(props: {
   const steeringSince = useRef(0)
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading || queueing) return
+    // Typed on after it while its files were read: it goes as it was, and what was typed since waits in the box.
+    const was = wordsWaiting.current
+    if (was !== null && text !== was && text.startsWith(was)) {
+      const typed = text.slice(was.length)
+      // A key that came before the box showed the words as they were has what was set aside still in it.
+      typedSince.current += setAside.current && typed.startsWith(typedSince.current) ? typed.slice(typedSince.current.length) : typed
+      setAside.current = true
+      setText(was)
+      return
+    }
+    setAside.current = false
+    wordsWaiting.current = null
     setSendQueued(false)
+    const since = typedSince.current
+    typedSince.current = ''
+    if (was !== null && since) typedBack.current = { was, since }
     // One of its files is not there after all, as the note over the box says: the person sends it without, or not.
-    if (props.attachmentsError || props.attachmentsTooLarge || props.refusedFolder || props.photoLost) return
-    void submit(submittedChord.current)
+    if (props.attachmentsError || props.attachmentsTooLarge || props.refusedFolder || props.photoLost) return putTypedBack()
+    void submit(submittedChord.current).finally(putTypedBack)
   })
+  /** The words in the box as the last Enter sent a message that waits for its files, and what was typed after them since. */
+  const wordsWaiting = useRef<string | null>(null)
+  const typedSince = useRef('')
+  /** What was typed since is set aside, and the box may not show the words without it yet. */
+  const setAside = useRef(false)
+  /** What was typed after a message that went as it was, kept aside while it goes: back in the box as the message leaves it. */
+  const typedBack = useRef<{ was: string; since: string } | null>(null)
+  const putTypedBack = () => {
+    const back = typedBack.current
+    if (!back) return
+    typedBack.current = null
+    const now = ref.current?.value ?? draftText(session.id)
+    // Still in the box (it could not go): the words typed follow it. Typed on meanwhile: after them.
+    setText(now.startsWith(back.was) ? `${back.was}${back.since}${now.slice(back.was.length)}` : `${back.since}${now}`)
+  }
+  useEffect(() => {
+    const back = typedBack.current
+    if (back && text !== back.was) putTypedBack()
+  }, [text])
   // Whether the message waiting for its files was sent with Ctrl+Enter.
   const submittedChord = useRef(false)
   /**
@@ -729,6 +770,8 @@ export function Composer(props: {
     }
     if (!anyway && lookForSelector()) return false
     if (props.attachmentsLoading) {
+      // Pressed again, it is these words that go.
+      wordsWaiting.current = text
       setSendQueued(true)
       return false
     }
@@ -1236,7 +1279,7 @@ export function Composer(props: {
       )}
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
       {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
-      {((failed && takesWords) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || 'The message could not be sent. Try again in a moment.')}</div>}
+      {((failed && takesWords) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || chatTerminal().whyNotSent?.(session.id) || 'The message could not be sent. Try again in a moment.')}</div>}
       {session.vendor === 'claude' && <ClaudeSettingsNote sessionId={session.id} cwd={session.cwd} />}
       {codex && !chatTerminal().remote && <CodexSandboxNote sessionId={session.id} />}
       {codex && <CodexHooksNote sessionId={session.id} />}

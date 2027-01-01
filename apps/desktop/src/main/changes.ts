@@ -171,7 +171,10 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   const paths = oldPath ? [oldPath, path] : [path]
   const filters = stage ? await indexFilterOptions(repo, paths) : []
   if (typeof filters === 'string') return filters
-  const marked = stage && (await clashed(repo)).now.includes(path) && (await withMarks(repo, [path])).length > 0
+  const clashing = (await clashed(repo)).now
+  // Taking a file that clashes back out of the index would drop its sides, and with them the clash.
+  if (!stage && paths.some((path) => clashing.includes(path))) return 'failed'
+  const marked = stage && clashing.includes(path) && (await withMarks(repo, [path])).length > 0
   if (marked && withMarksToo !== true) return 'marks'
   const outcome = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, ...(stage ? ['add'] : ['reset', '--no-refresh']),
     '--', ...paths.map((path) => exactIndexPathspec(path))])
@@ -237,6 +240,21 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
   }
 }
 
+/** The files a `diff --cached --raw -z` marks U: those Git calls unmerged. */
+function namedUnmerged(raw: string): string[] {
+  const parts = raw.split('\0')
+  return [...new Set(parts.flatMap((part, i) => part.startsWith(':') && part.endsWith(' U') ? [parts[i + 1] ?? ''] : []).filter(indexPath))]
+}
+
+/** The files Git calls unmerged; null when it cannot be read. */
+async function unmergedPaths(repo: Repo): Promise<string[] | null> {
+  const found = await gitIn(repo, ['ls-files', '--unmerged', '-z'])
+  return found.ok ? [...new Set(found.out.split('\0').flatMap((row) => {
+    const separator = row.indexOf('\t')
+    return separator >= 0 ? [row.slice(separator + 1)] : []
+  }).filter(indexPath))] : null
+}
+
 async function operationOf(repo: Repo): Promise<Omit<GitOperation, 'conflicts'> | null> {
   const read = async (file: string) => {
     try {
@@ -265,12 +283,7 @@ export async function gitOperation(folder: unknown): Promise<GitOperation | null
   if (!repo) return null
   const operation = await operationOf(repo)
   if (!operation) return null
-  const found = await gitIn(repo, ['ls-files', '--unmerged', '-z'])
-  const paths = found.ok ? found.out.split('\0').flatMap((row) => {
-    const separator = row.indexOf('\t')
-    return separator >= 0 ? [row.slice(separator + 1)] : []
-  }).filter(indexPath) : []
-  return { ...operation, conflicts: [...new Set(paths)].slice(0, 100) }
+  return { ...operation, conflicts: (await unmergedPaths(repo) ?? []).slice(0, 100) }
 }
 
 export async function abortGitOperation(folder: unknown, kind: unknown, token: unknown): Promise<OperationResult> {
@@ -602,7 +615,9 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
     uncommitted.push(describeNewFile(path, text))
   }
   const unread = !tracked.ok || (scope !== 'staged' && !untracked) || committed.unread
-  return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}), ...(unread ? { unread: true as const } : {}),
+  // The staged diff names them itself, so no other read of Git holds that list up.
+  const conflicts = scope === 'staged' && tracked.ok ? namedUnmerged(tracked.out) : undefined
+  return { uncommitted, ...committed, ...(conflicts ? { conflicts } : {}), ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}), ...(unread ? { unread: true as const } : {}),
     ...(tracked.partial || tracked.err === TRUST_FIRST ? { untrusted: true as const } : {}) }
 }
 

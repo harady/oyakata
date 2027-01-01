@@ -35,7 +35,8 @@ import { agoText } from '../usage'
 import { reconnectingWords, useReconnecting } from '../reconnecting'
 import { ReconnectingBadge } from '../reconnectingBadge'
 import { PhoneChanges } from './phoneChanges'
-import { forgetSidebarDrafts, useSidebarDraft } from './sidebarDraft'
+import { forgetKeptPhotos } from './keptPhotos'
+import { firstMessageDrafts, forgetSidebarDrafts, keepSidebarDrafts, useSidebarDraft } from './sidebarDraft'
 import { phoneChangesShown } from './phoneOver'
 import { PhoneFiles } from './phoneFolder'
 import { PhoneHistory } from './phoneHistory'
@@ -84,6 +85,7 @@ function forgetComputer(): void {
   forgetPhoneMessages()
   forgetChatDrafts()
   forgetSidebarDrafts()
+  forgetKeptPhotos()
   forgetAnswerDrafts()
   forgetCardDrafts()
   forgetTheComputers()
@@ -389,6 +391,7 @@ function App() {
   useEffect(() => {
     if (!noted || !listed) return
     setNoted(null)
+    keepSidebarDrafts()
     const item = notedItemOf(noted)
     if (item !== null) setWantedItem(takeItem(item) ? null : item)
     else if (turns.some((s) => s.id === noted && !readSent.has(turnKey(s)))) pickRow(noted)
@@ -473,7 +476,10 @@ function App() {
   )
   const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
   const form = starting && phase.kind === 'live' && phase.snapshot && (
-    <NewSession hidden={starting === 'behind' || !!chat || !!preferences} key={startingItem?.n ?? 'new'} off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
+    <NewSession hidden={starting === 'behind' || !!chat || !!preferences} key={startingItem?.n ?? 'new'} off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => {
+      if (!startingItem) firstMessageDrafts.delete('new')
+      stopStarting()
+    }} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
   )
   const list = !chat && !preferences && (!form || starting === 'behind') && (
     <div className={`phone ${off ? 'off' : ''}`}>
@@ -1008,7 +1014,15 @@ function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; 
   const [folder, setFolder] = useState((folders.find((f) => f.path === props.from?.folder) ?? folders[0])?.path ?? '')
   // Opened from an item (what comes next, in Your turn): the session is linked to it when it starts.
   const [item, setItem] = useState(props.from)
-  const [prompt, setPrompt] = useState(() => (props.from ? itemMessage(props.from, !!props.from.takes) : ''))
+  const [prompt, setPrompt] = useState(() => (props.from ? itemMessage(props.from, !!props.from.takes) : firstMessageDrafts.get('new') ?? ''))
+  // Every change to the first message, typed or made by a button, is what is kept.
+  const write = (text: string) => {
+    setPrompt(text)
+    // An item's form begins with the item's own words each time.
+    if (props.from) return
+    if (text) firstMessageDrafts.set('new', text)
+    else firstMessageDrafts.delete('new')
+  }
   // In a new worktree: offered for a folder in a Git repository, off at first.
   const [fresh, setFresh] = useState(false)
   const [options, setOptions] = useState(NOTHING_CHOSEN)
@@ -1060,7 +1074,10 @@ function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; 
     if (request.signal.aborted) return
     pending.current = null
     setBusy(false)
-    if (result.ok) props.onStarted(result.sessionId)
+    if (result.ok) {
+      if (!props.from) firstMessageDrafts.delete('new')
+      props.onStarted(result.sessionId)
+    }
     else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
   }
   if (past) return <PhoneHistory connected={props.connected} link={<>{props.link}{props.lost}</>} onBack={() => history.back()} onOpen={(id) => { setPast(false); props.onResumed(id) }} />
@@ -1110,11 +1127,13 @@ function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; 
             {item && (
               <div className="composer-note" role="note">
                 <span>{t('Will be linked to item #{n}: {title}', { n: item.n, title: item.title })}</span>
-                <button type="button" className="mini" onClick={() => { setPrompt(withoutItemDone(prompt, item.n)); setItem(undefined) }}>{t('Do not link')}</button>
+                <button type="button" className="mini" onClick={() => { write(withoutItemDone(prompt, item.n)); setItem(undefined) }}>{t('Do not link')}</button>
               </div>
             )}
-            <ApiKeyNote text={prompt} onChange={setPrompt} />
-            <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
+            <ApiKeyNote text={prompt} onChange={write} />
+            <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => {
+              write(e.currentTarget.value)
+            }} />
           </div>
           {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} account={account?.mark ?? ''} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
           {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}

@@ -175,6 +175,15 @@ export interface TerminalSize {
   rows: number
 }
 
+/** What a terminal printed before the process it runs now, which the session host does not have. */
+export interface TerminalEarlier {
+  text: string
+  /** The size it was printed at, when known. */
+  size?: TerminalSize
+  /** When it was written, in ms: set when it is all from before this run of the app. */
+  savedAt?: number
+}
+
 /** A preview the project's configuration gives a command for: it is started, then opened. */
 export interface StartedPreview {
   id: string
@@ -934,7 +943,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Forgets what was kept for an owner. */
   dropFilesBefore(owner: string): Promise<void>
   onFilesBefore(listener: () => void): () => void
-  onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
+  onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize, earlier?: TerminalEarlier) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
   /** `exitCode` is null for a session stopped from the app. */
   onExit(listener: (sessionId: string, exitCode: number | null, error?: string, tail?: string) => void): () => void
