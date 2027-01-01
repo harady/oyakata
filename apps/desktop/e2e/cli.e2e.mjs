@@ -709,7 +709,7 @@ try {
   await listedShown('Staged changes').waitFor({ timeout: 8000 }).catch(() => {})
   const leftUnstaged = () => listedShown('Unstaged changes').waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false)
   check('the file shown from the CLI leaves the unstaged list once staged', await leftUnstaged(), await panel.innerText())
-  filesGit('commit', '-q', '-m', 'Shown', '--', 'shown.txt')
+  filesGit('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'Shown', '--', 'shown.txt')
   check('and is nowhere once committed', await panel.locator('.changes-file', { hasText: 'shown.txt' }).waitFor({ state: 'detached', timeout: 20000 }).then(() => true, () => false), await panel.innerText())
   const opened = await fileCommand('open-changed', '--json')
   const changed = opened.ok ? JSON.parse(opened.message).files : []
