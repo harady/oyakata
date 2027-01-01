@@ -111,7 +111,7 @@ try {
 
   await maximize()
   await link('the report').click()
-  check('a page of the folder opened from the chat is in sight', await until(async () => (await inSight('report.html')) && (await allSeen())), await said())
+  check('a page of the folder opened from the chat is in sight', await until(async () => (await inSight('Preview of report.html')) && (await allSeen())), await said())
 
   await maximize()
   await link('the home page').click({ button: 'right' })
