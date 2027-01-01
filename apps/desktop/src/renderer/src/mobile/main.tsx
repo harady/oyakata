@@ -1015,6 +1015,14 @@ function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; 
   // Opened from an item (what comes next, in Your turn): the session is linked to it when it starts.
   const [item, setItem] = useState(props.from)
   const [prompt, setPrompt] = useState(() => (props.from ? itemMessage(props.from, !!props.from.takes) : firstMessageDrafts.get('new') ?? ''))
+  // Every change to the first message, typed or made by a button, is what is kept.
+  const write = (text: string) => {
+    setPrompt(text)
+    // An item's form begins with the item's own words each time.
+    if (props.from) return
+    if (text) firstMessageDrafts.set('new', text)
+    else firstMessageDrafts.delete('new')
+  }
   // In a new worktree: offered for a folder in a Git repository, off at first.
   const [fresh, setFresh] = useState(false)
   const [options, setOptions] = useState(NOTHING_CHOSEN)
@@ -1119,17 +1127,12 @@ function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; 
             {item && (
               <div className="composer-note" role="note">
                 <span>{t('Will be linked to item #{n}: {title}', { n: item.n, title: item.title })}</span>
-                <button type="button" className="mini" onClick={() => { setPrompt(withoutItemDone(prompt, item.n)); setItem(undefined) }}>{t('Do not link')}</button>
+                <button type="button" className="mini" onClick={() => { write(withoutItemDone(prompt, item.n)); setItem(undefined) }}>{t('Do not link')}</button>
               </div>
             )}
-            <ApiKeyNote text={prompt} onChange={setPrompt} />
+            <ApiKeyNote text={prompt} onChange={write} />
             <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => {
-              setPrompt(e.currentTarget.value)
-              // An item's form begins with the item's own words each time.
-              if (!props.from) {
-                if (e.currentTarget.value) firstMessageDrafts.set('new', e.currentTarget.value)
-                else firstMessageDrafts.delete('new')
-              }
+              write(e.currentTarget.value)
             }} />
           </div>
           {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} account={account?.mark ?? ''} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}

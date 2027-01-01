@@ -40,7 +40,7 @@ import { modelLines, useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply, useToolProgress } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
-import { dropPhotos, keepPhotos, keptPhotos } from './mobile/keptPhotos'
+import { dropPhotos, keepPhotos, keptPhotos, onPhotosDropped } from './mobile/keptPhotos'
 import { isPhotoFile } from './mobile/phonePhoto'
 import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { useHostSlow, wantsHost } from './hostSlow'
@@ -336,6 +336,7 @@ export function ChatView(props: {
   useEffect(() => {
     if (remote) keepPhotos(session.id, onPhone.attachments)
   }, [remote, session.id, onPhone.attachments])
+  useEffect(() => (remote ? onPhotosDropped(session.id, (ids) => ids.forEach(onPhone.remove)) : undefined), [remote, session.id])
   // Only the agents that take a picture are sent one from a phone, at most MOBILE_MAX_PHOTOS in a message,
   // whether added with the button or pasted.
   const [photoLimit, setPhotoLimit] = useState(false)
