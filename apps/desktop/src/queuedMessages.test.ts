@@ -443,6 +443,29 @@ test('a queued message whose file is gone waits for the person, who is told whic
   assert.equal(sent.at(-1), 'the rest')
 })
 
+test('a window waiting for a file that is gone still does as it takes up the queue of one closed after a failed turn', async () => {
+  const runs = await openPage()
+  await runs.takeLeftQueues([])
+  const other = await openPage()
+  await other.takeLeftQueues([])
+  const lost = join(folder, 'gone.txt')
+  other.holdMessage('a', 'from the other', 'claude', [{ path: lost, image: false }])
+  runs.holdMessage('a', 'from the one that runs it', 'claude')
+  // The other loaded again: its message waits without its file.
+  const again = await openPage(other.id)
+  await again.takeLeftQueues([])
+  assert.deepEqual([again.queuePause('a'), again.queueMissing('a')], ['files', [lost]])
+  // The turn fails, and the window that ran it is closed: this one takes up what it kept.
+  statuses.set('a', 'waiting')
+  for (const page of [runs, again]) page.noteQueueState('a', 'failed')
+  gone.add(runs.id)
+  await again.takeLeftQueues(['a'])
+  assert.deepEqual([again.queuePause('a'), again.queueMissing('a')], ['files', [lost]])
+  // Asked to, they go without it.
+  await again.sendHeld('a')
+  assert.deepEqual([sent, sentFiles], [['from the one that runs it', 'from the other'], [[], []]])
+})
+
 /** Fail just the first save, with no other work running while the file operation is replaced. */
 function failOnce(code: 'EBUSY' | 'ENOSPC', change: () => void): void {
   const { renameSync, fsyncSync } = fs
