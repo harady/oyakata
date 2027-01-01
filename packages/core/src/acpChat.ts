@@ -16,6 +16,8 @@ export interface AcpChat {
   items: ChatItem[]
   /** The item being written in chunks (a reply, or the user's words being replayed), if any. */
   open: string | null
+  /** The agent's own ID of that message, when it gave one: a chunk with another is another message. */
+  openMessage?: string
   /** For the items' IDs. */
   n: number
 }
@@ -48,13 +50,14 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
       if (update.role === 'thought') return chat
       const kind = update.role === 'user' ? 'user' : 'text'
       const last = chat.items[chat.items.length - 1]
-      if (last && last.id === chat.open && last.kind === kind) {
+      const another = !!update.messageId && !!chat.openMessage && update.messageId !== chat.openMessage
+      if (last && last.id === chat.open && last.kind === kind && !another) {
         const next = last.kind === 'user' ? { ...last, text: withoutNote(last.text + (update.text ?? '')), images: update.image ? [...last.images, update.image] : last.images } : { ...last, text: (last.kind === 'text' ? last.text : '') + (update.text ?? '') }
-        return { ...chat, items: [...chat.items.slice(0, -1), next as ChatItem] }
+        return { ...chat, items: [...chat.items.slice(0, -1), next as ChatItem], openMessage: update.messageId ?? chat.openMessage }
       }
       const id = update.messageId ?? `acp-${kind}-${chat.n + 1}`
       const item: ChatItem = kind === 'user' ? { kind: 'user', id, text: withoutNote(update.text ?? ''), images: update.image ? [update.image] : [] } : { kind: 'text', id, text: update.text ?? '' }
-      return { items: [...chat.items, item], open: id, n: chat.n + 1 }
+      return { items: [...chat.items, item], open: id, openMessage: update.messageId, n: chat.n + 1 }
     }
     case 'tool-call': {
       const at = chat.items.findIndex((i) => i.kind === 'tool' && i.id === update.toolCallId)

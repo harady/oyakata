@@ -24,6 +24,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
 - After a restart, a chat whose work stopped partway is asked to continue only once, also when its agent is slow to open the conversation or to begin, and the window is loaded again or another one shows the chat meanwhile.
 - A side question (**/btw**) that could not be answered stays in the side chat to read when you have already typed the next one.
+- In the chat of an agent other than Claude Code and Codex, two messages of yours that follow each other in a conversation opened again (you stopped the first before a reply) are shown as two, not joined into one.
 
 ## [0.5.6] - 2027-01-01
 
