@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appLogEnd, sayAppLogEnd, tempFolder } from './testData.mjs'
 import { MOVING, WINDOW_MADE_ANEW, WINDOW_MADE_ANEW_CODE } from './perf-growing-report.mjs'
+import { MADE_ANEW_SAID } from './perf-starts.mjs'
 import { perfTarget } from './perf-target.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -189,7 +190,7 @@ try {
   // Why it failed, as the app saw it: its log goes with its data folder.
   if (failure) {
     sayAppLogEnd(userData)
-    windowMadeAnew = (appLogEnd(userData, 100_000) ?? '').includes('A window that was never drawn is made anew')
+    windowMadeAnew = (appLogEnd(userData, 100_000) ?? '').includes(MADE_ANEW_SAID)
   }
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }

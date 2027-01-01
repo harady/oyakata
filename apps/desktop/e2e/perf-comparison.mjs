@@ -9,10 +9,16 @@ function summarize(samples, key) {
   return { min: values[0], median, max: values.at(-1) }
 }
 
-/** How many starts of each build hung and were made again: a row of the same table. */
+/** How many starts of a build hung (each as it was seen), and in how many the app made the window anew. */
+export function hungStarts(seen) {
+  const anew = seen.filter(({ windowMadeAnew }) => windowMadeAnew).length
+  return `${seen.length}${anew ? ` (${anew} with the window made anew)` : ''}`
+}
+
+/** The starts of each build that hung and were made again: a row of the same table. */
 export function hungStartsRow(previous, candidate) {
-  const more = candidate - previous
-  return `| Starts that hung, made again | ${previous} | ${candidate} | ${more > 0 ? '+' : ''}${more} | ${more > 0 ? '**More in the candidate**' : ''} |`
+  const more = candidate.length - previous.length
+  return `| Starts that hung, made again | ${hungStarts(previous)} | ${hungStarts(candidate)} | ${more > 0 ? '+' : ''}${more} | ${more > 0 ? '**More in the candidate**' : ''} |`
 }
 
 // A start over this many times the ordinary one is a slow one, of the computer and not of the build.
@@ -30,7 +36,7 @@ export function sortStarts(times) {
 
 /**
  * What starts alone show, a row for each computer and the average of their changes. Each of
- * `computers` holds { candidateFirst, previous, candidate }, a build's { first, later, hung }.
+ * `computers` holds { candidateFirst, previous, candidate }, a build's { first, later, hung }, `hung` the starts that hung as they were seen.
  */
 export function startsReport(computers) {
   const middle = (times) => summarize(times.map((ms) => ({ ms })), 'ms').median
@@ -47,7 +53,7 @@ export function startsReport(computers) {
     })
     lines.push('', `**${signed(changes.reduce((sum, change) => sum + change, 0) / changes.length)}**, the average of ${changes.length === 1 ? 'one computer' : `${changes.length} computers`}. Slow starts are left out of it.`, '')
   }
-  const hung = (side) => computers.reduce((sum, computer) => sum + computer[side].hung, 0)
+  const hung = (side) => hungStarts(computers.flatMap((computer) => computer[side].hung))
   lines.push(`Starts that hung and were made again: ${hung('previous')} of the previous build, ${hung('candidate')} of the candidate.`)
   return lines.join('\n')
 }
