@@ -257,6 +257,19 @@ test('dropping on an edge opens a pane there and moves the session out of its ol
   assert.equal(shape(dropSession(g, 'a', pa!, 'left', pa!)), 'row(a b)')
 })
 
+test('a session dragged from the sidebar to an edge leaves no empty pane behind, as one dragged by its tab', () => {
+  const g = gridLayout(3, 1, ['a', 'b', 'c'])
+  const [pa, , pc] = ids(g)
+  assert.equal(shape(dropSession(g, 'c', pa!, 'bottom')), 'row(col(a c) b)')
+  // Alone in the pane it is dropped on: nothing to split off from.
+  assert.equal(dropSession(g, 'c', pc!, 'left'), g)
+  // Its pane stays for the tabs left in it, and an empty pane that was there already stays too.
+  const two = setPaneSession(g, pc!, 'd')
+  assert.equal(shape(dropSession(two, 'd', pa!, 'bottom')), 'row(col(a d) b c)')
+  const empty = gridLayout(3, 1, ['a', 'b'])
+  assert.equal(shape(dropSession(empty, 'b', ids(empty)[0]!, 'right')), 'row(a b _)')
+})
+
 test('a placed session fills an empty pane first, then opens beside the largest pane', () => {
   let l = gridLayout(2, 1)
   l = placeSession(l, 'a')
