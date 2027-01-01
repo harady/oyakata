@@ -41,6 +41,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - After a restart, a chat whose work stopped partway is asked to continue only once, also when its agent is slow to open the conversation or to begin, and the window is loaded again or another one shows the chat meanwhile.
 - A chat of Antigravity, Grok Build, OpenCode or another agent over ACP whose agent ends before it opened the conversation is still asked to continue its stopped work when you start it again.
 - A side question (**/btw**) that could not be answered stays in the side chat to read when you have already typed the next one.
+- In a Codex chat, two queued messages you **Steer** one after the other that Codex does not take stay in the order they were queued, instead of going in the reverse order.
 - In the chat of an agent other than Claude Code and Codex, a reply that is a picture shows it instead of being empty, and a tool’s picture shows when it comes apart from the tool’s end.
 
 ## [0.5.6] - 2027-01-01

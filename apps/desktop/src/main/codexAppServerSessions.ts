@@ -176,6 +176,8 @@ interface CodexSession {
   mode?: 'plan' | 'default'
   report: (event: ClaudeStreamEvent) => void
   followUps: CodexFollowUp[]
+  /** For each follow-up taken out to be sent, the ids of those that were ahead of it: where it goes back to. */
+  followUpsAhead: Map<number, ReadonlySet<number>>
   nextFollowUp: number
   /** A steer refused after the turn ends must get its place before follow-ups go automatically. */
   pendingChatSteers: number
@@ -350,6 +352,7 @@ export function codexServerStarted(
       const gone = attachments.map((a) => a.path).filter((path) => left.gone.includes(path))
       return { id: i + 1, text, attachments, ...(gone.length ? { gone } : {}) }
     }),
+    followUpsAhead: new Map(),
     nextFollowUp: left.messages.length + 1,
     pendingChatSteers: 0,
     advanceFollowUps: false,
@@ -1367,8 +1370,13 @@ function canSendFollowUp(sessionId: string, s: CodexSession): boolean {
 
 function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
   if (!canSendFollowUp(sessionId, s)) return false
-  const [item] = s.followUps.splice(at, 1)
+  const item = s.followUps[at]
   if (!item) return false
+  // Those before it here, and those on their way that it was not ahead of: queued before it too.
+  const ahead = new Set(s.followUps.slice(0, at).map(({ id }) => id))
+  for (const [id, itsAhead] of s.followUpsAhead) if (id !== item.id && !itsAhead.has(item.id)) ahead.add(id)
+  s.followUpsAhead.set(item.id, ahead)
+  s.followUps.splice(at, 1)
   // Out of what is kept before it goes: closed in this moment, it may not arrive, but never goes twice.
   s.followUpsClosed = false
   keepFollowUps(sessionId, s)
@@ -1378,7 +1386,10 @@ function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
     // A completed turn may already have released the queue while the steer was pending.
     // A rejected turn start must never release itself again.
     if (!steering) s.advanceFollowUps = false
-    s.followUps.splice(Math.min(at, s.followUps.length), 0, item)
+    // Back in the queue, it is no longer on its way: where it is put from now on is what counts.
+    s.followUpsAhead.delete(item.id)
+    // Behind the last of those that were ahead of it: one refused after it was sent keeps its place too.
+    s.followUps.splice(s.followUps.reduce((to, f, i) => ahead.has(f.id) ? i + 1 : to, 0), 0, item)
     s.reportFollowUps()
     if (steering) advanceFollowUps(sessionId, s)
   }
