@@ -5,7 +5,7 @@
 // shared/chatOutline.ts). One height for all the rows (the first rows drawn, averaged) moved the
 // scrollbar and what was in view apart each time other rows were drawn.
 
-import { contextReportStart, type ChatShown } from '@oyakata/core'
+import { contextReportStart, picturesByPath, withoutLines, type ChatShown } from '@oyakata/core'
 import { chatColumns, LINE_HEIGHT, linesOf, PICTURES_HEIGHT, questionHeight, replyHeight, ROW_HEIGHT, textWidth, turnAtHeight, type ChatColumns } from '../../shared/chatOutline.ts'
 
 /** Widths are taken in steps of this: a list a pixel wider or narrower is not estimated anew. */
@@ -97,8 +97,9 @@ export function rowAtHeight(tops: Float64Array, y: number): number {
 export function estimatedHeight(block: ChatShown, columns: ChatColumns): number {
   switch (block.kind) {
     case 'user': {
-      const { width, breaks } = textWidth(block.text)
-      return questionHeight(width, breaks, columns) + (block.images.length ? PICTURES_HEIGHT : 0)
+      const byPath = picturesByPath(block.text)
+      const { width, breaks } = textWidth(withoutLines(block.text, byPath.map((picture) => picture.line)))
+      return questionHeight(width, breaks, columns) + (block.images.length || byPath.length ? PICTURES_HEIGHT : 0)
     }
     case 'text':
     case 'command-output': {

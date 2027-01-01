@@ -318,7 +318,13 @@ export async function localImage(path: unknown): Promise<string | null> {
 }
 
 /** A picture declaring more pixels than this is not given to the page: a small file can declare a huge one. */
-const REPLY_IMAGE_MAX_PIXELS = 40_000_000
+const IMAGE_MAX_PIXELS = 40_000_000
+
+/** The size a picture read as a data URL declares; null when it cannot be told. `tooLarge`: not to be given to the page. */
+export function pictureSize(url: string): { tooLarge: boolean } | null {
+  const size = declaredSize(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'))
+  return size && { tooLarge: size.width * size.height > IMAGE_MAX_PIXELS }
+}
 
 /**
  * A picture a reply shows by its path (`cwd`: the session's folder), as a data URL. It is read without
@@ -330,8 +336,7 @@ export async function replyImage(path: unknown, cwd: unknown): Promise<string | 
   const named = await namedFile(path, cwd)
   const url = named && await sessionImage(named)
   if (!url || !isImageData(url)) return null
-  const size = declaredSize(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'))
-  return size && size.width * size.height > REPLY_IMAGE_MAX_PIXELS ? null : url
+  return pictureSize(url)?.tooLarge ? null : url
 }
 
 /** An image of a session's folder, as a data URL; null when it is none that the app shows. */

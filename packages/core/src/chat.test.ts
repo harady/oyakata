@@ -8,6 +8,8 @@ import {
   latestTodos,
   parseTodos,
   chatPastes,
+  picturesByPath,
+  withoutLines,
   terminalDropPastes,
   isImageFile,
   createInitialState,
@@ -538,6 +540,35 @@ test('attachments: Claude Code gets each image in its own paste, other files and
   assert.equal(isImageFile('Screenshot 2026-11-29.PNG'), true)
   assert.equal(isImageFile('photo.jpeg'), true)
   assert.equal(isImageFile('diagram.svg'), false)
+})
+
+test('pictures sent by their paths are found again at the top of the message, which stays as it was sent', () => {
+  const win = { path: 'C:\\my chat\\seen one.png', image: false }
+  const unix = { path: '/home/dev/my chat/seen.webp', image: false }
+  const notes = { path: 'C:\\work\\notes.md', image: false }
+  for (const vendor of ['claude', 'codex', 'grok']) {
+    for (const [folder, picture] of [['C:\\work', win], ['/home/dev/work', unix]] as const) {
+      const sent = chatPastes(vendor, 'Look\n\nat this', [picture])[0]!
+      assert.deepEqual(picturesByPath(sent, folder), [{ path: picture.path, line: 0 }], vendor)
+      assert.equal(withoutLines(sent, [0]), 'Look\n\nat this')
+      assert.equal(withoutLines(sent, []), sent)
+    }
+    // Two, a file between them, and no words.
+    const several = chatPastes(vendor, '', [win, notes, { ...win, path: 'D:/b.jpg' }])[0]!
+    assert.deepEqual(picturesByPath(several, 'C:\\work').map((p) => [p.path, p.line]), [[win.path, 0], ['D:/b.jpg', 2]])
+    assert.equal(withoutLines(several, [0, 2]), notes.path)
+    assert.equal(withoutLines(chatPastes(vendor, '', [win])[0]!, [0]), '')
+  }
+})
+
+test('words that are no picture’s whole path at the top stay words', () => {
+  const none = ['Look at C:\\a\\b.png', 'C:\\a\\b.png is wrong', 'C:\\a\\b.png or C:\\a\\c.png', 'Look\nC:\\a\\b.png', '\nC:\\a\\b.png', '"C:\\a\\b.png"', 'b.png', '.\\b.png', '~/b.png',
+    '\\\\server\\share\\b.png', '//server/share/b.png', '\\\\?\\C:\\b.png', '`\\\\server\\b.png`', 'file:///C:/a/b.png', 'https://example.com/a/b.png', 'C:\\a\\b.svg', 'C:\\a\\b.png:c.png', '/review docs/b.png', '/b.png', '', `C:\\${'a'.repeat(1100)}.png`]
+  for (const text of none) assert.equal(picturesByPath(text).length, 0, text)
+  // Of the other kind of system: another machine's.
+  assert.equal(picturesByPath('/home/dev/b.png', 'C:\\work').length, 0)
+  assert.equal(picturesByPath('C:\\a\\b.png', '/home/dev').length, 0)
+  assert.equal(picturesByPath(Array.from({ length: 50 }, (_, i) => `C:\\a\\${i}.png`).join('\n')).length, 20)
 })
 
 test('a sent message with an image matches the conversation, which marks the image in the text', () => {

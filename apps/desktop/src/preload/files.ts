@@ -20,6 +20,7 @@ export const filesApi: FilesApi = {
   dragFileOut: (path) => ipcRenderer.invoke('files:dragOut', path),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
   replyImage: (path, cwd) => ipcRenderer.invoke('files:reply-image', path, cwd),
+  sentImage: (path, cwd) => ipcRenderer.invoke('files:sent-image', path, cwd),
   documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   saveHtmlFigure: (document, title) => ipcRenderer.invoke('html-preview:save-figure', document, title),

@@ -112,6 +112,7 @@
 /* Images the user attached, above their message: large, side by side at one height when several. */
 .chat-images { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .chat-images img { max-width: min(480px, 100%); max-height: 480px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--field); }
+.chat-image-wait { display: block; max-width: 100%; border-radius: 8px; background: rgba(128, 128, 128, 0.15); }
 .chat-images.many img { height: 200px; width: auto; max-width: 480px; }
 /* Images of the chat open over the app when clicked. */
 .chat-image { display: inline-block; padding: 0; border: 0; background: none; line-height: 0; cursor: zoom-in; max-width: 100%; }

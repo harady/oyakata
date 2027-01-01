@@ -12,6 +12,7 @@
 // here is defensive: a line that cannot be understood is skipped, never fatal.
 
 import { autoModeBlockOf, type AutoModeBlock } from './autoModeBlock.ts'
+import { isDrivePath } from './terminalLinks.ts'
 import { claudeEdits, recordedCell, recordedPatch, type FileEdit, type RecordedPatch } from './fileChanges.ts'
 
 export interface ChatUser {
@@ -1148,6 +1149,42 @@ export function chatPastes(vendor: string, text: string, attachments: readonly C
   const pastes = separate.map((a) => a.path)
   if (body) pastes.push(body)
   return pastes
+}
+
+/** The most pictures shown for the paths at the top of one message: those after them stay words. */
+const PICTURES_BY_PATH_MAX = 20
+
+/** The path a whole line of a message is, alone or in backticks (see chatPastes); null for any other line. */
+function pathLine(line: string): string | null {
+  const path = /^`([^`]+)`$/.exec(line)?.[1] ?? line
+  // eslint-disable-next-line no-control-regex
+  if (path.length > 1024 || /[\x00-\x1f]/.test(path)) return null
+  if (!/^[a-z]:[\\/][^:*?"<>|]+$/i.test(path) && !/^\/[^/\s]+\/./.test(path)) return null
+  return !/\s/.test(path) || /\.\w{1,12}$/.test(path) ? path : null
+}
+
+/**
+ * The pictures a sent message names by their paths, with the line each is on: of the lines at its
+ * top that are a file's whole path, as chatPastes puts them there, those of an image file. A path
+ * among the words is none of them. `folder`: the session's, whose kind of path theirs must be.
+ */
+export function picturesByPath(text: string, folder?: string): { path: string; line: number }[] {
+  const found: { path: string; line: number }[] = []
+  let at = 0
+  for (let line = 0; at <= text.length && found.length < PICTURES_BY_PATH_MAX; line++) {
+    const end = text.indexOf('\n', at)
+    const path = pathLine(text.slice(at, end < 0 ? undefined : end))
+    if (path === null) break
+    if (isImageFile(path) && (folder === undefined || isDrivePath(path) === isDrivePath(folder))) found.push({ path, line })
+    if (end < 0) break
+    at = end + 1
+  }
+  return found
+}
+
+/** A message without some of its lines, those shown as pictures (see picturesByPath). */
+export function withoutLines(text: string, lines: readonly number[]): string {
+  return lines.length ? text.split('\n').filter((_, line) => !lines.includes(line)).join('\n') : text
 }
 
 /**

@@ -83,6 +83,14 @@ test('an answer given in Your turn is listed by what was answered', () => {
   assert.equal(ownMessage(itemAnswerMessage({ n: 4, title: 'Pick a colour' }, 'Which one?', 'The blue one')), 'The blue one')
 })
 
+test('a picture sent by its path is not among the words, and alone it is listed as a picture is', () => {
+  assert.equal(ownMessage('C:\\chat images\\a.png\n`/home/dev/b.jpg`\nMake it\nbrighter'), 'Make it brighter')
+  assert.equal(ownMessage('`C:\\chat\\a.png`'), '')
+  assert.equal(ownMessage(''), '')
+  assert.deepEqual(ownWords(ownMessage('C:\\chat\\a.png\n> Run it.\n\nWhy?')!), { said: 'Why?', quote: 'Run it.' })
+  assert.equal(ownMessage('Compare with C:\\chat\\a.png'), 'Compare with C:\\chat\\a.png')
+})
+
 test('the pointer on the marks points at messages in step with them', () => {
   // 5 marks of 9 px and 2 px above and below: the first mark's middle is at 6.5, the last one's at 42.5.
   const tall = 5 * 9 + 4

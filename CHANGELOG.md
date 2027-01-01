@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+- In a chat, a message sent with an image dragged from a chat shows the picture above your words, as an attached one does, instead of its path. The list of your messages at the right of the chat leaves the path out too. The agent still gets it.
+
 ## [0.5.5] - 2027-01-01
 
 ### Added
