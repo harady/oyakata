@@ -214,7 +214,8 @@ async function stillOurWrite(handle: FileHandle, before: Uint8Array, written: Ui
  * Another program may write the file at any moment, and no system call compares and writes in one.
  * So the file is compared right before it is written, and written in one go: that moment is all
  * that is left for the two to meet. A file that is not this save's afterwards is the other
- * program's: it is left as it is, and the save says 'changed'.
+ * program's: it is left as it is, and the save says 'changed'. So it does when what is at the path
+ * by then is not what was written: the file was moved away meanwhile.
  */
 export async function writeOver(file: string, data: Uint8Array, expected: Uint8Array | null, write: Write = writeSome): Promise<'written' | 'changed'> {
   const handle = await open(file, 'r+')
@@ -240,7 +241,8 @@ export async function writeOver(file: string, data: Uint8Array, expected: Uint8A
     // program wrote by then is not. Never made longer, which would fill it out with zeros.
     if (!(await stillOurWrite(handle, before, data))) return 'changed'
     if (before.length > data.length) await handle.truncate(data.length)
-    return 'written'
+    // A look that fails for another reason, such as a scanner holding the file, says nothing of it.
+    return await readFile(file).then((now) => (same(now, data) ? 'written' : 'changed'), (err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? 'changed' : 'written'))
   } finally {
     await handle.close()
   }

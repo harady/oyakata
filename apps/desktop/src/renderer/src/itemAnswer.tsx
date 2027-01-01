@@ -5,6 +5,7 @@
 
 import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { ItemAsk } from '@oyakata/core'
+import { itemDrafts } from './answerDrafts'
 import { t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 
@@ -33,11 +34,21 @@ export function ItemAnswer(props: {
    */
   onAnswering: () => void
   onSettled: (sent: boolean) => void
+  /** Told as words of the person's own are written. */
+  onWriting?: () => void
   autoFocus?: boolean
 }) {
   const { item } = props
   const { ask } = item
-  const [own, setOwn] = useState('')
+  // Kept by the question, so that they are there when its row is opened again.
+  const draftName = `${item.n} ${ask.question}`
+  const [own, setOwn] = useState(() => itemDrafts.get(draftName) ?? '')
+  const write = (text: string) => {
+    if (text) itemDrafts.set(draftName, text)
+    else itemDrafts.delete(draftName)
+    setOwn(text)
+    props.onWriting?.()
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   /** Kept on the item: the question is answered, so it cannot be answered again from here. */
@@ -56,6 +67,7 @@ export function ItemAnswer(props: {
         return
       }
       setKept(true)
+      itemDrafts.delete(draftName)
       sent = done.sent
       if (!sent) setError(t('Your answer is kept on the item, but the session that asked could not be reached.'))
     } finally {
@@ -84,7 +96,7 @@ export function ItemAnswer(props: {
       </div>
       {/* The same box as a reply to a session in Your turn. */}
       <div className="turn-write item-own">
-        <textarea rows={1} value={own} disabled={busy || kept} placeholder={t('Or answer in your own words')} aria-label={t('Answer in your own words')} onChange={(e) => setOwn(e.target.value)} onKeyDown={onKeyDown} />
+        <textarea rows={1} value={own} disabled={busy || kept} placeholder={t('Or answer in your own words')} aria-label={t('Answer in your own words')} onChange={(e) => write(e.target.value)} onKeyDown={onKeyDown} />
         <button type="button" className="mini" disabled={busy || kept || !own.trim()} onClick={() => void answer({ text: own })}>{t('Send')}</button>
       </div>
       {props.askerGone && <p className="item-note">{t('The session that asked is gone. Your answer is kept on the item.')}</p>}
