@@ -8,7 +8,8 @@ import { DocumentWithNotes, NOTED, NotedCode, readBlocks, wordsInRange, type Doc
 import { NotebookPreview } from './notebookPreview'
 import { DocumentFind } from './documentFind'
 import { TablePreview } from './tablePreview'
-import { cellEdit, csvSeparator } from './tableCells'
+import { cellEdit, cellEditOnDisk, csvSeparator } from './tableCells'
+import { keepOnDisk, onDisk } from './lineBreaksOnDisk'
 import { Diagram } from './diagram'
 import { t } from './i18n'
 import { openFile } from './files'
@@ -152,11 +153,15 @@ function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boole
 function editTableCell(model: editor.ITextModel, delimiter: string, row: number, column: number, shown: string, value: string): boolean {
   const change = cellEdit(model.getValue(), shown, delimiter, row, column, value)
   if (!change) return false
+  const kept = onDisk(model)
   const from = model.getPositionAt(change.start)
   const to = model.getPositionAt(change.end)
   model.pushStackElement()
   model.pushEditOperations([], [{ range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column }, text: change.text }], () => null)
   model.pushStackElement()
+  // The model holds one kind of line break: where the file has more, the same cell is changed in the file's own text.
+  const next = kept === undefined ? null : cellEditOnDisk(kept, delimiter, row, column, value, model.getEOL())
+  if (next !== null && next.replace(/\r\n|\r|\n/g, model.getEOL()) === model.getValue()) keepOnDisk(model, next)
   return true
 }
 
