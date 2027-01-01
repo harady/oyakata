@@ -3,7 +3,6 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ApprovalAnswer, ApprovalRequest } from '@oyakata/core'
-import { forgetCardDraft } from './cardDrafts'
 import { chatTerminal } from './chatTerminal'
 import { createListeners } from './listeners'
 
@@ -35,7 +34,6 @@ function start(): void {
   })
   window.oyakata.onApprovalCleared((id, sessionId) => {
     reading.delete(sessionId)
-    forgetCardDraft(id)
     if (bySession.get(sessionId)?.id !== id) return
     bySession.delete(sessionId)
     changed()
