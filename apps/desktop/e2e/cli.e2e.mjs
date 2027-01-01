@@ -701,6 +701,16 @@ try {
   const unstagedShown = await added.filter({ hasText: 'unstaged text' }).waitFor({ timeout: 8000 }).then(() => true, () => false)
   check('file diff without --staged opens the unstaged change', unstagedShown && unstaged.ok && JSON.parse(unstaged.message).scope === 'unstaged', await panel.innerText())
   check('file diff refuses paths outside the session', !(await fileCommand('diff', '../outside.txt')).ok)
+  // The file shown is staged and committed: it goes from the list with its change.
+  writeFileSync(join(filesRepo, 'shown.txt'), 'shown text\n')
+  await fileCommand('diff', 'shown.txt')
+  const listedShown = (side) => panel.getByRole('region', { name: side, exact: true }).locator('.changes-file').filter({ has: page.locator('.changes-name', { hasText: /^shown\.txt$/ }) })
+  await panel.getByRole('button', { name: 'Stage shown.txt', exact: true }).click({ timeout: 8000 })
+  await listedShown('Staged changes').waitFor({ timeout: 8000 }).catch(() => {})
+  const leftUnstaged = () => listedShown('Unstaged changes').waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false)
+  check('the file shown from the CLI leaves the unstaged list once staged', await leftUnstaged(), await panel.innerText())
+  filesGit('commit', '-q', '-m', 'Shown', '--', 'shown.txt')
+  check('and is nowhere once committed', await panel.locator('.changes-file', { hasText: 'shown.txt' }).waitFor({ state: 'detached', timeout: 20000 }).then(() => true, () => false), await panel.innerText())
   const opened = await fileCommand('open-changed', '--json')
   const changed = opened.ok ? JSON.parse(opened.message).files : []
   check('only present changed files are opened once', changed.length === 2 && changed.includes(join(filesRepo, 'edit.txt')) && changed.includes(join(filesRepo, 'new.txt')), opened.message)
