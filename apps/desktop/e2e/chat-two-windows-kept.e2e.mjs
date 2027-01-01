@@ -215,15 +215,20 @@ check('and stays in the file as the app closes', queuedInFile().includes(ONE) &&
 t = await start()
 try {
   await t.chat.waitFor()
-  // Each either waits in the queue or has gone to the agent: none lost, none twice.
+  // Each either waits in the queue or has gone to the agent: none lost, none twice. Both windows open again, and
+  // the one drawn first takes up the whole queue, so a message may wait in either: count it across all of them.
   const place = async (text) => {
     const sent = received().filter((r) => r === text).length
-    const shown = (await t.chat.locator('.chat-sent', { hasText: text }).count()) > 0
-    return { sent, shown }
+    let shownIn = 0
+    for (const page of t.app.windows()) {
+      const chat = page.locator('.chat[data-session-id="s_docs"]')
+      if ((await chat.locator('.chat-sent', { hasText: text }).count().catch(() => 0)) > 0) shownIn++
+    }
+    return { sent, shownIn }
   }
   const kept = async () => {
     const [one, two] = [await place(ONE), await place(TWO)]
-    return [one, two].every((p) => p.sent === 1 || (p.sent === 0 && p.shown))
+    return [one, two].every((p) => p.sent === 1 || (p.sent === 0 && p.shownIn === 1))
   }
   check('after a restart, both are queued or given to the agent', await until(kept, 30_000), JSON.stringify({ one: await place(ONE), two: await place(TWO), received: received() }))
   await sleep(3000)
