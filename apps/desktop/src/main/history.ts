@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { foldersOfConversations, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
 import { keptConversations } from './acpHistory'
+import { isTestRun } from './hiddenRun'
 import { historyTogether } from './historyTogether'
 import { isLocalPath } from './pathChecks'
 import { accountHomes } from './vendorHome'
@@ -63,7 +64,7 @@ const pending = new Map<number, (result: HistoryResponse | undefined) => void>()
  * Asked nothing for this long, the worker is stopped and its memory given back; it starts again
  * when the history is asked for. Long enough to keep what it has read for a look through the list.
  */
-const REST_MS = 5 * 60_000
+const REST_MS = (isTestRun() && Number(process.env.OYAKATA_TEST_HISTORY_REST_MS)) || 5 * 60_000
 let restTimer: ReturnType<typeof setTimeout> | null = null
 
 function restWhenIdle(): void {
