@@ -6,6 +6,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - A message the agent had not read when the app closed goes back into the box with its attached files, and one of files alone is shown as not delivered too.
+- What you are typing in an item’s **Edit…** form stays while the item changes state or another tab is shown.
 
 ## [0.5.6] - 2027-01-01
 
@@ -16,10 +17,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - When a restart to update does not begin its installer, Oyakata starts again in the same version, and the update button reads **Update not installed · Restart**.
-
-### Fixed
-
-- What you are typing in an item’s **Edit…** form stays while the item changes state or another tab is shown.
 
 ## [0.5.5] - 2027-01-01
 
