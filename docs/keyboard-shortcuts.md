@@ -25,7 +25,7 @@ Oyakata's keyboard shortcuts, as the app lists them. The same list drives the ke
 | Ctrl+Shift+T | Reopen the last closed tab |
 | Ctrl+J | Jump to a session |
 | Ctrl+P | Find a file of the session and open it |
-| Ctrl+W | Close the tab (the session keeps running). On a New session page: close the page without starting it |
+| Ctrl+W | Close the tab (the session keeps running), in the browser too while its page has the keyboard. On a New session page: close the page without starting it |
 | Ctrl+Alt+W | Close all editor tabs. With no editor tab open: remove the session from the split view |
 | Ctrl+Shift+] | Next tab |
 | Ctrl+Shift+[ or Ctrl+Shift+Tab | Previous tab |
