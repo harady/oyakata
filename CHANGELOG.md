@@ -5,6 +5,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Fixed
+- What a terminal printed before a restart stays, on screen and for the next start, when you leave its tab for a while and come back, or the saved output cannot be read for a moment as the app starts.
 - A picture attached by its path stays so when you take a queued message back into the box, and pressing Up while you change a queued message brings your new words once.
 - Closing the app while you change a queued message keeps what you typed: after the restart it is in the message box, and the message has left the queue.
 - What you type while rewriting a sent message (**Edit message**) is kept when you look at another tab: on coming back, the editor shows it.

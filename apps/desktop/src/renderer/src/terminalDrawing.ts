@@ -5,9 +5,9 @@ import { quietSelectionRedraws } from './xtermQuietSelection'
 import { fitContrast } from './xtermContrast'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
-import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, WEB_ADDRESS, type Session } from '@oyakata/core'
-import type { TerminalSize } from '../../shared/api'
-import { t } from './i18n'
+import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, terminalHistoryEnd, terminalHistoryRoom, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, WEB_ADDRESS, type Session } from '@oyakata/core'
+import type { TerminalEarlier, TerminalSize } from '../../shared/api'
+import { dateLocale, t } from './i18n'
 import { draggedFromList } from './dragOut'
 import { droppedFiles } from './files'
 import { entries, currentPool, poolElement, settingsSource, composing, lastInputAt, typedAfterMail, firstMessages, outputAt, startedIn } from './terminalState'
@@ -78,7 +78,23 @@ function forwardKeys(id: string, data: string, hold: boolean): void {
   }, LEFTOVER_KEY_DELAY_MS)
 }
 
-export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize): void {
+/**
+ * Draws what was printed before the process now running, and moves the screen up into the
+ * scrollback, at the size `to`. Drawn at the size it was printed at. Nothing here is answered
+ * to the process: the caller holds `replaying`.
+ */
+export function drawEarlier(d: Drawing, earlier: TerminalEarlier, to: TerminalSize): Promise<void> {
+  const resize = (size: TerminalSize): void => {
+    if (d.term.cols !== size.cols || d.term.rows !== size.rows) d.term.resize(size.cols, size.rows)
+  }
+  const label = earlier.savedAt === undefined ? '' : terminalHistoryEnd(t('Restored output, saved {time}', { time: new Date(earlier.savedAt).toLocaleString(dateLocale()) }))
+  if (earlier.size) resize(earlier.size)
+  // Resized as soon as this much is in, before what is written next.
+  d.term.write(earlier.text + label, () => resize(to))
+  return new Promise((done) => d.term.write(terminalHistoryRoom(to.rows), done))
+}
+
+export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize, earlier?: TerminalEarlier): void {
   if (again) {
     d.awaitingReplay = false
     d.replaying = true
@@ -88,6 +104,9 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
     // Drawn as it started, before it was found running (its output kept on disk): that is in what comes now.
     const { baseY, cursorX, cursorY } = d.term.buffer.active
     if (data && (baseY || cursorX || cursorY)) d.term.reset()
+    // What the host does not have goes above what it gives again.
+    if (earlier) e.earlier = earlier
+    if (data && e.earlier) void drawEarlier(d, e.earlier, size ?? { cols: d.term.cols, rows: d.term.rows })
   } else if (d.awaitingReplay) {
     // Live data sent just before the page parked is also in the replay.
     return
