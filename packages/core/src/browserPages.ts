@@ -126,7 +126,7 @@ export function browserAddress(input: string): string | null {
   if (/^https?:\/\/[^/\s]/i.test(text)) return text
   if (/^file:\/\/\//i.test(text)) return text
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return null
-  if (/^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d{1,5})?(\/|$)/i.test(text) || /^[\w.-]+:\d{1,5}(\/|$)/.test(text)) return `http://${text}`
+  if (/^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d{1,5})?([/?#]|$)/i.test(text) || /^[\w.-]+:\d{1,5}(\/|$)/.test(text)) return `http://${text}`
   if (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(text)) return `https://${text}`
   return null
 }
