@@ -4,7 +4,7 @@
 // it is open, its tab and its width are view preferences of this window, like the left sidebar's.
 
 import { keysForPlatform } from '@oyakata/core'
-import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
+import { useRef, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import type { BranchTree } from './branchRecovery'
 import { AllChanges, ChangesView } from './changes'
 import { onDownloadStarted } from './farDownload'
@@ -14,6 +14,7 @@ import { HistoryView, type HistoryDestination } from './history'
 import type { FarConversation, FileLinkPosition, PastConversation, Session, VendorId } from '@oyakata/core'
 import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
+import { useKeptScroll } from './keptScroll'
 import { SideChat } from './sideChat'
 import { leaveSideChat, setSideChatPlace, useSideChat } from './sideChats'
 import { putInMessageBox } from './sideQuestion'
@@ -215,6 +216,9 @@ export function RightSidebar(props: {
   const all = several && s.tab === 'changes' && (props.allFolders === true || props.folders!.some((f) => f.path === folder && f.holds))
   const choices = props.folders?.filter((f) => s.tab !== 'changes' || !f.holds) ?? []
   const name = folder ? folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder : ''
+  // Where the list of files was being read, for each folder.
+  const body = useRef<HTMLDivElement>(null)
+  useKeptScroll(body, s.tab === 'files' && folder ? `files\0${folder}` : null)
   return (
     <aside className="right-side" aria-label={t('Files, changes and history')}>
       <SideResizer width={sideWidth(s)} />
@@ -247,7 +251,7 @@ export function RightSidebar(props: {
           </button>
         ))}
       </div>
-      <div className="right-side-body" role="tabpanel">
+      <div className="right-side-body" role="tabpanel" ref={body}>
         {s.tab === 'chat' && props.session ? (
           <SideChat session={props.session} onClose={() => closeSideChat(props.session!.id)} />
         ) : s.tab === 'history' ? (

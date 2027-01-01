@@ -14,12 +14,16 @@ import { openFile, watchFolder } from './files'
 import { matchAppShortcut } from './shortcutChoices'
 import { FileTreeDialog, type FileTreeAction } from './fileTreeDialog'
 import { t } from './i18n'
+import { keepRecent } from './keptRecent'
 import * as terminals from './terminalPool'
 import { pathsOf } from './terminalSearch'
 import { buildRows, onlyFolderIn, type Row } from './fileTreeRows'
 
 /** The folders opened in each folder's tree, kept while the app runs (a tree shown again opens as it was). */
 const openedIn = new Map<string, Set<string>>()
+/** What was last read of each of the folders shown lately: drawn at once when shown again, and read anew. */
+const readIn = new Map<string, { listings: ReadonlyMap<string, FolderListing | null>; marks: FileMarks | null }>()
+const FOLDERS_KEPT = 6
 
 /** The letter a changed file shows at its right, and what it says. */
 const LETTER: Partial<Record<FileMark, [string, string]>> = {
@@ -74,9 +78,12 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   // On another machine nothing is dropped in, and what is deleted is not in the trash.
   const machine = parsePlace(folder)?.machine ?? null
   const [apart, setApart] = useState(false)
-  const [listings, setListings] = useState<ReadonlyMap<string, FolderListing | null>>(new Map())
+  const [listings, setListings] = useState<ReadonlyMap<string, FolderListing | null>>(() => readIn.get(folder)?.listings ?? new Map())
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => openedIn.get(folder) ?? new Set())
-  const [marks, setMarks] = useState<FileMarks | null>(null)
+  const [marks, setMarks] = useState<FileMarks | null>(() => readIn.get(folder)?.marks ?? null)
+  useEffect(() => {
+    if (listings.get('')) keepRecent(readIn, folder, { listings, marks }, FOLDERS_KEPT)
+  }, [folder, listings, marks])
   const [focused, setFocused] = useState('')
   const [action, setAction] = useState<{ kind: FileTreeAction; sub: string; from: HTMLElement; target?: { path: string; name: string; folder: boolean } } | null>(null)
   // The folder ('' for the top) files dragged from the file manager would be copied into.
