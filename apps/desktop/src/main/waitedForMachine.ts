@@ -2,6 +2,7 @@
 // machine it waited for: not for another that answers to its name when the session starts again.
 
 import { type AppState, isOnMachine, parsePlace } from '@oyakata/core'
+import { acpGoOnWaits } from './acpSessions'
 import { appState, goOnDoneSince, noteGoOnTurn, sessionById } from './appState'
 import { codexGoOnWaits } from './codexAppServerSessions'
 import { machineName } from './farConversations'
@@ -31,7 +32,7 @@ export function turnToGoOn(id: string, shown: boolean, since?: number, cutOff = 
   if (cutOff && since !== undefined && goOnDoneSince(id, since)) return 'never'
   const on = waitedFor(id, since ?? Date.now())
   // No other request while one already handed over waits for the conversation to open.
-  const given = on === 'this' && !codexGoOnWaits(id) && goOnTurn(id, shown, Date.now(), since)
+  const given = on === 'this' && !codexGoOnWaits(id) && !acpGoOnWaits(id) && goOnTurn(id, shown, Date.now(), since)
   // The page may lose the host before its next poll takes the grant. Keep waiting
   // until the restart prompt is submitted (see notePrompt).
   noteGoOnTurn(id, on === 'another')

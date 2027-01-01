@@ -167,7 +167,7 @@ async function asked(agent: Agent, steps: readonly [when: When, ...Step[]][], { 
       hear = streamStarted(id, terminal, () => {}, () => {}, THREAD)
       end = () => streamEnded(id, terminal)
     } else {
-      hear = acpStarted(id, terminal, { vendor: agent, cwd: dir, version: '1', resume: THREAD }, { onSession() {}, onStatus() {}, onCommands() {}, onInfo() {}, onFailed: fail })
+      hear = acpStarted(id, terminal, { vendor: agent, cwd: dir, version: '1', resume: THREAD }, { onSession() {}, onStatus() {}, onCommands() {}, onInfo() {}, onFailed: fail, onGoOn: (goes) => (goes ? notePrompt(id, 'restart') : noteGoOnTurn(id, true)) })
       end = () => acpEnded(id, terminal)
     }
     ptys.set(id, {})
@@ -304,7 +304,10 @@ test('a turn cut short later is asked about anew, by a window that had waited fo
     }
   }
 })
-test('codex: a request lost with the process before the conversation opened is made again', async () => {
-  assert.equal(await asked('codex', [[20, 'ends'], [70, 'opens', 'works']]), 1)
-  assert.equal(await asked('codex', [[5, 'second window'], [20, 'ends'], [70, 'opens', 'works']]), 1)
-})
+for (const agent of ['codex', 'kiro'] as const) {
+  test(`${agent}: a request lost with the process before the conversation opened is made again`, async () => {
+    assert.equal(await asked(agent, [[20, 'ends'], [70, 'opens', 'works']]), 1)
+    assert.equal(await asked(agent, [[5, 'second window'], [20, 'ends'], [70, 'opens', 'works']]), 1)
+    assert.equal(await asked(agent, [[20, 'ends'], [25, 'loaded again'], [70, 'opens', 'works']]), 1)
+  })
+}
