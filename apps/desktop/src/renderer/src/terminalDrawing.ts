@@ -94,7 +94,7 @@ export function drawEarlier(d: Drawing, earlier: TerminalEarlier, to: TerminalSi
   return new Promise((done) => d.term.write(terminalHistoryRoom(to.rows), done))
 }
 
-export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize, earlier?: TerminalEarlier): void {
+export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize): void {
   if (again) {
     d.awaitingReplay = false
     d.replaying = true
@@ -104,8 +104,6 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
     // Drawn as it started, before it was found running (its output kept on disk): that is in what comes now.
     const { baseY, cursorX, cursorY } = d.term.buffer.active
     if (data && (baseY || cursorX || cursorY)) d.term.reset()
-    // What the host does not have goes above what it gives again.
-    if (earlier) e.earlier = earlier
     if (data && e.earlier?.text) void drawEarlier(d, e.earlier, size ?? { cols: d.term.cols, rows: d.term.rows })
   } else if (d.awaitingReplay) {
     // Live data sent just before the page parked is also in the replay.

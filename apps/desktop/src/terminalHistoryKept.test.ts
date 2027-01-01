@@ -9,7 +9,7 @@ import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-kept-'))
-const ids = ['s_again', 's_restart', 's_taken', 's_busy', 's_busy_again', 's_narrow', 's_far', 's_far_restart', 's_far_busy']
+const ids = ['s_again', 's_restart', 's_taken', 's_busy', 's_busy_again', 's_narrow', 's_far', 's_far_restart', 's_far_busy', 's_cut']
 after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
 loadAsBuilt({
   electron: `export const app = { getPath: () => ${JSON.stringify(dir)} }`,
@@ -136,6 +136,16 @@ test('what was before the process found running on another machine stays, once',
     assert.equal(times(text, 'before-restart'), 1)
     assert.equal(times(text, 'still-running'), 1)
   }
+})
+
+test('one taken up before the new process printed anything keeps what the one before printed', () => {
+  noteTerminalOutput('s_cut', 'first-process\r\n', false)
+  noteTerminalStarted('s_cut')
+  noteTerminalTakenUp('s_cut')
+  noteTerminalOutput('s_cut', 'second-process\r\n', true)
+  const text = saved('s_cut')
+  assert.equal(times(text, 'first-process'), 1)
+  assert.equal(times(text, 'second-process'), 1)
 })
 
 test('a file read late for one found running gives only what was before', async () => {

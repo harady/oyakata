@@ -119,12 +119,13 @@ export function noteTerminalTakenUp(sessionId: string): void {
   if (!k) return
   // Not read yet: only what is from before is wanted of it now.
   if (k.unread) k.unread = 'before'
-  if (k.before === undefined) return
+  // Started in this run with nothing printed yet: what is kept is from before it, and stays so.
+  if (k.before === undefined || k.earlier?.cleared) return
   k.before = undefined
   if (!k.earlier) return
-  const { size, cleared } = k.earlier
+  const { size } = k.earlier
   // Kept even when empty: the page drew all of the file, and is told to draw none of it.
-  k.earlier = { text: beforeLastStart(k.earlier.text), ...(size ? { size } : {}), ...(cleared ? { cleared } : {}) }
+  k.earlier = { text: beforeLastStart(k.earlier.text), ...(size ? { size } : {}) }
 }
 
 /** A new process starts in a session: what was printed until now is from before it. */
