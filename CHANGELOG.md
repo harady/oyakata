@@ -14,6 +14,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A picture attached by its path stays so when you take a queued message back into the box, and pressing Up while you change a queued message brings your new words once.
 - Closing the app while you change a queued message keeps what you typed: after the restart it is in the message box, and the message has left the queue.
 - What you type while rewriting a sent message (**Edit message**) is kept when you look at another tab: on coming back, the editor shows it.
+- What you type while changing a goal (**/goal**'s **Edit**) is kept when you look at another tab: on coming back, the editor shows it.
 - A message the agent had not read when the app closed goes back into the box with its attached files, and one of files alone is shown as not delivered too.
 - What you are typing in an item’s **Edit…** form stays while the item changes state or another tab is shown.
 - With more than one window open, the windows come to rest after a pane is split, moved or closed, and a tab you open or close stays so.
