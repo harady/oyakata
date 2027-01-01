@@ -40,7 +40,7 @@ for (const [one, other] of [['file', 'file'], ['file', 'folder'], ['folder', 'fi
       make(root, 'b', other)
       const said = await Promise.all(['a', 'b'].map((from) => renameFolderEntry(root, from, 'both')))
       assert.equal(said.filter((reply) => 'path' in reply).length, 1, JSON.stringify(said))
-      const won = 'path' in said[0] ? 'a' : 'b'
+      const won = 'path' in said[0]! ? 'a' : 'b'
       const stayed = won === 'a' ? 'b' : 'a'
       assert.deepEqual(readdirSync(root).sort(), [stayed, 'both'].sort())
       assert.equal(holds(join(root, 'both')), won)
