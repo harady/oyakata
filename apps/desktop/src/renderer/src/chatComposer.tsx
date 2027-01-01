@@ -57,6 +57,7 @@ import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
 import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { keepQueuedEdit, takeQueuedEdit } from './queuedEdits'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
@@ -550,6 +551,11 @@ export function Composer(props: {
     addBeforeChatDraft(session.id, [edit.text])
     if (m?.attachments.length) props.onAddPaths(m.attachments.map((a) => a.path))
   }
+  // One being changed to a Codex follow-up as the app closed, say: the app keeps its queue, and hands this page it.
+  useEffect(() => {
+    const left = takeQueuedEdit(session.id, followUps)
+    if (left) leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+  }, [followUps])
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)
@@ -1240,7 +1246,7 @@ export function Composer(props: {
       )}
       {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
-          <QueuedMessageRows entries={props.held} held onEditing={(open) => keepWhileChanging(session.id, open)} onLeft={leftHeld} onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
+          <QueuedMessageRows entries={props.held} held onEditing={(open) => keepWhileChanging(session.id, open)} onTyped={(edit) => keepQueuedEdit(session.id, edit)} onLeft={leftHeld} onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
             <>
               {m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
               <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => takeBackHeld(m)}>

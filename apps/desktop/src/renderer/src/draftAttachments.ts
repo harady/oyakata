@@ -188,6 +188,11 @@ function watchDraftAttachments(): void {
 }
 
 /** Attach a drop even when the target chat has yet to mount. */
+/** Files put into a session's box while no chat of it may be on the page. */
+export function attachDraftPaths(sessionId: string, paths: readonly string[]): void {
+  attachmentDraft(sessionId).addPaths(paths)
+}
+
 export function attachDroppedFiles(sessionId: string, files: readonly File[]): void {
   watchDraftAttachments()
   attachmentDraft(sessionId).addFiles(files)

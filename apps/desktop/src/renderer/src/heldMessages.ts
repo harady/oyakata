@@ -10,6 +10,7 @@ import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
+import { takeQueuedEdit } from './queuedEdits.ts'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -181,6 +182,13 @@ function takeFirst(sessionId: string, message: QueuedMessage, pause: QueuePause 
   else give()
 }
 
+/** What a message changed but not saved, as the page that had it went, is given to: the words as they were left. */
+type EditTaker = (sessionId: string, text: string, message: QueuedMessage) => void
+let editTaker: EditTaker = () => {}
+export function setEditTaker(taker: EditTaker): void {
+  editTaker = taker
+}
+
 export function setQueueKeeper(to: QueueKeeper): void {
   keeper = to
   tookBefore = false
@@ -201,7 +209,17 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
     const first = all.find((m) => m.first)
     if (first && !firsts.has(id)) takeFirst(id, first, pause, lacking(first).length > 0)
     const messages = all.filter((m) => !m.first)
-    if (!messages.length) continue
+    // One changed but not saved does not go as it was: it leaves the queue for the message box, as when its tab is left.
+    const edited = takeQueuedEdit(id, messages)
+    if (edited) {
+      messages.splice(messages.indexOf(edited.message), 1)
+      editTaker(id, edited.text, edited.message)
+    }
+    if (!messages.length) {
+      // What the app keeps beside this page still has it.
+      if (edited) keepBeside(id)
+      continue
+    }
     const lacks = [...new Set(messages.flatMap(lacking))]
     const status = chatTerminal().statusOf(id)
     if (lacks.length) {

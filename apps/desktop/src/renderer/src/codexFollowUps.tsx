@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { CodexFollowUp, CodexFollowUpEdit } from '../../shared/api'
 import { t } from './i18n'
+import { keepQueuedEdit } from './queuedEdits'
 import { QueuedMessageRows, type OpenEdit } from './queuedMessageRows'
 
 export function useCodexFollowUps(sessionId: string, enabled: boolean): CodexFollowUp[] {
@@ -37,7 +38,7 @@ export function CodexFollowUpList({ sessionId, entries, working, sendDisabled, o
       <QueuedMessageRows entries={entries} onEditing={() => {
         hold(true)
         return () => hold(false)
-      }} onLeft={onLeft} onChange={onEdit} actions={({ id }) => (
+      }} onTyped={(edit) => keepQueuedEdit(sessionId, edit)} onLeft={onLeft} onChange={onEdit} actions={({ id }) => (
         <>
           <button className="mini" onClick={() => void onEdit({ kind: 'send', id })} disabled={sendDisabled}>{working ? t('Steer') : t('Send')}</button>
           <button className="mini" onClick={() => void onEdit({ kind: 'delete', id })}>{t('Delete')}</button>

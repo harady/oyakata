@@ -1,6 +1,7 @@
 // End-to-end check that what is typed while changing a queued message is not lost. The tab left without
 // saving: the words are in the message box when it is opened again, and the message has left the queue.
-// The queue sent by hand meanwhile: the message goes with the words written there.
+// The queue sent by hand meanwhile: the message goes with the words written there. The app closed while it is changed:
+// after the restart the words are in the box, and the message as it was does not go.
 // Runs hidden like layout.e2e.mjs.
 //
 //   pnpm build && node e2e/queued-edit-kept.e2e.mjs
@@ -89,11 +90,12 @@ const received = () => {
   }
 }
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [...rootArgs, appDir],
   env: { ...process.env, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), OYAKATA_E2E_DIR: data, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' },
 })
+let app = await launch()
 try {
   const page = await app.firstWindow()
   page.setDefaultTimeout(20_000)
@@ -143,6 +145,24 @@ try {
   check('sent by hand while it is changed, the message goes with the words written there', await until(() => received().length === 2) && received()[1] === 'third, rewritten', received().join(' | '))
   await sleep(1000)
   check('once, and nothing comes back into the box', received().length === 2 && (await box.inputValue()) === '' && (await rows.count()) === 0, `${received().join(' | ')} / ${await box.inputValue()}`)
+
+  await box.fill('slow two')
+  await box.press('Enter')
+  await until(() => received().length === 3)
+  await chat.locator('.composer .stop').waitFor()
+  for (const text of ['fourth', 'fifth']) await queue(text)
+  await change('fourth', 'fourth, rewritten')
+  await closeApp(app)
+  app = await launch()
+  const again = await app.firstWindow()
+  again.setDefaultTimeout(20_000)
+  const after = again.locator('.chat[data-session-id="s_docs"]')
+  const boxAfter = after.locator('.composer textarea:not([aria-label="Edit queued message"])')
+  const left = async () => (await after.locator('.queued-message-row .chat-sent-text').allInnerTexts()).map((s) => s.trim()).join()
+  check('closed while it is changed, after the restart what was written is in the box', await until(async () => (await boxAfter.inputValue()) === 'fourth, rewritten'), JSON.stringify(await boxAfter.inputValue()))
+  check('and the message as it was is not in the queue any more', await until(async () => (await left()) === 'fifth'), await left())
+  await sleep(2000)
+  check('nothing was sent by itself', received().length === 3, received().join(' | '))
 } catch (err) {
   check('the check went through', false, String(err))
 } finally {
