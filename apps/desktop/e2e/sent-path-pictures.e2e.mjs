@@ -202,8 +202,8 @@ const submitted = (folder) => {
 
 try {
   const page = await app.firstWindow()
-  // High enough for every message to be drawn.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1300, 2200))
+  // Each chat wide enough for the marks at its right.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 760))
   const chat = (id) => page.locator(`.chat[data-session-id="${id}"]`)
   /** The person's messages of a chat as they show: each picture's place (`read`: it is there), and the words. */
   const messages = (id) => chat(id).locator('.chat-user').evaluateAll((rows) => rows.map((row) => ({
@@ -213,6 +213,16 @@ try {
     height: row.getBoundingClientRect().height,
   })))
   const withWords = async (id, words) => (await messages(id)).find((m) => m.words.endsWith(words))
+  /** One of them, with its pictures read: where the chat has not drawn it, its top or its end is gone to. */
+  const find = async (id, which) => {
+    let found
+    for (const place of ['here', 'top', 'end']) {
+      if (place !== 'here') await chat(id).locator('.chat-list').evaluate((list, end) => { list.scrollTop = end ? list.scrollHeight : 0 }, place === 'end')
+      if (await until(async () => (found = (await messages(id)).find(which))?.pictures.every((p) => p.read), place === 'here' ? 1_000 : 5_000)) return found
+    }
+    return found
+  }
+  const findWords = (id, words) => find(id, (m) => m.words.endsWith(words))
   const settled = (id) => until(async () => {
     const all = await messages(id)
     return all.length > 0 && all.every((m) => m.pictures.every((p) => p.read))
@@ -220,17 +230,17 @@ try {
 
   const look = async (when) => {
     check(`${when}: the pictures are read`, await settled('s_claude') && await settled('s_codex'), JSON.stringify([await messages('s_claude'), await messages('s_codex')]))
-    const among = await withWords('s_claude', 'please')
+    const among = await findWords('s_claude', 'please')
     check(`${when}: a path among the words stays there`, among?.pictures.length === 0 && among.words.includes(wide), JSON.stringify(among))
-    const far = await withWords('s_claude', 'Not from there')
+    const far = await findWords('s_claude', 'Not from there')
     check(`${when}: one of another computer stays a path`, far?.pictures.length === 0 && far.words.includes(network), JSON.stringify(far))
-    const missing = await withWords('s_claude', 'Its file is gone')
+    const missing = await findWords('s_claude', 'Its file is gone')
     check(`${when}: one whose file is gone stays a path`, missing?.pictures.length === 0 && missing.words.startsWith(`\`${gone}\`\n`), JSON.stringify(missing))
-    const several = await withWords('s_claude', 'Several')
+    const several = await findWords('s_claude', 'Several')
     check(`${when}: of several, those there show, and only the one gone stays a path`, several?.pictures.map((p) => p.width).join() === '300,90' && several.words === `\`${gone}\`\nSeveral`, JSON.stringify(several))
-    const alone = (await messages('s_claude')).find((m) => m.pictures.length === 1 && m.bubbles === 0)
+    const alone = await find('s_claude', (m) => m.pictures.length === 1 && m.bubbles === 0)
     check(`${when}: a picture with no words leaves no empty bubble`, alone?.pictures[0].width === 90, JSON.stringify(await messages('s_claude')))
-    const codex = await withWords('s_codex', 'Make it brighter')
+    const codex = await findWords('s_codex', 'Make it brighter')
     check(`${when}: in a Codex chat, a picture Codex made shows above the words`, codex?.pictures[0]?.width === 200 && codex.words === 'Make it brighter', JSON.stringify(codex))
     check(`${when}: the path is on hover`, codex?.pictures[0]?.title === `Sent as its path, not as the picture\n${exec}`, codex?.pictures[0]?.title)
   }
@@ -334,6 +344,20 @@ try {
   check('the path of another computer and one among words are not asked for', !(await asks()).some((path) => path === network) && (await asks()).every((path) => path), JSON.stringify(await asks()))
   await app.evaluate(() => globalThis.sentImageGo())
   await look('made again')
+
+  // The list of the person's messages, from the marks at the right: the words that show, with no file read for it.
+  const askedBefore = (await asks()).length
+  await chat('s_claude').getByRole('button', { name: 'Your messages' }).focus()
+  await page.keyboard.press('Enter')
+  const listed = chat('s_claude').locator('.chat-rail-list .chat-rail-said')
+  const inList = async () => (await listed.allInnerTexts()).map((text) => text.trim())
+  const expected = [`Compare with ${wide} please`, `\`${network}\` Not from there`, 'Its file is gone', 'Several', 'Pasted image 1', 'Use this one', 'Take your time', 'For later']
+  check('the list of messages has the words without the paths of the pictures, and a picture alone as one', await until(async () => JSON.stringify(await inList()) === JSON.stringify(expected), 5_000), JSON.stringify(await inList()))
+  await page.keyboard.type('tall.png')
+  check('filtered by such a path, it has none', await until(async () => (await inList()).length === 0, 5_000), JSON.stringify(await inList()))
+  check('and no picture is read for the list', (await asks()).length === askedBefore, JSON.stringify(await asks()))
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
 
   // The file taken away since: its path again.
   rmSync(exec)

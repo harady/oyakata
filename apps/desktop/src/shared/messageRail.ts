@@ -1,7 +1,7 @@
 // The marks beside a chat, one for each message the person sent: which of the conversation's
 // messages are theirs, what the list of them shows, and how the marks fit a short pane.
 
-import { parseHandoff, parseItemAnswerMessage, parseSessionMail, type ChatShown } from '@oyakata/core'
+import { parseHandoff, parseItemAnswerMessage, parseSessionMail, picturesByPath, withoutLines, type ChatShown } from '@oyakata/core'
 import type { ChatOutline } from './chatOutline'
 
 /** Fewer messages than this and there is nothing to find. */
@@ -20,7 +20,8 @@ const QUOTED = '\u001f'
 
 /** What the list shows of a message the person wrote; null for one another session or the app sent. */
 export function ownMessage(text: string): string | null {
-  const said = text.trim()
+  // Pictures sent by their paths are no words, as in the message (none is read for this): one with nothing else is listed as a picture is.
+  const said = withoutLines(text, picturesByPath(text).map((picture) => picture.line)).trim()
   if (said.startsWith('[Oyakata:') || said.startsWith('/rename ') || parseSessionMail(text) || parseHandoff(text)) return null
   // An answer given in Your turn is listed by what was answered, not by the words that tell the agent of it.
   const answered = parseItemAnswerMessage(said)
