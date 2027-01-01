@@ -218,6 +218,12 @@ test('a replayed first message drops the note sent with it, whole or split over 
   }
 })
 
+test('two messages replayed with nothing between them stay two, by their IDs', () => {
+  const said = (messageId: string | undefined, text: string): AcpUpdate => ({ type: 'chunk', role: 'user', ...(messageId ? { messageId } : {}), text })
+  const chat = [said('m1', 'read '), said('m1', 'part A'), said('m2', 'read part B'), said(undefined, ', please')].reduce(reduceAcpChat, NEW_ACP_CHAT)
+  assert.deepEqual(chat.items.map((item) => item.kind === 'user' && [item.id, item.text]), [['m1', 'read part A'], ['m2', 'read part B, please']])
+})
+
 test('a tool’s pictures stay whether they come before its end or after, and go with content given without them', () => {
   const tool = (more: Partial<Extract<AcpUpdate, { type: 'tool-call' }>>): AcpUpdate => ({ type: 'tool-call', toolCallId: 'c1', started: false, ...more })
   const picture = { text: 'a picture', images: ['oyakata-image://chat/1'] }
