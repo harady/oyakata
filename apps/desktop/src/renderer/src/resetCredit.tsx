@@ -240,7 +240,8 @@ function Question(props: { account?: string; accountName?: string; again?: { who
         <button
           type="button"
           className="primary"
-          disabled={!credits || typeof who !== 'string'}
+          // A try again asks for the same attempt, so it needs no reset left to spend.
+          disabled={(!credits && !props.again) || typeof who !== 'string'}
           onClick={() => {
             if (typeof who !== 'string') return
             close()
