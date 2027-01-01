@@ -364,8 +364,12 @@ try {
   hostNow()
   await quit(app)
   app = await open('0')
-  const over = boxOf(app.page)
-  check('the app closed with the change in one of two windows, it is in the box after the restart', await until(async () => (await over.inputValue()) === 'then this, over a restart'), await over.inputValue())
+  // Both windows come back, and whichever reads the queue first has it.
+  const boxes = () => Promise.all(app.browser.contexts()[0].pages().filter((p) => !p.url().endsWith('previous.html')).map((p) => boxOf(p).first().inputValue().catch(() => '')))
+  await until(async () => (await boxes()).includes('then this, over a restart'))
+  await sleep(2000)
+  const after = await boxes()
+  check('the app closed with the change in one of two windows, it is in one box after the restart', after.filter((b) => b === 'then this, over a restart').length === 1, JSON.stringify(after))
   hostNow()
   await quit(app)
 } catch (err) {

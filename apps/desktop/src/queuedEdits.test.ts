@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 const stored = new Map<string, string>()
+// Web Locks as a page has them: the Node that runs this may have none.
+const locked: { name: string }[] = []
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: { request: async (name: string) => void locked.push({ name }), query: async () => ({ held: locked }) } } })
 globalThis.localStorage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) } as Storage
 const { keepQueuedEdit, takeQueuedEdit } = await import('./renderer/src/queuedEdits.ts')
 
