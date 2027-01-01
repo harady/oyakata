@@ -143,6 +143,36 @@ try {
   await chooser.selectOption({ label: 'example/web' })
   check('one repository shows its own, and those of others after them', await until(async () => (await rows('others')).some((r) => r.startsWith('web #151 Tidy the settings page'))) && !(await list.innerText()).includes('api #'), await list.innerText())
   await shoot(app, 'items-pull-requests-repository.png')
+  // Merged on GitHub while narrowed: the next read of the overview takes it from this list too.
+  const merged = answer()
+  merged.data.mine.nodes = merged.data.mine.nodes.filter((n) => n.number !== 128)
+  writeFileSync(personal, JSON.stringify(merged))
+  const branches = readFileSync(pulls, 'utf8')
+  const open = JSON.parse(branches)
+  writeFileSync(pulls, JSON.stringify({ ...open, web: open.web.filter((p) => p.number !== 128) }))
+  writeFileSync(repository, JSON.stringify({ login: 'me', pulls: [inWeb(151, 'Tidy the settings page', 'carl', 'tidy')] }))
+  // As the window coming back two minutes later; only the page's clock is moved, and put back.
+  await page.evaluate(() => {
+    const real = Date.now
+    Date.now = () => real() + 121_000
+    window.dispatchEvent(new Event('focus'))
+    Date.now = real
+  })
+  // The main process keeps an overview for a while, so ask again until it has read anew.
+  check('one merged meanwhile goes at the next read, narrowed too', await until(async () => {
+    await page.evaluate(() => {
+      const real = Date.now
+      Date.now = () => real() + 600_000 + performance.now()
+      window.dispatchEvent(new Event('focus'))
+      Date.now = real
+    })
+    return !(await list.innerText()).includes('#128')
+  }, 150_000) && (await list.innerText()).includes('#151'), await list.innerText())
+  writeFileSync(personal, JSON.stringify(answer()))
+  writeFileSync(pulls, branches)
+  writeFileSync(repository, JSON.stringify({ login: 'me', pulls: [inWeb(128, 'Suggest searches sooner', 'me', 'search'), inWeb(151, 'Tidy the settings page', 'carl', 'tidy')] }))
+  await list.getByRole('button', { name: 'Refresh' }).click()
+  await until(async () => (await list.innerText()).includes('#128'))
   await chooser.selectOption({ label: 'All repositories' })
   check('all of them again, without those of others', await until(async () => (await group('others').count()) === 0 && (await list.innerText()).includes('api #77')))
 
