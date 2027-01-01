@@ -146,6 +146,20 @@ test('a refused steer goes back ahead of what was queued while it was on its way
   p.end()
 })
 
+test('a steer refused once is placed by where the person has put it since', async () => {
+  const p = await inTurn()
+  assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
+  await settled()
+  await p.answerSteer(false)
+  // Refused while the turn goes on, it is queued again; the person moves it below the other.
+  assert.ok(codex.editCodexFollowUp('s', { kind: 'move', id: shown()[0]!.id, by: 1 }))
+  assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
+  await settled()
+  await p.answerSteer(false)
+  assert.deepEqual(kept(), ['and this', 'then this'])
+  p.end()
+})
+
 for (const status of ['failed', 'interrupted']) {
   test(`a refused steer leaves both messages queued when the turn ended as ${status}`, async () => {
     const p = await inTurn()

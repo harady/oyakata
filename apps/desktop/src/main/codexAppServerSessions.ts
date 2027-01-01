@@ -1386,6 +1386,8 @@ function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
     // A completed turn may already have released the queue while the steer was pending.
     // A rejected turn start must never release itself again.
     if (!steering) s.advanceFollowUps = false
+    // Back in the queue, it is no longer on its way: where it is put from now on is what counts.
+    s.followUpsAhead.delete(item.id)
     // Behind the last of those that were ahead of it: one refused after it was sent keeps its place too.
     s.followUps.splice(s.followUps.reduce((to, f, i) => ahead.has(f.id) ? i + 1 : to, 0), 0, item)
     s.reportFollowUps()
