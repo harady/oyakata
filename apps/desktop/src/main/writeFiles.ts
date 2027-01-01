@@ -66,7 +66,10 @@ export async function writeTextFile(path: unknown, text: unknown, expected: unkn
     // file while the page waited on the disk is never written over.
     const bytes = (of: string): Buffer => Buffer.from(bom === true ? BOM + of : of, 'utf8')
     const done = await put(real, bytes(text), expected === null ? null : bytes(expected))
-    const { mtimeMs } = await stat(real)
+    // Moved away while it was written, with nothing put there yet: gone from disk.
+    const found = await stat(real).catch((err) => (done === 'changed' && (err as NodeJS.ErrnoException).code === 'ENOENT' ? null : Promise.reject(err)))
+    if (!found) return { error: 'missing' }
+    const { mtimeMs } = found
     return done === 'changed' ? { error: 'changed', mtimeMs } : { mtimeMs }
   } catch {
     return { error: 'failed' }
