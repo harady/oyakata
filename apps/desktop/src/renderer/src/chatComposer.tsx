@@ -57,6 +57,9 @@ import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
 import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { quoteShown } from '../../shared/chatFindText'
+import { usePictureLines } from './sentPictures'
+import { keepQueuedEdit, takeQueuedEdit } from './queuedEdits'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
@@ -84,7 +87,7 @@ import { SideChat } from './sideChat'
 import { askSideChat, leaveSideChat, openSideChat } from './sideChats'
 import { firstLine, MESSAGE_BOX_EVENT, SIDE_QUESTION_EVENT, type MessageBoxRequest, type SideQuestionRequest } from './sideQuestion'
 import { holdUntilConnected, useConnecting } from './heldUntilConnected'
-import { changeHeld, heldOf, keepWhileChanging, queueMissing, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
+import { changeHeld, heldOf, keepWhileChanging, queueMissing, takeOpenEdit, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows, type OpenEdit } from './queuedMessageRows'
 import { WaitingMessageRows } from './waitingMessageRows'
@@ -172,6 +175,8 @@ export function Composer(props: {
   onAddPaths: (paths: readonly string[]) => void
   /** The files of a message that did not arrive, put back. */
   onAddSentPaths: (paths: readonly string[]) => void
+  /** The files of a queued message taken back into the box. */
+  onAddAttachments: (files: readonly ChatAttachment[]) => void
   /** The agent's latest checklist and written plan. */
   todos: readonly ChatTodo[] | null
   plan?: string
@@ -207,6 +212,8 @@ export function Composer(props: {
   const reply = useSyncExternalStore(subscribeQueueing, () => draftReply(session.id))
   const setReply = (excerpt: string) => saveDraftReply(session.id, excerpt)
   const itemReply = isItemReply(session.id, reply)
+  // The chip leaves out the paths of pictures; the agent is given the quote as it is.
+  const replyShown = quoteShown(reply, usePictureLines())
   const replyHead = itemReply ? t('Replying to a question') : t('Replying to your message')
   const replyLocked = useSyncExternalStore(subscribeQueueing, () => isReplyLocked(session.id))
   const [failed, setFailed] = useState(false)
@@ -289,10 +296,12 @@ export function Composer(props: {
   // A queued message taken back to be changed: it leaves the queue, and goes in front of anything
   // typed since, with the cursor at its end.
   const takeBackHeld = (m: HeldMessage) => {
+    // Being changed, it comes back with the words written there.
+    const words = takeOpenEdit(session.id, m.id) ?? m.text
     props.onDropHeld(m.id)
-    putInComposer(text.trim() ? `${m.text}\n${text}` : m.text, m.text.length)
+    putInComposer(text.trim() ? `${words}\n${text}` : words, words.length)
     // Its files go back into the box with it, from the copies made as it was kept.
-    if (m.attachments?.length) props.onAddPaths(m.attachments.map((a) => a.path))
+    if (m.attachments?.length) props.onAddAttachments(m.attachments)
   }
   // One being changed as the chat went from the page, say: what was written goes back into the box, not the
   // words it was queued with to the agent.
@@ -300,7 +309,7 @@ export function Composer(props: {
     const m = heldOf(session.id).find((one) => one.id === edit.id)
     if (m) props.onDropHeld(m.id)
     addBeforeChatDraft(session.id, [edit.text])
-    if (m?.attachments?.length) props.onAddPaths(m.attachments.map((a) => a.path))
+    if (m?.attachments?.length) props.onAddAttachments(m.attachments)
   }
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
   // Claude Code answers a side question in a copy of the conversation when it runs as a chat; with a
@@ -352,7 +361,7 @@ export function Composer(props: {
       window.removeEventListener(MESSAGE_BOX_EVENT, back)
     }
   }, [session.id, addQuote])
-  const followUps = useCodexFollowUps(session.id, codex)
+  const { entries: followUps, read: followUpsRead } = useCodexFollowUps(session.id, codex)
   const heldPaused = useQueuePaused(session.id)
   /** The files Codex's queue lacks; the page's own queue knows its own. */
   const goneFiles = followUps.flatMap((f) => f.gone ?? [])
@@ -546,12 +555,24 @@ export function Composer(props: {
     setFollowUpError(!ok)
     return ok
   }
-  const leftFollowUp = (edit: OpenEdit) => {
+  const leftFollowUp = async (edit: OpenEdit) => {
     const m = followUps.find((one) => one.id === edit.id)
-    if (m) void editFollowUp({ kind: 'delete', id: m.id })
+    if (m) {
+      // Kept until it is out of the queue: as the app closes it is not, and the next page takes the change up.
+      keepQueuedEdit(session.id, { text: edit.text, was: m.text }, true)
+      if (!(await editFollowUp({ kind: 'delete', id: m.id }))) return
+      keepQueuedEdit(session.id, null, true)
+    }
     addBeforeChatDraft(session.id, [edit.text])
-    if (m?.attachments.length) props.onAddPaths(m.attachments.map((a) => a.path))
+    if (m?.attachments.length) props.onAddAttachments(m.attachments)
   }
+  // One being changed to a Codex follow-up as the app closed, say: the app keeps its queue, and hands this page it.
+  useEffect(() => {
+    // Used, or let go, with the first word of what the queue holds.
+    if (!followUpsRead) return
+    const left = takeQueuedEdit(session.id, followUps, true)
+    if (left) void leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+  }, [followUps, followUpsRead])
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)
@@ -1078,8 +1099,8 @@ export function Composer(props: {
     const words = back.map((m) => m.text).filter((words) => words.trim())
     const now = ref.current?.value ?? ''
     if (words.length) setText([...(now.trim() ? [now] : []), ...words].join('\n'))
-    const paths = back.flatMap((m) => m.attachments.map((a) => a.path))
-    if (paths.length) props.onAddPaths(paths)
+    const files = back.flatMap((m) => m.attachments)
+    if (files.length) props.onAddAttachments(files)
     const cards = props.sent.filter((m) => !m.lost)
     for (const m of back) {
       const at = cards.findIndex((card) => card.text === m.text.trim())
@@ -1242,7 +1263,7 @@ export function Composer(props: {
       )}
       {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
-          <QueuedMessageRows entries={props.held} held onEditing={(open) => keepWhileChanging(session.id, open)} onLeft={leftHeld} onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
+          <QueuedMessageRows entries={props.held} held onEditing={(open) => keepWhileChanging(session.id, open)} onTyped={(edit) => keepQueuedEdit(session.id, edit)} onLeft={leftHeld} onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
             <>
               {m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
               <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => takeBackHeld(m)}>
@@ -1313,8 +1334,8 @@ export function Composer(props: {
         <PickerList picker={picker} />
         {reply && (
           <div className="composer-note composer-reply" role="group" aria-label={replyHead}>
-            <span className="composer-reply-words" title={reply}>
-              <b>{replyHead}</b> <span dir="auto">{itemReply ? reply.split('\n').join(' · ') : firstLine(reply)}</span>
+            <span className="composer-reply-words" title={replyShown}>
+              <b>{replyHead}</b> <span dir="auto">{itemReply ? reply.split('\n').join(' · ') : firstLine(replyShown)}</span>
             </span>
             <button type="button" disabled={replyLocked} aria-label={t('Cancel reply')} title={t('Cancel reply')} onClick={() => { setReply(''); ref.current?.focus() }}>×</button>
           </div>

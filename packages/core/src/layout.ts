@@ -613,7 +613,8 @@ export function dropSession(
 ): LayoutNode {
   const target = findPane(node, targetPaneId)
   if (!target) return node
-  const from = fromPaneId ? findPane(node, fromPaneId) : null
+  // From the sidebar the source pane is not given: for an edge it is the one holding the session now, if any.
+  const from = (fromPaneId ? findPane(node, fromPaneId) : null) ?? (side === 'center' ? null : paneHolding(node, sessionId)) ?? null
   // Its own pane: an edge splits the tab off into a new pane, but only when other tabs stay behind.
   if (from && from.id === target.id && (side === 'center' || tabsOf(from).length < 2)) return node
 
@@ -746,7 +747,10 @@ export function parseLayout(raw: unknown, depth = 0): LayoutNode | null {
   const raws = Array.isArray(n.sizes) && n.sizes.length === children.length ? n.sizes : children.map(() => 1)
   const sizes = raws.map((s) => (typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : 1))
   const total = sizes.reduce((a, b) => a + b, 0)
-  const read: LayoutNode = { kind: 'split', id: n.id, direction: n.direction, children: children as LayoutNode[], sizes: sizes.map((s) => s / total) }
+  // Shares that already make a whole are kept to the last digit. Dividing them by a sum a rounding error off 1
+  // gives other numbers each time, and a window that reads other numbers than it was sent sends them back.
+  const shares = Math.abs(total - 1) < 1e-9 ? sizes : sizes.map((s) => s / total)
+  const read: LayoutNode = { kind: 'split', id: n.id, direction: n.direction, children: children as LayoutNode[], sizes: shares }
   return depth ? read : tidyCollapsed(read)
 }
 

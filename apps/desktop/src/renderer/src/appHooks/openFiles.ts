@@ -57,6 +57,8 @@ export function createOpenFiles(ctx: {
   focusedId: string
   changeLayout: (fn: (layout: LayoutNode) => LayoutNode) => void
   setFocusedPaneId: (paneId: string) => void
+  /** Called with the pane something was opened in, to show it where another is maximized. */
+  showPane: (paneId: string) => void
   /** The tabs of files only looked at. */
   previewFiles: ReadonlySet<string>
   setPreviewFiles: Dispatch<SetStateAction<ReadonlySet<string>>>
@@ -65,18 +67,20 @@ export function createOpenFiles(ctx: {
   openChatEditorRef: RefObject<(file: OpenChatEditor) => void>
   previewTerminalHtmlRef: RefObject<(link: terminals.TerminalLink) => void>
 }) {
-  const { wb, focusedId, changeLayout, setFocusedPaneId, previewFiles, setPreviewFiles, setEditorJump, openChatEditorRef, previewTerminalHtmlRef } = ctx
+  const { wb, focusedId, changeLayout, setFocusedPaneId, showPane, previewFiles, setPreviewFiles, setEditorJump, openChatEditorRef, previewTerminalHtmlRef } = ctx
   const previewHtmlBeside = (path: string, sessionId?: string) => {
     const tab = htmlPreviewTabId(path)
     const holder = paneHolding(wb.layout, tab)
     if (holder) {
       changeLayout(layout => activateTab(layout, holder.id, tab))
+      showPane(holder.id)
       return
     }
     // What it shows stays in view, a file being edited as well as a session.
     const sourceId = (sessionId && paneHolding(wb.layout, sessionId)?.id) || focusedId
     const placed = placeBeside(wb.layout, sourceId, tab, true)
     changeLayout(layout => layout === wb.layout ? placed.layout : placeBeside(layout, sourceId, tab, true).layout)
+    showPane(placed.paneId)
   }
   /**
    * Opens a file as a tab: where it is open already, else beside the session in use (in the pane in
@@ -93,6 +97,7 @@ export function createOpenFiles(ctx: {
       changeLayout((l) => (l === wb.layout ? placed.layout : splitPane(l, place.splitFrom, 'right', id).layout))
       if (!keep) setPreviewFiles((was) => new Set(was).add(id))
       if (focus) setFocusedPaneId(placed.paneId)
+      else showPane(placed.paneId)
       return placed.paneId
     }
     const target = findPane(wb.layout, place.paneId)
@@ -102,6 +107,7 @@ export function createOpenFiles(ctx: {
     else if (shown && isFileTab(shown) && previewFiles.has(shown)) changeLayout((l) => replaceTab(l, target.id, shown, id))
     else changeLayout((l) => setPaneSession(l, target.id, id))
     if (focus) setFocusedPaneId(target.id)
+    else showPane(target.id)
     setPreviewFiles((was) => {
       const next = new Set(was)
       if (!holder && shown && isFileTab(shown) && was.has(shown)) next.delete(shown)

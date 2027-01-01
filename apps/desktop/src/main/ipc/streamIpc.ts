@@ -8,7 +8,7 @@ import { agentHere } from '../agentHere'
 import { appState, noteGoOnTurn, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamLiveOutput, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexLiveOutput, codexOpenAgain, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStartAgainFirst, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexLiveOutput, codexOpenAgain, codexPlanMode, codexQueueForPage, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStartAgainFirst, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
@@ -232,7 +232,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     return result ? {} : failed
   })
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
-  ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
+  ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexQueueForPage(sessionId) : [])
   // From what this process holds of the turn, not what a page says it was.
   ipcMain.handle('codex:undo-turn', async (_e, sessionId: unknown, turnId: unknown, unkeptToo: unknown): Promise<UndoTurnResult> => {
     const turn = typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null

@@ -149,6 +149,46 @@ try {
   await enable(true)
   await page.waitForTimeout(300)
   assert.equal(await inBox(), false, 'what was pressed meanwhile keeps the keyboard')
+  // What is counted and marked is what is on the screen: not the path of a picture, nor the words
+  // that tell the agent of an answer. ↑ brings back what the person typed, not what the app wrote.
+  const picture = join(work, 'banana.png')
+  writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
+  const more = (uuid, content) => appendFileSync(file, JSON.stringify({ type: 'user', uuid, message: { role: 'user', content } }) + '\n')
+  more('u-picture', picture + '\nPeel the banana, then eat the banana')
+  more('u-quoting', '> ' + picture + '\n> Peel it\n\nAlready done')
+  more('u-typed', 'Typed by hand')
+  more('u-answer', 'The person answered your question on item 1 (Release).\nQuestion: Which day?\nAnswer: After lunch')
+  for (let end = Date.now() + 15_000; !(await list.getByText('After lunch').count()) && Date.now() < end;) {
+    await scrollToEnd()
+    await page.waitForTimeout(200)
+  }
+  await chat.locator('.chat-images img').first().waitFor({ timeout: 15_000 })
+  assert.equal(await list.getByText(picture, { exact: false }).count(), 0, 'no path of a picture is on the screen, nor in a quote')
+  await box.fill('')
+  await box.press('ArrowUp')
+  assert.equal(await box.inputValue(), 'Typed by hand')
+  await box.fill('')
+  // A reply to it quotes the words on the screen.
+  const pictured = list.locator('.chat-user', { hasText: 'Peel the banana' })
+  await pictured.hover()
+  await pictured.getByRole('button', { name: 'Reply' }).click()
+  const quoted = chat.locator('.composer-reply-words')
+  await quoted.getByText('Peel the banana', { exact: false }).waitFor({ timeout: 5_000 })
+  assert.ok(!(await quoted.innerText()).includes('banana.png'), 'the quote does not show the path')
+  await chat.getByRole('button', { name: 'Cancel reply' }).click()
+  await box.press(command('Control+f'))
+  await finder.fill('banana')
+  assert.ok(await found('Peel the banana'), 'find goes to the message with the picture')
+  assert.equal(await count(), '1 / 2')
+  // The mark is drawn on the words themselves, the second one too.
+  await finder.press('Enter')
+  await page.waitForFunction(() => {
+    const marked = [...CSS.highlights.values()].flatMap((highlight) => [...highlight]).map(String)
+    return document.querySelector('.pane .chat .ts-count')?.textContent === '2 / 2' && marked.includes('banana')
+  }, null, { timeout: 5_000 })
+  await finder.fill('answered')
+  await page.waitForFunction(() => document.querySelector('.pane .chat .ts-count')?.textContent === 'No results', null, { timeout: 5_000 })
+  await finder.press('Escape')
   console.log('chat-find: ok')
 } finally {
   await app.close()

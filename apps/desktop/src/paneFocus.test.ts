@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addsCursor, paneToward, type PaneBox } from './renderer/src/paneFocus.ts'
+import type { LayoutNode } from '@oyakata/core'
+import { addsCursor, panesAsSplit, paneToward, type PaneBox } from './renderer/src/paneFocus.ts'
 
 const box = (id: string, left: number, top: number, right: number, bottom: number): PaneBox => ({ id, left, top, right, bottom })
 
@@ -27,6 +28,19 @@ test('a collapsed pane is passed over, and can be left', () => {
   assert.equal(paneToward(column, 'top', 'down'), 'low')
   assert.equal(paneToward(column, 'side', 'left'), 'top')
   assert.equal(paneToward(column, 'folded', 'right'), 'side')
+})
+
+test('the panes a maximized one hides are where the layout has them', () => {
+  const pane = (id: string, more = {}): LayoutNode => ({ kind: 'pane', id, sessionId: id, ...more })
+  const layout: LayoutNode = {
+    kind: 'split', id: 'row', direction: 'row', sizes: [0.25, 0.75],
+    children: [pane('a'), { kind: 'split', id: 'col', direction: 'column', sizes: [0.5, 0.25, 0.25], children: [pane('b'), pane('c', { collapsed: true }), pane('d')] }],
+  }
+  const panes = panesAsSplit(layout, 1000, 800)
+  assert.deepEqual(panes.map((p) => [p.id, p.left, p.top, p.right, p.bottom, p.collapsed]), [
+    ['a', 0, 0, 250, 800, false], ['b', 250, 0, 1000, 400, false], ['c', 250, 400, 1000, 600, true], ['d', 250, 600, 1000, 800, false],
+  ])
+  assert.deepEqual((['left', 'right', 'up', 'down'] as const).map((side) => paneToward(panes, 'b', side)), ['a', null, null, 'd'])
 })
 
 test('the editor keeps the first keys to add a cursor, and lets chosen ones go to the pane', () => {
