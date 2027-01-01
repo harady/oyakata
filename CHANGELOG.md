@@ -5,6 +5,8 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Fixed
+- A conversation in **History** can still be opened and searched after the list has been left for five minutes or more.
+- With **History** in two windows, what one window filters by no longer leaves the other’s search of conversation text empty.
 - On the phone, a reply in **Your turn** that turns out to have reached the computer leaves its box and is no longer said not to have been sent, so it is not sent a second time.
 - On the phone, what you are writing as your own answer to an item’s question stays when another session finishes, and when you look at the chat that asked and come back.
 - In the browser's address field, a local address followed by `?` or `#`, such as `localhost:5173?view=sample`, opens that page.
