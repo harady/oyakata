@@ -12,7 +12,8 @@ import { dateLocale, t } from './i18n'
 import { standIn } from './ownWords'
 import { someNames } from './someNames'
 import { FILES_KEPT_DAYS } from '../../shared/filesBefore'
-import { SentPictures, usePicturesByPath } from './sentPictures'
+import { SentPictures, usePictureLines, usePicturesByPath } from './sentPictures'
+import { wordsShown } from '../../shared/chatFindText'
 import { BotWakeCard, PullRequestAskCard, SessionMailCard } from './sessionMailCard'
 import { agoText } from './usage'
 
@@ -353,7 +354,8 @@ function shownItem(item: ChatItem): ChatItem {
 function SentWords({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
   // Paths of pictures are at the top of what was typed.
   const first = item.parts ? (item.parts[0]!.pasted ? '' : item.parts[0]!.text) : item.text
-  const { pictures, words } = usePicturesByPath(first)
+  const { pictures, words: typed } = usePicturesByPath(first)
+  const words = wordsShown(typed, usePictureLines())
   return (
     <>
       <SentPictures images={item.images} byPath={pictures} />

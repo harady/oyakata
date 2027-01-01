@@ -57,6 +57,8 @@ import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
 import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { quoteShown } from '../../shared/chatFindText'
+import { usePictureLines } from './sentPictures'
 import { keepQueuedEdit, takeQueuedEdit } from './queuedEdits'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
@@ -208,6 +210,8 @@ export function Composer(props: {
   const reply = useSyncExternalStore(subscribeQueueing, () => draftReply(session.id))
   const setReply = (excerpt: string) => saveDraftReply(session.id, excerpt)
   const itemReply = isItemReply(session.id, reply)
+  // The chip leaves out the paths of pictures; the agent is given the quote as it is.
+  const replyShown = quoteShown(reply, usePictureLines())
   const replyHead = itemReply ? t('Replying to a question') : t('Replying to your message')
   const replyLocked = useSyncExternalStore(subscribeQueueing, () => isReplyLocked(session.id))
   const [failed, setFailed] = useState(false)
@@ -1326,8 +1330,8 @@ export function Composer(props: {
         <PickerList picker={picker} />
         {reply && (
           <div className="composer-note composer-reply" role="group" aria-label={replyHead}>
-            <span className="composer-reply-words" title={reply}>
-              <b>{replyHead}</b> <span dir="auto">{itemReply ? reply.split('\n').join(' · ') : firstLine(reply)}</span>
+            <span className="composer-reply-words" title={replyShown}>
+              <b>{replyHead}</b> <span dir="auto">{itemReply ? reply.split('\n').join(' · ') : firstLine(replyShown)}</span>
             </span>
             <button type="button" disabled={replyLocked} aria-label={t('Cancel reply')} title={t('Cancel reply')} onClick={() => { setReply(''); ref.current?.focus() }}>×</button>
           </div>
