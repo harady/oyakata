@@ -13,7 +13,7 @@
 //
 // What the user sends is written to it as lines: a message (with its images), an interrupt.
 
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import {
@@ -386,7 +386,7 @@ export function streamStarted(
           continue
         }
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
-          const request = claudeStreamApproval(`stream-${randomBytes(8).toString('hex')}`, sessionId, event)
+          const request = claudeStreamApproval(askId(sessionId, event.requestId), sessionId, event)
           if (!request) {
             p.write(claudeDenyLine(event.requestId, 'Oyakata could not show this.') + '\n')
             continue
@@ -413,10 +413,15 @@ export function streamStarted(
   }
 }
 
+/** The id of what a session's agent asks: the same when it asks again, as after its connection was made again. */
+function askId(sessionId: string, requestId: string): string {
+  return `stream-${createHash('sha256').update(JSON.stringify([sessionId, requestId])).digest('hex').slice(0, 16)}`
+}
+
 /** Shows what an MCP server asks. What cannot be shown is set aside at once, or its tool would never end. */
 function askForServer(sessionId: string, s: StreamSession, requestId: string, ask: McpAsk | null): void {
   if (!ask) return void s.p.write(claudeMcpAnswerLine(requestId, null, null) + '\n')
-  const id = `stream-${randomBytes(8).toString('hex')}`
+  const id = askId(sessionId, requestId)
   s.asked.set(requestId, { approvalId: id, agentId: MCP_ASKS })
   const request: ApprovalRequest = { id, sessionId, toolName: ask.server, summary: ask.message, detail: '', suggestions: [], answerInTerminal: false, viaStream: true, mcpAsk: ask }
   s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: MCP_ASKS })
