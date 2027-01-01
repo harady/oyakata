@@ -368,8 +368,8 @@ try {
   const boxes = () => Promise.all(app.browser.contexts()[0].pages().filter((p) => !p.url().endsWith('previous.html')).map((p) => boxOf(p).first().inputValue().catch(() => '')))
   await until(async () => (await boxes()).includes('then this, over a restart'))
   await sleep(2000)
-  const after = await boxes()
-  check('the app closed with the change in one of two windows, it is in one box after the restart', after.filter((b) => b === 'then this, over a restart').length === 1, JSON.stringify(after))
+  const restored = await boxes()
+  check('the app closed with the change in one of two windows, it is in one box after the restart', restored.filter((b) => b === 'then this, over a restart').length === 1, JSON.stringify(restored))
   hostNow()
   await quit(app)
 } catch (err) {
