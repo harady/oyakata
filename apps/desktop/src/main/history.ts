@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { foldersOfConversations, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
+import { HISTORY_MAX } from '../shared/api'
 import { keptConversations } from './acpHistory'
+import { historyListed, type ListedFile } from './historyListed'
 import { isTestRun } from './hiddenRun'
 import { historyTogether } from './historyTogether'
 import { isLocalPath } from './pathChecks'
@@ -47,15 +49,17 @@ export interface PastFound {
 export type HistoryResponse = PastFound | { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | { target: { file: string; vendor: HistoryVendor } | null } | { forgotten: true } | PastBodySearch | null
 export type HistoryRequest =
   | { kind: 'list'; limit: unknown; fresh: unknown; vendors?: unknown }
-  | { kind: 'search'; word: string; vendors: unknown }
+  | { kind: 'search'; word: string; files: string[] }
   | { kind: 'find'; find: PastFind }
-  | { kind: 'details'; file: unknown; vendor: unknown }
-  | { kind: 'transcript'; file: unknown; vendor: unknown }
-  | { kind: 'removable'; file: unknown; vendor: unknown }
+  // `listed`: the app's own record of the file, for a worker started since it was listed.
+  | { kind: 'details'; file: unknown; vendor: unknown; listed?: ListedFile }
+  | { kind: 'transcript'; file: unknown; vendor: unknown; listed?: ListedFile }
+  | { kind: 'removable'; file: unknown; vendor: unknown; listed?: ListedFile }
   | { kind: 'forget'; file: unknown }
   | { kind: 'find-claude'; vendorSessionId: string }
   | { kind: 'launch-parent'; vendorSessionId: unknown }
 
+const listed = historyListed(HISTORY_MAX)
 let worker: Worker | null = null
 let nextId = 0
 const pending = new Map<number, (result: HistoryResponse | undefined) => void>()
@@ -126,17 +130,19 @@ async function ask(request: HistoryRequest): Promise<HistoryResponse | undefined
   }
 }
 
-export async function listPastConversations(limit: unknown, fresh: unknown, vendors?: unknown): Promise<PastConversationList> {
+/** `caller`: the window or page whose text search goes by this list. */
+export async function listPastConversations(limit: unknown, fresh: unknown, vendors?: unknown, caller?: string): Promise<PastConversationList> {
   const result = await ask({ kind: 'list', limit, fresh, vendors })
   const asked = keptConversations(vendors)
   const files = result && 'conversations' in result ? result : { conversations: [], more: false }
+  listed.note(files.conversations, vendors, caller)
   return historyTogether(files, asked, limit)
 }
 
-/** The listed conversations (of the agents chosen) with  in their text, newest first, each with a snippet. */
-export async function searchPastConversations(word: unknown, vendors: unknown): Promise<PastBodySearch> {
+/** The caller's listed conversations (of the agents chosen) with  in their text, newest first, each with a snippet. */
+export async function searchPastConversations(word: unknown, vendors: unknown, caller: string): Promise<PastBodySearch> {
   if (typeof word !== 'string' || word.trim().length < 2 || word.length > 200) return { matches: [], complete: true }
-  const result = await ask({ kind: 'search', word, vendors })
+  const result = await ask({ kind: 'search', word, files: listed.searched(caller, vendors) })
   return result && 'matches' in result ? result : { matches: [], complete: false }
 }
 
@@ -147,7 +153,7 @@ export async function findPastConversations(find: PastFind): Promise<PastFound |
 }
 
 export async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails | null> {
-  const result = await ask({ kind: 'details', file, vendor })
+  const result = await ask({ kind: 'details', file, vendor, listed: listed.file(file) })
   return result && 'turns' in result ? result : null
 }
 
@@ -156,7 +162,7 @@ export async function pastConversationDetails(file: unknown, vendor: unknown): P
  * listed single-file records or `remove` failed. The list forgets it afterwards.
  */
 export async function deletePastConversation(file: unknown, vendor: unknown, remove: (target: { file: string; vendor: HistoryVendor }) => Promise<boolean>): Promise<boolean> {
-  const result = await ask({ kind: 'removable', file, vendor })
+  const result = await ask({ kind: 'removable', file, vendor, listed: listed.file(file) })
   const target = result && 'target' in result ? result.target : null
   if (!target) return false
   const removed = await remove(target).catch((err) => {
@@ -164,6 +170,7 @@ export async function deletePastConversation(file: unknown, vendor: unknown, rem
     return false
   })
   if (!removed) return false
+  listed.forget(target.file)
   await ask({ kind: 'forget', file: target.file })
   return true
 }
@@ -180,7 +187,7 @@ export async function launchParentOf(vendorSessionId: unknown): Promise<string |
 }
 
 export async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTranscript | null> {
-  const result = await ask({ kind: 'transcript', file, vendor })
+  const result = await ask({ kind: 'transcript', file, vendor, listed: listed.file(file) })
   return result && 'truncated' in result ? result : null
 }
 
