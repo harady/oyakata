@@ -1174,7 +1174,7 @@ export function Composer(props: {
   // A card that comes while the box only holds the keyboard for a click on the conversation: its
   // number keys answer it, as they do with the keyboard nowhere.
   useEffect(() => {
-    if (hasCard && ref.current?.dataset.lent !== undefined && !ref.current.value) ref.current.blur()
+    if (hasCard && ref.current?.dataset.lent === 'words' && !ref.current.value) ref.current.blur()
   }, [hasCard])
   useEffect(() => {
     if (hasCard || !keyboardInCard.current) return

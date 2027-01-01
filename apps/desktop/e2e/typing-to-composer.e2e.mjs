@@ -154,6 +154,8 @@ try {
   // The clipboard is the computer's own: only on a test machine is it written over.
   if (process.env.CI) {
     await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
+    await one.fill('')
+    await two.fill('')
     await nowhere()
     await page.keyboard.press('Control+v')
     check('and what was copied is pasted there', await until(async () => (await one.inputValue()) + (await two.inputValue()) === 'pasted words', 3000),
@@ -185,6 +187,31 @@ try {
   check('so does choosing its tab', await until(() => inBox(first), 8000), await focused())
   await page.locator('.sidebar button.session[data-session-id="s_one"]').click()
   await until(() => inBox(one), 8000)
+  await page.keyboard.press('ArrowUp')
+  check('Up in the box of a conversation just chosen recalls its last prompt', (await one.inputValue()) === 'first prompt', await one.inputValue())
+  await one.fill('')
+
+  // A draft left in the box is not sent by an Enter after a click elsewhere.
+  await one.fill('a draft')
+  for (const [what, press] of [
+    ['on a reply', () => reply('s_one', 'Reply number 1 to read.').click()],
+    ['in the sidebar', () => page.locator('.sidebar button.session[data-session-id="s_one"]').click()],
+  ]) {
+    await nowhere()
+    await press()
+    await until(() => inBox(one), 8000)
+    await page.keyboard.press('Enter')
+    await wait(300)
+    check(`Enter right after a click ${what} keeps the draft`, (await one.inputValue()) === 'a draft', await one.inputValue())
+  }
+  await nowhere()
+  await reply('s_one', 'Reply number 1 to read.').click()
+  await until(() => inBox(one), 3000)
+  await one.click()
+  await page.keyboard.press('Enter')
+  check('with the box pressed, Enter sends it', await until(async () => (await one.inputValue()) === ''), await one.inputValue())
+  await until(() => chatOf('s_one').locator('.chat-list').getByText('a draft', { exact: true }).isVisible())
+  await wait(500)
 
   // Other places keep their keys.
   await page.locator('.pane[data-pane-id="p3"] .xterm-screen').click()

@@ -2,8 +2,8 @@
 // it: after a click on the words of a reply, or after another conversation was chosen with the mouse.
 //
 // Where nothing is selected, the box is given the keyboard at once, so that an input method composes
-// from the first key (with no box focused there is none to compose in). That focus is only lent: until
-// something is typed, the keys that scroll still scroll the conversation.
+// from the first key (with no box focused there is none to compose in). After a click on the words,
+// that focus is only lent: until something is typed, the keys that scroll still scroll the conversation.
 
 import { chatTerminal } from './chatTerminal'
 
@@ -27,6 +27,8 @@ const SHOWS_ANOTHER = '.sidebar button.session, .sidebar button.workbench, .pane
 /** A card asking for permission or an answer: its numbers and Enter go nowhere else. */
 const ASKING = '.approval, .question-card'
 
+const ENDS_THE_LOAN = ['blur', 'input', 'compositionstart', 'mousedown'] as const
+
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
 const shown = (el: Element) => el.getClientRects().length > 0 && el.checkVisibility({ visibilityProperty: true })
@@ -42,26 +44,36 @@ function boxInUse(): { chat: HTMLElement; box: HTMLTextAreaElement } | null {
   return null
 }
 
-/** Gives the box the keyboard until something is typed or it goes elsewhere. */
-function lend(box: HTMLTextAreaElement): void {
+/**
+ * Gives the box the keyboard after a press that was not on it, until something is typed, the box is
+ * pressed or the keyboard goes elsewhere. `words`: after a click on the words of a conversation.
+ */
+function lend(box: HTMLTextAreaElement, how: 'words' | 'chosen'): void {
   box.focus({ preventScroll: true })
-  box.dataset.lent = ''
+  box.dataset.lent = how
   const done = () => {
     delete box.dataset.lent
-    box.removeEventListener('blur', done)
-    box.removeEventListener('input', done)
-    box.removeEventListener('compositionstart', done)
+    for (const what of ENDS_THE_LOAN) box.removeEventListener(what, done)
   }
-  box.addEventListener('blur', done)
-  box.addEventListener('input', done)
-  box.addEventListener('compositionstart', done)
+  for (const what of ENDS_THE_LOAN) box.addEventListener(what, done)
 }
 
-/** A key that scrolls, pressed in a box that only holds the keyboard for what may be typed: the conversation takes it. */
-function scrollInstead(e: KeyboardEvent): void {
+/**
+ * A key pressed in a box that only has the keyboard for what may be typed. Nothing was written there
+ * just now, so Enter sends nothing and Esc stops nothing the first time: a draft left in the box, or a
+ * working agent, is not what the person was at. The keys that scroll go to the conversation clicked.
+ */
+function whileLent(e: KeyboardEvent): void {
   const box = e.target
-  if (!(box instanceof HTMLTextAreaElement) || box.dataset.lent === undefined || box.value) return
-  if (!SCROLL_KEYS.has(e.key) || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return
+  if (!(box instanceof HTMLTextAreaElement) || box.dataset.lent === undefined) return
+  if (e.isComposing || e.keyCode === 229) return
+  if (e.key === 'Escape' || (e.key === 'Enter' && (!e.shiftKey || e.ctrlKey || e.metaKey))) {
+    e.preventDefault()
+    e.stopPropagation()
+    delete box.dataset.lent
+    return
+  }
+  if (box.dataset.lent !== 'words' || box.value || !SCROLL_KEYS.has(e.key) || e.ctrlKey || e.altKey || e.metaKey) return
   const list = box.closest('.chat')?.querySelector<HTMLElement>('.chat-list')
   if (!list) return
   e.preventDefault()
@@ -90,9 +102,11 @@ function takeToBox(e: KeyboardEvent): void {
   if (!found) return
   const number = /^[0-9]$/.test(e.key) || /^(Digit|Numpad)[0-9]$/.test(e.code)
   if (writes && number && anyShown(found.chat, ASKING)) return
-  found.box.focus({ preventScroll: true })
-  // Only the keyboard moves: nothing is taken from a draft that is not in sight of the person.
-  if (deletes) e.preventDefault()
+  // A delete only moves the keyboard: nothing is taken from a draft the person was not writing in.
+  if (deletes) {
+    e.preventDefault()
+    lend(found.box, 'chosen')
+  } else found.box.focus({ preventScroll: true })
 }
 
 /** Starts watching (the computer's window only: on a phone a focused box brings up the keyboard). */
@@ -103,7 +117,7 @@ export function typeIntoComposer(): () => void {
   const onMouseDown = (e: MouseEvent) => {
     const box = document.activeElement
     if (!e.shiftKey || e.button !== 0 || !clicked?.startContainer.isConnected) return
-    if (!(box instanceof HTMLTextAreaElement) || box.dataset.lent === undefined) return
+    if (!(box instanceof HTMLTextAreaElement) || box.dataset.lent !== 'words') return
     const list = e.target instanceof Element ? e.target.closest('.chat-list') : null
     const to = list?.contains(clicked.startContainer) ? document.caretRangeFromPoint(e.clientX, e.clientY) : null
     if (!to) return
@@ -126,18 +140,18 @@ export function typeIntoComposer(): () => void {
       if (window.getSelection()?.isCollapsed === false) return
       const found = boxInUse()
       if (found && !anyShown(found.chat, ASKING)) {
-        clicked = at
-        lend(found.box)
+        if (words) clicked = at
+        lend(found.box, words ? 'words' : 'chosen')
       } else if (!found && another && tries > 1) setTimeout(() => give(tries - 1), 100)
     }
     setTimeout(() => give(5), 0)
   }
-  window.addEventListener('keydown', scrollInstead, true)
+  window.addEventListener('keydown', whileLent, true)
   window.addEventListener('keydown', takeToBox)
   window.addEventListener('mousedown', onMouseDown, true)
   window.addEventListener('click', onClick, true)
   return () => {
-    window.removeEventListener('keydown', scrollInstead, true)
+    window.removeEventListener('keydown', whileLent, true)
     window.removeEventListener('keydown', takeToBox)
     window.removeEventListener('mousedown', onMouseDown, true)
     window.removeEventListener('click', onClick, true)
