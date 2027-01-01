@@ -33,9 +33,9 @@ export function useEndedBefore(sessionId: string): boolean {
   return useSyncExternalStore(listeners.subscribe, () => ended.has(sessionId))
 }
 
-/** The messages with those kept from before the page opened settled: not delivered, or gone if the conversation has them, or went on past them with `more` of it not read. */
+/** The messages with those kept from before the page opened settled: not delivered, or gone if the conversation has them, or went on past them with `more` of it not read. Their agent reads nothing more of them, which is what files sent alone wait to be told by (see undelivered). */
 export function settleKept(sent: readonly SentMessage[], items: readonly ChatItem[], more = false, own?: (text: string) => boolean): SentMessage[] {
-  return sent.flatMap((m) => (!m.kept || m.lost ? [m] : undelivered(m, items) && !sentBeforeRead(m, items, more, own) ? [{ ...m, lost: true }] : []))
+  return sent.flatMap((m) => (!m.kept || m.lost ? [m] : undelivered({ ...m, gone: true }, items) && !sentBeforeRead(m, items, more, own) ? [{ ...m, lost: true }] : []))
 }
 
 export interface KeptParts {

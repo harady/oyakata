@@ -109,6 +109,11 @@ class AttachmentDraft {
           this.update({ refusedFolder: record })
           continue
         }
+        // One that is gone is said, not shown as attached.
+        if (!record && path && !(await window.oyakata.fileExists(path)) && !(await window.oyakata.isFolder(path))) {
+          this.update({ error: true })
+          continue
+        }
         const file = record ? await this.pending(record, path) : path ? { ...await pickedAttachment(path), temporary: true, size, ...(named ? { image: false } : {}) } : null
         if (file) {
           const files = this.state.files.filter((existing) => !record || existing.draft?.id !== record.id)

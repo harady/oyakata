@@ -1261,9 +1261,12 @@ export function Composer(props: {
               <span className="chat-sent-text">{[m.files ? t('{count} attached', { count: m.files }) : '', m.text].filter(Boolean).join(' · ')}</span>
               {m.lost && (
                 <>
-                  <button type="button" className="mini" title={t('The conversation does not show this message. Puts it back in the box to send again.')} onClick={() => putBack(m)}>
-                    {t('Put back in the box')}
-                  </button>
+                  {/* Files sent from a phone are not kept here: with no words either, there is nothing to put back. */}
+                  {(m.text || !!m.paths?.length) && (
+                    <button type="button" className="mini" title={t('The conversation does not show this message. Puts it back in the box to send again.')} onClick={() => putBack(m)}>
+                      {t('Put back in the box')}
+                    </button>
+                  )}
                   <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => props.onDropSent(m.id)}>
                     ×
                   </button>
