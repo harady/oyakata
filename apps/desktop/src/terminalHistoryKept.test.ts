@@ -9,12 +9,12 @@ import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-kept-'))
-const ids = ['s_again', 's_restart', 's_taken', 's_busy', 's_busy_again']
+const ids = ['s_again', 's_restart', 's_taken', 's_busy', 's_busy_again', 's_narrow']
 after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
 loadAsBuilt({
   electron: `export const app = { getPath: () => ${JSON.stringify(dir)} }`,
   './appState': `const sessions = ${JSON.stringify(ids.map((id) => ({ id })))}; export const sessionById = (id) => sessions.find((s) => s.id === id), savedSettings = () => ({}), stateNamingSessions = () => ({ sessions })`,
-  './mainContext': 'export const terminalSizes = new Map()',
+  './mainContext': 'export const terminalSizes = (globalThis.oyakataTestSizes = new Map())',
 })
 const { takeTerminalHistory, noteTerminalOutput, noteTerminalStarted, saveTerminalHistoryNow } = await import('./main/terminalHistory.ts')
 
@@ -42,11 +42,21 @@ test('drawing again keeps what was before, once, however often', async () => {
   assert.equal(times(text, 'after-restart'), 1)
 })
 
-test('drawing again after a new process keeps what the one before printed', () => {
+test('what was before is drawn again at the size it was printed at', async () => {
+  const sizes = (globalThis as unknown as { oyakataTestSizes: Map<string, { cols: number; rows: number }> }).oyakataTestSizes
+  writeFileSync(fileOf('s_narrow'), JSON.stringify({ text: 'wide\r\n', size: { cols: 120, rows: 30 }, savedAt: 1 }))
+  await takeTerminalHistory('s_narrow', 24)
+  sizes.set('s_narrow', { cols: 50, rows: 24 })
+  noteTerminalOutput('s_narrow', 'narrow\r\n', false)
+  assert.deepEqual(noteTerminalOutput('s_narrow', 'narrow\r\n', true)?.size, { cols: 120, rows: 30 })
+})
+
+// Starting again cleared the screen: drawing again does not bring it back.
+test('drawing again after a new process keeps what the one before printed, without drawing it', () => {
   noteTerminalOutput('s_restart', 'first-process\r\n', false)
   noteTerminalStarted('s_restart')
   noteTerminalOutput('s_restart', 'second-process\r\n', false)
-  noteTerminalOutput('s_restart', 'second-process\r\n', true)
+  assert.equal(noteTerminalOutput('s_restart', 'second-process\r\n', true), undefined)
   const text = saved('s_restart')
   assert.equal(times(text, 'first-process'), 1)
   assert.equal(times(text, 'second-process'), 1)
