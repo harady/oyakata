@@ -240,6 +240,12 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
   }
 }
 
+/** The files a `diff --cached --raw -z` marks U: those Git calls unmerged. */
+function namedUnmerged(raw: string): string[] {
+  const parts = raw.split('\0')
+  return [...new Set(parts.flatMap((part, i) => part.startsWith(':') && part.endsWith(' U') ? [parts[i + 1] ?? ''] : []).filter(indexPath))]
+}
+
 /** The files Git calls unmerged; null when it cannot be read. */
 async function unmergedPaths(repo: Repo): Promise<string[] | null> {
   const found = await gitIn(repo, ['ls-files', '--unmerged', '-z'])
@@ -595,8 +601,6 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   const compare = !head.ok && scope !== 'staged' && scope !== 'unstaged'
     ? await emptyComparison(repo) : uncommittedArgs(scope)
   const inside = scope === 'staged' ? [] : await newInSubmodules(repo)
-  // Read with what is staged, so the list and what is left out of it are of the same moment.
-  const conflicts = scope === 'staged' ? await unmergedPaths(repo) : undefined
   const [tracked, untracked, committed] = await Promise.all([
     gitIn(repo, [...inside, 'diff', '--raw', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...compare, '--']),
     scope === 'staged' ? null : allNewFiles(repo),
@@ -611,6 +615,8 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
     uncommitted.push(describeNewFile(path, text))
   }
   const unread = !tracked.ok || (scope !== 'staged' && !untracked) || committed.unread
+  // The staged diff names them itself, so no other read of Git holds that list up.
+  const conflicts = scope === 'staged' && tracked.ok ? namedUnmerged(tracked.out) : undefined
   return { uncommitted, ...committed, ...(conflicts ? { conflicts } : {}), ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}), ...(unread ? { unread: true as const } : {}),
     ...(tracked.partial || tracked.err === TRUST_FIRST ? { untrusted: true as const } : {}) }
 }
