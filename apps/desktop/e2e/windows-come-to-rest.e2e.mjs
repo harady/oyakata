@@ -52,14 +52,17 @@ const app = await electron.launch({
 })
 /** How many changes the windows have sent, and when the last one came. */
 const sent = () => app.evaluate(() => ({ ...globalThis.changesSent, now: Date.now() }))
-/** Waits until no window has sent a change for two seconds; how many came in the three seconds after that. */
+/**
+ * Waits until no window has sent a change for two seconds from now on, then counts for three more. One or
+ * two may still come late (a window tells once which pane is in use); windows that go on send about fifty.
+ */
 const atRest = async () => {
-  const before = (await sent()).n
-  const quiet = await until(async () => { const s = await sent(); return s.now - s.at > 2000 }, 20_000)
+  const { n: before, now: start } = await sent()
+  const quiet = await until(async () => { const s = await sent(); return s.now - Math.max(s.at, start) > 2000 }, 20_000)
   const { n } = await sent()
   await pause(3000)
-  const more = (await sent()).n - n
-  return { ok: quiet && more === 0, said: quiet ? `${more} in the 3 s after it` : `${n - before} in 20 s` }
+  const { n: later, last } = await sent()
+  return { ok: quiet && later - n <= 2, said: `${quiet ? `${later - n} in the 3 s after it` : `${n - before} in 20 s`}, the last one ${last}` }
 }
 const tabsIn = (page) => page.locator('.pane .tab .tab-title').allInnerTexts()
 const errors = []
@@ -79,7 +82,7 @@ try {
   await page.waitForSelector('.pane .tab', { timeout: 40_000 })
   await app.evaluate(({ ipcMain }) => {
     globalThis.changesSent = { n: 0, at: Date.now() }
-    ipcMain.prependListener('state:patch', () => { globalThis.changesSent = { n: globalThis.changesSent.n + 1, at: Date.now() } })
+    ipcMain.prependListener('state:patch', (_event, _n, patch) => { globalThis.changesSent = { n: globalThis.changesSent.n + 1, at: Date.now(), last: JSON.stringify(patch).slice(0, 300) } })
   })
   await page.getByRole('button', { name: 'Close tab Dan', exact: true }).click()
   await until(async () => (await tabsIn(page)).join() === 'Ann,Ben,Cid')
