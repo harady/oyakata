@@ -55,8 +55,8 @@ async function open(vendor, standIn) {
     JSON.stringify({
       version: 2,
       chosenPermissions: true,
-      sessions: [{ id: 's_chat', vendor, cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true, vendorSessionId: conversation }],
-      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
+      sessions: [{ id: 's_chat', vendor, cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true, vendorSessionId: conversation }, { id: 's_other', vendor: 'shell', cwd: work, title: 'Other', createdAt: 2 }],
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat', tabs: ['s_chat', 's_other'] } }],
       activeWorkbenchId: 'wb_main',
       settings: { commands: { [vendor]: command } },
     }),
@@ -92,6 +92,13 @@ async function open(vendor, standIn) {
       await box.press('Enter')
     },
     boxText: () => box.inputValue(),
+    /** Looks at the other tab and comes back: the chat is taken off the page and put on again. */
+    away: async () => {
+      const tabs = page.locator('.pane .tab')
+      await tabs.nth(1).click()
+      await row.waitFor({ state: 'detached' })
+      await tabs.first().click()
+    },
     /** A picture of the message box and what is above it, to see the row as drawn. */
     shot: async (name) => {
       const area = await page.locator('.composer').last().boundingBox()
@@ -158,7 +165,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
   return process.platform === 'win32' ? `node "${fake}"` : `node '${fake}'`
 })
 try {
-  const { log, row, state, words, button, send, boxText, page, shot } = codex
+  const { log, row, state, words, button, send, boxText, page, shot, away } = codex
   const asked = (method) => linesOf(log).filter((l) => l.method === method)
   const lastSet = () => asked('thread/goal/set').at(-1)?.params
 
@@ -178,8 +185,13 @@ try {
   const editor = row.locator('textarea.chat-goal-words')
   check('Edit changes its words in the row itself', await until(async () => (await editor.inputValue()) === 'Make the tests pass'))
   await editor.fill('Make every test pass')
+  await away()
+  check('what is being written over the goal is there after another tab', await until(async () => (await editor.inputValue({ timeout: 1000 })) === 'Make every test pass', 5000))
+  if ((await editor.count()) === 0) await button('Edit').click()
   await editor.press('Escape')
   check('Esc leaves it as it was', await until(async () => (await editor.count()) === 0 && (await words()) === 'Make the tests pass') && asked('thread/goal/set').length === 2)
+  await away()
+  check('left with Esc, it is not brought back', await until(async () => (await words()) === 'Make the tests pass') && (await editor.count()) === 0)
   await button('Edit').click()
   await editor.fill('Make every test pass')
   // Its words in a colour of their own, not that of the button behind them.
@@ -274,7 +286,7 @@ setInterval(() => {}, 1000)
   return 'claude'
 })
 try {
-  const { log, row, state, words, button, page, shot } = claude
+  const { log, row, state, words, button, page, shot, away } = claude
   const sentToClaude = () => linesOf(log).filter((l) => l.method === 'user').map((l) => l.text)
   const list = page.locator('.chat-list')
 
@@ -292,6 +304,9 @@ try {
   await button('Edit').click()
   const editor = row.locator('textarea.chat-goal-words')
   await editor.fill('count.txt holds 5')
+  await away()
+  check('Claude Code’s goal too: what is being written over it is there after another tab', await until(async () => (await editor.inputValue({ timeout: 1000 })) === 'count.txt holds 5', 5000))
+  if ((await editor.count()) === 0) { await button('Edit').click(); await editor.fill('count.txt holds 5') }
   await editor.press('Enter')
   check('new words go to Claude Code as its /goal', await until(() => sentToClaude().includes('/goal count.txt holds 5')), JSON.stringify(sentToClaude()))
   check('and the row follows the goal it set', await until(async () => (await words()) === 'count.txt holds 5' && (await row.locator('.chat-goal-meta').count()) === 0))

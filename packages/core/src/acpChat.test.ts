@@ -223,3 +223,23 @@ test('two messages replayed with nothing between them stay two, by their IDs', (
   const chat = [said('m1', 'read '), said('m1', 'part A'), said('m2', 'read part B'), said(undefined, ', please')].reduce(reduceAcpChat, NEW_ACP_CHAT)
   assert.deepEqual(chat.items.map((item) => item.kind === 'user' && [item.id, item.text]), [['m1', 'read part A'], ['m2', 'read part B, please']])
 })
+
+test('a tool’s pictures stay whether they come before its end or after, and go with content given without them', () => {
+  const tool = (more: Partial<Extract<AcpUpdate, { type: 'tool-call' }>>): AcpUpdate => ({ type: 'tool-call', toolCallId: 'c1', started: false, ...more })
+  const picture = { text: 'a picture', images: ['oyakata-image://chat/1'] }
+  const done = { status: 'completed' as const }
+  const shown = (...updates: AcpUpdate[]) => {
+    const item = [tool({ started: true, status: 'in_progress' }), ...updates].reduce(reduceAcpChat, NEW_ACP_CHAT).items[0]!
+    return item.kind === 'tool' ? item.images : null
+  }
+  assert.deepEqual(shown(tool(picture), tool(done)), picture.images)
+  assert.deepEqual(shown(tool(done), tool(picture)), picture.images)
+  assert.equal(shown(tool({ ...picture, ...done }), tool({ text: '' })), undefined)
+  // One made and saved to a file is not among the content, which leaves it.
+  assert.deepEqual(shown(tool({ images: picture.images, imagesMade: true }), tool({ text: 'Saved.', ...done })), picture.images)
+})
+
+test('a reply that is a picture has it', () => {
+  const chat = reduceAcpChat(NEW_ACP_CHAT, { type: 'chunk', role: 'agent', messageId: 'image-1', image: 'oyakata-image://chat/1' })
+  assert.deepEqual(chat.items, [{ kind: 'text', id: 'image-1', text: '', images: ['oyakata-image://chat/1'] }])
+})

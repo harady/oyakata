@@ -40,6 +40,8 @@ export function ImageViewer() {
   const [chatId, setChatId] = useState<string | null>(null)
   const [marking, setMarking] = useState(false)
   const [marks, setMarks] = useState<ImageMark[]>([])
+  /** The marks of the other images of what is open, by their place in it, to be there on coming back. */
+  const marksLeft = useRef(new Map<number, ImageMark[]>())
   /** A mark being drawn by a drag, in the image's pixels. */
   const [drawing, setDrawing] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const [sendFailed, setSendFailed] = useState(false)
@@ -110,10 +112,11 @@ export function ImageViewer() {
       setLeaving(reduce ? null : { url: image.url, dir: delta })
       setSlide(reduce ? 0 : delta)
       setNatural(null)
-      setMarks([])
+      marksLeft.current.set(at, marks)
+      setMarks(marksLeft.current.get(to) ?? [])
       setAt(to)
     },
-    [at, image, images.length]
+    [at, image, images.length, marks]
   )
 
   const close = useCallback(() => {
@@ -140,6 +143,7 @@ export function ImageViewer() {
       setChatId(chat && chatTakesFiles(chat) ? chat : null)
       setMarking(false)
       setMarks([])
+      marksLeft.current.clear()
       setSendFailed(false)
       setImages(shown.group ? shown.group.images : [shown])
       setAt(shown.group ? shown.group.at : 0)

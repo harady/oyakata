@@ -1,7 +1,7 @@
 // What the windows' pages draw and show: the terminals each page draws (and which page looks
 // after each), and the sessions the person can see, read as they are.
 import { BrowserWindow, powerMonitor } from 'electron'
-import type { TerminalSize } from '../shared/api'
+import type { TerminalEarlier, TerminalSize } from '../shared/api'
 import { setChatsShown } from './approvals'
 import { seen } from './attention'
 import { AWAY_SECONDS, isAway } from './away'
@@ -30,7 +30,7 @@ export function dropViewer(pageId: number): void {
 }
 
 /** What a session's terminal printed: live, to the pages drawing it; again (lately), to those waiting for it. */
-export function terminalOutput(sessionId: string, data: string, again: boolean, size?: TerminalSize): void {
+export function terminalOutput(sessionId: string, data: string, again: boolean, size?: TerminalSize, earlier?: TerminalEarlier): void {
   const pages = viewers.get(sessionId)
   if (!pages) return
   if (again && size && !terminalSizes.has(sessionId)) terminalSizes.set(sessionId, size)
@@ -39,7 +39,7 @@ export function terminalOutput(sessionId: string, data: string, again: boolean, 
     if (state !== (again ? 'replay' : 'live')) continue
     const w = appWindows.get(pageId)
     if (!w || w.win.isDestroyed()) continue
-    w.win.webContents.send('pty:data', sessionId, data, again, replaySize)
+    w.win.webContents.send('pty:data', sessionId, data, again, replaySize, earlier)
     if (again) pages.set(pageId, 'live')
   }
 }

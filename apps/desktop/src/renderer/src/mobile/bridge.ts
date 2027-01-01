@@ -132,7 +132,7 @@ export async function actOnPhoneItem(act: MobileItemAct): Promise<MobileItemActe
 }
 
 /** Asks the computer about a message: what its answer says, `refused` when it takes no such question, or `lost` when none came. */
-async function askOfMessage(path: string, body: unknown, read: (answer: { ok?: unknown; unsure?: unknown; outcome?: unknown }) => MessageAnswer, refused: MessageAnswer): Promise<MessageAnswer> {
+async function askOfMessage(path: string, body: unknown, read: (answer: { ok?: unknown; unsure?: unknown; outcome?: unknown; error?: unknown }) => MessageAnswer, refused: MessageAnswer): Promise<MessageAnswer> {
   try {
     const res = await phoneFetch(path, { method: 'POST', headers: headers(true), body: JSON.stringify(body) })
     if (res.ok) return read(await res.json())
@@ -142,11 +142,20 @@ async function askOfMessage(path: string, body: unknown, read: (answer: { ok?: u
   }
 }
 
+/** Whether what went with a session's last message were all pictures. */
+const onlyPictures = new Map<string, boolean>()
+/** The sessions whose last message did not go because the computer no longer had what was attached. */
+const attachedGone = new Set<string>()
+
 const OPEN_MESSAGES_KEY = 'oyakata-phone-open-messages'
 const messages = new MessagesOnce({
   can: () => phoneHas('message-once'),
   send: (session, text, photos, id, read) =>
-    askOfMessage('/api/act', { session, act: { kind: 'message', text, ...(photos.length ? { photos } : {}), ...(read !== undefined ? { read } : {}) }, ...(id ? { id } : {}) }, (a) => (a.ok === true ? 'sent' : a.unsure === true ? 'unsure' : 'not'), 'not'),
+    askOfMessage('/api/act', { session, act: { kind: 'message', text, ...(photos.length ? { photos } : {}), ...(read !== undefined ? { read } : {}) }, ...(id ? { id } : {}) }, (a) => {
+      // The one thing the computer says of why a message did not go (see main/mobile.ts, older apps in other words).
+      if (a.ok !== true && typeof a.error === 'string' && photos.length) attachedGone.add(session)
+      return a.ok === true ? 'sent' : a.unsure === true ? 'unsure' : 'not'
+    }, 'not'),
   settle: (m, ago) =>
     askOfMessage('/api/message-settle', { session: m.sessionId, id: m.id, ago }, (a) => (a.outcome === 'sent' || a.outcome === 'not' ? a.outcome : 'unsure'), 'unsure'),
   load: () => loadJson(OPEN_MESSAGES_KEY),
@@ -596,6 +605,8 @@ setChatTerminal({
   sendMessage: async (sessionId, text, _vendor, attachments = []) => {
     const photos = attachments.map((a) => a.path)
     if (!text.trim() && !photos.length) return false
+    attachedGone.delete(sessionId)
+    onlyPictures.set(sessionId, attachments.every((a) => a.image))
     const waits = !photos.length && !isCommand(text)
     if (waits && waitingMessages.waits(sessionId)) {
       waitingMessages.add(sessionId, text)
@@ -612,6 +623,11 @@ setChatTerminal({
     // not sent (and its photos stay in it).
     return answer === 'sent'
   },
+  whyNotSent: (sessionId) => !attachedGone.has(sessionId)
+    ? undefined
+    : onlyPictures.get(sessionId)
+      ? 'A photo is no longer on the computer. Remove it and add it again.'
+      : 'A photo or file is no longer on the computer. Remove it and add it again.',
   waiting: {
     refuses: (sessionId, text, files) => ((files || isCommand(text)) && waitingMessages.waits(sessionId) ? (connected ? 'behind' : 'away') : null),
     subscribe: waitingMessages.subscribe,
