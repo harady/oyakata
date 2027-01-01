@@ -125,6 +125,7 @@ export const phone: Readonly<Record<string, string>> = {
   'Notifications are blocked for this page. Allow them in the browser’s settings for this site.': 'このページの通知はブロックされています。ブラウザーのこのサイトの設定で許可してください。',
   'First message': '最初のメッセージ',
   'It could not be started.': '始められませんでした。',
+  'It is not known whether it started. Look at the list of sessions before you start it again.': '始まったか分かりません。もう一度始める前に、セッションの一覧を確認してください。',
   'Start a session on the computer first; its folder shows here.': 'まずコンピューターでセッションを始めてください。そのフォルダーがここに出ます。',
   'Pairing…': 'ペアリング中…',
   'This tab is not paired. On the other computer, open Settings → Phone and copy a new link, then choose View → Open another computer… here.':

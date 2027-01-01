@@ -117,6 +117,71 @@ try {
   check('what was taken out of the first message stays out over a load', !without.includes('sk-ant-') && (await value(first)) === without, JSON.stringify(await value(first)))
   await phone.getByRole('button', { name: 'Back' }).click()
 
+  // Started: what was sent is not offered as the next session's words, and stays when it does not start.
+  const note = phone.locator('.phone-new-form .warn')
+  const start = phone.locator('.phone-start')
+  const asked = []
+  let reply = () => {}
+  await phone.route('**/api/new', (route) => {
+    asked.push(route.request().postDataJSON())
+    return reply(route)
+  })
+  await newSession()
+  await first.fill('Sent, no answer yet')
+  await start.click()
+  await until(() => asked.length === 1)
+  await fresh()
+  await newSession()
+  check('loaded again right after Start, the form is empty', asked.length === 1 && (await value(first)) === '' && !(await note.count()), JSON.stringify(await value(first)))
+
+  await first.fill('Sent, then changed')
+  await start.click()
+  await until(() => asked.length === 2)
+  await phone.locator('.phone-new-form .phone-worktree input').check()
+  await fresh()
+  await newSession()
+  check('the form changed before the answer, the words are there after a load', (await value(first)) === 'Sent, then changed', JSON.stringify(await value(first)))
+  check('with a word that it may have started', (await note.allInnerTexts()).join().startsWith('It is not known whether it started.'), (await note.allInnerTexts()).join())
+
+  reply = (route) => route.fulfill({ json: { ok: false, error: 'The folder is not there.' } })
+  await first.fill(`Refused with sk-ant-api03-${'a1B2'.repeat(23)}`)
+  check('which goes as the words change', (await note.count()) === 0)
+  await start.click()
+  await until(async () => (await note.innerText()).includes('The folder is not there.'))
+  check('refused, the words stay', (await value(first)).startsWith('Refused with sk-ant-'))
+  await phone.waitForTimeout(500)
+  await fresh()
+  await newSession()
+  check('over a load too, with nothing said of a start', (await value(first)).startsWith('Refused with sk-ant-') && !(await note.count()), (await note.allInnerTexts()).join())
+  await start.click()
+  await until(async () => (await note.innerText()).includes('The folder is not there.'))
+  await phone.locator('.api-key-note button').click()
+  await phone.waitForTimeout(500)
+  check('and what is taken out after that is kept nowhere', await phone.evaluate(() => !JSON.stringify({ ...localStorage, ...sessionStorage }).includes('sk-ant-')))
+
+  reply = (route) => route.abort()
+  await first.fill('Did it arrive')
+  const from = asked.length
+  await start.click()
+  check('with no answer, the page says so in the end', await until(async () => (await note.innerText()).includes('could not be started'), 45_000))
+  await phone.waitForTimeout(500)
+  check('and keeps the words', await phone.evaluate(() => JSON.stringify({ ...localStorage }).includes('Did it arrive')))
+  const times = asked.length
+  await start.click()
+  await until(() => asked.length > times)
+  check('pressed again, it is the same start', !!asked[from].once && asked.slice(from).every((a) => a.once === asked[from].once))
+  // The form changed: no longer asked.
+  await phone.locator('.phone-new-form .phone-worktree input').check()
+  await fresh()
+  await newSession()
+  check('over a load too, with a word that it may have started', (await value(first)) === 'Did it arrive' && (await note.innerText()).startsWith('It is not known whether it started.'), JSON.stringify(await value(first)))
+  await phone.screenshot({ path: join(shots, 'mobile-keeps-unsure.png') }).catch(() => {})
+  await phone.getByRole('button', { name: 'Back' }).click()
+  await newSession()
+  check('left with Back, neither is there', (await value(first)) === '' && !(await note.count()))
+  await phone.getByRole('button', { name: 'Back' }).click()
+  await phone.unroute('**/api/new')
+
   // A commit message, while a tapped note leads to another session.
   await fresh()
   const message = phone.getByRole('textbox', { name: 'Commit message' })

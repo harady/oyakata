@@ -101,7 +101,10 @@ function wireIpc(): void {
     const e = entries.get(id)
     if (e?.drawing) {
       unsayReconnecting(e.drawing)
-      drawOutput(id, e, e.drawing, data, again, size, earlier)
+      // What the host does not have goes above what it gives again: as the main process says now, which may
+      // be none of what this window drew before (the session was started again from another).
+      if (again) e.earlier = earlier
+      drawOutput(id, e, e.drawing, data, again, size)
     }
   })
   window.oyakata.onTerminalSize((id, size) => {
