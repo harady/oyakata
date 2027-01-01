@@ -170,15 +170,22 @@ export function keepQueued(sessionId: string, page: number, messages: readonly Q
 
 /** What pages now gone left for these sessions, which this page has from now on. `anew`: the page has just loaded, with none. */
 export function takeQueued(sessionIds: readonly string[], page: number, anew: boolean): Record<string, LeftQueue> {
-  if (anew) for (const q of queues.values()) leave(q, page)
   const taken: Record<string, LeftQueue> = {}
+  // Loaded again, it has its own back, whether or not its window runs the agent: it had nothing else of them.
+  // A page says it is new as it loads, before it holds any (terminalLifecycle.ts), so none is given twice.
+  if (anew) {
+    for (const [id, q] of queues) {
+      const own = q.pages.get(page)
+      if (own?.length) taken[id] = { messages: own, ...(q.pause ? { pause: q.pause } : {}) }
+    }
+  }
   for (const id of new Set(sessionIds)) {
     const q = queues.get(id)
     if (!q) continue
     leaveGone(q)
     if (!q.left.length) continue
     // What was left goes to this page alone: it is taken once.
-    taken[id] = { messages: q.left, ...(q.pause ? { pause: q.pause } : {}) }
+    taken[id] = { messages: [...q.left, ...(taken[id]?.messages ?? [])], ...(q.pause ? { pause: q.pause } : {}) }
     q.pages.set(page, [...q.left, ...(q.pages.get(page) ?? [])])
     q.left = []
   }

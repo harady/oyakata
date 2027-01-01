@@ -5,6 +5,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Fixed
+- With one chat open in two windows, a message you queue in each is kept in both, over a restart too, and the draft you write in one stays when the other window's box is emptied.
 - In the browser's address field, a local address followed by `?` or `#`, such as `localhost:5173?view=sample`, opens that page.
 - When the answer to using your last Codex reset does not arrive, **Try again** can now be confirmed. It asks for the same reset, so no more are used.
 - A picture attached by its path stays so when you take a queued message back into the box, and pressing Up while you change a queued message brings your new words once.

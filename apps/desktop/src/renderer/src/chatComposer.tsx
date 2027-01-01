@@ -56,7 +56,7 @@ import { openFile } from './files'
 import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
-import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftEmptiedElsewhere, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { quoteShown } from '../../shared/chatFindText'
 import { usePictureLines } from './sentPictures'
 import { keepQueuedEdit, takeQueuedEdit } from './queuedEdits'
@@ -441,6 +441,19 @@ export function Composer(props: {
       offExit()
     }
   }, [codex, session.id])
+  // The same chat in another window, its box emptied: the words in this box are put back as the draft,
+  // unless they are the very words taken there (sent or cleared from that window).
+  const textNow = useRef(text)
+  textNow.current = text
+  useEffect(() => {
+    const other = (e: StorageEvent) => {
+      const taken = draftEmptiedElsewhere(e, session.id)
+      const mine = textNow.current
+      if (taken !== null && mine.trim() && mine !== taken && !draftText(session.id).trim()) saveDraftText(session.id, mine)
+    }
+    window.addEventListener('storage', other)
+    return () => window.removeEventListener('storage', other)
+  }, [session.id])
   // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
   useEffect(() => {
     const put = (e: Event) => {

@@ -304,6 +304,25 @@ test('two windows showing one chat each keep what they queued, over a restart an
   assert.deepEqual(sent.sort(), ['from one', 'from two', 'one again'])
 })
 
+test('a window loaded again has back what it queued, though another window runs the agent', async () => {
+  // Each says it is new as it loads, before it holds anything, as the app's pages do.
+  const runs = await openPage()
+  await runs.takeLeftQueues([])
+  const other = await openPage()
+  await other.takeLeftQueues([])
+  runs.holdMessage('a', 'from the one that runs it', 'claude')
+  other.holdMessage('a', 'from the other', 'claude')
+  // Loaded again, it asks with no sessions of its own to run.
+  const again = await openPage(other.id)
+  await again.takeLeftQueues([])
+  assert.deepEqual(texts(again), ['from the other'])
+  assert.deepEqual(texts(runs), ['from the one that runs it'])
+  // The one that runs the agent is given nothing of it.
+  await runs.takeLeftQueues(['a'])
+  assert.deepEqual(texts(runs), ['from the one that runs it'])
+  assert.deepEqual(JSON.parse(saved()).a.messages.map((m: { text: string }) => m.text).sort(), ['from the one that runs it', 'from the other'])
+})
+
 test('the page stays while messages wait for a turn to end, not while they wait for the person', async () => {
   const page = await openPage()
   assert.equal(page.anyQueueGoing(), false)
