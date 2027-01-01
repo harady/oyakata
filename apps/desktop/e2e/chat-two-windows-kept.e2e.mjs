@@ -1,0 +1,196 @@
+// End-to-end check of one chat open in two windows: what is typed or queued in one is not lost to the other.
+// - A draft written in the first window stays when the second window's box is typed in and emptied, and the first
+//   window's tab is left and come back to.
+// - Messages queued in both windows while the agent works are all kept, once each: in the file at once, and after a
+//   restart they are there or go to the agent, none twice.
+// Hidden like layout.e2e.mjs. No real agent is started: a Claude Code stand-in answers each message but "long work",
+// at which it goes on working.
+//
+//   pnpm build && node e2e/chat-two-windows-kept.e2e.mjs
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { command } from './commandKey.mjs'
+import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (test, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await Promise.resolve().then(test).catch(() => false)) return true
+  return false
+}
+
+const data = tempFolder()
+const work = join(data, 'work')
+mkdirSync(work)
+const conv = '11111111-2222-4333-8444-555555555555'
+const folder = join(data, 'claude-home', 'projects', work.replace(/[^A-Za-z0-9]/g, '-'))
+mkdirSync(folder, { recursive: true })
+writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) { console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.351 (Claude Code)'); process.exit(0) }
+const data = ${JSON.stringify(data)}
+const value = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined)
+const id = value('--session-id') ?? value('--resume') ?? randomUUID()
+const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+const file = join(${JSON.stringify(folder)}, id + '.jsonl')
+let last = null
+if (existsSync(file)) for (const l of readFileSync(file, 'utf8').trim().split('\\n')) last = JSON.parse(l).uuid
+const record = (o) => { const uuid = randomUUID(); appendFileSync(file, JSON.stringify({ parentUuid: last, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), uuid, ...o }) + '\\n'); last = uuid }
+// It says when it works and stops, through the hooks it is given, as Claude Code does.
+const hooks = args.includes('--settings') ? JSON.parse(readFileSync(value('--settings'), 'utf8')).hooks ?? {} : {}
+const hook = async (name, extra = {}) => { const url = hooks[name]?.[0]?.hooks?.[0]?.url; if (url) await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...extra }) }).catch(() => {}) }
+out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+void hook('SessionStart')
+let rest = '', n = 0
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+    const m = JSON.parse(rest.slice(0, i))
+    if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
+    if (m.type !== 'user') continue
+    const text = typeof m.message.content === 'string' ? m.message.content : m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+    appendFileSync(join(data, 'received.log'), JSON.stringify(text) + '\\n')
+    record({ type: 'user', message: { role: 'user', content: text } })
+    void hook('UserPromptSubmit', { prompt: text })
+    if (text === 'long work') continue
+    setTimeout(() => {
+      const mid = 'msg_' + process.pid + '_' + ++n
+      record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text: 'Finished: ' + text }] } })
+      out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Finished: ' + text }] } })
+      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+      void hook('Stop')
+    }, 50)
+  }
+})
+setInterval(() => {}, 1000)
+`)
+let prev = null
+const line = (o) => {
+  const l = JSON.stringify({ parentUuid: prev, sessionId: conv, cwd: work, timestamp: new Date().toISOString(), ...o }) + '\n'
+  prev = o.uuid
+  return l
+}
+const uid = (n) => `aaaaaaaa-0000-4000-8000-00000000000${n}`
+writeFileSync(join(folder, conv + '.jsonl'), [
+  line({ type: 'user', uuid: uid(1), message: { role: 'user', content: 'First question' } }),
+  line({ type: 'assistant', uuid: uid(2), message: { id: 'm2', role: 'assistant', content: [{ type: 'text', text: 'Done one.' }] } }),
+].join(''))
+const session = (id, title, createdAt, more = {}) => ({ id, vendor: 'claude', title, view: 'chat', chatOnly: true, cwd: work, createdAt, ...more })
+writeFileSync(join(data, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  activeWorkbenchId: 'wb',
+  sessions: [session('s_docs', 'Docs', 1, { vendorSessionId: conv }), session('s_other', 'Other', 2)],
+  workbenches: [
+    { id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_docs', tabs: ['s_docs', 's_other'] } },
+    { id: 'wb2', name: 'Second', layout: { kind: 'pane', id: 'p2', sessionId: 's_docs', tabs: ['s_docs'] } },
+  ],
+  settings: { commands: { claude: `node '${join(data, 'stand-in.mjs')}'` }, trustedFolders: [work] },
+}))
+const received = () => {
+  try {
+    return readFileSync(join(data, 'received.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  } catch {
+    return []
+  }
+}
+const queuedInFile = () => {
+  const at = join(data, 'queued-messages.json')
+  if (!existsSync(at)) return []
+  return (JSON.parse(readFileSync(at, 'utf8')).s_docs?.messages ?? []).map((m) => m.text)
+}
+const start = async () => {
+  const app = await electron.launch({
+    executablePath: createRequire(join(appDir, 'package.json'))('electron'),
+    args: [...rootArgs, appDir],
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' },
+  })
+  const page = await app.firstWindow()
+  page.setDefaultTimeout(15_000)
+  const chat = page.locator('.chat[data-session-id="s_docs"]')
+  return { app, page, chat, box: chat.locator('.composer-box textarea') }
+}
+const open = async (page, title) => {
+  await page.locator('.sidebar .session', { hasText: title }).click()
+  await page.locator('.pane [role="tab"][aria-selected="true"]', { hasText: title }).waitFor()
+}
+const DRAFT = 'A long request written in the first window'
+const ONE = 'queued in the first window'
+const TWO = 'queued in the second window'
+
+let t = await start()
+try {
+  await t.chat.getByText('Done one.').waitFor()
+  await until(() => t.box.isEnabled())
+  const opened = t.app.waitForEvent('window', { timeout: 15_000 })
+  await t.page.evaluate(() => void window.oyakata.openWindow('wb2'))
+  const second = await opened
+  const chat2 = second.locator('.chat[data-session-id="s_docs"]')
+  const box2 = chat2.locator('.composer-box textarea')
+  await box2.waitFor({ timeout: 15_000 })
+  await until(() => box2.isEnabled())
+
+  // The draft: written in the first window, the second window's box typed in and emptied.
+  await t.box.pressSequentially(DRAFT)
+  await sleep(600)
+  await box2.pressSequentially('x')
+  await box2.press('Backspace')
+  await sleep(600)
+  await open(t.page, 'Other')
+  await open(t.page, 'Docs')
+  check('a draft stays when the same chat\'s box in another window is emptied', await until(async () => (await t.box.inputValue()) === DRAFT, 5_000), await t.box.inputValue())
+  await t.box.fill('')
+
+  // Queued in both windows while the agent works.
+  await t.box.fill('long work')
+  await t.box.press('Enter')
+  await until(() => received().includes('long work'))
+  await sleep(1000)
+  await t.box.fill(ONE)
+  await t.box.press(command('Control+Enter'))
+  await until(() => queuedInFile().includes(ONE))
+  await box2.fill(TWO)
+  await box2.press(command('Control+Enter'))
+  check('what both windows queued is kept', await until(() => queuedInFile().includes(ONE) && queuedInFile().includes(TWO), 8_000), JSON.stringify(queuedInFile()))
+  // The second window loaded again: it has its own back, and the first keeps its.
+  await second.reload()
+  await box2.waitFor({ timeout: 15_000 })
+  check('the second window loaded again shows its own', await until(async () => (await chat2.locator('.chat-sent', { hasText: TWO }).count()) > 0, 10_000))
+  check('and both stay in the file, once each', await until(() => queuedInFile().filter((x) => x === ONE).length === 1 && queuedInFile().filter((x) => x === TWO).length === 1, 5_000), JSON.stringify(queuedInFile()))
+  check('and the first window still has its own', (await t.chat.locator('.chat-sent', { hasText: ONE }).count()) > 0)
+} finally {
+  await closeApp(t.app)
+}
+check('and stays in the file as the app closes', queuedInFile().includes(ONE) && queuedInFile().includes(TWO), JSON.stringify(queuedInFile()))
+
+t = await start()
+try {
+  await t.chat.waitFor()
+  // Each either waits in the queue or has gone to the agent: none lost, none twice.
+  const place = async (text) => {
+    const sent = received().filter((r) => r === text).length
+    const shown = (await t.chat.locator('.chat-sent', { hasText: text }).count()) > 0
+    return { sent, shown }
+  }
+  const kept = async () => {
+    const [one, two] = [await place(ONE), await place(TWO)]
+    return [one, two].every((p) => p.sent === 1 || (p.sent === 0 && p.shown))
+  }
+  check('after a restart, both are queued or given to the agent', await until(kept, 30_000), JSON.stringify({ one: await place(ONE), two: await place(TWO), received: received() }))
+  await sleep(3000)
+  check('and none twice', received().filter((r) => r === ONE).length <= 1 && received().filter((r) => r === TWO).length <= 1, JSON.stringify(received()))
+} finally {
+  await closeApp(t.app)
+}
+process.exit(failed ? 1 : 0)

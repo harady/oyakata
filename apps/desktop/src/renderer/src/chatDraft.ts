@@ -103,6 +103,26 @@ export function quoteItemQuestion(sessionId: string, excerpt: string, attached: 
   saveDraftReply(sessionId, excerpt)
 }
 
+/**
+ * Another window's change to the drafts (a storage event): the words it took from this session's
+ * draft, leaving none, or null. Each window's box has its words of its own, and the storage one
+ * draft for all: a box emptied in one window must not take what another box holds.
+ */
+export function draftEmptiedElsewhere(e: Pick<StorageEvent, 'key' | 'oldValue' | 'newValue'>, sessionId: string): string | null {
+  if (e.key !== DRAFTS_KEY) return null
+  const of = (raw: string | null) => {
+    try {
+      const drafts: unknown = raw ? JSON.parse(raw) : null
+      const text = drafts && typeof drafts === 'object' ? (drafts as Record<string, unknown>)[sessionId] : undefined
+      return typeof text === 'string' ? text : ''
+    } catch {
+      return ''
+    }
+  }
+  const was = of(e.oldValue)
+  return was.trim() && !of(e.newValue).trim() ? was : null
+}
+
 export function draftText(sessionId: string): string {
   const text = readDrafts()[sessionId]
   return typeof text === 'string' ? text : ''

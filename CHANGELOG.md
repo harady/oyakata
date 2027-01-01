@@ -5,6 +5,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Fixed
+- With one chat open in two windows, a message you queue in each is kept in both, over a restart too, and the draft you write in one stays when the other window's box is emptied.
 - A message that waits for a large file to be read as you send or queue it goes with the words it had then; what you type on meanwhile stays in the box.
 - On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
 - On the phone, a new session’s first message stays when the page is loaded again, and what you are writing for a commit stays when you tap a notification.
@@ -38,11 +39,13 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
 - A workbench open in another window is removed from that window, as it is archived: its **×** says so and brings that window to the front. Files not saved there are asked about once, before it goes.
 - A conversation resumed from **History** opens in the workbench you resumed it from, also when you go to another before it has started.
+- A file whose change the agent showed in the **Changes** panel with `oyakata file diff` goes from the list once it is staged, committed or put back, instead of staying under Unstaged changes.
 - **Ctrl+W** closes a browser page, the items and the schedule too, also while the page has the keyboard.
 - With two cards waiting in one chat, answering one no longer takes the session's **Needs you** mark away while the other still waits.
 - After a restart, a chat whose work stopped partway is asked to continue only once, also when its agent is slow to open the conversation or to begin, and the window is loaded again or another one shows the chat meanwhile.
 - A chat of Antigravity, Grok Build, OpenCode or another agent over ACP whose agent ends before it opened the conversation is still asked to continue its stopped work when you start it again.
 - A side question (**/btw**) that could not be answered stays in the side chat to read when you have already typed the next one.
+- In a Codex chat, two queued messages you **Steer** one after the other that Codex does not take stay in the order they were queued, instead of going in the reverse order.
 - In the chat of an agent other than Claude Code and Codex, a reply that is a picture shows it instead of being empty, and a tool’s picture shows when it comes apart from the tool’s end.
 
 ## [0.5.6] - 2027-01-01

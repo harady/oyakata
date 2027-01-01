@@ -493,7 +493,18 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   }
   const committed = !comparison ? all : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
   const selected = requestedChange ?? selectedChange
-  const asked = selected?.folder === folder ? selected : undefined
+  // The file shown from the CLI goes with its change: staged, committed or put back, it is not kept.
+  const [gone, setGone] = useState<OpenChangeRequest>()
+  const asked = selected?.folder === folder && selected !== gone ? selected : undefined
+  const askedList = asked?.scope === 'staged' ? stagedRead : unstagedRead
+  useEffect(() => {
+    // A list cut short, or not read, says nothing of a file it does not name.
+    if (!asked || askedList === NONE || askedList.unread || askedList.more || askedList.uncommitted.some((file) => file.path === asked.file.path)) return
+    let live = true
+    // Git itself is asked too: the list may be from before the file was shown, and it names a renamed file by its new name only.
+    void window.oyakata.changeDiff(folder, 'uncommitted', asked.file.path, undefined, asked.scope).then((patch) => { if (live && !patch) setGone(asked) }, () => {})
+    return () => { live = false }
+  }, [folder, asked, askedList])
   // As Git has them, whatever is going on; a computer with an earlier version tells them only of a merge or rebase.
   const conflicts = stagedRead.conflicts ?? operation?.conflicts
   // A file in conflict has no staged side: it is listed as unstaged, where it is resolved and staged.
