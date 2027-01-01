@@ -126,3 +126,9 @@ test('one sent before what was read of a long conversation is let go, not said t
   // All of it was read, or what was sent before and after it, or only the app's own request has come since.
   assert.deepEqual(w.unread, ['b_whole', 'b_within', 'b_cut'])
 })
+
+test('a message of files alone is told of too', () => {
+  // Something the person said since: it was read.
+  assert.deepEqual(settleKept([card('', { files: 1 })], [user('u1', 'read it')]), [])
+  assert.deepEqual(settleKept([card('', { files: 1, before: ['u1'] })], [user('u1', 'read it')]), [card('', { files: 1, before: ['u1'], lost: true })])
+})
