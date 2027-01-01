@@ -5,6 +5,8 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Fixed
+- On the phone, a reply in **Your turn** that turns out to have reached the computer leaves its box and is no longer said not to have been sent, so it is not sent a second time.
+- On the phone, what you are writing as your own answer to an item’s question stays when another session finishes, and when you look at the chat that asked and come back.
 - When the answer to using your last Codex reset does not arrive, **Try again** can now be confirmed. It asks for the same reset, so no more are used.
 - A picture attached by its path stays so when you take a queued message back into the box, and pressing Up while you change a queued message brings your new words once.
 - Closing the app while you change a queued message keeps what you typed: after the restart it is in the message box, and the message has left the queue.
