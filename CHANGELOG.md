@@ -38,6 +38,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
 - A workbench open in another window is removed from that window, as it is archived: its **×** says so and brings that window to the front. Files not saved there are asked about once, before it goes.
 - A conversation resumed from **History** opens in the workbench you resumed it from, also when you go to another before it has started.
+- **Ctrl+W** closes a browser page, the items and the schedule too, also while the page has the keyboard.
 - With two cards waiting in one chat, answering one no longer takes the session's **Needs you** mark away while the other still waits.
 - After a restart, a chat whose work stopped partway is asked to continue only once, also when its agent is slow to open the conversation or to begin, and the window is loaded again or another one shows the chat meanwhile.
 - A chat of Antigravity, Grok Build, OpenCode or another agent over ACP whose agent ends before it opened the conversation is still asked to continue its stopped work when you start it again.

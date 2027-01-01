@@ -95,6 +95,7 @@ import {
   fileTabId,
   fileTabPath,
   isFileTab,
+  isOtherTab,
   closeEditorTabs,
   closeOtherTabs,
   closeTab,
@@ -781,6 +782,8 @@ export function App() {
   useCodexSandbox(stateRef)
   useHeldRelease()
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
+  /** Closes the tab shown where the keyboard is, when it is the page of that guest. */
+  const closePageTabRef = useRef<(guestId: number) => void>(() => {})
   const openPageRef = useRef<(url: string, reuse?: boolean, paneId?: string, beside?: boolean, from?: { agent?: boolean }) => string | undefined>(() => undefined)
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
   const previewTerminalHtmlRef = useRef<(link: terminals.TerminalLink) => void>(() => {})
@@ -810,8 +813,10 @@ export function App() {
     })
     const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
     // Pressed in a web page, which keeps its keys from the window.
-    const offPaneKeys = window.oyakata.onBrowserShortcut((_guest, action) => {
-      if (isPaneMove(action) && !document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay')) shortcutActions[action]?.()
+    const offPaneKeys = window.oyakata.onBrowserShortcut((guest, action) => {
+      if (document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay')) return
+      if (isPaneMove(action)) shortcutActions[action]?.()
+      else if (action === 'close-tab') closePageTabRef.current(guest)
     })
     return () => {
       offAgentTab()
@@ -2112,6 +2117,11 @@ export function App() {
     if (shownSession && !shownSession.draft) window.dispatchEvent(new CustomEvent(OPEN_CHIP_EVENT, { detail: { sessionId: shownSession.id, which } }))
   }
   setSkippingAllowed(allowsSkippingPermissions(state.settings))
+  // Ctrl+W in a page: its tab, where it is shown (the page had the keyboard, so its pane has the focus).
+  closePageTabRef.current = (guest) => {
+    const pane = panesOf(wb.layout).find((p) => p.sessionId && isBrowserTab(p.sessionId) && guestIdOf(webTabPage(p.sessionId)) === guest)
+    if (pane?.sessionId) paneProps.onCloseTab(pane.id, pane.sessionId)
+  }
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
@@ -2174,7 +2184,8 @@ export function App() {
     settings: () => setShowSettings(true),
     clearUnread: window.oyakata.clearUnread,
     closeTab: () => {
-      if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
+      // A file, a page, the items, the schedule: closed as with its ×.
+      if (shownHere && isOtherTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
       if (!shownSession || !mayCloseTab(focusedId, shownSession.id)) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
