@@ -22,7 +22,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appLogEnd, tempFolder } from './testData.mjs'
 import { perfTarget } from './perf-target.mjs'
-import { HungStart, onceMoreIfHung, startWithoutPage, whatItShows } from './perf-starts.mjs'
+import { HungStart, MADE_ANEW_SAID, onceMoreIfHung, sayHowItWent, whatItShows } from './perf-starts.mjs'
 import { TRIES, WINDOW_MADE_ANEW_CODE } from './perf-growing-report.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
@@ -287,20 +287,31 @@ async function startApp(userData, { claudeConfig, codexHome }, which = 'first') 
   const child = app.process()
   child.once('exit', (code, signal) => (ended = { code, signal }))
   for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk) => (printed = (printed + chunk).slice(-8000)))
+  let page
+  const there = () => page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 })
   try {
-    const page = await app.firstWindow()
-    await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 }).catch(async (error) => {
+    page = await app.firstWindow()
+    await there().catch(async (error) => {
       if (error.name !== 'TimeoutError') throw error
       throw new HungStart({ start: which, ...(await whatItShows(app, page)) })
     })
     return { app, page, startMs: Date.now() - started }
   } catch (err) {
-    // The page can be told of as gone a moment before the app itself is.
-    if (!(err instanceof HungStart)) await new Promise((told) => setTimeout(told, 1000))
-    const seen = { start: which, ended, windows: app.windows().length, printed }
+    let seen = err
+    if (!(err instanceof HungStart)) {
+      // The page can be told of as gone a moment before the app itself is.
+      await new Promise((told) => setTimeout(told, 1000))
+      const log = appLogEnd(userData, 1000)
+      // Its window was never drawn, and the app opened another in its place: a start that hung as well, as an
+      // app that does not do so waits on with the empty one. The new window is to have everything.
+      page = log?.includes(MADE_ANEW_SAID) ? app.windows().at(-1) : undefined
+      if (page) {
+        const came = await there().then(() => true, () => false)
+        seen = new HungStart({ start: which, windowMadeAnew: true, came, ms: Date.now() - started, ...(await whatItShows(app, page)) })
+      } else sayHowItWent({ start: which, ended, windows: app.windows().length, printed, log })
+    }
     await app.close().catch(() => {})
-    if (err instanceof HungStart) throw err
-    throw startWithoutPage({ ...seen, log: appLogEnd(userData, 1000) }) ?? err
+    throw seen
   }
 }
 
@@ -508,7 +519,10 @@ if (sample) {
   console.log(`PERF-SAMPLE\t${JSON.stringify(runs[0])}`)
   // Its window made anew is no reading, as in a start (see perf-load.mjs).
   let load = runLoad()
-  for (let tries = 1; load.status === WINDOW_MADE_ANEW_CODE && tries < TRIES; tries++) load = runLoad()
+  for (let tries = 1; load.status === WINDOW_MADE_ANEW_CODE && tries < TRIES; tries++) {
+    noteHung({ start: 'growing conversations', windowMadeAnew: true })
+    load = runLoad()
+  }
   process.exit(load.status ?? 1)
 }
 const result = summarize(runs)

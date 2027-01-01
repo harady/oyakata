@@ -159,7 +159,7 @@ async function measure(target, name) {
     if (line.startsWith(MAIN_SAMPLE)) main = line.slice(MAIN_SAMPLE.length)
     else if (line.startsWith(LOAD_SAMPLE)) load = line.slice(LOAD_SAMPLE.length)
     else if (line.startsWith(HUNG_START)) {
-      target.hungStarts++
+      target.hungStarts.push(JSON.parse(line.slice(HUNG_START.length)))
       console.log(`${name}: a start hung: ${line.slice(HUNG_START.length)}`)
     }
     else console.log(line)
@@ -255,7 +255,7 @@ async function main() {
   const targets = useExe
     ? [unpackedExe(values['previous-exe']), unpackedExe(values['candidate-exe'])]
     : buildTargets(values.previous, values.candidate ?? 'HEAD')
-  const measurements = targets.map((target, index) => ({ ...target, side: index === 0 ? 'Previous' : 'Candidate', samples: [], hungStarts: 0, startsAlone: values.starts }))
+  const measurements = targets.map((target, index) => ({ ...target, side: index === 0 ? 'Previous' : 'Candidate', samples: [], hungStarts: [], startsAlone: values.starts }))
   const monitor = watchOtherLoad()
   const budget = { left: WAIT_ALL_MS }
   const loads = []

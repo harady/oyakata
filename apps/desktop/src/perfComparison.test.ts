@@ -27,9 +27,11 @@ test('idle CPU above 0.2% at the median is marked even with overlapping ranges',
 })
 
 test('starts that hung are counted for each build, and marked when the candidate has more', () => {
-  assert.equal(hungStartsRow(0, 0), '| Starts that hung, made again | 0 | 0 | 0 |  |')
-  assert.equal(hungStartsRow(2, 1), '| Starts that hung, made again | 2 | 1 | -1 |  |')
-  assert.equal(hungStartsRow(1, 3), '| Starts that hung, made again | 1 | 3 | +2 | **More in the candidate** |')
+  const hung = { start: 'first' }
+  const anew = { start: 'later', windowMadeAnew: true, came: true }
+  assert.equal(hungStartsRow([], []), '| Starts that hung, made again | 0 | 0 | 0 |  |')
+  assert.equal(hungStartsRow([hung, hung], [hung]), '| Starts that hung, made again | 2 | 1 | -1 |  |')
+  assert.equal(hungStartsRow([hung], [hung, anew, anew]), '| Starts that hung, made again | 1 | 3 (2 with the window made anew) | +2 | **More in the candidate** |')
 })
 
 test('slow starts are told from ordinary ones by the faster quarter, also when most are slow', () => {
@@ -38,7 +40,7 @@ test('slow starts are told from ordinary ones by the faster quarter, also when m
 })
 
 test('starts alone are reported for each computer, slow ones apart, with the average of the changes', () => {
-  const build = (first: number[], later: number[], hung = 0) => ({ first, later, hung })
+  const build = (first: number[], later: number[], hung = 0) => ({ first, later, hung: Array.from({ length: hung }, () => ({ start: 'first' })) })
   const report: string = startsReport([
     { candidateFirst: false, previous: build([500, 5000, 500, 500], [400, 400]), candidate: build([550, 550, 550, 550], [400, 400], 1) },
     { candidateFirst: true, previous: build([1000, 1000, 1000, 1000], [800, 800], 2), candidate: build([1050, 1050, 9000, 1050], [880, 880]) },
