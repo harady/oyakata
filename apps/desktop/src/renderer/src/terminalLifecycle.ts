@@ -531,14 +531,15 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
       // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
+      const since = Date.now()
       const waits = await window.oyakata.waitsToGoOn(session.id).catch(() => null)
       // Its turn is cut short still: what is queued goes after the one that goes on with it, not before.
       if (!waits) queueRanOn(session.id)
       if (waits && !messageComes(session.id) && asksToGoOn(session.id)) {
         const cut = waits === 'background' ? 'app-background' : 'app'
-        if (e.stream) goOnInTurn(session, e, cut)
+        if (e.stream) goOnInTurn(session, e, cut, since)
         else {
-          goOnWhenReady(session, cut)
+          goOnWhenReady(session, cut, since)
           const first = firstMessages.get(session.id)
           if (first) first.takenUp = true
         }
@@ -700,8 +701,8 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'away' 
  * One that gets to work before that (someone wrote to it, in its terminal too, or its agent went on
  * by itself) is not asked, as the main process has it (see noteWorking in main/appState.ts).
  */
-function goOnWhenReady(session: Session, cut: GoOnCause): void {
-  goOnSince.set(session.id, Date.now())
+function goOnWhenReady(session: Session, cut: GoOnCause, since = Date.now()): void {
+  goOnSince.set(session.id, since)
   sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
   // Heard for as long as it waits: started again meanwhile, it may wait on (see messageComes).
   const waiting = firstMessages.get(session.id)
@@ -721,9 +722,9 @@ const goOnWaits = new Map<string, () => void>()
  * above. The wait ends with the process it is for: started again, the chat waits anew (see
  * wasInterrupted), so two waits never ask it twice.
  */
-function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
+function goOnInTurn(session: Session, e: Entry, cut: GoOnCause, since = Date.now()): void {
   goOnWaits.get(session.id)?.()
-  goOnSince.set(session.id, Date.now())
+  goOnSince.set(session.id, since)
   const timer = setInterval(() => {
     if (entries.get(session.id) === e && e.status !== 'exited') {
       const turn = goOnNow(session.id, stop)

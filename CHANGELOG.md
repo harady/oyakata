@@ -14,6 +14,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A pull request merged on GitHub also leaves the list narrowed to its repository at the next reading.
 - With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
+- After a restart, a chat whose work stopped partway is asked to continue only once, also when its agent is slow to open the conversation or to begin, and the window is loaded again or another one shows the chat meanwhile.
 
 ## [0.5.6] - 2027-01-01
 

@@ -65,8 +65,13 @@ test('one cut off on another machine is asked there once, waits on till then, an
     continued: (id) => noteGoOnTurn(id, true),
   })
   assert.equal(turnToGoOn('s_same', false, since), true)
+  const asked = Date.now()
   notePrompt('s_same', 'restart')
   assert.equal(hasUnfinishedWork('s_same'), false)
+  // Another window that waited since before then has nothing to ask; one that waits for its usage limit has, as has a start since.
+  assert.equal(turnToGoOn('s_same', false, asked, true), 'never')
+  assert.equal(turnToGoOn('s_same', false, asked), true)
+  assert.equal(turnToGoOn('s_same', false, Date.now() + 1, true), true)
   assert.equal(turnToGoOn('s_other', false, since), 'never')
   assert.equal(turnToGoOn('s_silent', false, since), false)
   assert.equal(turnToGoOn('s_later', false, since), false)
