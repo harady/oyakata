@@ -5,6 +5,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Fixed
+- On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
+- On the phone, a new session’s first message stays when the page is loaded again, and what you are writing for a commit stays when you tap a notification.
+- On the phone, a message whose photo the computer no longer has now says so, instead of only that it could not be sent.
 - What a terminal printed before a restart stays, on screen and for the next start, when you leave its tab for a while and come back, or the saved output cannot be read for a moment as the app starts.
 - A conversation in **History** can still be opened and searched after the list has been left for five minutes or more.
 - With **History** in two windows, what one window filters by no longer leaves the other’s search of conversation text empty.
