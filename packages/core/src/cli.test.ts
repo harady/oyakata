@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { BROWSER_ACCESS_WAIT_MS } from './browserCommand.ts'
+import { cliAnswerMs } from './cli.ts'
 import {
   addSession,
   addStartedSession,
@@ -412,5 +414,16 @@ test('session new links the new session to an item by its number', () => {
   for (const bad of ['0', '-1', '2.5', 'three', '']) {
     const read = parseCliArgs(['session', 'new', '--agent', 'claude', '--item', bad])
     assert.ok('ok' in read && read.ok === false && /--item needs the number of an item/.test(read.message), bad)
+  }
+})
+
+test('the host waits for an answer longer than the command may take', () => {
+  assert.equal(cliAnswerMs(['ask', '--agent', 'codex', 'Why?']), 630_000)
+  assert.equal(cliAnswerMs(['ask', '--agent', 'codex', '--timeout', '1800', 'Why?']), 1_830_000)
+  assert.equal(cliAnswerMs(['session', 'send', '--to', 'x', '--message', 'y', '--wait', '--timeout', '900']), 930_000)
+  // The card that asks for the browser waits 10 minutes.
+  assert.ok(cliAnswerMs(['browser', 'open', 'https://example.com/']) > BROWSER_ACCESS_WAIT_MS)
+  for (const args of [['ask', '--agent', 'codex', '--timeout', '30', 'Why?'], ['session', 'list'], ['no such command'], null]) {
+    assert.equal(cliAnswerMs(args), 170_000, JSON.stringify(args))
   }
 })

@@ -28,7 +28,7 @@ export const SECRET_KEEP_MS = 24 * 60 * 60_000
 /**
  * How long one call of the command waits before the app answers that the card is still open, and the
  * command asks again. A session host left running by an earlier version gives a command up after
- * 170 seconds, so this stays under it (see CLI_SCRIPT and CLI_ANSWER_MS).
+ * 170 seconds, so this stays under it (see CLI_SCRIPT and cliAnswerMs).
  */
 export const SECRET_POLL_MS = 150_000
 /** How long after that answer the command has to ask again, before it is taken to be gone. */

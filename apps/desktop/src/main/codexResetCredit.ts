@@ -11,6 +11,7 @@
 // now, and the usage, and nothing is spent when that is someone else or cannot be told, or (a first
 // try) it holds no reset or no limit is used up.
 
+import { StringDecoder } from 'node:string_decoder'
 import { join } from 'node:path'
 import { accountEnv, accountKey, offersReset, parseCodexRateLimits, parseResetCreditOutcome, sessionEnv, vendorById } from '@oyakata/core'
 import type { ResetCreditAnswer } from '../shared/api'
@@ -117,8 +118,9 @@ function consumeOnce(command: string, account: string | undefined, key: string, 
       asking()
       send({ id: 3, method: 'account/rateLimitResetCredit/consume', params: { idempotencyKey: key } })
     }
+    const text = new StringDecoder('utf8')
     child.onData((data) => {
-      buf += data.toString('utf8')
+      buf += text.write(data)
       if (buf.length > 4_000_000) return finish(outcome ?? 'failed')
       let i: number
       while ((i = buf.indexOf('\n')) >= 0) {

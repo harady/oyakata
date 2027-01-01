@@ -25,7 +25,7 @@ import type { IPty, IWindowsPtyForkOptions } from 'node-pty'
 import * as pty from 'node-pty'
 import {
   JsonLineSplitter,
-  parseCliArgs,
+  cliAnswerMs, CLI_UNANSWERED,
   claudeStreamStatusReader,
   codexServerStatusEvent,
   parseClaudeStreamLine,
@@ -77,8 +77,6 @@ const FIRST_CLIENT_MS = 15_000
 const HELLO_MS = 5_000
 /** How much of a pipe's error output is kept, to tell why it ended. */
 const PIPE_ERROR_CHARS = 4096
-/** How long a session's `oyakata` command waits for the app's answer (its own wait is shorter). */
-const CLI_ANSWER_MS = 170_000
 /** What the host uses is told at most this often, along with a session's status; an idle host says nothing. */
 const LOAD_MS = 60_000
 let loadToldAt = 0
@@ -298,14 +296,11 @@ async function startHooks(): Promise<void> {
             answer({ ok: false, message: 'oyakata: Oyakata is not open' })
             return
           }
-          const args = (payload as { args?: unknown } | null)?.args
-          const request = Array.isArray(args) && args[0] === 'session' && args[1] === 'send' ? parseCliArgs(args) : null
-          const wait = request && 'kind' in request && request.kind === 'session-send' ? request.waitSeconds : undefined
           const rid = nextRid++
           const timer = setTimeout(() => {
             askedCommands.delete(rid)
-            answer({ ok: false, message: 'oyakata: the app did not answer' })
-          }, wait ? Math.max(CLI_ANSWER_MS, wait * 1000 + 30_000) : CLI_ANSWER_MS)
+            answer({ ok: false, message: CLI_UNANSWERED })
+          }, cliAnswerMs((payload as { args?: unknown } | null)?.args))
           askedCommands.set(rid, { answer, timer })
           send({ t: 'cli', rid, sessionId, payload })
         }),
