@@ -1,5 +1,6 @@
 // A new worktree comes with the submodules the main folder uses, or says which it is without. With real git, in a temporary folder.
 
+import { cliAnswerMs } from '@oyakata/core'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
@@ -97,8 +98,7 @@ test('a session is made before those who asked for it stop waiting', () => {
   // With servers that do not answer: the submodules' until their end, then two more repositories' branches.
   assert.ok(SUBMODULES_MS + 2 * BASE_FETCH_MS < START_WAIT_MS)
   // The session host's own wait, in a program of its own.
-  const host = /CLI_ANSWER_MS = ([\d_]+)/.exec(readFileSync(new URL('./host/index.ts', import.meta.url), 'utf8'))
-  assert.ok(START_WAIT_MS < Number(host![1]!.replaceAll('_', '')))
+  assert.ok(START_WAIT_MS < cliAnswerMs(['session', 'new', '--agent', 'claude']))
 })
 
 test('an address a branch brings is not used', async () => {
