@@ -136,6 +136,7 @@ import {
   allVendors,
   type LaunchOptions,
   panesOf,
+  placeAskedFor,
   removeSession,
   newSessionView,
   moveSession,
@@ -1874,11 +1875,17 @@ export function App() {
       const r = copy ? copyPastConversation(s, from, t('{title} (fork)', { title: c.title }), id, view) : resumePastConversation(s, from, id, view)
       if (!r) return s
       const next = find ? setSessionView(r.state, r.session.id, 'chat') : r.state
-      return updateLayout(next, next.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id))
+      // Where it was asked for, though another workbench may be shown by now.
+      const at = placeAskedFor(next, wb.id, focusedId)
+      return updateLayout(next, at.workbenchId, (l) => setPaneSession(l, at.paneId, r.session.id))
     })
-    setFocusedPaneId(focusedId)
+    const now = stateRef.current
+    const at = now && placeAskedFor(now, wb.id, focusedId)
+    // In a workbench not shown now: the pane and the keyboard the person is at stay.
+    const shown = !!at && at.workbenchId === now.activeWorkbenchId
+    if (shown) setFocusedPaneId(at.paneId)
     if (find) searchHistory(id, copy ? { query: find.query } : find)
-    else focusView(id)
+    else if (shown) focusView(id)
   }
   // The History tab: the projects of the workbench shown, the project of the pane in use, and the conversations sessions hold.
   const shownProjects = [...new Set(sessionsInLayout(wb.layout).flatMap((id) => {
@@ -2015,8 +2022,13 @@ export function App() {
   }
   const removeWorkbenchWithConfirmation = (id: string) => {
     const target = state.workbenches.find((w) => w.id === id)
-    if (!target || state.workbenches.length <= 1 ||
-        !confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: target.name }))) return
+    if (!target || state.workbenches.length <= 1) return
+    // Shown in another window, its files are that window's to ask about: it is removed from there, as it is archived.
+    if (elsewhere.has(id)) {
+      window.alert(t('"{name}" is open in another window. Remove it from that window.', { name: target.name }))
+      return window.oyakata.openWindow(id)
+    }
+    if (!confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: target.name }))) return
     closeTabsAsking(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))
   }
   const sessionStatus = (id: string) => statuses[id] ?? terminals.statusOf(id)

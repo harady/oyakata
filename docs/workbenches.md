@@ -120,7 +120,7 @@ Later, open **Archived** at the end of the sidebar. Each workbench is one row th
 
 ## Remove
 
-Click **×** on a workbench's row, or right-click it and choose **Remove…**, then confirm. **Ctrl+Shift+Backspace** asks the same about the workbench under the pointer, unless you are typing in a box. Its sessions keep running; they are only no longer shown there, and they stay in the **Projects** list. The last workbench cannot be removed.
+Click **×** on a workbench's row, or right-click it and choose **Remove…**, then confirm. **Ctrl+Shift+Backspace** asks the same about the workbench under the pointer, unless you are typing in a box. Its sessions keep running; they are only no longer shown there, and they stay in the **Projects** list. The last workbench cannot be removed. A workbench open in another window is removed from there.
 
 ## From a session's terminal
 

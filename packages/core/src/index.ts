@@ -630,6 +630,16 @@ export function focusedPaneOf(workbench: Workbench): string | null {
   return id && findPane(workbench.layout, id) ? id : null
 }
 
+/**
+ * Where something asked for in a pane goes when it is ready only later: that pane; with the pane
+ * closed meanwhile, the one in use in its workbench; with the workbench gone too, the one in use in
+ * the workbench shown.
+ */
+export function placeAskedFor(state: AppState, workbenchId: string, paneId: string): { workbenchId: string; paneId: string } {
+  const at = state.workbenches.find((w) => w.id === workbenchId) ?? activeWorkbench(state)
+  return { workbenchId: at.id, paneId: findPane(at.layout, paneId)?.id ?? focusedPaneOf(at) ?? panesOf(at.layout)[0]!.id }
+}
+
 /** Puts a workbench to sleep (see Workbench.asleep). Its sessions are stopped by the app. */
 export function sleepWorkbench(state: AppState, id: string): AppState {
   if (!state.workbenches.some((w) => w.id === id && !w.asleep)) return state

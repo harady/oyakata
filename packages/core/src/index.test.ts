@@ -20,6 +20,7 @@ import {
   titleFromMessage,
   updateDraft,
   panesOf,
+  placeAskedFor,
   parseState,
   savedState,
   withoutDrafts,
@@ -117,6 +118,21 @@ test('a workbench put to sleep stays asleep through a save, stops only what no a
   assert.equal(wakeWorkbench(woken, main), woken, 'awake already: nothing changes')
   // Review asleep too: then the shared session is stopped with Main.
   assert.deepEqual(sessionsToSleep(sleepWorkbench(state, review), main).sort(), [one.session.id, two.session.id].sort())
+})
+
+test('what was asked for in a pane goes there though another workbench is shown by now, or to the nearest there is', () => {
+  let state = addWorkbench(createInitialState(), 'Review')
+  const [main, review] = state.workbenches.map((w) => w.id) as [string, string]
+  const [first, second] = panesOf(state.workbenches[0]!.layout)
+  const [shown] = panesOf(state.workbenches[1]!.layout)
+  assert.equal(state.activeWorkbenchId, review)
+  assert.deepEqual(placeAskedFor(state, main, second!.id), { workbenchId: main, paneId: second!.id })
+  // The pane closed meanwhile: the one in use there, else the first.
+  assert.deepEqual(placeAskedFor(state, main, 'p_gone'), { workbenchId: main, paneId: first!.id })
+  assert.deepEqual(placeAskedFor(noteFocusedPane(state, main, second!.id), main, 'p_gone'), { workbenchId: main, paneId: second!.id })
+  // The workbench removed meanwhile: the one shown.
+  state = removeWorkbench(state, main)
+  assert.deepEqual(placeAskedFor(state, main, second!.id), { workbenchId: review, paneId: shown!.id })
 })
 
 test('the pane in use in each workbench is kept through a save, while it is there', () => {
