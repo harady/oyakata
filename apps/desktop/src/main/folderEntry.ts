@@ -2,7 +2,7 @@
 // machine, where the folder worker runs this same code (farCalls/files.ts). Apart from files.ts,
 // which needs the app: the trash is the app's, so on another machine an entry is deleted for good.
 
-import { lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { insidePath, isProtectedFile } from '@oyakata/core'
 import type { CreateFolderEntryReply, RenameFolderEntryReply } from '../shared/api'
@@ -44,13 +44,34 @@ export async function renameFolderEntry(folder: unknown, path: unknown, name: un
     // Only the case of the letters differing: the same entry on a file system that ignores case.
     const sameEntry = name !== entry.name && name.toLowerCase() === entry.name.toLowerCase()
     if (name === entry.name) return { path: renamed }
-    const there = await lstat(to, { bigint: true }).catch(() => null)
+    const there = sameEntry ? await lstat(to, { bigint: true }).catch(() => null) : null
+    if (!there) await renameToFree(entry.full, to)
     // Another entry on that name (a file system that tells the letters' case apart can hold both) is never replaced.
-    if (there && !(sameEntry && isSameEntry(there, await lstat(entry.full, { bigint: true })))) return { error: 'exists' }
-    await rename(entry.full, to)
+    else if (isSameEntry(there, await lstat(entry.full, { bigint: true }))) await rename(entry.full, to)
+    else return { error: 'exists' }
     return { path: renamed }
-  } catch {
-    return { error: 'unavailable' }
+  } catch (error) {
+    return { error: (error as NodeJS.ErrnoException).code === 'EEXIST' ? 'exists' : 'unavailable' }
+  }
+}
+
+/**
+ * Renames to a name nothing has, and fails with EEXIST when something has it. A rename alone puts
+ * the entry over what is there, also what came since a look at the name: so the name is first taken
+ * with an empty entry, which only one can do, and the rename goes over that one. Outside Windows a
+ * folder goes only over an empty folder, anything else only over a file; on Windows both go over a file.
+ */
+async function renameToFree(from: string, to: string): Promise<void> {
+  const folder = process.platform !== 'win32' && (await lstat(from)).isDirectory()
+  if (folder) await mkdir(to)
+  else await (await open(to, 'wx')).close()
+  try {
+    await rename(from, to)
+  } catch (error) {
+    // Only what is still empty is taken away: rmdir sees to that for a folder.
+    if (folder) await rmdir(to).catch(() => {})
+    else if ((await lstat(to).catch(() => null))?.size === 0) await rm(to).catch(() => {})
+    throw error
   }
 }
 
