@@ -3,13 +3,14 @@
 
 import { parentPort } from 'node:worker_threads'
 import type { HistoryRequest, HistoryResponse } from './history'
-import { forgetConversation, launchParentOf, pastClaude, pastConversationDetails, pastFind, pastList, pastSearch, pastTranscript, removableConversation } from './historyRecords.ts'
+import { forgetConversation, launchParentOf, pastClaude, pastConversationDetails, pastFind, pastList, pastSearch, pastTranscript, rememberListed, removableConversation } from './historyRecords.ts'
 import { setAccountHomes, type AccountHomes } from './vendorHome.ts'
 
 async function answer(request: HistoryRequest): Promise<HistoryResponse> {
+  if ('listed' in request && request.listed) rememberListed(request.file, request.listed)
   switch (request.kind) {
     case 'list': return pastList(request.limit, request.fresh, request.vendors)
-    case 'search': return pastSearch(request.word, request.vendors)
+    case 'search': return pastSearch(request.word, request.files)
     case 'find': return pastFind(request.find)
     case 'details': return pastConversationDetails(request.file, request.vendor)
     case 'transcript': return pastTranscript(request.file, request.vendor)

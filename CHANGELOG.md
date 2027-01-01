@@ -5,6 +5,12 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Fixed
+- A conversation in **History** can still be opened and searched after the list has been left for five minutes or more.
+- With **History** in two windows, what one window filters by no longer leaves the other’s search of conversation text empty.
+- On the phone, a reply in **Your turn** that turns out to have reached the computer leaves its box and is no longer said not to have been sent, so it is not sent a second time.
+- On the phone, what you are writing as your own answer to an item’s question stays when another session finishes, and when you look at the chat that asked and come back.
+- In the browser's address field, a local address followed by `?` or `#`, such as `localhost:5173?view=sample`, opens that page.
+- When the answer to using your last Codex reset does not arrive, **Try again** can now be confirmed. It asks for the same reset, so no more are used.
 - A picture attached by its path stays so when you take a queued message back into the box, and pressing Up while you change a queued message brings your new words once.
 - Closing the app while you change a queued message keeps what you typed: after the restart it is in the message box, and the message has left the queue.
 - What you type while rewriting a sent message (**Edit message**) is kept when you look at another tab: on coming back, the editor shows it.
@@ -12,10 +18,13 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - What you are typing in an item’s **Edit…** form stays while the item changes state or another tab is shown.
 - With more than one window open, the windows come to rest after a pane is split, moved or closed, and a tab you open or close stays so.
 - A pull request merged on GitHub also leaves the list narrowed to its repository at the next reading.
+- Renaming a file or folder in the file tree never replaces another that takes the new name at the same moment: you are told the name is in use.
+- When another program moves a file away while you save it, the save is not shown as done: what you typed stays unsaved, with the usual notice.
 - With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
 - After a restart, a chat whose work stopped partway is asked to continue only once, also when its agent is slow to open the conversation or to begin, and the window is loaded again or another one shows the chat meanwhile.
 - A chat of Antigravity, Grok Build, OpenCode or another agent over ACP whose agent ends before it opened the conversation is still asked to continue its stopped work when you start it again.
+- A side question (**/btw**) that could not be answered stays in the side chat to read when you have already typed the next one.
 
 ## [0.5.6] - 2027-01-01
 
