@@ -1,5 +1,7 @@
 import type { RefObject } from 'react'
-import { claudeLeftFiles, forkClaudeChat, forkCodexChat, newId, createInitialState, vendorCommand, vendorEnv, rewindConversation, type AppState, type Session } from '@oyakata/core'
+import { claudeLeftFiles, forkClaudeChat, forkCodexChat, isOverSsh, newId, createInitialState, vendorCommand, vendorEnv, rewindConversation, type AppState, type Session } from '@oyakata/core'
+import { conversationFor } from '../chatConversation'
+import { phoneSent, sentCards } from '../sentCards'
 import * as terminals from '../terminalPool'
 import { isCompacting } from '../compacting'
 import { shortPath } from '../chatFormat'
@@ -22,11 +24,23 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
     // A process can be running before it has opened the fork. Never send the edit to
     // the old conversation, or send the unrelated draft already in the message box.
     const sendEdit = (id: string) => {
+      const into = stateRef.current?.sessions.find((s) => s.id === id)
+      // The person's messages already there: one of the same words is not taken for this one.
+      const before = into ? conversationFor(into).view.items.filter((i) => i.kind === 'user').map((i) => i.id) : []
+      const sentAt = Date.now()
       terminals.sendWhenReady(id, req.text, (sent) => {
-        if (!sent && stateRef.current?.sessions.some((s) => s.id === id)) {
+        const target = stateRef.current?.sessions.find((s) => s.id === id)
+        if (!target) return
+        if (!sent) {
           addToChatDraft(id, req.text)
           firstMessageNotSent(id, req.text)
+          return
         }
+        // Shown as any message sent from the box is, until its conversation has it: an agent that
+        // ends before it reads it leaves it said to be not delivered, to be put back in the box.
+        // A chat opened while it waited already shows it, as a first message (chat.tsx).
+        if (sentCards.get(id)?.some((m) => m.text === req.text && !m.lost)) return
+        phoneSent(id, { text: req.text, before, files: 0, ...(target.vendorSessionId ? { conversation: target.vendorSessionId } : {}), ...(!isOverSsh(target.cwd) ? { sentAt } : {}) })
       }, { vendor: session.vendor, attachments: [], source: 'composer' }, () => {
         const target = stateRef.current?.sessions.find((s) => s.id === id)
         return !!target?.chatOnly && !target.archived && !!target.vendorSessionId && target.vendorSessionId !== session.vendorSessionId

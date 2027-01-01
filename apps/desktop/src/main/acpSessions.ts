@@ -158,10 +158,16 @@ const CHAT_FLUSH_MS = 150
  * the files an image-making tool saved them to, or else the data an image file read returned.
  */
 function withImageAddresses(update: AcpUpdate, far?: true): AcpUpdate {
+  // A picture that is part of a reply, kept as one a tool gave is.
+  if (update.type === 'chunk' && update.role === 'agent' && update.image) {
+    const { image, ...rest } = update
+    const [address] = acpImageAddresses(undefined, [image])
+    return address ? { ...rest, image: address } : rest
+  }
   if (update.type !== 'tool-call' || (!update.images && !update.imageFiles)) return update
   const { images, imageFiles, ...rest } = update
   const addresses = acpImageAddresses(far ? undefined : imageFiles, images)
-  return addresses.length ? { ...rest, images: addresses } : rest
+  return addresses.length ? { ...rest, images: addresses, ...(imageFiles && !far ? { imagesMade: true as const } : {}) } : rest
 }
 
 /** Whether an agent's hello (`initialize`) says it loads a session it had (`session/load`). */
