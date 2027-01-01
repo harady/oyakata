@@ -122,6 +122,30 @@ test('a copy that fails half made is not left, nor taken for whole', async () =>
   }
 })
 
+test('a copy whose program is gone is made again, and not over and over', async () => {
+  const root = folder()
+  try {
+    const dist = join(root, 'dist')
+    files(dist, ['oyakata', 'icudtl.dat'])
+    const runtime = electronRuntime(join(dist, 'oyakata'), '45.6.1', 'linux') as HostRuntime
+    const home = join(root, 'home')
+    const o = { home, runtime, ...hostCode(root), fingerprint: '0123456789abcdef', linkRuntime: false }
+    const first = await copyHostFiles(o)
+    // Taken away by a security program, say.
+    rmSync(first.exe)
+    await copyHostFiles(o)
+    assert.ok(existsSync(first.exe))
+    // What is kept of having done so stays with its copy.
+    await pruneHostFiles(home, [runtimeFolder(runtime), '0123456789abcdef'])
+    // Taken away again at once: the copy is left as it is, so that no start is slowed by it again.
+    rmSync(first.exe)
+    await copyHostFiles(o)
+    assert.ok(!existsSync(first.exe))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('the copies no host uses go; those of the host found running stay', async () => {
   const home = folder()
   try {

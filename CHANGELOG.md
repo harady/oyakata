@@ -13,6 +13,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - In the browser's address field, a local address followed by `?` or `#`, such as `localhost:5173?view=sample`, opens that page.
 - When the answer to using your last Codex reset does not arrive, **Try again** can now be confirmed. It asks for the same reset, so no more are used.
 - A picture attached by its path stays so when you take a queued message back into the box, and pressing Up while you change a queued message brings your new words once.
+- If the program in the session host's copy is gone (removed by a security tool, say), the next start makes the copy again, at most once a day.
 - Marks and notes written on an image are still there when you go to another image and back, while the viewer stays open.
 - Closing the app while you change a queued message keeps what you typed: after the restart it is in the message box, and the message has left the queue.
 - What you type while rewriting a sent message (**Edit message**) is kept when you look at another tab: on coming back, the editor shows it.
