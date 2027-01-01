@@ -163,6 +163,9 @@ try {
   }, 30000)
   await lost.getByRole('button', { name: 'Put back in the box' }).click()
   check('a file that is gone is said, not attached', await until(async () => (await page.locator('.composer').getByText('Some draft attachments could not be saved or removed.').count()) === 1 && (await chips(page).count()) === 0), `${await chips(page).count()} attached`)
+  // Only what is put back is looked for: a file added by its path otherwise shows as before.
+  await attach(page, [join(work, 'elsewhere.bin')])
+  check('another file added by its path shows as before', (await chips(page).count()) === 1, `${await chips(page).count()} attached`)
 } finally {
   await closeApp(app)
 }

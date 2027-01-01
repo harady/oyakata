@@ -170,6 +170,8 @@ export function Composer(props: {
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
+  /** The files of a message that did not arrive, put back. */
+  onAddSentPaths: (paths: readonly string[]) => void
   /** The agent's latest checklist and written plan. */
   todos: readonly ChatTodo[] | null
   plan?: string
@@ -1063,7 +1065,7 @@ export function Composer(props: {
   const putBack = (m: SentMessage) => {
     typedInBox(session.id)
     if (m.text) setText(text.trim() ? `${text}\n${m.text}` : m.text)
-    if (m.paths?.length) props.onAddPaths(m.paths)
+    if (m.paths?.length) props.onAddSentPaths(m.paths)
     props.onDropSent(m.id)
     ref.current?.focus()
   }
