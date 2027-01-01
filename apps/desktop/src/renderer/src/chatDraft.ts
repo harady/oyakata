@@ -108,12 +108,55 @@ export function draftText(sessionId: string): string {
   return typeof text === 'string' ? text : ''
 }
 
+// What is being written over a sent message ([Edit message]), kept while its chat is off the page and for a
+// window the session moves to. Kept with what the message said, so that it is never put on another one.
+// Cancel and send let it go; only the latest few are held, as a message that has gone leaves its own behind.
+const EDITS_KEY = 'oyakata.chatEdits'
+const EDITS_KEPT = 20
+// Those the storage did not take: kept for this window only.
+const unsavedEdits = new Map<string, [was: string, text: string]>()
+
+function readEdits(): Record<string, [was: string, text: string]> {
+  const parsed = loadJson(EDITS_KEY)
+  return parsed && typeof parsed === 'object' ? (parsed as Record<string, [string, string]>) : {}
+}
+
+export interface SentEdits {
+  get(messageId: string, was: string): string | undefined
+  set(messageId: string, was: string, text: string): void
+  delete(messageId: string): void
+}
+
+/** The edits of one conversation's sent messages. */
+export function sentEdits(sessionId: string, conversationId: string | undefined): SentEdits {
+  const key = (messageId: string) => `${sessionId} ${conversationId} ${messageId}`
+  const write = (id: string, edit?: [string, string]) => {
+    const kept = readEdits()
+    delete kept[id]
+    if (edit) kept[id] = edit
+    for (const old of Object.keys(kept).slice(0, -EDITS_KEPT)) delete kept[old]
+    saveJson(EDITS_KEY, kept)
+    if (edit && readEdits()[id]?.[1] !== edit[1]) unsavedEdits.set(id, edit)
+    else unsavedEdits.delete(id)
+  }
+  return {
+    get: (messageId, was) => {
+      const edit = unsavedEdits.get(key(messageId)) ?? readEdits()[key(messageId)]
+      return edit?.[0] === was ? edit[1] : undefined
+    },
+    set: (messageId, was, text) => write(key(messageId), [was, text]),
+    delete: (messageId) => write(key(messageId)),
+  }
+}
+
 /** Every session's draft and what it replies to are let go: the phone's page leaves the computer they were for. */
 export function forgetChatDrafts(): void {
   saveItem(DRAFTS_KEY, null)
   saveItem(REPLIES_KEY, null)
   saveItem(ITEM_REPLIES_KEY, null)
+  saveItem(EDITS_KEY, null)
   unsavedReplies.clear()
+  unsavedEdits.clear()
   draftCarets.clear()
 }
 
