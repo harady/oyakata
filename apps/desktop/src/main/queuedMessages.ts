@@ -13,13 +13,17 @@ import { isHere, type ChatAttachment } from '@oyakata/core'
 import type { LeftQueue, QueuedMessage, QueuePause } from '../shared/api'
 import { isDiskFull, isUnread, readAsSaved, readJsonKeepingUnreadable, writeDone, writeFileInPlaceSync, writeWaits } from './fileInPlace.ts'
 
-interface Queue {
-  /** What each page that has some has, by its ID. */
-  pages: Map<number, readonly QueuedMessage[]>
-  /** What a page before it left, not taken yet. */
-  left: readonly QueuedMessage[]
-  /** Why they wait for the person, as the page that has or had them says. */
+/** Messages, and why they wait for the person, as the page that has or had them says. */
+interface Held {
+  messages: readonly QueuedMessage[]
   pause?: QueuePause | undefined
+}
+
+interface Queue {
+  /** What each page that has some has, by its ID: each page's own pause, which another page's saving does not change. */
+  pages: Map<number, Held>
+  /** What a page before it left, not taken yet. */
+  left: Held
 }
 
 const queues = new Map<string, Queue>()
@@ -30,6 +34,7 @@ const CODEX = 'codex:'
 let file: string | null = null
 let saved = ''
 let gone: (pageId: number) => boolean = () => false
+let shows: (pageId: number, sessionId: string) => boolean = () => true
 /** The sessions as the state last listed them, and those removed since. */
 let listed: ReadonlySet<string> = new Set()
 const removed = new Set<string>()
@@ -46,10 +51,11 @@ export function parseQueuedMessages(raw: unknown): QueuedMessage[] {
   })
 }
 
-/** Reads what the app had as it closed. `pageGone`: whether a page is there no more. */
-export function startQueuedMessages(at: string, pageGone: typeof gone): void {
+/** Reads what the app had as it closed. `pageGone`: whether a page is there no more. `pageShows`: whether a page's window still shows a session. */
+export function startQueuedMessages(at: string, pageGone: typeof gone, pageShows: typeof shows = () => true): void {
   file = at
   gone = pageGone
+  shows = pageShows
   queues.clear()
   codexQueues.clear()
   const raw = readJsonKeepingUnreadable(at)
@@ -57,7 +63,7 @@ export function startQueuedMessages(at: string, pageGone: typeof gone): void {
     const { messages, failed } = (saw && typeof saw === 'object' ? saw : {}) as Record<string, unknown>
     const left = parseQueuedMessages(messages)
     if (left.length && id.startsWith(CODEX)) codexQueues.set(id.slice(CODEX.length), { messages: left, closed: true })
-    else if (left.length) queues.set(id, { pages: new Map(), left, pause: failed === true ? 'failed' : 'closed' })
+    else if (left.length) queues.set(id, { pages: new Map(), left: { messages: left, pause: failed === true ? 'failed' : 'closed' } })
   }
   saved = asSaved()
 }
@@ -75,11 +81,19 @@ export function queuedFile(path: string): boolean {
 }
 
 /** What waits for the session: what was left, then what each page has. */
-const all = (q: Queue): QueuedMessage[] => [...q.left, ...[...q.pages.values()].flat()]
+const all = (q: Queue): QueuedMessage[] => [...q.left.messages, ...[...q.pages.values()].flatMap((p) => p.messages)]
+/** Any of them failed: after a restart, they wait as failed. */
+const failedAny = (q: Queue): boolean => [q.left, ...q.pages.values()].some((p) => p.messages.length > 0 && p.pause === 'failed')
+
+/** What is put after what came before: it waits for the person if either did. */
+const joined = (before: Held, after: Held | undefined): Held => {
+  const pause = before.messages.length ? before.pause ?? after?.pause : after?.pause
+  return { messages: [...before.messages, ...(after?.messages ?? [])], ...(pause ? { pause } : {}) }
+}
 
 function asSaved(): string {
   return JSON.stringify(Object.fromEntries([
-    ...[...queues].map(([id, q]) => [id, { messages: all(q), ...(q.pause === 'failed' ? { failed: true } : {}) }]),
+    ...[...queues].map(([id, q]) => [id, { messages: all(q), ...(failedAny(q) ? { failed: true } : {}) }]),
     ...[...codexQueues].map(([id, q]) => [CODEX + id, { messages: q.messages }]),
   ]))
 }
@@ -138,7 +152,7 @@ export function leftCodexQueue(sessionId: string): { messages: readonly QueuedMe
 
 /** Puts what a page had with what was left before it. */
 function leave(q: Queue, page: number): void {
-  q.left = [...q.left, ...(q.pages.get(page) ?? [])]
+  q.left = joined(q.left, q.pages.get(page))
   q.pages.delete(page)
 }
 
@@ -155,15 +169,14 @@ function leaveGone(q: Queue): void {
 export function keepQueued(sessionId: string, page: number, messages: readonly QueuedMessage[], pause?: QueuePause, quitting = false): void {
   // The page still tells of one it was the last to have, as its agent ends.
   if (removed.has(sessionId)) return
-  const q: Queue = queues.get(sessionId) ?? { pages: new Map(), left: [] }
+  const q: Queue = queues.get(sessionId) ?? { pages: new Map(), left: { messages: [] } }
   // Another page's are its own to tell of: they stay as it said, beside this page's.
   leaveGone(q)
-  const first = quitting && !messages.some((m) => m.first) ? q.pages.get(page)?.find((m) => m.first) : undefined
+  const first = quitting && !messages.some((m) => m.first) ? q.pages.get(page)?.messages.find((m) => m.first) : undefined
   const mine = first ? [first, ...messages] : messages
-  if (mine.length) q.pages.set(page, mine)
+  // What was left before is not taken yet: why it waits still holds, whatever this page says of its own.
+  if (mine.length) q.pages.set(page, { messages: mine, ...(pause ? { pause } : {}) })
   else q.pages.delete(page)
-  // What was left before is not taken yet: why it waits still holds.
-  if (!q.left.length) q.pause = pause
   queues.set(sessionId, q)
   save()
 }
@@ -173,21 +186,24 @@ export function takeQueued(sessionIds: readonly string[], page: number, anew: bo
   const taken: Record<string, LeftQueue> = {}
   // Loaded again, it has its own back, whether or not its window runs the agent: it had nothing else of them.
   // A page says it is new as it loads, before it holds any (terminalLifecycle.ts), so none is given twice.
+  // One whose window shows the chat no more (moved to another window) leaves them, for the page that has it.
   if (anew) {
     for (const [id, q] of queues) {
       const own = q.pages.get(page)
-      if (own?.length) taken[id] = { messages: own, ...(q.pause ? { pause: q.pause } : {}) }
+      if (!own?.messages.length) continue
+      if (shows(page, id)) taken[id] = { messages: own.messages, ...(own.pause ? { pause: own.pause } : {}) }
+      else leave(q, page)
     }
   }
   for (const id of new Set(sessionIds)) {
     const q = queues.get(id)
     if (!q) continue
     leaveGone(q)
-    if (!q.left.length) continue
+    if (!q.left.messages.length) continue
     // What was left goes to this page alone: it is taken once.
-    taken[id] = { messages: [...q.left, ...(taken[id]?.messages ?? [])], ...(q.pause ? { pause: q.pause } : {}) }
-    q.pages.set(page, [...q.left, ...(q.pages.get(page) ?? [])])
-    q.left = []
+    taken[id] = joined(q.left, taken[id])
+    q.pages.set(page, joined(q.left, q.pages.get(page)))
+    q.left = { messages: [] }
   }
   save()
   return taken

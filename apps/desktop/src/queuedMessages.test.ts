@@ -20,7 +20,9 @@ after(() => rmSync(folder, { recursive: true, force: true }))
 const gone = new Set<number>()
 /** Whether the app quits, its agents stopped already. */
 let quitting = false
-const startApp = () => startQueuedMessages(file, (id) => gone.has(id))
+/** The chats a window shows no more, as `page:session`. */
+const notShown = new Set<string>()
+const startApp = () => startQueuedMessages(file, (id) => gone.has(id), (page, id) => !notShown.has(page + ':' + id))
 const saved = () => readFileSync(file, 'utf8')
 /** What the agents were handed, and how each session is now. */
 const sent: string[] = []
@@ -54,6 +56,7 @@ const texts = (page: Page, id = 'a') => page.heldOf(id).map((m) => m.text)
 
 beforeEach(() => {
   gone.clear()
+  notShown.clear()
   statuses.clear()
   sent.length = savedAsSent.length = sentFiles.length = 0
   queuedSessionsListed(['a', 'b'])
@@ -321,6 +324,38 @@ test('a window loaded again has back what it queued, though another window runs 
   await runs.takeLeftQueues(['a'])
   assert.deepEqual(texts(runs), ['from the one that runs it'])
   assert.deepEqual(JSON.parse(saved()).a.messages.map((m: { text: string }) => m.text).sort(), ['from the one that runs it', 'from the other'])
+})
+
+test('a queue waiting for the person still does in its window loaded again, whatever another window saves', async () => {
+  const before = await openPage()
+  before.holdMessage('a', 'from before the restart', 'claude')
+  gone.add(before.id)
+  startApp()
+  const one = await openPage()
+  await one.takeLeftQueues([])
+  await one.takeLeftQueues(['a'])
+  assert.equal(one.queuePause('a'), 'closed')
+  // Another window queues one of its own, not waiting for the person.
+  const two = await openPage()
+  await two.takeLeftQueues([])
+  two.holdMessage('a', 'from the other window', 'claude')
+  const again = await openPage(one.id)
+  await again.takeLeftQueues([])
+  assert.deepEqual([texts(again), again.queuePause('a')], [['from before the restart'], 'closed'])
+})
+
+test('a window loaded again once its chat has moved to another window leaves what it queued for that one', async () => {
+  const one = await openPage()
+  await one.takeLeftQueues([])
+  one.holdMessage('a', 'queued before the chat moved', 'claude')
+  const two = await openPage()
+  await two.takeLeftQueues([])
+  notShown.add(one.id + ':a')
+  const again = await openPage(one.id)
+  await again.takeLeftQueues([])
+  assert.deepEqual(texts(again), [])
+  await two.takeLeftQueues(['a'])
+  assert.deepEqual(texts(two), ['queued before the chat moved'])
 })
 
 test('the page stays while messages wait for a turn to end, not while they wait for the person', async () => {
