@@ -49,7 +49,7 @@ import { noteStartedAgain } from './hostStopped'
 import { forgetQuiet, noteChatOutput, noteMoved, noteTerminalMoved } from './quietSessions'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
-import { noteTerminalOutput } from './terminalHistory'
+import { noteTerminalOutput, noteTerminalStarted } from './terminalHistory'
 import { terminalOutput } from './viewers'
 import { trustRecordPlaces } from './trustRecords'
 import { sameFolder, worktreeForSetup } from './worktrees'
@@ -472,7 +472,11 @@ export function createSessionRuntime() {
         terminalSizes.delete(req.sessionId)
         noteRanOn(req.sessionId)
       }
-      else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
+      else {
+        terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
+        // A new process: what this terminal printed until now is not among what the host gives again.
+        if (!streamed) noteTerminalStarted(req.sessionId)
+      }
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
       refreshChatFolders()
@@ -515,8 +519,8 @@ export function createSessionRuntime() {
           } else markTails.set(req.sessionId, read.tail)
         }
         if (!again) noteTerminalMoved(req.sessionId)
-        noteTerminalOutput(req.sessionId, data, again)
-        terminalOutput(req.sessionId, data, again, size)
+        const earlier = noteTerminalOutput(req.sessionId, data, again)
+        terminalOutput(req.sessionId, data, again, size, earlier)
       })
       p.onStatus((status) => {
         if (ptys.get(req.sessionId) !== p) return
