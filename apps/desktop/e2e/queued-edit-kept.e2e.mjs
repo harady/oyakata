@@ -1,7 +1,8 @@
 // End-to-end check that what is typed while changing a queued message is not lost. The tab left without
 // saving: the words are in the message box when it is opened again, and the message has left the queue.
 // The queue sent by hand meanwhile: the message goes with the words written there. The app closed while it is changed:
-// after the restart the words are in the box, and the message as it was does not go.
+// after the restart the words are in the box, and the message as it was does not go. Taken back into the box: a picture
+// that goes by its path stays so, and Up while one is changed brings the words written there, once.
 // Runs hidden like layout.e2e.mjs.
 //
 //   pnpm build && node e2e/queued-edit-kept.e2e.mjs
@@ -123,6 +124,29 @@ try {
   await box.press('Enter')
   check('the agent works', await until(() => received().includes('slow one')), received().join(' | '))
   await chat.locator('.composer .stop').waitFor()
+
+  const picture = join(data, 'work', 'dot.png')
+  writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
+  await page.evaluate((path) => window.oyakata.addDraftAttachment('s_docs', { path, named: true }), picture)
+  await page.reload()
+  const byPath = chat.locator('.composer-attachments > li.named')
+  await byPath.waitFor()
+  // The page loaded again hears anew that the agent works.
+  await sleep(1500)
+  await queue('about this picture')
+  await rows.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('a picture that goes by its path stays so when taken back from the queue', await until(async () => (await byPath.count()) === 1), await chat.locator('.composer-attachments > li').evaluateAll((all) => all.map((x) => x.className).join()))
+  await chat.locator('.attachment-remove').click()
+  await box.fill('')
+
+  for (const text of ['one', 'two']) await queue(text)
+  await change('two', 'two, rewritten')
+  await box.press('ArrowUp')
+  await sleep(800)
+  check('Up while the last one is changed brings the words written there, once', (await box.inputValue()) === 'two, rewritten' && (await queued()) === 'one', `${JSON.stringify(await box.inputValue())} / ${await queued()}`)
+  await rows.getByRole('button', { name: 'Cancel queued message' }).click()
+  await box.fill('')
+
   for (const text of ['first', 'second', 'third']) await queue(text)
   await box.fill('being written')
 

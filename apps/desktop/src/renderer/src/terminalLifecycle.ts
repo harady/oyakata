@@ -60,7 +60,7 @@ import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { giveWaitingBack, noteConnecting, noteConnectingAgain } from './heldUntilConnected'
 import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setEditTaker, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addBeforeChatDraft, addToChatDraft } from './chatDraft'
-import { attachDraftPaths } from './draftAttachments'
+import { attachDraftFiles } from './draftAttachments'
 import { setStartAgain } from './codexStartAgain'
 import { beganAnew, restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
@@ -255,7 +255,7 @@ function wireIpc(): void {
   setFirstTaker(takeFirstMessage)
   setEditTaker((id, text, message) => {
     addBeforeChatDraft(id, [text])
-    if (message.attachments?.length) attachDraftPaths(id, message.attachments.map((a) => a.path))
+    if (message.attachments?.length) attachDraftFiles(id, message.attachments)
   })
   setStartAgain(async (id, permission) => {
     const session = sessionsSource().find((s) => s.id === id)
