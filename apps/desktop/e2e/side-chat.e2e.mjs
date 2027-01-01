@@ -44,6 +44,11 @@ else {
       rest = rest.slice(i + 1)
       const asked = text.split('\\n').pop()
       if (asked === 'wait') continue
+      // This one fails a moment later, as the next question is being typed.
+      if (asked === 'fail here') {
+        setTimeout(() => console.log(JSON.stringify({ type: 'result', is_error: true, result: 'no answer' })), 2000)
+        continue
+      }
       console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Answer ' + ++n + ': ' + asked + (text.includes('Said in this side chat before') ? ' (told)' : '') }))
     }
   })
@@ -171,6 +176,17 @@ try {
   check('and answers there', await until(async () => (await frame.innerText()).includes('Answer 1: Which step went?')), await frame.innerText())
   await captureWindow(app, join(shotsDir, 'side-chat-frame.png'))
   check('one copy is open now', copies().filter(alive).length === 1)
+
+  // A question that could not be answered, with the next one already typed, can still be read.
+  const narrow = frame.locator('textarea')
+  await narrow.fill('fail here')
+  await narrow.press('Enter')
+  await narrow.fill('and the next')
+  await frame.getByRole('alert').waitFor({ timeout: 20_000 })
+  check('the question that failed is still there to read', (await frame.locator('.side-asked', { hasText: 'fail here' }).count()) === 1, await frame.innerText())
+  check('and what is typed since is left alone', (await narrow.inputValue()) === 'and the next', await narrow.inputValue())
+  await narrow.press('Enter')
+  check('asking the next one keeps the failed one in view', await until(async () => (await frame.innerText()).includes('and the next') && (await frame.locator('.side-asked', { hasText: 'fail here' }).count()) === 1), await frame.innerText())
 } catch (err) {
   failed++
   console.error('FAIL', err)
