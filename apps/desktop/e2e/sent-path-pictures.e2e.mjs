@@ -347,6 +347,11 @@ try {
 
   // The list of the person's messages, from the marks at the right: the words that show, with no file read for it.
   const askedBefore = (await asks()).length
+  const sizes = () => page.evaluate(() => ({ window: [innerWidth, innerHeight], chats: [...document.querySelectorAll('.chat')].map((el) => [el.dataset.sessionId, el.offsetWidth, el.querySelector('.chat-list').clientWidth, !!el.querySelector('.chat-rail-anchor')]) }))
+  console.log('sizes', JSON.stringify(await sizes()))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1500, 760))
+  await new Promise((done) => setTimeout(done, 1000))
+  console.log('sizes, wider', JSON.stringify(await sizes()))
   await chat('s_claude').getByRole('button', { name: 'Your messages' }).focus()
   await page.keyboard.press('Enter')
   const listed = chat('s_claude').locator('.chat-rail-list .chat-rail-said')
