@@ -8,6 +8,8 @@ import { t } from './i18n'
 
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
 const OPEN_DELAY_MS = 350
+/** How far up or down the pointer goes before it, and not the wheel, says again which message the card shows. */
+const WHEEL_KEPT_PX = 12
 /** Room above and below the marks. */
 const RAIL_PAD = 2
 
@@ -181,6 +183,10 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   /** Where the pointer is on the marks, from their top; null while it is not on them. */
   const pointer = useRef<number | null>(null)
   const wheel = useRef(0)
+  /** Where the pointer was as the wheel last chose a message: the pointer takes over again only once it has gone up or down from there. */
+  const wheeledAt = useRef<number | null>(null)
+  /** A press inside the rail is under way: what loses the focus to nothing then is still in it. */
+  const pressed = useRef(false)
   useEffect(() => () => window.clearTimeout(resting.current), [])
   useEffect(() => {
     if (open) return
@@ -216,6 +222,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
     wheel.current += wheelSteps(e, 5)
     const steps = Math.trunc(wheel.current)
     wheel.current -= steps
+    if (pointer.current !== null) wheeledAt.current = pointer.current
     if (!c.open) {
       const py = pointer.current ?? c.yOf(c.active)
       c.openCard((pointer.current === null ? c.active : c.indexAt(py)) + steps, py)
@@ -263,6 +270,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   const picked = (i: number) => {
     window.clearTimeout(resting.current)
     resting.current = undefined
+    wheeledAt.current = null
     pick(i)
   }
   const showList = () => {
@@ -311,6 +319,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
         onPointerLeave={() => {
           listen(false)
           wheel.current = 0
+          wheeledAt.current = null
           window.clearTimeout(resting.current)
           resting.current = undefined
           pointer.current = null
@@ -318,8 +327,19 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
           // away from where the pointer was: it stays until Esc, a pick or a press elsewhere.
           if (!now.current.listing) setOpen(false)
         }}
+        onPointerDownCapture={() => {
+          // The focus goes as the press is taken in, later in the same task.
+          pressed.current = true
+          window.setTimeout(() => { pressed.current = false })
+        }}
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+          if (e.currentTarget.contains(e.relatedTarget)) return
+          // Pressed on what takes no focus in it (the list's margin, "No messages match"): it stays, and so does the filter's keyboard.
+          if (pressed.current) {
+            if (now.current.listing) requestAnimationFrame(() => filter.current?.focus({ preventScroll: true }))
+            return
+          }
+          setOpen(false)
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && open) {
@@ -353,6 +373,10 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
             pointer.current = py
             // Closed by a press, it opens again as the pointer rests on the marks.
             if (!open && resting.current === undefined) rest()
+            // Chosen with the wheel, it stays while the pointer goes sideways to the card, though a hand moves it a little up or down.
+            const from = wheeledAt.current
+            if (from !== null && Math.abs(py - from) < WHEEL_KEPT_PX) return
+            wheeledAt.current = null
             if (open && !listing) {
               setAt(indexAt(py))
               setY(py)
