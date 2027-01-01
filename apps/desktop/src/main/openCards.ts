@@ -6,11 +6,18 @@ import { pendingBrowserAccess } from './agentBrowser'
 import { scheduleHereWaits } from './scheduleHere'
 import { pendingSecrets } from './secrets'
 
+/** A card whose answer the agent's command waits for, of any kind. */
 export function cardWaits(sessionId: string): boolean {
-  return pendingSecrets().some((r) => r.sessionId === sessionId) || pendingBrowserAccess().some((r) => r.sessionId === sessionId) || scheduleHereWaits(sessionId)
+  return secretOrBrowserWaits(sessionId) || scheduleHereWaits(sessionId)
 }
 
-/** How a session is shown and told of: its agent's status, or the person's turn while a card waits. */
+const secretOrBrowserWaits = (sessionId: string): boolean =>
+  pendingSecrets().some((r) => r.sessionId === sessionId) || pendingBrowserAccess().some((r) => r.sessionId === sessionId)
+
+/**
+ * How a session is shown and told of: its agent's status, or the person's turn while a card waits.
+ * A scheduled task's card marks its session itself (see statusWithCard), and its turn may end with it open.
+ */
 export function shownStatus(sessionId: string, status: SessionStatus): SessionStatus {
-  return status !== 'exited' && cardWaits(sessionId) ? 'needs-approval' : status
+  return status !== 'exited' && secretOrBrowserWaits(sessionId) ? 'needs-approval' : status
 }
