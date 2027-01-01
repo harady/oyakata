@@ -216,3 +216,23 @@ test('a replayed first message drops the note sent with it, whole or split over 
     }
   }
 })
+
+test('a tool’s pictures stay whether they come before its end or after, and go with content given without them', () => {
+  const tool = (more: Partial<Extract<AcpUpdate, { type: 'tool-call' }>>): AcpUpdate => ({ type: 'tool-call', toolCallId: 'c1', started: false, ...more })
+  const picture = { text: 'a picture', images: ['oyakata-image://chat/1'] }
+  const done = { status: 'completed' as const }
+  const shown = (...updates: AcpUpdate[]) => {
+    const item = [tool({ started: true, status: 'in_progress' }), ...updates].reduce(reduceAcpChat, NEW_ACP_CHAT).items[0]!
+    return item.kind === 'tool' ? item.images : null
+  }
+  assert.deepEqual(shown(tool(picture), tool(done)), picture.images)
+  assert.deepEqual(shown(tool(done), tool(picture)), picture.images)
+  assert.equal(shown(tool({ ...picture, ...done }), tool({ text: '' })), undefined)
+  // One made and saved to a file is not among the content, which leaves it.
+  assert.deepEqual(shown(tool({ images: picture.images, imagesMade: true }), tool({ text: 'Saved.', ...done })), picture.images)
+})
+
+test('a reply that is a picture has it', () => {
+  const chat = reduceAcpChat(NEW_ACP_CHAT, { type: 'chunk', role: 'agent', messageId: 'image-1', image: 'oyakata-image://chat/1' })
+  assert.deepEqual(chat.items, [{ kind: 'text', id: 'image-1', text: '', images: ['oyakata-image://chat/1'] }])
+})

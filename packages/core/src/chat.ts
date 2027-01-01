@@ -46,6 +46,8 @@ export interface ChatText {
   kind: 'text'
   id: string
   text: string
+  /** Pictures that are part of the reply (an agent over ACP), as addresses of the app. */
+  images?: string[]
   /** A saved Codex plan. The live reply carries only the body. */
   codexPlan?: true
   /** The vendor's ID for the reply it is part of, when the file says (Claude Code's `msg_…`). */
