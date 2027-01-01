@@ -10,9 +10,22 @@ const fields = new Map<string, string>()
 
 /**
  * A new session's first message, kept through a load of the page as well: a phone drops a page
- * left in the back. Gone once the session starts, or the form is left with Back.
+ * left in the back. Gone once Start is pressed, and back if it does not start; gone when the form
+ * is left with Back. With UNSURE, the computer may have started a session with these words.
  */
-export const firstMessageDrafts = keptWords('oyakata.phoneFirstMessage')
+const firstMessageDrafts = keptWords('oyakata.phoneFirstMessage')
+const WORDS = 'new'
+const UNSURE = 'unsure'
+
+export const keptFirstMessage = (): string => firstMessageDrafts.get(WORDS) ?? ''
+export const firstMessageUnsure = (): boolean => firstMessageDrafts.has(UNSURE)
+
+export function keepFirstMessage(text: string, unsure = false): void {
+  if (text) firstMessageDrafts.set(WORDS, text)
+  else firstMessageDrafts.delete(WORDS)
+  if (text && unsure) firstMessageDrafts.set(UNSURE, 'yes')
+  else if (firstMessageUnsure()) firstMessageDrafts.delete(UNSURE)
+}
 
 /** A tapped note leads away: what is being written is there on coming back. */
 export function keepSidebarDrafts(): void {

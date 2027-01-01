@@ -36,7 +36,7 @@ import { reconnectingWords, useReconnecting } from '../reconnecting'
 import { ReconnectingBadge } from '../reconnectingBadge'
 import { PhoneChanges } from './phoneChanges'
 import { forgetKeptPhotos } from './keptPhotos'
-import { firstMessageDrafts, forgetSidebarDrafts, keepSidebarDrafts, useSidebarDraft } from './sidebarDraft'
+import { firstMessageUnsure, forgetSidebarDrafts, keepFirstMessage, keepSidebarDrafts, keptFirstMessage, useSidebarDraft } from './sidebarDraft'
 import { phoneChangesShown } from './phoneOver'
 import { PhoneFiles } from './phoneFolder'
 import { PhoneHistory } from './phoneHistory'
@@ -477,7 +477,7 @@ function App() {
   const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
   const form = starting && phase.kind === 'live' && phase.snapshot && (
     <NewSession hidden={starting === 'behind' || !!chat || !!preferences} key={startingItem?.n ?? 'new'} off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => {
-      if (!startingItem) firstMessageDrafts.delete('new')
+      if (!startingItem) keepFirstMessage('')
       stopStarting()
     }} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
   )
@@ -1014,14 +1014,18 @@ function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; 
   const [folder, setFolder] = useState((folders.find((f) => f.path === props.from?.folder) ?? folders[0])?.path ?? '')
   // Opened from an item (what comes next, in Your turn): the session is linked to it when it starts.
   const [item, setItem] = useState(props.from)
-  const [prompt, setPrompt] = useState(() => (props.from ? itemMessage(props.from, !!props.from.takes) : firstMessageDrafts.get('new') ?? ''))
+  const [prompt, setPrompt] = useState(() => (props.from ? itemMessage(props.from, !!props.from.takes) : keptFirstMessage()))
+  // Left from before the page was loaded, with no answer to its start.
+  const [unsure, setUnsure] = useState(() => !props.from && firstMessageUnsure())
+  /** Start was pressed, and the first message is not kept while the answer is awaited. */
+  const letGo = useRef(false)
   // Every change to the first message, typed or made by a button, is what is kept.
   const write = (text: string) => {
     setPrompt(text)
+    setUnsure(false)
+    letGo.current = false
     // An item's form begins with the item's own words each time.
-    if (props.from) return
-    if (text) firstMessageDrafts.set('new', text)
-    else firstMessageDrafts.delete('new')
+    if (!props.from) keepFirstMessage(text)
   }
   // In a new worktree: offered for a folder in a Git repository, off at first.
   const [fresh, setFresh] = useState(false)
@@ -1059,6 +1063,9 @@ function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; 
   useLayoutEffect(() => {
     setBusy(false)
     setError('')
+    // The form changed before the answer came: its words are kept again.
+    if (letGo.current) keepFirstMessage(prompt, true)
+    letGo.current = false
     return () => {
       pending.current?.abort()
       pending.current = null
@@ -1070,15 +1077,20 @@ function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; 
     pending.current = request
     setBusy(true)
     setError('')
+    setUnsure(false)
+    // Loaded again from here on, the page does not offer what was sent as the next session's words.
+    if (!props.from) {
+      keepFirstMessage('')
+      letGo.current = true
+    }
     const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(account ? { account: account.mark } : {}), ...(item ? { item: item.n } : {}) }, request.signal)
     if (request.signal.aborted) return
     pending.current = null
     setBusy(false)
-    if (result.ok) {
-      if (!props.from) firstMessageDrafts.delete('new')
-      props.onStarted(result.sessionId)
-    }
-    else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
+    letGo.current = false
+    if (result.ok) return props.onStarted(result.sessionId)
+    if (!props.from) keepFirstMessage(prompt, result.unsure)
+    setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
   }
   if (past) return <PhoneHistory connected={props.connected} link={<>{props.link}{props.lost}</>} onBack={() => history.back()} onOpen={(id) => { setPast(false); props.onResumed(id) }} />
   return (
@@ -1136,7 +1148,7 @@ function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; 
             }} />
           </div>
           {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} account={account?.mark ?? ''} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
-          {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
+          {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : (error || unsure) && <p className="warn" role="status">{error || t('It is not known whether it started. Look at the list of sessions before you start it again.')}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>
       )}

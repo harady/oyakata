@@ -289,8 +289,9 @@ const openStarts = new Map<string, { once: string; confirmed?: number }>()
 /**
  * Asks the app to start a session (see MobileStart): its id, or why it could not. A worktree takes a
  * while to make: the connection lost meanwhile, the same is asked again, and starts no second one.
+ * `unsure`: no answer came, and it may have started.
  */
-export async function startPhoneSession(start: MobileStart, signal: AbortSignal): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
+export async function startPhoneSession(start: MobileStart, signal: AbortSignal): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string; unsure?: true }> {
   type Answer = { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
   const asked = JSON.stringify(start)
   // After a late success, allow a quick retry but let the same words start a new session later.
@@ -317,7 +318,8 @@ export async function startPhoneSession(start: MobileStart, signal: AbortSignal)
     else openStarts.delete(asked)
   }
   if (signal.aborted) return { ok: false, error: '' }
-  if (body === 'lost' || !body?.ok || !body.sessionId) return { ok: false, error: (body !== 'lost' && body?.error) || '', machine: body === 'lost' ? undefined : body?.machine }
+  if (body === 'lost') return { ok: false, error: '', unsure: true }
+  if (!body?.ok || !body.sessionId) return { ok: false, error: body?.error || '', machine: body?.machine }
   startingFor(body.sessionId, start.prompt)
   return { ok: true, sessionId: body.sessionId }
 }
