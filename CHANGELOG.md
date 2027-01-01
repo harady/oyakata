@@ -32,6 +32,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - With two cards waiting in one chat, answering one no longer takes the session's **Needs you** mark away while the other still waits.
 - After a restart, a chat whose work stopped partway is asked to continue only once, also when its agent is slow to open the conversation or to begin, and the window is loaded again or another one shows the chat meanwhile.
 - A side question (**/btw**) that could not be answered stays in the side chat to read when you have already typed the next one.
+- In the chat of an agent other than Claude Code and Codex, a reply that is a picture shows it instead of being empty, and a tool’s picture shows when it comes apart from the tool’s end.
 
 ## [0.5.6] - 2027-01-01
 
