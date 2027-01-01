@@ -12,6 +12,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
+import { sizeFirstWindow } from './windowSize.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -98,7 +99,7 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1900, 860))
+  await sizeFirstWindow(app, 1900, 860)
   const pane = (name) => page.locator('.pane', { has: page.locator('.tab', { hasText: name }) })
   const chip = async (name) => (await pane(name).locator('.permission-chip').innerText()).trim()
   const LEFT_OUT = 'This chat does not use the Codex settings in this folder'

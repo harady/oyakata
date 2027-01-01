@@ -63,6 +63,30 @@ export function showPullRequests(folder: string): void {
 /** What is typed in an item being added; kept while another tab is shown. Undefined: none is being added. */
 let typedItem: { title: string; goal: string; after: string } | undefined
 
+/** What is in an item's Edit… form while it is open. */
+type TypedEdit = {
+  /** The item as the form was opened: only what differs from it is saved. */
+  initial: Item
+  title: string
+  goal: string
+  /** Where the keyboard was last in the form. */
+  at?: { field: 'title' | 'goal'; start: number; end: number }
+}
+/** By item number; kept while a row is made again in another group, or another tab is shown. */
+const typedEdits = new Map<number, TypedEdit>()
+const editWatchers = new Set<() => void>()
+const watchEdits = (changed: () => void) => {
+  editWatchers.add(changed)
+  return () => void editWatchers.delete(changed)
+}
+/** Opens or closes the form of item n. */
+function setTypedEdit(n: number, typed?: TypedEdit) {
+  if (typed) typedEdits.set(n, typed)
+  else typedEdits.delete(n)
+  for (const changed of editWatchers) changed()
+}
+const untouched = (typed: TypedEdit) => typed.title === typed.initial.title && typed.goal === (typed.initial.goal ?? '')
+
 const notSaved = () => ({ ok: false as const, error: 'It could not be saved.' })
 
 export function ItemsPage(props: {
@@ -76,7 +100,8 @@ export function ItemsPage(props: {
   const items = useItems()
   const bots = useBots()
   const [bot, setBot] = useState<string>('')
-  const [opened, setOpened] = useState<number | null>(null)
+  // One being changed when another tab was shown is open again.
+  const [opened, setOpened] = useState<number | null>(() => typedEdits.keys().next().value ?? null)
   const [adding, setAdding] = useState(!!typedItem)
   const addButton = useRef<HTMLButtonElement>(null)
   const added = useRef<number | null>(null)
@@ -270,20 +295,38 @@ function AddItem(props: { items: readonly Item[]; onClose: (added?: number) => v
   )
 }
 
-/** An open item's title and details, to correct them. */
+/** An item's title and details, to correct them. A closed one is not saved, but keeps what was typed. */
 function EditItem(props: { item: Item; onClose: () => void }) {
+  const n = props.item.n
+  // Made again, with what was typed, after the row was: then it does not take the keyboard from elsewhere.
+  const [typed] = useState(() => typedEdits.get(n)!)
+  const [again] = useState(() => !untouched(typed) || !!typed.at)
   // Compare with the form as opened: the item itself can change in another window.
-  const [initial] = useState(props.item)
-  const [title, setTitle] = useState(initial.title)
-  const [goal, setGoal] = useState(initial.goal ?? '')
+  const { initial } = typed
+  const [title, setTitle] = useState(typed.title)
+  const [goal, setGoal] = useState(typed.goal)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const titleField = useRef<HTMLInputElement>(null)
+  const goalField = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const at = again ? typed.at : undefined
+    if (!at || document.activeElement !== document.body) return
+    const field = at.field === 'title' ? titleField.current : goalField.current
+    field?.focus()
+    field?.setSelectionRange(at.start, at.end)
+  }, [])
+  const keep = (field: 'title' | 'goal', el: HTMLInputElement | HTMLTextAreaElement) => {
+    const now = typedEdits.get(n)
+    if (now) typedEdits.set(n, { ...now, [field]: el.value, at: { field, start: el.selectionStart ?? 0, end: el.selectionEnd ?? 0 } })
+  }
+  const closed = isClosed(props.item)
   const changedTitle = title.trim() !== initial.title
   const changedGoal = goal.trim() !== (initial.goal ?? '')
   const long = changedTitle && title.trim().length > ITEM_LIMITS.title ? t('The title is longer than {n} characters.', { n: ITEM_LIMITS.title })
     : changedGoal && goal.trim().length > ITEM_LIMITS.goal ? t('The details are longer than {n} characters.', { n: ITEM_LIMITS.goal }) : ''
   const save = async () => {
-    if (busy || long || !title.trim()) return
+    if (busy || closed || long || !title.trim()) return
     setBusy(true)
     setError('')
     const done = await window.oyakata.editItem(initial.n, changedTitle ? title : undefined, changedGoal ? goal : undefined).catch(notSaved)
@@ -300,11 +343,19 @@ function EditItem(props: { item: Item; onClose: () => void }) {
       e.stopPropagation()
       props.onClose()
     }}>
-      <input autoFocus aria-label={t('Title')} placeholder={t('Title')} value={title} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setTitle(e.target.value)} />
-      <textarea rows={2} aria-label={t('Details (optional)')} placeholder={t('Details (optional)')} value={goal} onChange={(e) => setGoal(e.target.value)} />
+      <input ref={titleField} autoFocus={!again} aria-label={t('Title')} placeholder={t('Title')} value={title} onFocus={(e) => e.currentTarget.select()} onSelect={(e) => keep('title', e.currentTarget)}
+        onChange={(e) => {
+          keep('title', e.currentTarget)
+          setTitle(e.target.value)
+        }} />
+      <textarea ref={goalField} rows={2} aria-label={t('Details (optional)')} placeholder={t('Details (optional)')} value={goal} onSelect={(e) => keep('goal', e.currentTarget)}
+        onChange={(e) => {
+          keep('goal', e.currentTarget)
+          setGoal(e.target.value)
+        }} />
       <div className="items-add-foot">
         <button type="button" className="mini" onClick={props.onClose}>{t('Cancel')}</button>
-        <button type="submit" className="primary" disabled={busy || !!long || !title.trim()}>{t('Save')}</button>
+        <button type="submit" className="primary" disabled={busy || closed || !!long || !title.trim()}>{t('Save')}</button>
       </div>
       {(long || error) && <p role="alert" className="create-bot-error">{long || error}</p>}
     </form>
@@ -332,7 +383,17 @@ function ItemRow(props: {
   const asker = item.ask ? props.sessions.find((s) => s.id === item.ask!.by) : undefined
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const typed = useSyncExternalStore(watchEdits, () => typedEdits.get(item.n))
+  // Closed with nothing typed, the form has nothing to keep.
+  const editing = !!typed && (!isClosed(item) || !untouched(typed))
+  const row = useRef<HTMLLIElement>(null)
+  // The group it is made in, with a form open, may be folded.
+  useEffect(() => {
+    if (typedEdits.has(item.n)) row.current?.closest('details')?.setAttribute('open', '')
+  }, [])
+  useEffect(() => {
+    if (typed && !editing) setTypedEdit(item.n)
+  }, [typed, editing])
   const editButton = useRef<HTMLButtonElement>(null)
   // Closed by hand, the keyboard goes back to its button.
   const wasEditing = useRef(false)
@@ -390,7 +451,7 @@ function ItemRow(props: {
   // What the row says after its title: the question, or what it waits for, or how it ended.
   const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : passedOn ? t('Passed on') : byPerson ? t('Canceled') : result) ?? (before && t('After #{n}', { n: before.n }))
   return (
-    <li id={`item-${item.n}`} className={`items-row ${props.open ? 'open' : ''}`}>
+    <li ref={row} id={`item-${item.n}`} className={`items-row ${props.open ? 'open' : ''}`}>
       <button type="button" className="items-pick" aria-expanded={props.open} onClick={props.onToggle}>
         <span className="item-mark" aria-hidden>#{item.n}</span>
         <span className="items-title">{item.title}</span>
@@ -429,8 +490,8 @@ function ItemRow(props: {
             </p>
           )}
           {!item.suggested && error && <p role="alert" className="create-bot-error">{error}</p>}
-          {editing && !isClosed(item)
-            ? <EditItem item={item} onClose={() => setEditing(false)} />
+          {editing
+            ? <EditItem item={item} onClose={() => setTypedEdit(item.n)} />
             : item.goal && <p><span className="items-label">{t('Goal')}</span> {item.goal}</p>}
           {item.waitingFor?.until !== undefined && <p><span className="items-label">{t('Until')}</span> {timeText(item.waitingFor.until)}</p>}
           {item.ask && (
@@ -454,7 +515,7 @@ function ItemRow(props: {
           {!isClosed(item) && !item.suggested && !editing && (
             <div className="items-actions">
               {item.ask && asker && <button type="button" className="mini" onClick={() => props.onOpenAsk(asker.id, { ...item, ask: item.ask! })}>{t('Open')}</button>}
-              <button ref={editButton} type="button" className="mini" onClick={() => setEditing(true)}>{t('Edit…')}</button>
+              <button ref={editButton} type="button" className="mini" onClick={() => setTypedEdit(item.n, { initial: item, title: item.title, goal: item.goal ?? '' })}>{t('Edit…')}</button>
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => cancelItem(item.n))}>{t('Cancel item')}</button>
               <button type="button" className="mini" aria-disabled={busy} onClick={(e) => void change(e, () => finishItem(item.n))}>{t('Mark as done')}</button>
               <button type="button" className="mini" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStartSession(item)}>{t('Start session')}</button>

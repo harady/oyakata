@@ -7,7 +7,7 @@ const kept = new Map<string, string>()
 Object.assign(globalThis, {
   localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) },
 })
-const { isItemReply, quoteItemQuestion, draftCaret, draftReply, draftText, forgetChatDrafts, saveDraftReply, saveDraftText, setDraftCaret } = await import('./renderer/src/chatDraft.ts')
+const { isItemReply, quoteItemQuestion, draftCaret, draftReply, draftText, forgetChatDrafts, saveDraftReply, saveDraftText, sentEdits, setDraftCaret } = await import('./renderer/src/chatDraft.ts')
 
 test('drafts let go leave nothing behind', () => {
   saveDraftText('one', 'half a message')
@@ -42,4 +42,22 @@ test('a question quoted with nothing written under it gives way to another', () 
   quoteItemQuestion('four', '#1 A\nWhich?', true)
   assert.equal(draftReply('four'), '#2 B\nNow?')
   forgetChatDrafts()
+})
+
+test('an edit of a sent message is given back to that message only', () => {
+  const here = sentEdits('five', 'conversation')
+  here.set('m1', 'what it said', 'rewritten')
+  assert.equal(sentEdits('five', 'conversation').get('m1', 'what it said'), 'rewritten')
+  assert.deepEqual([
+    here.get('m2', 'what it said'),
+    here.get('m1', 'something else'),
+    sentEdits('five', 'another').get('m1', 'what it said'),
+    sentEdits('six', 'conversation').get('m1', 'what it said'),
+  ], [undefined, undefined, undefined, undefined])
+  here.delete('m1')
+  assert.equal(here.get('m1', 'what it said'), undefined)
+  for (let i = 0; i < 25; i++) here.set(`n${i}`, 'said', 'rewritten')
+  assert.deepEqual([here.get('n4', 'said'), here.get('n5', 'said'), here.get('n24', 'said')], [undefined, 'rewritten', 'rewritten'])
+  forgetChatDrafts()
+  assert.deepEqual([...kept], [])
 })
