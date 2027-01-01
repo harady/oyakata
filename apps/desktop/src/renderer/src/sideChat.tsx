@@ -68,21 +68,25 @@ export function SideChat({ session, frame, onClose }: { session: Session; frame?
         {exchanges.map((e, i) => (
           <div className="side-exchange" key={i}>
             <Asked quote={e.quote} text={e.text} />
-            <MessageText text={e.answer} />
-            <div className="side-actions">
-              <CopyTextButton label="Copy answer" read={() => e.answer} />
-              <button
-                type="button"
-                className="mini"
-                title={t('Put the question and its answer in the message box, to read over and send')}
-                onClick={() => {
-                  putInMessageBox(session.id, formatChatQuote(`${sideQuestionText(e)}\n\n${e.answer}`))
-                  if (frame) onClose()
-                }}
-              >
-                {t('Put in the message box')}
-              </button>
-            </div>
+            {e.failed !== undefined ? <p role="alert">{problemWords(e.failed, session)}</p> : (
+              <>
+                <MessageText text={e.answer} />
+                <div className="side-actions">
+                  <CopyTextButton label="Copy answer" read={() => e.answer} />
+                  <button
+                    type="button"
+                    className="mini"
+                    title={t('Put the question and its answer in the message box, to read over and send')}
+                    onClick={() => {
+                      putInMessageBox(session.id, formatChatQuote(`${sideQuestionText(e)}\n\n${e.answer}`))
+                      if (frame) onClose()
+                    }}
+                  >
+                    {t('Put in the message box')}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         ))}
         {asking && (

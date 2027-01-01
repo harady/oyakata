@@ -41,8 +41,8 @@ export function asksToGoOn(sessionId: string): boolean {
   return false
 }
 
-/** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
-const goOnAsking = new Set<string>()
+/** Sessions whose turn to be asked to go on is asked about now, each with the mark of that asking, and those given it, and when, to be asked when next ready. */
+const goOnAsking = new Map<string, symbol>()
 const goOnGiven = new Map<string, number>()
 /** Those not to be asked at all: started on another machine than the one they were cut off on. */
 const goOnNever = new Set<string>()
@@ -79,19 +79,31 @@ export function goOnNow(sessionId: string, turnedOff?: () => void): boolean | 'n
   goOnGiven.delete(sessionId)
   if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
   if (goOnAsking.has(sessionId)) return false
-  goOnAsking.add(sessionId)
+  const asking = Symbol()
+  goOnAsking.set(sessionId, asking)
   // Counted from the asking, given no sooner: an answer long on its way is given long ago.
   const askedAt = Date.now()
   void window.oyakata
     .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId), !!turnedOff)
     .then((given) => {
+      // Asked for a wait that is over: another has begun (see beginGoOn), and asks for itself.
+      if (goOnAsking.get(sessionId) !== asking) return
       if (given === null) return turnedOff?.()
       if (!given || !entries.has(sessionId)) return
       if (given === 'never') goOnNever.add(sessionId)
       else goOnGiven.set(sessionId, askedAt)
     }, () => {})
-    .finally(() => goOnAsking.delete(sessionId))
+    .finally(() => {
+      if (goOnAsking.get(sessionId) === asking) goOnAsking.delete(sessionId)
+    })
   return false
+}
+
+/** A session begins to wait to be asked to go on. That a wait before was for nothing says nothing of this one, nor does an answer still on its way to that. */
+export function beginGoOn(sessionId: string, since: number): void {
+  goOnAsking.delete(sessionId)
+  goOnNever.delete(sessionId)
+  goOnSince.set(sessionId, since)
 }
 
 /** A session gone: it is no longer waiting to be asked to go on. */

@@ -47,8 +47,8 @@ export async function phoneHistory(asked: MobileHistoryAsk, stateNow: () => AppS
   const { word, limit } = asked
   if (asked.agents) await askAgentConversations(HISTORY_VENDORS, false).catch(() => false)
   // A word is looked for in all there are: one half a year old is found as the newest are.
-  const list = await listPastConversations(word ? HISTORY_MAX : limit, false, HISTORY_VENDORS)
-  const text = word.length >= HISTORY_TEXT_FROM && asked.text ? await searchPastConversations(word, HISTORY_VENDORS) : null
+  const list = await listPastConversations(word ? HISTORY_MAX : limit, false, HISTORY_VENDORS, word ? 'phone' : undefined)
+  const text = word.length >= HISTORY_TEXT_FROM && asked.text ? await searchPastConversations(word, HISTORY_VENDORS, 'phone') : null
   const snippets = new Map(text?.matches.map((m) => [m.file, m.snippet]))
   const state = stateNow()
   if (!state) return { rows: [], more: false }
