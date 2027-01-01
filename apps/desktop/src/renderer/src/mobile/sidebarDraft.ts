@@ -1,9 +1,23 @@
 // Only a sidebar switch (#chat=...) takes an unfinished field along. Keep it in this tab's
 // memory, separately for each session even when two sessions use the same folder.
 import { useLayoutEffect, useState } from 'react'
+import { keptWords } from '../keptWords'
 import { inAppTab } from './pagePush'
 
 const drafts = new Map<string, string>()
+/** What is written in the fields on the page now. */
+const fields = new Map<string, string>()
+
+/**
+ * A new session's first message, kept through a load of the page as well: a phone drops a page
+ * left in the back. Gone once the session starts, or the form is left with Back.
+ */
+export const firstMessageDrafts = keptWords('oyakata.phoneFirstMessage')
+
+/** A tapped note leads away: what is being written is there on coming back. */
+export function keepSidebarDrafts(): void {
+  for (const [key, text] of fields) drafts.set(key, text)
+}
 
 export function hasSidebarDraft(key: string): boolean {
   return drafts.has(key)
@@ -11,22 +25,27 @@ export function hasSidebarDraft(key: string): boolean {
 
 export function forgetSidebarDrafts(): void {
   drafts.clear()
+  fields.clear()
+  firstMessageDrafts.clear()
 }
 
 /** The field is mounted once per session. Back and closing the form still discard its text. */
 export function useSidebarDraft(key: string, editing: boolean) {
   const [text, setText] = useState(() => drafts.get(key) ?? '')
   useLayoutEffect(() => {
-    if (!inAppTab) return
     drafts.delete(key)
+    if (editing && text) fields.set(key, text)
     // Capture the sidebar destination before popstate closes any overlay and hashchange
     // removes the fragment. A terminal can still be mounted under Changes at this point.
     const leaving = () => {
-      if (location.hash.startsWith('#chat=') && editing && text) drafts.set(key, text)
+      if (inAppTab && location.hash.startsWith('#chat=') && editing && text) drafts.set(key, text)
       else drafts.delete(key)
     }
     window.addEventListener('popstate', leaving, true)
-    return () => window.removeEventListener('popstate', leaving, true)
+    return () => {
+      fields.delete(key)
+      window.removeEventListener('popstate', leaving, true)
+    }
   }, [key, editing, text])
   return [text, setText] as const
 }

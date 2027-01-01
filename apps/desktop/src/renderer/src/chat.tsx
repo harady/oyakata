@@ -40,6 +40,7 @@ import { modelLines, useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply, useToolProgress } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
+import { dropPhotos, keepPhotos, keptPhotos } from './mobile/keptPhotos'
 import { isPhotoFile } from './mobile/phonePhoto'
 import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { useHostSlow, wantsHost } from './hostSlow'
@@ -330,7 +331,11 @@ export function ChatView(props: {
   // id it gives); on the computer, with the session's draft (see draftAttachments.ts).
   const remote = chatTerminal().remote
   const onComputer = useSessionAttachments(session.id, !remote)
-  const onPhone = useAttachments([], (file) => chatTerminal().addPhoto?.(file) ?? Promise.resolve(null))
+  const onPhone = useAttachments(remote ? keptPhotos(session.id) : [], (file) => chatTerminal().addPhoto?.(file) ?? Promise.resolve(null))
+  // Kept for the chat opened again.
+  useEffect(() => {
+    if (remote) keepPhotos(session.id, onPhone.attachments)
+  }, [remote, session.id, onPhone.attachments])
   // Only the agents that take a picture are sent one from a phone, at most MOBILE_MAX_PHOTOS in a message,
   // whether added with the button or pasted.
   const [photoLimit, setPhotoLimit] = useState(false)
@@ -354,7 +359,7 @@ export function ChatView(props: {
     ? fileNote || (photoLimit ? (withFiles ? 'Up to 4 photos or files go in one message.' : 'Up to 4 photos go in one message.') : onPhone.failed ? (withFiles ? 'A photo or file could not be sent to the computer. Try again.' : 'A photo could not be sent to the computer. Try again.') : undefined)
     : undefined
   const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, refusedFolder, addFiles, addPaths, addNamedImages, addSentPaths, addAttachments, remove, discard } = remote
-    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); setFileNote(''); onPhone.clearFailed(); files.forEach((f) => onPhone.remove(f.id)) } }
+    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { dropPhotos(session.id, new Set(files.map((f) => f.id))); setPhotoLimit(false); setFileNote(''); onPhone.clearFailed(); files.forEach((f) => onPhone.remove(f.id)) } }
     : onComputer
   // An image of a conversation (this one's or another's) dropped on the box goes as its path: the
   // picture is in that conversation already, and the agent opens the file only when it needs to.

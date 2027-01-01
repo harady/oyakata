@@ -23,6 +23,8 @@ export interface ChatTerminal {
   addPhoto?(file: File): Promise<PendingAttachment | null>
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
   sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean | Promise<boolean | 'waits'>
+  /** Why the last message of a session did not go, where the computer said (a phone's page). */
+  whyNotSent?(sessionId: string): string | undefined
   /** The phone's page only: the messages written while its computer is away (see mobile/waitingMessages.ts). `sendMessage` says 'waits' of one it added. */
   readonly waiting?: {
     /** Why this message cannot wait with them, though it would have to: the computer is away, or others wait before it. */

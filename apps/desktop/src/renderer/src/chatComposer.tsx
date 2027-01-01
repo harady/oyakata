@@ -1234,7 +1234,7 @@ export function Composer(props: {
       )}
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
       {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
-      {((failed && takesWords) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || 'The message could not be sent. Try again in a moment.')}</div>}
+      {((failed && takesWords) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || chatTerminal().whyNotSent?.(session.id) || 'The message could not be sent. Try again in a moment.')}</div>}
       {session.vendor === 'claude' && <ClaudeSettingsNote sessionId={session.id} cwd={session.cwd} />}
       {codex && !chatTerminal().remote && <CodexSandboxNote sessionId={session.id} />}
       {codex && <CodexHooksNote sessionId={session.id} />}

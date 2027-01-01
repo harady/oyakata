@@ -5,6 +5,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Fixed
+- On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
+- On the phone, a new session’s first message stays when the page is loaded again, and what you are writing for a commit stays when you tap a notification.
+- On the phone, a message whose photo the computer no longer has now says so, instead of only that it could not be sent.
 - In the browser's address field, a local address followed by `?` or `#`, such as `localhost:5173?view=sample`, opens that page.
 - When the answer to using your last Codex reset does not arrive, **Try again** can now be confirmed. It asks for the same reset, so no more are used.
 - A picture attached by its path stays so when you take a queued message back into the box, and pressing Up while you change a queued message brings your new words once.
