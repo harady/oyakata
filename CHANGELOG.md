@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- Closing the app while you change a queued message keeps what you typed: after the restart it is in the message box, and the message has left the queue.
+
 ## [0.5.6] - 2027-01-01
 
 ### Changed
@@ -13,9 +16,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - When a restart to update does not begin its installer, Oyakata starts again in the same version, and the update button reads **Update not installed · Restart**.
-
-### Fixed
-- Closing the app while you change a queued message keeps what you typed: after the restart it is in the message box, and the message has left the queue.
 
 ## [0.5.5] - 2027-01-01
 
