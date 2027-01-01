@@ -56,7 +56,7 @@ import { openFile } from './files'
 import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
-import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, sentEdits, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { quoteShown } from '../../shared/chatFindText'
 import { usePictureLines } from './sentPictures'
 import { keepQueuedEdit, takeQueuedEdit } from './queuedEdits'
@@ -67,7 +67,7 @@ import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { CodexHooksNote } from './codexHooksNote'
 import { CodexSandboxNote } from './codexSandboxNote'
 import { useStreamMessagesStuck } from './streamingReplies'
-import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
+import { GOAL_EDIT, GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
 import { hostSlowWords, useHostSlow, wantsHost } from './hostSlow'
 import { reconnectingWords, useReconnecting } from './reconnecting'
@@ -372,9 +372,11 @@ export function Composer(props: {
   const [editingGoal, setEditingGoal] = useState(false)
   const [goalError, setGoalError] = useState<string>()
   const hasGoal = !!goal
+  const goalEdits = sentEdits(session.id, session.vendorSessionId)
   useEffect(() => {
-    if (!hasGoal) setEditingGoal(false)
-  }, [hasGoal])
+    // Words for the goal not yet saved open its editor again, as the chat comes back.
+    setEditingGoal(!!goal && goalEdits.get(GOAL_EDIT, goal.objective) !== undefined)
+  }, [hasGoal, session.id])
   const changeGoal = async (change: CodexGoalChange): Promise<boolean> => {
     const error = await window.oyakata.changeCodexGoal(session.id, change).catch(() => 'Could not change the goal.')
     setGoalError(error)
@@ -1261,11 +1263,11 @@ export function Composer(props: {
       )}
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
       {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
-      {((failed && takesWords) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || 'The message could not be sent. Try again in a moment.')}</div>}
+      {((failed && takesWords) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || chatTerminal().whyNotSent?.(session.id) || 'The message could not be sent. Try again in a moment.')}</div>}
       {session.vendor === 'claude' && <ClaudeSettingsNote sessionId={session.id} cwd={session.cwd} />}
       {codex && !chatTerminal().remote && <CodexSandboxNote sessionId={session.id} />}
       {codex && <CodexHooksNote sessionId={session.id} />}
-      {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
+      {goal && <GoalRow key={session.id} goal={goal} actions={goalActions} edits={goalEdits} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {queuePaused && (props.held.length > 0 || followUps.length > 0) && (

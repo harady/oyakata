@@ -334,6 +334,11 @@ async function findConversations(find: PastFind, list: PastConversationList): Pr
   return { found: found.sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt), ...(stopped ? { stopped } : {}), older: list.more }
 }
 
+/** A file the app has as listed, by this worker or one before it (see historyListed.ts). */
+export function rememberListed(file: unknown, listed: Pick<PastConversation, 'vendor' | 'cwd'>): void {
+  if (typeof file === 'string') remember(listedFiles, file, listed, HISTORY_MAX)
+}
+
 /** A conversation's details: its first prompt in full and its latest turns. Only of a file listed. */
 export async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails | null> {
   if (typeof file !== 'string') return null
@@ -504,8 +509,7 @@ export function pastFind(find: PastFind): Promise<PastFound> {
   return done
 }
 
-/** The listed conversations with a word in their text. */
-export function pastSearch(word: string, vendors: unknown): ReturnType<typeof searchBodies> {
-  const chosen = Array.isArray(vendors) ? vendors : HISTORY_VENDORS
-  return searchBodies((last?.list.conversations ?? []).filter((c) => chosen.includes(c.vendor)).map((c) => c.file), word)
+/** These listed conversations with a word in their text. */
+export function pastSearch(word: string, files: readonly string[]): ReturnType<typeof searchBodies> {
+  return searchBodies(files, word)
 }

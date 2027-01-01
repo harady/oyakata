@@ -948,7 +948,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     }
     // A page from before messages had an ID sends none: done as it comes.
     const done = id === undefined ? await doIt() : await messagesOnce.send(device.id, id, sessionId, doIt)
-    if (photoGone) return send(res, 200, { ok: false, error: 'A photo is gone. Send it again.' })
+    if (photoGone) return send(res, 200, { ok: false, error: 'A photo is no longer on the computer. Remove it and add it again.' })
     return send(res, 200, { ok: done === true || done === 'sent', ...(done === 'unsure' ? { unsure: true } : {}) })
   }
   // What became of a message whose answer did not reach the phone; one that has not come is not taken any more.

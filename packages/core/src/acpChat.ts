@@ -49,11 +49,11 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
       const kind = update.role === 'user' ? 'user' : 'text'
       const last = chat.items[chat.items.length - 1]
       if (last && last.id === chat.open && last.kind === kind) {
-        const next = last.kind === 'user' ? { ...last, text: withoutNote(last.text + (update.text ?? '')), images: update.image ? [...last.images, update.image] : last.images } : { ...last, text: (last.kind === 'text' ? last.text : '') + (update.text ?? '') }
+        const next = last.kind === 'user' ? { ...last, text: withoutNote(last.text + (update.text ?? '')), images: update.image ? [...last.images, update.image] : last.images } : { ...last, text: (last.kind === 'text' ? last.text : '') + (update.text ?? ''), ...(update.image && last.kind === 'text' ? { images: [...(last.images ?? []), update.image] } : {}) }
         return { ...chat, items: [...chat.items.slice(0, -1), next as ChatItem] }
       }
       const id = update.messageId ?? `acp-${kind}-${chat.n + 1}`
-      const item: ChatItem = kind === 'user' ? { kind: 'user', id, text: withoutNote(update.text ?? ''), images: update.image ? [update.image] : [] } : { kind: 'text', id, text: update.text ?? '' }
+      const item: ChatItem = kind === 'user' ? { kind: 'user', id, text: withoutNote(update.text ?? ''), images: update.image ? [update.image] : [] } : { kind: 'text', id, text: update.text ?? '', ...(update.image ? { images: [update.image] } : {}) }
       return { items: [...chat.items, item], open: id, n: chat.n + 1 }
     }
     case 'tool-call': {
@@ -62,7 +62,7 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
       const name = update.kind ? (TOOL_NAMES[update.kind] ?? 'Tool') : (was?.name ?? 'Tool')
       const summary = update.title ?? update.paths?.[0] ?? was?.summary ?? ''
       // Output and status can arrive separately. A result would mark a running tool as done.
-      const tool: ChatTool & { pendingText?: string; pendingEdits?: FileEdit[] } = { ...was, kind: 'tool', id: update.toolCallId, name, summary }
+      const tool: ChatTool & { pendingText?: string; pendingEdits?: FileEdit[]; imagesMade?: true } = { ...was, kind: 'tool', id: update.toolCallId, name, summary }
       if (update.text !== undefined) {
         if (tool.result === undefined) tool.pendingText = clip(update.text)
         else tool.result = clip(update.text)
@@ -73,8 +73,15 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
         // It ended after all. Anything less said of a stopped call (a new title) leaves it stopped.
         delete tool.stopped
         if (update.status === 'failed') tool.isError = true
-        // By now the app has given each image as an address (see acpSessions.ts in the app).
-        if (update.images?.length) tool.images = update.images
+      }
+      // By now the app has given each image as an address (see acpSessions.ts in the app). They can
+      // come apart from the status. Content given without one takes away those it held before, but
+      // not the files an image-making tool saved.
+      if (update.images?.length) {
+        tool.images = update.images
+        tool.imagesMade = update.imagesMade
+      } else if (update.text !== undefined && !tool.imagesMade) {
+        delete tool.images
       }
       // Content replaces the previous preview. A status-only update keeps it, but only a
       // successful call can say that the files changed.

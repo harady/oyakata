@@ -1592,6 +1592,11 @@ export function codexServerOpening(sessionId: string): boolean {
   return !!s && stillOpening(s)
 }
 
+/** Whether the request to go on is among the messages that wait for the session: it is submitted later, or lost with them. */
+export function codexGoOnWaits(sessionId: string): boolean {
+  return !!sessions.get(sessionId)?.queued.some((m) => m.source === 'restart')
+}
+
 /** Whether the session has nothing under way and nothing waiting: a message sent now begins a turn of its own. */
 export function codexServerAtRest(sessionId: string): boolean {
   const s = sessions.get(sessionId)
