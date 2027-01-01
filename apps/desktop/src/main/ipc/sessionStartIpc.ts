@@ -2,6 +2,7 @@
 import type { IpcMain } from 'electron'
 import { AGENT_REMOVED, isRemovedAgent, FOLDER_NOT_TRUSTED } from '@oyakata/core'
 import type { AgentEvent, SpawnReply, SpawnRequest } from '../../shared/api'
+import { shownStatus } from '../openCards'
 import { pendingApprovals } from '../approvals'
 import { stateNamingSessions } from '../appState'
 import { dropEarlyKeys } from '../earlyKeysHeld'
@@ -36,7 +37,7 @@ export function registerSessionStartIpc(ipcMain: IpcMain, { adoptSession, startT
       // another window): what it printed lately comes again to that page alone, and its status.
       addViewer(req.sessionId, e.sender.id, running.replay())
       const status = statuses.get(req.sessionId)
-      if (status) send('agent:status', req.sessionId, status.status, status.source, false, status.end, status.resetsAt)
+      if (status) send('agent:status', req.sessionId, shownStatus(req.sessionId, status.status), status.source, false, status.end, status.resetsAt)
       return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
     }
     // Asked again while it starts (by this page, or another): the same start.

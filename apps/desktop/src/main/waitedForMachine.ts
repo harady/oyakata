@@ -2,7 +2,8 @@
 // machine it waited for: not for another that answers to its name when the session starts again.
 
 import { type AppState, isOnMachine, parsePlace } from '@oyakata/core'
-import { appState, noteGoOnTurn, sessionById } from './appState'
+import { appState, goOnDoneSince, noteGoOnTurn, sessionById } from './appState'
+import { codexGoOnWaits } from './codexAppServerSessions'
 import { machineName } from './farConversations'
 import { goOnTurn } from './goOnTurns'
 import { meantFor } from './machineIdentity'
@@ -23,11 +24,14 @@ export function waitedFor(id: string, since: number): 'this' | 'another' | 'unkn
 
 /**
  * Whether a session cut off mid-turn is given its turn to be asked to go on (see goOnTurn). 'never': it runs
- * now on another machine than the one it was cut off on, and waits no longer, nor after another start of the app.
+ * now on another machine than the one it was cut off on, and waits no longer, nor after another start of the app;
+ * or another window asked it since this one began to wait. `cutOff`: it waits as one cut off, not for its usage limit.
  */
-export function turnToGoOn(id: string, shown: boolean, since?: number): boolean | 'never' {
+export function turnToGoOn(id: string, shown: boolean, since?: number, cutOff = false): boolean | 'never' {
+  if (cutOff && since !== undefined && goOnDoneSince(id, since)) return 'never'
   const on = waitedFor(id, since ?? Date.now())
-  const given = on === 'this' && goOnTurn(id, shown, Date.now(), since)
+  // No other request while one already handed over waits for the conversation to open.
+  const given = on === 'this' && !codexGoOnWaits(id) && goOnTurn(id, shown, Date.now(), since)
   // The page may lose the host before its next poll takes the grant. Keep waiting
   // until the restart prompt is submitted (see notePrompt).
   noteGoOnTurn(id, on === 'another')

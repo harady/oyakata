@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { replaceSuggestion } from '@oyakata/core'
 import assert from 'node:assert/strict'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -257,6 +257,26 @@ test('a save leaves what another program writes over it, and says so', async () 
           if (part === Infinity) assert.equal(writes, 1, 'the text is written in one go')
         }
       }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a save to a file another program moved away meanwhile is not one that was made', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-moved-'))
+  try {
+    const file = join(dir, 'a.txt')
+    for (const theirs of ['theirs', null]) {
+      writeFileSync(file, 'what was there')
+      rmSync(file + '.old', { force: true })
+      const said = await writeOver(file, Buffer.from('mine'), Buffer.from('what was there'), async (handle, data, position) => {
+        renameSync(file, file + '.old')
+        if (theirs !== null) writeFileSync(file, theirs)
+        return (await handle.write(data, 0, data.length, position)).bytesWritten
+      })
+      assert.equal(said, 'changed')
+      assert.equal(existsSync(file) ? readFileSync(file, 'utf8') : null, theirs)
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
