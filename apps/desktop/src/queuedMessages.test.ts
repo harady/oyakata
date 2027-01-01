@@ -277,6 +277,33 @@ test('one window has them at a time; closed or loaded again, they are the next o
   assert.equal(again.queuePause('a'), null)
 })
 
+test('two windows showing one chat each keep what they queued, over a restart and a window closed', async () => {
+  const one = await openPage()
+  const two = await openPage()
+  one.holdMessage('a', 'from one', 'claude')
+  two.holdMessage('a', 'from two', 'claude')
+  one.holdMessage('a', 'one again', 'claude')
+  assert.deepEqual(JSON.parse(saved()).a.messages.map((m: { text: string }) => m.text), ['from one', 'one again', 'from two'])
+  // The second window closed: what it had is the next one's to take, and the first keeps its own.
+  gone.add(two.id)
+  const three = await openPage()
+  await three.takeLeftQueues(['a'])
+  assert.deepEqual(texts(three), ['from two'])
+  assert.deepEqual(texts(one), ['from one', 'one again'])
+  // The app closed and opened: all of them are there, once.
+  gone.add(one.id)
+  gone.add(three.id)
+  startApp()
+  const page = await openPage()
+  await page.takeLeftQueues(['a'])
+  assert.deepEqual(texts(page).sort(), ['from one', 'from two', 'one again'])
+  // They go as a turn ends, each once.
+  page.noteWorking('a', true)
+  page.releaseHeld('a', 'waiting')
+  await settled()
+  assert.deepEqual(sent.sort(), ['from one', 'from two', 'one again'])
+})
+
 test('the page stays while messages wait for a turn to end, not while they wait for the person', async () => {
   const page = await openPage()
   assert.equal(page.anyQueueGoing(), false)
