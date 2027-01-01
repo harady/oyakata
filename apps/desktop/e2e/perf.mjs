@@ -20,9 +20,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { cpus } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { appLogEnd, tempFolder } from './testData.mjs'
 import { perfTarget } from './perf-target.mjs'
-import { HungStart, onceMoreIfHung, whatItShows } from './perf-starts.mjs'
+import { HungStart, onceMoreIfHung, startWithoutPage, whatItShows } from './perf-starts.mjs'
+import { TRIES, WINDOW_MADE_ANEW_CODE } from './perf-growing-report.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -281,6 +282,11 @@ async function startApp(userData, { claudeConfig, codexHome }, which = 'first') 
     ...target,
     env: { ...target.env, CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHome, GROK_HOME: join(userData, 'grok-home'), OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home') },
   })
+  let ended = null
+  let printed = ''
+  const child = app.process()
+  child.once('exit', (code, signal) => (ended = { code, signal }))
+  for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk) => (printed = (printed + chunk).slice(-8000)))
   try {
     const page = await app.firstWindow()
     await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 }).catch(async (error) => {
@@ -289,8 +295,12 @@ async function startApp(userData, { claudeConfig, codexHome }, which = 'first') 
     })
     return { app, page, startMs: Date.now() - started }
   } catch (err) {
-    await app.close()
-    throw err
+    // The page can be told of as gone a moment before the app itself is.
+    if (!(err instanceof HungStart)) await new Promise((told) => setTimeout(told, 1000))
+    const seen = { start: which, ended, windows: app.windows().length, printed }
+    await app.close().catch(() => {})
+    if (err instanceof HungStart) throw err
+    throw startWithoutPage({ ...seen, log: appLogEnd(userData, 1000) }) ?? err
   }
 }
 
@@ -496,7 +506,10 @@ const runLoad = () => spawnSync(process.execPath, [join(appDir, 'e2e', 'perf-loa
 })
 if (sample) {
   console.log(`PERF-SAMPLE\t${JSON.stringify(runs[0])}`)
-  process.exit(runLoad().status ?? 1)
+  // Its window made anew is no reading, as in a start (see perf-load.mjs).
+  let load = runLoad()
+  for (let tries = 1; load.status === WINDOW_MADE_ANEW_CODE && tries < TRIES; tries++) load = runLoad()
+  process.exit(load.status ?? 1)
 }
 const result = summarize(runs)
 let failed = 0
