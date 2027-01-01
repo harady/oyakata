@@ -623,6 +623,13 @@ export function Composer(props: {
       const currentText = ref.current?.value ?? draftText(session.id)
       const current = draftFiles(session.id)
       props.onDiscardAttachments(attachments)
+      // Typed on after it while it was being queued: only that stays in the box.
+      if (currentText !== text && currentText.startsWith(text) && !current.loading && current.files === attachments) {
+        const rest = currentText.slice(text.length)
+        saveDraftText(session.id, rest)
+        window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
+        return
+      }
       if (currentText !== text || current.loading || current.files !== attachments) return
       // The draft that went into the queue may now be shown in a different composer.
       saveDraftText(session.id, '')
@@ -641,11 +648,30 @@ export function Composer(props: {
   const steeringSince = useRef(0)
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading || queueing) return
+    // Typed on after it while its files were read: it goes as it was, and what was typed since waits in the box.
+    const was = wordsWaiting.current
+    if (was !== null && text !== was && text.startsWith(was)) {
+      typedSince.current += text.slice(was.length)
+      setText(was)
+      return
+    }
+    wordsWaiting.current = null
     setSendQueued(false)
+    const since = typedSince.current
+    typedSince.current = ''
+    const putBack = () => {
+      if (!since) return
+      // Sent, the box holds only what was typed as it went; given back, the message is first.
+      const now = draftText(session.id)
+      setText(was !== null && now.startsWith(was) ? `${was}${since}${now.slice(was.length)}` : `${since}${now}`)
+    }
     // One of its files is not there after all, as the note over the box says: the person sends it without, or not.
-    if (props.attachmentsError || props.attachmentsTooLarge || props.refusedFolder || props.photoLost) return
-    void submit(submittedChord.current)
+    if (props.attachmentsError || props.attachmentsTooLarge || props.refusedFolder || props.photoLost) return putBack()
+    void submit(submittedChord.current).finally(putBack)
   })
+  /** The words in the box as a message was sent that waits for its files, and what was typed after them since. */
+  const wordsWaiting = useRef<string | null>(null)
+  const typedSince = useRef('')
   // Whether the message waiting for its files was sent with Ctrl+Enter.
   const submittedChord = useRef(false)
   /**
@@ -727,6 +753,7 @@ export function Composer(props: {
     }
     if (!anyway && lookForSelector()) return false
     if (props.attachmentsLoading) {
+      if (!sendQueued) wordsWaiting.current = text
       setSendQueued(true)
       return false
     }
