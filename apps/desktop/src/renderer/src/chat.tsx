@@ -423,7 +423,7 @@ export function ChatView(props: {
   // What the CI of this session's pull request has just come to, until the conversation moves on.
   const ciResult = useCiResult(session.id, session.vendorSessionId ?? '', loaded && after === null ? items : undefined)
   const allowed = !!streaming.allowed
-  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow, topRow, goToMessage } = useChatWindow({
+  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow, topRow, goToMessage, findStart } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
@@ -432,6 +432,9 @@ export function ChatView(props: {
     searchMatch,
     matchShown,
   })
+  const findStartNow = useRef(findStart)
+  findStartNow.current = findStart
+  const startFindAt = useCallback((matches: readonly ChatFindMatch[]) => findStartNow.current(matches), [])
   // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
   const [firstSides] = useState(() => sidesOf.get(session.id) ?? lastSides)
@@ -576,7 +579,7 @@ export function ChatView(props: {
       {...dropHandlers}
     >
       {props.searchRequest && props.onCloseSearch ? (
-        <ChatFind key={props.historyFind?.request} initial={props.historyFind} blocks={blocks} focusRequest={props.searchRequest} onMatch={setFound} outside={findOutside} onClose={() => {
+        <ChatFind key={props.historyFind?.request} initial={props.historyFind} blocks={blocks} focusRequest={props.searchRequest} onMatch={setFound} outside={findOutside} startAt={startFindAt} onClose={() => {
           setFound(null)
           matchShown.current = null
           props.onCloseSearch?.()

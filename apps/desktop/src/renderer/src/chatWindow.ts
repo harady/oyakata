@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent,
 import { flushSync } from 'react-dom'
 import type { ChatShown, Session } from '@oyakata/core'
 import { turnAtHeight, turnFrom, turnTops, type ChatOutline } from '../../shared/chatOutline'
-import { rangeOfChatMatch, type ChatFindMatch } from './chatFind'
+import { rangeOfChatMatch, rangesOfQuery, type ChatFindMatch } from './chatFind'
 import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
 import { conversationFor, dropPart, readEarlier, readLater, readLatest, readPart, type useConversation } from './chatConversation'
 import { EndGlide } from './chatEndGlide'
@@ -698,6 +698,61 @@ export function useChatWindow(props: {
     fitWindow(el)
   }
 
+  /**
+   * The match find starts at: the first on the screen, else the first below it, else the last (the
+   * nearest above).
+   */
+  const findStart = (matches: readonly ChatFindMatch[]): number => {
+    const list = listRef.current
+    if (!list) return matches.length - 1
+    const view = list.getBoundingClientRect()
+    let lastInView = -1
+    for (let i = 0; i < onPage.length; i++) {
+      const row = blockElement(i)
+      const box = row?.getBoundingClientRect()
+      if (!row || !box || box.bottom <= view.top || box.top >= view.bottom) continue
+      lastInView = start + i
+      const first = matches.findIndex((m) => m.blockIndex === start + i)
+      if (first < 0) continue
+      const ranges = rangesOfQuery(row, matches[first]!.query)
+      for (let k = 0; k < ranges.length; k++) {
+        const at = ranges[k]!.getBoundingClientRect()
+        // One in a closed row takes no room.
+        if (at.height && at.top >= view.top && at.bottom <= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
+        if (at.height && at.top >= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
+      }
+    }
+    const below = lastInView < 0 ? -1 : matches.findIndex((m) => m.blockIndex > lastInView || (m.at !== undefined && after !== null && m.at >= after))
+    return below >= 0 ? below : matches.length - 1
+  }
+
+  // Every other match on the page is marked faintly, as long as find is open: drawn anew as rows
+  // come, open or are written in, a few times a second at most.
+  const findQuery = searchMatch?.query
+  useEffect(() => {
+    const list = listRef.current
+    if (!findQuery || !list || !globalThis.CSS?.highlights) return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const mark = () => {
+      timer = null
+      const all = new Highlight()
+      for (const row of list.children) {
+        if (row !== beforeRef.current && row !== afterRef.current) for (const range of rangesOfQuery(row as HTMLElement, findQuery)) all.add(range)
+      }
+      CSS.highlights.set('chat-find-all', all)
+    }
+    mark()
+    const changes = new MutationObserver(() => {
+      timer ??= setTimeout(mark, 200)
+    })
+    changes.observe(list, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['open'] })
+    return () => {
+      changes.disconnect()
+      if (timer) clearTimeout(timer)
+      CSS.highlights.delete('chat-find-all')
+    }
+  }, [findQuery])
+
   useLayoutEffect(() => {
     const list = listRef.current
     if (!searchMatch || !list) return
@@ -718,8 +773,6 @@ export function useChatWindow(props: {
       return
     }
     if (!gone) {
-      stick.current = false
-      setAtEnd(false)
       // The scrollbar held meanwhile: the match is what to show, not the thumb's place.
       if (held.current || peeked.current) {
         held.current?.()
@@ -728,7 +781,11 @@ export function useChatWindow(props: {
       }
     }
     if (blockIndex < start || blockIndex >= end) {
-      if (!gone) redraw(() => setRange(windowAround(blockIndex)))
+      if (!gone) {
+        stick.current = false
+        setAtEnd(false)
+        redraw(() => setRange(windowAround(blockIndex)))
+      }
       return
     }
     const block = blockElement(blockIndex - start)
@@ -737,14 +794,24 @@ export function useChatWindow(props: {
     const range = rangeOfChatMatch(message, searchMatch)
     // A match in a folded section opens it.
     for (let fold = range?.startContainer.parentElement?.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true
-    if (range && globalThis.CSS?.highlights) CSS.highlights.set('chat-find', new Highlight(range))
+    if (range && globalThis.CSS?.highlights) {
+      const current = new Highlight(range)
+      current.priority = 1
+      CSS.highlights.set('chat-find', current)
+    }
     if (!gone) {
       matchShown.current = ask
       const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
-      list.scrollTop += target.top - list.getBoundingClientRect().top - 44
-      lastTop.current = list.scrollTop
-      rememberView(noteReading(list))
-      fitWindow(list)
+      const view = list.getBoundingClientRect()
+      // One already on the screen, clear of the find bar, is marked where it is.
+      if (target.top < view.top + 44 || target.bottom > view.bottom) {
+        stick.current = false
+        setAtEnd(false)
+        list.scrollTop += target.top - view.top - 44
+        lastTop.current = list.scrollTop
+        rememberView(noteReading(list))
+        fitWindow(list)
+      }
     }
     return () => { globalThis.CSS?.highlights?.delete('chat-find') }
   }, [searchMatch, start, end])
@@ -938,5 +1005,5 @@ export function useChatWindow(props: {
     flushSync(() => setRange(windowAround(to.index)))
     keepViewNow.current()
   }
-  return { topRow, goToMessage, listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
+  return { findStart, topRow, goToMessage, listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
 }
