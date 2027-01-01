@@ -143,7 +143,13 @@ process.stdin.on('end', () => {
     if (vendor === 'agy') {
       const question = JSON.parse(input.trim()).message.content[0].text
       process.stdout.write(JSON.stringify({ event: 'init' }) + '\\n' + JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'answered by agy [' + args.join(' ') + ']: ' + question } }) + '\\n')
-    } else process.stdout.write(answer)
+    } else {
+      // In two pieces, cut inside a character of more than one byte when there is one.
+      const bytes = Buffer.from(answer)
+      const cut = bytes.findIndex((b) => b > 127) + 1
+      process.stdout.write(bytes.subarray(0, cut))
+      setTimeout(() => process.stdout.write(bytes.subarray(cut)), cut ? 300 : 0)
+    }
   }
   if (input.includes('slowly')) setTimeout(reply, 60_000)
   else reply()

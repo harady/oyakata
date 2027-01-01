@@ -20,6 +20,7 @@
 //
 // When Codex, Antigravity, GitHub Copilot and Grok Build are asked is in usageSources.ts.
 
+import { StringDecoder } from 'node:string_decoder'
 import { net } from 'electron'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -423,8 +424,9 @@ function askCodex(command: string, account?: string): Promise<VendorUsage> {
       if (!done) child.write(`${JSON.stringify(m)}\n`)
     }
     child.onExit(() => finish(unavailable('Codex stopped before answering.')))
+    const text = new StringDecoder('utf8')
     child.onData((data) => {
-      buf += data.toString('utf8')
+      buf += text.write(data)
       if (buf.length > 4_000_000) return finish(unavailable('Codex sent too much.'))
       let i: number
       while ((i = buf.indexOf('\n')) >= 0) {

@@ -23,7 +23,7 @@ import {
   type AppState,
   isHere,
   isNetworkPath,
-  parseCliArgs,
+  CLI_UNANSWERED, parseCliArgs,
   placeText,
   wslFolderOf,
   type CliReply,
@@ -371,7 +371,7 @@ async function isFolder(path: string): Promise<boolean> {
 function askWindow(request: WindowCliRequest, sessionId: string, ask: (id: string, sessionId: string, request: WindowCliRequest) => boolean): Promise<CliReply> {
   const id = randomBytes(8).toString('hex')
   return new Promise((resolve) => {
-    const timer = setTimeout(() => finish({ ok: false, message: 'oyakata: the app did not answer' }), request.kind === 'session-new' ? START_WAIT_MS : ANSWER_MS)
+    const timer = setTimeout(() => finish({ ok: false, message: CLI_UNANSWERED }), request.kind === 'session-new' ? START_WAIT_MS : ANSWER_MS)
     const finish = (reply: CliReply) => {
       clearTimeout(timer)
       waiting.delete(id)
