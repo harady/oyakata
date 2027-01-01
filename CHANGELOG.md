@@ -5,6 +5,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Changed
+- In a chat, pressing Up again in the message box goes on to earlier messages you sent, and Down comes forward to the empty box.
 - In a chat, the card beside the marks at the right moves smoothly: the message it shows stays level with its mark by its first line, its edges follow a little at a time, the words slide a little as it goes to the next one, and it keeps its size while the wheel steps. Each mark stands for one message; the wheel still reaches those between. Nothing moves when the system asks for less motion.
 
 ### Fixed
