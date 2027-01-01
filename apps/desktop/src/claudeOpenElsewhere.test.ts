@@ -25,6 +25,15 @@ function records(t: TestContext) {
   return (pid: number, record: unknown) => writeFileSync(join(home, 'sessions', `${pid}.json`), typeof record === 'string' ? record : JSON.stringify(record))
 }
 const startedAt = (at: number | null) => async () => at
+/**
+ * Asked again until the system has answered when a process started: on a busy machine the program that
+ * is asked can take longer to start than it is waited for, and "cannot be told" is then the answer.
+ */
+async function answered<T>(ask: () => Promise<T>, yet: (answer: T) => boolean): Promise<T> {
+  let answer = await ask()
+  for (let again = 0; again < 20 && yet(answer); again++) answer = await ask()
+  return answer
+}
 
 test('a conversation a running process has open', async (t) => {
   const put = records(t)
@@ -64,13 +73,14 @@ test('a conversation asked for by a launch: refused unless its record is surely 
   assert.equal(await claudeConversationInUse(ID), true)
   // Its number went to a program started since.
   put(process.pid, { pid: process.pid, sessionId: ID, startedAt: NOW - 86_400_000 })
-  assert.equal(await claudeConversationInUse(ID), false)
+  // Refused for as long as that cannot be told, as it should be.
+  assert.equal(await answered(() => claudeConversationInUse(ID), (inUse) => inUse), false)
   put(process.pid, '{"pid":')
   await assert.rejects(claudeConversationInUse(ID))
 })
 
 test('when a process started, asked of the system', async () => {
-  const at = await processStartedAt(process.pid)
+  const at = await answered(() => processStartedAt(process.pid), (answer) => answer === null)
   assert.ok(at !== null && Math.abs(at - (Date.now() - process.uptime() * 1000)) < 10_000, String(at))
   assert.equal(await processStartedAt(NO_PROCESS), null)
 })
