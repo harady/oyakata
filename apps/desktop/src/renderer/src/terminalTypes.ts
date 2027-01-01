@@ -1,4 +1,5 @@
 import type { FitAddon } from '@xterm/addon-fit'
+import type { TerminalEarlier } from '../../shared/api'
 import type { SearchAddon } from '@xterm/addon-search'
 import type { Terminal } from '@xterm/xterm'
 import type { ChatAttachment, SessionStatus, VendorId } from '@oyakata/core'
@@ -29,6 +30,8 @@ export interface Entry {
   drawing?: Drawing
   /** The size at which the program printed the output we will replay. */
   released?: { cols: number; rows: number; linesBack: number }
+  /** What it printed before the process it runs now, last drawn above it. */
+  earlier?: TerminalEarlier
   exit?: { code: number | null; tail: string }
   /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
   status: SessionStatus

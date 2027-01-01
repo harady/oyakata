@@ -1,5 +1,6 @@
 // End-to-end check that an image a Grok Build reply names (`images/<name>`, which the agent saved
-// in its own folder of the conversation, not in the project) can be opened from the chat. Drives
+// in its own folder of the conversation, not in the project) can be opened from the chat; and that a
+// reply that is a picture, and a picture a tool gave before it ended, are shown. Drives
 // a build of the app with Playwright, hidden like layout.e2e.mjs.
 //
 // No real agent is started: the Grok command is set to a small stand-in that speaks ACP and
@@ -40,7 +41,13 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     rest = rest.slice(i + 1)
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') out({ id: m.id, result: { sessionId: '${CONVERSATION}' } })
-    else if (m.method === 'session/prompt') {
+    else if (m.method === 'session/prompt' && m.params.prompt[0].text === 'show') {
+      update({ sessionUpdate: 'tool_call', toolCallId: 'read-1', kind: 'read', title: 'shot.png', status: 'in_progress' })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'read-1', content: [{ type: 'content', content: { type: 'image', mimeType: 'image/png', data: '${PIXEL}' } }] })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'read-1', status: 'completed' })
+      update({ sessionUpdate: 'agent_message_chunk', messageId: 'picture-1', content: { type: 'image', mimeType: 'image/png', data: '${PIXEL}' } })
+      out({ id: m.id, result: { stopReason: 'end_turn' } })
+    } else if (m.method === 'session/prompt') {
       update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Saved it to images/portrait.jpg and also images/missing.jpg.' } })
       out({ id: m.id, result: { stopReason: 'end_turn' } })
     } else if (m.id !== undefined) out({ id: m.id, result: {} })
@@ -96,6 +103,13 @@ try {
   const src = await big.getAttribute('src')
   check('clicking it shows the image', src?.startsWith('oyakata-image://grok/') === true, String(src))
   check('which loads', await until(async () => big.evaluate((el) => el.complete && el.naturalWidth > 0)))
+  await page.keyboard.press('Escape')
+  await box.fill('show')
+  await box.press('Enter')
+  const loads = (images) => until(async () => images.evaluateAll((all) => all.length === 1 && all[0].complete && all[0].naturalWidth > 0))
+  check('a reply that is a picture shows it', await loads(list.locator('.chat-reply-images img')), await list.innerText())
+  // A row's picture is drawn small on a canvas once it has been read.
+  check('so does a tool that gave it before it ended', await until(async () => (await list.locator('.row-images canvas').evaluateAll((all) => all.length === 1 && all[0].width > 0))), await list.innerHTML())
 } finally {
   await app.close().catch(() => {})
 }

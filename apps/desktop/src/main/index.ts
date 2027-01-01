@@ -55,6 +55,7 @@ import { setResolveProxy } from './netRoute'
 import { startKeepAwake } from './keepAwake'
 import { setSpellCheck } from './spellCheck'
 import { delegated, endAsKept, personSpokeAt, noteCleared, noteStartedByAgent, notePersonSpoke, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
+import { cardWaits } from './openCards'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepAgentPace } from './keepAgentPace'
 import { inventoryCommand } from './cliInventory'
@@ -657,7 +658,7 @@ app.whenReady().then(async () => {
     cleared: (id, sessionId) => {
       send('secret:cleared', id, sessionId)
       const now = statuses.get(sessionId)
-      if (!now) return
+      if (!now || cardWaits(sessionId)) return
       noteMoved(sessionId)
       send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
       noteStatus(sessionId, 'needs-approval', now.status)
@@ -671,7 +672,7 @@ app.whenReady().then(async () => {
       if (waits) {
         send('agent:status', sessionId, 'needs-approval', 'hooks')
         noteStatus(sessionId, now?.status ?? 'working', 'needs-approval')
-      } else if (now) {
+      } else if (now && !cardWaits(sessionId)) {
         noteMoved(sessionId)
         send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
@@ -697,7 +698,7 @@ app.whenReady().then(async () => {
       cleared: (id, sessionId) => {
         send('browser-access:cleared', id, sessionId)
         const now = statuses.get(sessionId)
-        if (!now) return
+        if (!now || cardWaits(sessionId)) return
         noteMoved(sessionId)
         send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)

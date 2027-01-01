@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, TurnEnd, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, KeepAwakeStatus, OyakataApi, SessionAnnouncement, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
+import type { AgentEvent, KeepAwakeStatus, OyakataApi, SessionAnnouncement, StatusSource, TerminalEarlier, TerminalSize, UpdateStatus } from '../shared/api'
 import { botsApi } from './bots'
 import { phoneApi } from './phone'
 import { gitApi } from './git'
@@ -362,7 +362,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('files-before:changed', handler)
   },
   onData: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
+    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize, earlier?: TerminalEarlier) => listener(id, data, again, size, earlier)
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },

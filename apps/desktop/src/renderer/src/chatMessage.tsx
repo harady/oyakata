@@ -7,7 +7,7 @@ import { compactNumber, shortPath } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
-import { LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
+import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
 import { dateLocale, t } from './i18n'
 import { standIn } from './ownWords'
 import { someNames } from './someNames'
@@ -422,7 +422,11 @@ export function ChatMessage(props: { item: ChatItem }) {
       )
     }
     case 'text':
-      return <MessageText text={item.text} quotable findCurrent={findCurrent} copy={!chatTerminal().remote && !!item.text} />
+      // An agent over ACP can answer with pictures, alone or beside its words.
+      return <>
+        {(item.text || !item.images?.length) && <MessageText text={item.text} quotable findCurrent={findCurrent} copy={!chatTerminal().remote && !!item.text} />}
+        {item.images && <div className="chat-images chat-reply-images">{item.images.map((src, i) => <ChatImage key={i} src={src} name={t('Image {n}', { n: i + 1 })} />)}</div>}
+      </>
     case 'thinking':
       return <ThinkingRow id={item.id} text={item.text} />
     case 'tool':

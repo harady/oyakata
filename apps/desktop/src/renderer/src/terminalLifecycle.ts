@@ -14,8 +14,6 @@ import {
   otherProjectFolders,
   parsePlace,
   AGENT_REMOVED, SKIPPING_NOT_ALLOWED,
-  terminalHistoryEnd,
-  terminalHistoryRoom,
   windowsShellCommand,
   POWERSHELL_ENV_PROXY,
   powershellEncoded,
@@ -69,7 +67,7 @@ import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktre
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted, hostRestarting } from './terminalState'
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteQuiet, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
-import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
+import { wasInterrupted, asksToGoOn, beginGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, hostRestartOver, sendWhenReady } from './terminalFirstMessage'
 import { hostSlow, hostSlowWords, setHostSlow, wantsHost } from './hostSlow'
@@ -80,7 +78,7 @@ import { noteSettingsProblems } from './claudeSettingsNote'
 import { noteCodexHooks } from './codexHooksNote'
 import { forgetUnanswered, noteCodexWarning, noteFolderSettings, noteRefused, noteUnanswered } from './ownNotices'
 import { replaying } from './terminalScreen'
-import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
+import { screenChanged, drawEarlier, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
 const vendorSessionListeners = new Set<VendorSessionListener>()
 const clearedListeners = new Set<(sessionId: string) => void>()
@@ -99,11 +97,11 @@ function queueTurnEnded(id: string, failed: boolean): void {
 function wireIpc(): void {
   if (wired) return
   wired = true
-  window.oyakata.onData((id, data, again, size) => {
+  window.oyakata.onData((id, data, again, size, earlier) => {
     const e = entries.get(id)
     if (e?.drawing) {
       unsayReconnecting(e.drawing)
-      drawOutput(id, e, e.drawing, data, again, size)
+      drawOutput(id, e, e.drawing, data, again, size, earlier)
     }
   })
   window.oyakata.onTerminalSize((id, size) => {
@@ -351,17 +349,15 @@ export function ensure(session: Session): Entry {
  * up into the scrollback: a new start draws on an empty screen (a shell under Windows draws its
  * whole screen from the top), with it just above.
  */
-async function restoreHistory(id: string, d: Drawing): Promise<void> {
+async function restoreHistory(id: string, e: Entry, d: Drawing): Promise<void> {
   const { cols, rows } = d.term
+  // A new process: main says what is from before it when it is drawn again.
+  e.earlier = undefined
   const history = await window.oyakata.terminalHistory(id, rows).catch(() => null)
   if (!history) return
   d.replaying = true
-  if (history.size && (d.term.cols !== history.size.cols || d.term.rows !== history.size.rows)) d.term.resize(history.size.cols, history.size.rows)
-  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString(dateLocale()) })
-  await new Promise<void>((done) => d.term.write(history.text + terminalHistoryEnd(label), done))
-  // Back at the size it starts at, before the screen is moved up.
-  if (d.term.cols !== cols || d.term.rows !== rows) d.term.resize(cols, rows)
-  await new Promise<void>((done) => d.term.write(terminalHistoryRoom(rows), done))
+  e.earlier = history
+  await drawEarlier(d, history, { cols, rows })
   d.replaying = false
   safeFit(d)
 }
@@ -531,14 +527,15 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
       // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
+      const since = Date.now()
       const waits = await window.oyakata.waitsToGoOn(session.id).catch(() => null)
       // Its turn is cut short still: what is queued goes after the one that goes on with it, not before.
       if (!waits) queueRanOn(session.id)
       if (waits && !messageComes(session.id) && asksToGoOn(session.id)) {
         const cut = waits === 'background' ? 'app-background' : 'app'
-        if (e.stream) goOnInTurn(session, e, cut)
+        if (e.stream) goOnInTurn(session, e, cut, since)
         else {
-          goOnWhenReady(session, cut)
+          goOnWhenReady(session, cut, since)
           const first = firstMessages.get(session.id)
           if (first) first.takenUp = true
         }
@@ -562,7 +559,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     await startStream(session, e)
     return
   }
-  await restoreHistory(session.id, d)
+  await restoreHistory(session.id, e, d)
   const how = vendorStart(settingsSource(), session)
   const kept = await withoutUnsaidConversation(session, how.command)
   if (entries.get(session.id) !== e) return
@@ -700,8 +697,8 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'away' 
  * One that gets to work before that (someone wrote to it, in its terminal too, or its agent went on
  * by itself) is not asked, as the main process has it (see noteWorking in main/appState.ts).
  */
-function goOnWhenReady(session: Session, cut: GoOnCause): void {
-  goOnSince.set(session.id, Date.now())
+function goOnWhenReady(session: Session, cut: GoOnCause, since = Date.now()): void {
+  beginGoOn(session.id, since)
   sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
   // Heard for as long as it waits: started again meanwhile, it may wait on (see messageComes).
   const waiting = firstMessages.get(session.id)
@@ -721,9 +718,9 @@ const goOnWaits = new Map<string, () => void>()
  * above. The wait ends with the process it is for: started again, the chat waits anew (see
  * wasInterrupted), so two waits never ask it twice.
  */
-function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
+function goOnInTurn(session: Session, e: Entry, cut: GoOnCause, since = Date.now()): void {
   goOnWaits.get(session.id)?.()
-  goOnSince.set(session.id, Date.now())
+  beginGoOn(session.id, since)
   const timer = setInterval(() => {
     if (entries.get(session.id) === e && e.status !== 'exited') {
       const turn = goOnNow(session.id, stop)

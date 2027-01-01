@@ -288,11 +288,18 @@ export function waitsToGoOn(sessionId: string): 'turn' | 'background' | null {
  * session), and one that got to work without it may still ask.
  */
 export function noteGoOnTurn(sessionId: string, done: boolean): void {
+  if (done) goOnDoneAt.set(sessionId, Date.now())
   const cut = cutOffSessions().get(sessionId)
   if (!cut || (cut.waits && !done)) return
   if (done) cutOffSessions().delete(sessionId)
   else cut.waits = true
   saveWorking()
+}
+/** When each session was last asked to go on, or dismissed. */
+const goOnDoneAt = new Map<string, number>()
+/** Whether a window waiting since then to ask a session to go on waits for nothing: it was asked meanwhile, by another window say, and not cut off again. */
+export function goOnDoneSince(sessionId: string, since: number): boolean {
+  return (goOnDoneAt.get(sessionId) ?? -Infinity) >= since && !cutOffSessions().has(sessionId)
 }
 /** A session found running in the session host as the app came back: it was not cut off. That says nothing of one cut off with a host since. */
 export function noteRanOn(sessionId: string): void {
