@@ -7,7 +7,7 @@ import remarkParse from 'remark-parse'
 import { breakTags, githubMarkdown } from './markdownFlavor.ts'
 import { texMarks } from './texMarks.ts'
 import remarkRehype from 'remark-rehype'
-import type { ChatText, ChatUser } from '@oyakata/core'
+import { parseItemAnswerMessage, picturesByPath, withoutLines, withReply, type ChatText, type ChatUser } from '@oyakata/core'
 
 /** Where a query matches: as written, in any case. */
 export const findPattern = (query: string): RegExp => new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
@@ -42,8 +42,39 @@ export function replyText(text: string): string {
   return parts.join('')
 }
 
-/** The text find looks in: a message as written, a reply as it reads. */
-export const findText = (item: ChatUser | ChatText): string => (item.kind === 'text' ? replyText(item.text) : item.text)
+/** Which lines of a text are pictures' paths, shown as the pictures. */
+export type PictureLines = (text: string) => readonly number[]
+
+const allPictureLines: PictureLines = (text) => picturesByPath(text).map((picture) => picture.line)
+
+/** A quote without the lines that are pictures' paths, unless nothing else is quoted. */
+export function quoteShown(quote: string, pictures: PictureLines = allPictureLines): string {
+  const shown = withoutLines(quote, pictures(quote))
+  return shown.trim() ? shown : quote
+}
+
+/** A message's words without the paths of pictures in what it quotes at its top, unless nothing else is quoted. */
+export function wordsShown(words: string, pictures: PictureLines = allPictureLines): string {
+  const lines = words.split('\n')
+  let n = 0
+  while (lines[n]?.startsWith('>')) n++
+  if (!n) return words
+  const quoted = lines.slice(0, n).map((line) => line.replace(/^> ?/, ''))
+  const hidden = pictures(quoted.join('\n'))
+  if (!hidden.length || quoted.every((line, i) => hidden.includes(i) || !line.trim())) return words
+  return withoutLines(words, hidden)
+}
+
+/** A sent message's words as they read on the page (see chatMessage.tsx). */
+export function userText(item: ChatUser, pictures: PictureLines = allPictureLines): string {
+  // An answer to an item's question is shown as a reply to it.
+  const answered = item.parts ? null : parseItemAnswerMessage(item.text)
+  const said = answered ? withReply(answered.excerpt, answered.answer) : item.text
+  return wordsShown(item.parts?.[0]?.pasted ? said : withoutLines(said, pictures(said)), pictures)
+}
+
+/** The text find looks in: a message or a reply as it reads. */
+export const findText = (item: ChatUser | ChatText): string => (item.kind === 'text' ? replyText(item.text) : userText(item))
 
 /** How many times `pattern` (see findPattern) is in `text`. */
 export function countMatches(text: string, pattern: RegExp): number {

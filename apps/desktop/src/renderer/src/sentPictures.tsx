@@ -2,11 +2,12 @@
 // by their paths at its top (an image of a chat dropped on the message box goes that way). The
 // message itself stays as it was sent, for its copy, a reply and going back to it.
 
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { isHere, picturesByPath, withoutLines } from '@oyakata/core'
 import { ChatLocation } from './chatContexts'
 import { ChatImage } from './chatToolRows'
 import { t } from './i18n'
+import type { PictureLines } from '../../shared/chatFindText'
 
 interface Size {
   width: number
@@ -17,7 +18,19 @@ interface Size {
 const sizes = new Map<string, Size | null>()
 const KEEP_SIZES = 300
 
+/** Told when a picture turns out to be none to show: its path is then among the words. */
+const noneListeners = new Set<() => void>()
+let nones = 0
+const onNone = (listener: () => void) => {
+  noneListeners.add(listener)
+  return () => { noneListeners.delete(listener) }
+}
+
 function noteSize(path: string, size: Size | null): void {
+  if (size === null && sizes.get(path) !== null) {
+    nones++
+    queueMicrotask(() => noneListeners.forEach((listener) => listener()))
+  }
   sizes.delete(path)
   sizes.set(path, size)
   if (sizes.size > KEEP_SIZES) sizes.delete(sizes.keys().next().value!)
@@ -43,11 +56,23 @@ async function readPicture(path: string, folder: string): Promise<string | null>
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop() || path
 
+// The phone has no way to read them, and another machine's are not read here.
+const readHere = (folder: string): boolean => typeof window.oyakata.sentImage === 'function' && !!folder && isHere(folder)
+
+/** Which lines of a text the chat shows as pictures, not as words; one not read yet counts as a picture. */
+export function usePictureLines(): PictureLines {
+  const { folder } = useContext(ChatLocation)
+  const known = useSyncExternalStore(onNone, () => nones)
+  return useCallback(
+    (text: string) => (readHere(folder) ? picturesByPath(text, folder).filter((picture) => sizes.get(picture.path) !== null).map((picture) => picture.line) : []),
+    [folder, known],
+  )
+}
+
 /** The pictures `text` names by their paths, each `undefined` until it is read, and its words without them. One that cannot be shown stays in the words. */
 export function usePicturesByPath(text: string): { pictures: { path: string; url: string | undefined }[]; words: string } {
   const { folder } = useContext(ChatLocation)
-  // The phone has no way to read them, and another machine's are not read here.
-  const here = typeof window.oyakata.sentImage === 'function' && !!folder && isHere(folder)
+  const here = readHere(folder)
   const named = useMemo(() => (here ? picturesByPath(text, folder) : []), [here, text, folder])
   const paths = named.map((picture) => picture.path).join('\n')
   const [read, setRead] = useState<{ paths: string; urls: (string | null)[] } | null>(null)

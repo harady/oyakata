@@ -1,6 +1,6 @@
 // Moving the keyboard from one pane to the one beside it, by the direction it lies in on screen.
 
-import { matchShortcut, type KeyPress, type ShortcutId } from '@oyakata/core'
+import { matchShortcut, type KeyPress, type LayoutNode, type ShortcutId } from '@oyakata/core'
 
 /**
  * Whether these are the keys the file editor adds a cursor above or below with, as other editors do
@@ -46,6 +46,20 @@ export function panesOnScreen(): PaneBox[] {
   return [...document.querySelectorAll<HTMLElement>('.pane[data-pane-id]')].flatMap((el) => {
     const { left, top, right, bottom } = el.getBoundingClientRect()
     return right > left && bottom > top ? [{ id: el.dataset.paneId!, left, top, right, bottom, collapsed: el.classList.contains('collapsed') }] : []
+  })
+}
+
+/** Where the panes of a layout are in an area of this size, also those a maximized one hides. */
+export function panesAsSplit(node: LayoutNode, width: number, height: number, left = 0, top = 0): PaneBox[] {
+  if (node.kind === 'pane') return [{ id: node.id, left, top, right: left + width, bottom: top + height, collapsed: !!node.collapsed }]
+  let before = 0
+  return node.children.flatMap((child, i) => {
+    const size = node.sizes[i]!
+    const at = before
+    before += size
+    return node.direction === 'row'
+      ? panesAsSplit(child, width * size, height, left + width * at, top)
+      : panesAsSplit(child, width, height * size, left, top + height * at)
   })
 }
 

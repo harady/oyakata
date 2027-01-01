@@ -257,6 +257,19 @@ test('dropping on an edge opens a pane there and moves the session out of its ol
   assert.equal(shape(dropSession(g, 'a', pa!, 'left', pa!)), 'row(a b)')
 })
 
+test('a session dragged from the sidebar to an edge leaves no empty pane behind, as one dragged by its tab', () => {
+  const g = gridLayout(3, 1, ['a', 'b', 'c'])
+  const [pa, , pc] = ids(g)
+  assert.equal(shape(dropSession(g, 'c', pa!, 'bottom')), 'row(col(a c) b)')
+  // Alone in the pane it is dropped on: nothing to split off from.
+  assert.equal(dropSession(g, 'c', pc!, 'left'), g)
+  // Its pane stays for the tabs left in it, and an empty pane that was there already stays too.
+  const two = setPaneSession(g, pc!, 'd')
+  assert.equal(shape(dropSession(two, 'd', pa!, 'bottom')), 'row(col(a d) b c)')
+  const empty = gridLayout(3, 1, ['a', 'b'])
+  assert.equal(shape(dropSession(empty, 'b', ids(empty)[0]!, 'right')), 'row(a b _)')
+})
+
 test('a placed session fills an empty pane first, then opens beside the largest pane', () => {
   let l = gridLayout(2, 1)
   l = placeSession(l, 'a')
@@ -345,6 +358,57 @@ test('collapsed panes are kept when saved, only where they can be', () => {
   assert.deepEqual(parseLayout(JSON.parse(JSON.stringify(folded))), folded)
   const alone = { kind: 'pane', id: 'p1', sessionId: 'a', collapsed: true }
   assert.equal((parseLayout(alone) as { collapsed?: true }).collapsed, undefined)
+})
+
+/** The same numbers each run, so a layout that fails is there again. */
+function numbers(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+const readAgain = (n: LayoutNode) => parseLayout(JSON.parse(JSON.stringify(n)))!
+
+test('a layout read again is the same to the last digit, whatever was split, moved and closed', () => {
+  // The fewest steps whose shares do not add up to exactly 1: three panes split to the right, the last closed.
+  const four: LayoutNode = { kind: 'split', id: 's', direction: 'row', sizes: [0.5, 0.125, 0.125, 0.25], children: ['a', 'b', 'c', 'd'].map((id) => ({ kind: 'pane', id, sessionId: id })) }
+  const three = closePane(four, 'd')
+  assert.notEqual((three as SplitNode).sizes.reduce((a, b) => a + b, 0), 1)
+  assert.deepEqual(readAgain(three), three)
+
+  const random = numbers(1)
+  const any = <T>(list: T[]): T => list[Math.floor(random() * list.length)]!
+  const splits = (n: LayoutNode): SplitNode[] => (n.kind === 'pane' ? [] : [n, ...n.children.flatMap(splits)])
+  for (let i = 0; i < 3000; i++) {
+    let layout: LayoutNode = { kind: 'pane', id: 'p', sessionId: 'a' }
+    for (let step = 0; step < 10; step++) {
+      const panes = panesOf(layout)
+      const kind = random()
+      if (kind < 0.5 && panes.length < 7) layout = splitPane(layout, any(panes).id, any(['right', 'bottom'] as const), `s${step}`).layout
+      else if (kind < 0.75 && panes.length > 1) layout = closePane(layout, any(panes).id)
+      else if (layout.kind === 'split') {
+        const split = any(splits(layout))
+        const index = Math.floor(random() * (split.children.length - 1))
+        // Two panes with room for both at their least; narrower ones are not split on the screen.
+        if (split.sizes[index]! + split.sizes[index + 1]! > 2 * MIN_FRACTION) layout = resizeSplit(layout, split.id, index, (random() - 0.5) / 3)
+      }
+    }
+    assert.deepEqual(readAgain(layout), layout)
+  }
+})
+
+test('sizes that are no shares of a whole become shares once, and stay', () => {
+  const random = numbers(2)
+  const layout = (sizes: unknown[]) => parseLayout({ kind: 'split', id: 's', direction: 'row', sizes, children: sizes.map((_, i) => ({ kind: 'pane', id: `p${i}`, sessionId: null })) })!
+  assert.deepEqual(sizes(layout([3, 1])), [0.75, 0.25])
+  assert.deepEqual(sizes(layout([1, 'wide', -2, 0])), [0.25, 0.25, 0.25, 0.25])
+  for (let i = 0; i < 20000; i++) {
+    const read = layout(Array.from({ length: 2 + Math.floor(random() * 6) }, () => random() * 10 ** Math.floor(random() * 5) + 0.001))
+    assert.ok(Math.abs((read as SplitNode).sizes.reduce((a, b) => a + b, 0) - 1) < 1e-9)
+    assert.deepEqual(readAgain(read), read)
+  }
 })
 
 test('the border past a collapsed pane moves the open panes on both sides of it', () => {
