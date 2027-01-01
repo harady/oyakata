@@ -998,6 +998,19 @@ try {
     (await restored.locator('.pane .tab.web-tab').count()) === countBeforeShortcut + 2 &&
     (await emptyTab.count()) === 1 &&
     (await restored.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Address'))
+  // Ctrl+W closes a page's tab, from its address field and from the page itself.
+  await restored.locator('.pane.focused').getByRole('combobox', { name: 'Address' }).press(command('Control+w'))
+  check('Ctrl+W in the address field closes the tab', await until(restored, async () =>
+    (await restored.locator('.pane .tab.web-tab').count()) === countBeforeShortcut + 1))
+  await recentTab.click()
+  await app.evaluate(({ webContents }, address) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === address)
+    const modifier = process.platform === 'darwin' ? 'meta' : 'control'
+    guest?.sendInputEvent({ type: 'keyDown', keyCode: 'W', modifiers: [modifier] })
+    guest?.sendInputEvent({ type: 'keyUp', keyCode: 'W', modifiers: [modifier] })
+  }, localPage)
+  check('Ctrl+W in the page closes its tab', await until(restored, async () =>
+    (await restored.locator('.pane .tab.web-tab').count()) === countBeforeShortcut && (await recentTab.count()) === 0))
   // A server that is not there: a port taken and let go again.
   const late = createServer((req, res) => res.end(page('Late page', '')))
   await new Promise((r) => late.listen(0, '127.0.0.1', r))

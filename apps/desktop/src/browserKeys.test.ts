@@ -20,6 +20,15 @@ test('a page of the browser answers to the usual keys when none are chosen', () 
   assert.equal(browserKeyFor(press('x'), undefined, 'win32'), null)
 })
 
+test('Ctrl+W in a page closes its tab, with the keys chosen for it when they were moved', () => {
+  assert.equal(browserKeyFor(press('w'), undefined, 'win32'), 'close-tab')
+  assert.equal(browserKeyFor(press('w', { control: false, meta: true }), undefined, 'darwin'), 'close-tab')
+  assert.equal(browserKeyFor(press('w'), { closeTab: 'Ctrl+Alt+Q' }, 'win32'), null)
+  assert.equal(browserKeyFor(press('q', { alt: true }), { closeTab: 'Ctrl+Alt+Q' }, 'win32'), 'close-tab')
+  // Ctrl+Shift+W closes the pane in the window, not the tab.
+  assert.notEqual(browserKeyFor(press('W', { shift: true }), undefined, 'win32'), 'close-tab')
+})
+
 test('a page of the browser answers to the chosen keys, and no longer to the first ones', () => {
   const choices = { findInTerminal: 'Ctrl+Alt+K', annotateBrowser: 'Ctrl+Shift+K' }
   assert.equal(browserKeyFor(press('k', { alt: true }), choices, 'win32'), 'find')

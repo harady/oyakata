@@ -31,7 +31,7 @@ export type BrowserSiteDataResult = 'cleared' | 'site-changed' | 'failed'
 export const PANE_MOVES = ['paneLeft', 'paneRight', 'paneUp', 'paneDown'] as const
 export type PaneMove = (typeof PANE_MOVES)[number]
 export const isPaneMove = (action: string): action is PaneMove => (PANE_MOVES as readonly string[]).includes(action)
-export type BrowserShortcut = PaneMove | 'find' | 'address' | 'new-tab' | 'annotate' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
+export type BrowserShortcut = PaneMove | 'find' | 'address' | 'new-tab' | 'close-tab' | 'annotate' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
 
 /** A site of a tab that asks for a user name and a password itself (HTTP authentication). */
 export interface PageSignIn {
