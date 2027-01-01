@@ -12,6 +12,8 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - What you are typing in an item’s **Edit…** form stays while the item changes state or another tab is shown.
 - With more than one window open, the windows come to rest after a pane is split, moved or closed, and a tab you open or close stays so.
 - A pull request merged on GitHub also leaves the list narrowed to its repository at the next reading.
+- With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
+- A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
 
 ## [0.5.6] - 2027-01-01
 
