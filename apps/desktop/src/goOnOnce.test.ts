@@ -103,10 +103,13 @@ type When = number | 'given'
 type Step =
   | 'loaded again' // the page is gone with its wait, and another takes its place
   | 'second window'
+  | 'first closes' // of two windows
   | 'opens' // the agent answers that the conversation is open
   | 'works' // the windows and the main process hear that it is at work
   | 'answers' // Codex answers for the turn it was given
+  | 'rests' // its turn is over
   | 'ends' // the agent's process ends before it opened the conversation, and is started again
+  | 'cut again' // the session host ends in a turn of the agent's, which is started again
 let sessions = 0
 let pages = 0
 
@@ -196,6 +199,7 @@ async function asked(agent: Agent, steps: readonly [when: When, ...Step[]][], { 
 
   type Page = { starts(): Promise<void>; says(status: 'running' | 'working' | 'exited'): void }
   const shown: Page[] = []
+  const looksOf = new Map<Page, (() => void)[]>()
   const openPage = async () => {
     const page = `?page=${++pages}`
     const load = (name: string) => import(new URL(`./renderer/src/${name}.ts${page}`, import.meta.url).href)
@@ -225,13 +229,24 @@ async function asked(agent: Agent, steps: readonly [when: When, ...Step[]][], { 
         looks.clear()
         shown.length = 0
       }
+      if (step === 'second window') looksOf.set(shown[0]!, [...looks])
       if (step === 'loaded again' || step === 'second window') await openPage()
+      else if (step === 'first closes') for (const look of looksOf.get(shown.shift()!)!) looks.delete(look)
+      else if (step === 'rests') {
+        for (const page of shown) page.says('running')
+        noteWorking(id, 'waiting')
+      }
       else if (step === 'opens') open!()
       else if (step === 'answers') answer!()
       else if (step === 'works') {
         for (const page of shown) page.says('working')
         noteWorking(id, 'working')
       } else {
+        if (step === 'cut again') {
+          for (const page of shown) page.says('working')
+          noteWorking(id, 'working')
+          noteCutOffWithHost([id], [])
+        }
         end()
         ptys.delete(id)
         running = false
@@ -278,6 +293,15 @@ test('claude: once, when it is slow to say that it is at work', async () => {
 test('once still when the page goes before it hands the request over', async () => {
   for (const agent of ['codex', 'claude', 'kiro'] as const) {
     assert.equal(await asked(agent, [['given', 'loaded again'], [42, ...(agent === 'claude' ? [] : ['opens' as const]), 'works']]), 1, agent)
+  }
+})
+test('a turn cut short later is asked about anew, by a window that had waited for nothing before', async () => {
+  for (const agent of ['codex', 'claude', 'kiro'] as const) {
+    const opens = agent === 'claude' ? [] : ['opens' as const]
+    // The second window hears that the first one asked, and that the agent is at work before it looks again.
+    for (const at of [2, 3, 4]) {
+      assert.equal(await asked(agent, [[0, ...opens], ['given', 'second window'], [at, 'works'], [10, 'rests', 'first closes'], [40, 'cut again', ...opens], [78, 'works']]), 2, `${agent}, at work at ${at} s`)
+    }
   }
 })
 test('codex: a request lost with the process before the conversation opened is made again', async () => {

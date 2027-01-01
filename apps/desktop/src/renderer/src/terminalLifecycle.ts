@@ -69,7 +69,7 @@ import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktre
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted, hostRestarting } from './terminalState'
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteQuiet, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
-import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
+import { wasInterrupted, asksToGoOn, beginGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, hostRestartOver, sendWhenReady } from './terminalFirstMessage'
 import { hostSlow, hostSlowWords, setHostSlow, wantsHost } from './hostSlow'
@@ -702,7 +702,7 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'away' 
  * by itself) is not asked, as the main process has it (see noteWorking in main/appState.ts).
  */
 function goOnWhenReady(session: Session, cut: GoOnCause, since = Date.now()): void {
-  goOnSince.set(session.id, since)
+  beginGoOn(session.id, since)
   sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
   // Heard for as long as it waits: started again meanwhile, it may wait on (see messageComes).
   const waiting = firstMessages.get(session.id)
@@ -724,7 +724,7 @@ const goOnWaits = new Map<string, () => void>()
  */
 function goOnInTurn(session: Session, e: Entry, cut: GoOnCause, since = Date.now()): void {
   goOnWaits.get(session.id)?.()
-  goOnSince.set(session.id, since)
+  beginGoOn(session.id, since)
   const timer = setInterval(() => {
     if (entries.get(session.id) === e && e.status !== 'exited') {
       const turn = goOnNow(session.id, stop)
