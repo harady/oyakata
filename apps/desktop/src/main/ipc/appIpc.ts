@@ -337,7 +337,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       setUnread(sessionId, true, true)
       return null
     }
-    return turnToGoOn(sessionId, shown === true, typeof since === 'number' ? since : undefined)
+    return turnToGoOn(sessionId, shown === true, typeof since === 'number' ? since : undefined, cutOff === true)
   })
   // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
   ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>

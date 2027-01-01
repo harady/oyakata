@@ -67,7 +67,7 @@ import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktre
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted, hostRestarting } from './terminalState'
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteQuiet, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
-import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
+import { wasInterrupted, asksToGoOn, beginGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, hostRestartOver, sendWhenReady } from './terminalFirstMessage'
 import { hostSlow, hostSlowWords, setHostSlow, wantsHost } from './hostSlow'
@@ -527,14 +527,15 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
       // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
+      const since = Date.now()
       const waits = await window.oyakata.waitsToGoOn(session.id).catch(() => null)
       // Its turn is cut short still: what is queued goes after the one that goes on with it, not before.
       if (!waits) queueRanOn(session.id)
       if (waits && !messageComes(session.id) && asksToGoOn(session.id)) {
         const cut = waits === 'background' ? 'app-background' : 'app'
-        if (e.stream) goOnInTurn(session, e, cut)
+        if (e.stream) goOnInTurn(session, e, cut, since)
         else {
-          goOnWhenReady(session, cut)
+          goOnWhenReady(session, cut, since)
           const first = firstMessages.get(session.id)
           if (first) first.takenUp = true
         }
@@ -696,8 +697,8 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'away' 
  * One that gets to work before that (someone wrote to it, in its terminal too, or its agent went on
  * by itself) is not asked, as the main process has it (see noteWorking in main/appState.ts).
  */
-function goOnWhenReady(session: Session, cut: GoOnCause): void {
-  goOnSince.set(session.id, Date.now())
+function goOnWhenReady(session: Session, cut: GoOnCause, since = Date.now()): void {
+  beginGoOn(session.id, since)
   sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
   // Heard for as long as it waits: started again meanwhile, it may wait on (see messageComes).
   const waiting = firstMessages.get(session.id)
@@ -717,9 +718,9 @@ const goOnWaits = new Map<string, () => void>()
  * above. The wait ends with the process it is for: started again, the chat waits anew (see
  * wasInterrupted), so two waits never ask it twice.
  */
-function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
+function goOnInTurn(session: Session, e: Entry, cut: GoOnCause, since = Date.now()): void {
   goOnWaits.get(session.id)?.()
-  goOnSince.set(session.id, Date.now())
+  beginGoOn(session.id, since)
   const timer = setInterval(() => {
     if (entries.get(session.id) === e && e.status !== 'exited') {
       const turn = goOnNow(session.id, stop)
