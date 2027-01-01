@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatShown } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
-import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, headsOf, ownWords, railMarks, railItem, railLength, railReader, railRow, wheelSteps, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
+import { RAIL_MARK_PX, RAIL_MIN_MESSAGES, RAIL_MIN_WIDTH, headsOf, ownWords, railMarks, railPlaceAt, railItem, railLength, railReader, railRow, wheelSteps, type RailItem, type RailList, type RailRow } from '../../shared/messageRail'
 import { t } from './i18n'
 
 /** How long the pointer rests on the marks before the list opens: one passing by, to the scrollbar, opens nothing. */
@@ -206,9 +206,8 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   const marks = railMarks(count, Math.floor((height * 0.7) / RAIL_MARK_PX), open && !listing ? at : active)
   const tall = marks.length * RAIL_MARK_PX + RAIL_PAD * 2
   const railTop = Math.round((height - tall) / 2)
-  const placeAt = (py: number) => Math.max(0, Math.min(marks.length - 1, Math.round((py - RAIL_PAD - RAIL_MARK_PX / 2) / RAIL_MARK_PX)))
-  /** The message of the mark under the pointer: one a mark. Those between are a notch of the wheel away, or in the list. */
-  const indexAt = (py: number) => marks[placeAt(py)]!
+  /** The message of the mark under the pointer. */
+  const indexAt = (py: number) => marks[railPlaceAt(py, marks.length, RAIL_PAD)]!
   const clamp = (i: number) => Math.max(0, Math.min(count - 1, i))
   const openCard = (from: number) => {
     window.clearTimeout(resting.current)
@@ -244,7 +243,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   useEffect(() => () => railBox.current?.removeEventListener('wheel', turned), [turned])
 
   // The card's message is level with its mark, within the pane, and moves only as the mark does. Its words
-  // slide from the message before as one strip, and its place and height follow (see chat.css).
+  // slide a little from the side they came from, and its place and height follow (see chat.css).
   useLayoutEffect(() => {
     const box = card.current
     const frame = view.current
@@ -342,7 +341,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
   const near = (i: number) => {
     const row = rowAt!(i)
     return (
-      <button key={row.key} className="near" data-i={i} tabIndex={-1} onClick={() => picked(i)}>
+      <button key={row.key} className="near" tabIndex={-1} onClick={() => picked(i)}>
         {shownText(row.text)}
       </button>
     )
@@ -438,7 +437,7 @@ const Marks = memo(function Marks({ count, active, height, rowAt, setOpen, pick 
             <div className="chat-rail-card-view" ref={view}>
               <div className="chat-rail-card-strip" ref={strip}>
                 {Array.from({ length: NEAR }, (_, k) => at - NEAR + k).filter((i) => i >= 0).map(near)}
-                <button className="here" data-i={clamp(at)} onClick={() => picked(clamp(at))}>
+                <button className="here" onClick={() => picked(clamp(at))}>
                   <span className="chat-rail-said">{shownText(shownRow.text)}</span>
                   {shownRow.reply && <small className="chat-rail-reply">{shownRow.reply}</small>}
                 </button>

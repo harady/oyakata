@@ -103,13 +103,11 @@ export function railRows(list: RailList, blocks: readonly ChatShown[]): RailRow[
 }
 
 /**
- * Which of `count` messages is at `y` on marks `tall` high: in step with the marks, the first at the
- * top one and the last at the bottom one, and those between them in proportion.
+ * Which of `marks` marks is at `y`, from the top of the marks: each stands for one message, so the card
+ * moves from mark to mark. Those between them are a notch of the wheel away, or in the list.
  */
-export function railIndexAt(y: number, tall: number, count: number, pad: number): number {
-  const span = tall - pad * 2 - RAIL_MARK_PX
-  const part = span > 0 ? (y - pad - RAIL_MARK_PX / 2) / span : 0
-  return Math.max(0, Math.min(count - 1, Math.round(part * (count - 1))))
+export function railPlaceAt(y: number, marks: number, pad: number): number {
+  return Math.max(0, Math.min(marks - 1, Math.round((y - pad - RAIL_MARK_PX / 2) / RAIL_MARK_PX)))
 }
 
 /** How many messages a turn of the wheel steps (one a notch of a mouse's wheel), down being later ones. */
