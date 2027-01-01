@@ -118,6 +118,14 @@ export function useOverview(shown: boolean): { overview: PullRequestsOverview | 
     read(true)
     repository.again()
   }
+  // One the overview no longer lists, merged or closed, must not stay by the repository's older read.
+  const listed = useRef<string[]>([])
+  useEffect(() => {
+    const now = kept?.overview.list.map((pr) => pr.url.toLowerCase()) ?? []
+    const gone = new Set(listed.current.filter((url) => !now.includes(url)))
+    listed.current = now
+    if (repository.reply?.ok && repository.reply.pulls.some((pr) => gone.has(pr.url.toLowerCase()))) repository.again()
+  }, [kept?.overview])
   const againNow = useRef(again)
   againNow.current = again
   useEffect(() => {
