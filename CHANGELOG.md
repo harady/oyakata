@@ -37,6 +37,8 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - When the app is too busy to answer an `oyakata` command in time, the command says it is not known whether it was done.
 - With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
+- A workbench open in another window is removed from that window, as it is archived: its **×** says so and brings that window to the front. Files not saved there are asked about once, before it goes.
+- A conversation resumed from **History** opens in the workbench you resumed it from, also when you go to another before it has started.
 - A file whose change the agent showed in the **Changes** panel with `oyakata file diff` goes from the list once it is staged, committed or put back, instead of staying under Unstaged changes.
 - **Ctrl+W** closes a browser page, the items and the schedule too, also while the page has the keyboard.
 - With two cards waiting in one chat, answering one no longer takes the session's **Needs you** mark away while the other still waits.

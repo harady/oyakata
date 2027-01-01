@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { questionsOf } from './dialogs.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -254,11 +255,19 @@ try {
   await notes.waitForSelector('.sidebar')
   check('one no window shows opens in a new window', app.windows().length === 3 && (await until(async () => (await termText(notes)).includes('shell-ready s_three'))))
   check('and every window marks the others’ workbenches', await until(async () => (await first.locator('.workbench-list .wb-elsewhere').count()) === 2 && (await notes.locator('.workbench-list .wb-elsewhere').count()) === 2))
-  // Its workbench removed (from another window), the window has none left to show: it closes, and its session runs on.
-  first.once('dialog', (d) => void d.accept())
+  // Removing a workbench another window shows is for that window, as archiving it is: this one says so, and that one comes forward.
+  const questions = questionsOf(first)
+  await questions.clear()
   await wbRow(first, 'Notes').hover()
   await wbRow(first, 'Notes').getByRole('button', { name: 'Remove workbench Notes' }).click()
-  check('a window whose workbench is removed elsewhere, with none free, closes', await until(async () => app.windows().length === 2))
+  await first.waitForTimeout(600)
+  const refusal = await questions.asked()
+  check('removing a workbench another window shows is refused here, said so', refusal.join() === '"Notes" is open in another window. Remove it from that window.', JSON.stringify(refusal))
+  check('and the workbench and its window stay', app.windows().length === 3 && saved().workbenches.some((w) => w.id === 'wb_notes'))
+  // Removed in its own window, it has none left to show: the window closes, and its session runs on.
+  await wbRow(notes, 'Notes').hover()
+  await wbRow(notes, 'Notes').getByRole('button', { name: 'Remove workbench Notes' }).click()
+  check('a window whose workbench is removed there, with none free, closes', await until(async () => app.windows().length === 2))
   check('and its session runs on', await first.evaluate(() => window.oyakata.adoptable('s_three')))
 
   // A change made in one window shows in the other.
