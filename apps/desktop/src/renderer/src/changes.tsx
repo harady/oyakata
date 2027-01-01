@@ -28,6 +28,7 @@ import { HtmlComparison } from './htmlComparison'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
+import { keepRecent } from './keptRecent'
 import { keptWords } from './keptWords'
 import { loadJson, saveJson } from './storage'
 import { stillViewed, viewedKey, viewedLinesHash, viewedSignature } from './changesViewed'
@@ -45,6 +46,19 @@ const LOADING_DELAY_MS = 300
 
 const { use: useViewedMarks, set: setViewed } = viewedStore('oyakata.changes.viewed')
 const found = new Map<string, BranchChanges>()
+/**
+ * What was last read of the folders looked at lately, for showing while Git reads them again. It
+ * may be old: nothing is staged or discarded from it (see `old`).
+ */
+const kept = new Map<string, BranchChanges>()
+const KEPT_READS = 12
+/** A list longer than this is not held on to. */
+const KEPT_FILES = 3000
+const old = new WeakSet<BranchChanges>()
+const shownOf = (key: string): BranchChanges => found.get(key) ?? kept.get(key) ?? NONE
+/** The rows whose diffs were open, to open them again. */
+const openRows = new Map<string, true>()
+const OPEN_ROWS = 200
 const readers = new Map<string, Set<() => void>>()
 const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
@@ -87,6 +101,7 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
   const keep = (changes: BranchChanges) => {
     // The last reader may have left and a different view opened while Git was running.
     if (readers.get(key) !== listeners) return
+    kept.delete(key)
     found.set(key, changes)
     for (const notify of listeners) notify()
   }
@@ -94,8 +109,9 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
     keep(changes)
     done()
   }, () => {
-    // A first look that failed is over too: it must not read as still loading.
-    if (!found.has(key)) keep({ ...NONE, unread: true })
+    // A first look that failed is over too: it must not read as still loading, nor stay old for good.
+    const had = found.get(key)
+    if (!had || old.has(had)) keep({ ...NONE, unread: true })
     done()
   })
 }
@@ -115,17 +131,24 @@ function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChan
     const listeners = readers.get(key) ?? new Set<() => void>()
     readers.set(key, listeners)
     listeners.add(notify)
+    const before = kept.get(key)
+    if (before && !found.has(key)) found.set(key, before)
     return () => {
       listeners.delete(notify)
       if (listeners.size) return
       readers.delete(key)
+      const last = found.get(key)
+      if (last && !last.unread && !last.untrusted && !last.apart && last.uncommitted.length + last.committed.length <= KEPT_FILES) {
+        old.add(last)
+        keepRecent(kept, key, last, KEPT_READS)
+      }
       found.delete(key)
       lookedAt.delete(key)
       lookedAfter.delete(key)
       askedAgain.delete(key)
     }
   }, [key])
-  return useSyncExternalStore(subscribe, () => found.get(key) ?? NONE)
+  return useSyncExternalStore(subscribe, () => shownOf(key))
 }
 
 /** Looks again at every folder shown: what was read before a folder was trusted is not kept. */
@@ -290,6 +313,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const stagedRead = useChanges(props.folder, 'staged')
   const unstagedRead = useChanges(props.folder, 'unstaged')
   const operation = gitState?.folder === folder ? gitState.operation : null
+  // Shown as it was last read: what changes the files or the index waits for it to be read again.
+  const stale = [all, stagedRead, unstagedRead].some((read) => old.has(read))
   useEffect(() => {
     let active = true
     void window.oyakata.gitOperation(folder).then(
@@ -339,7 +364,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   }, [folder, comparison, comparisonRefresh])
   /** True once it is done: what is shown of the file is over then. */
   const updateIndex = async (scope: IndexSide, file: BranchFile, hunk?: SelectedHunk): Promise<boolean> => {
-    if (indexPending) return false
+    if (indexPending || stale) return false
     setIndexPending(true)
     setIndexError(undefined)
     try {
@@ -374,7 +399,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     return unkept(second) ? null : second
   }
   const discard = async (file: BranchFile, hunk?: SelectedHunk): Promise<boolean> => {
-    if (indexPending) return false
+    if (indexPending || stale) return false
     const scope = 'unstaged'
     const question = file.untracked
       ? here ? 'Move this untracked file to the trash?' : 'Permanently delete this untracked file?'
@@ -412,7 +437,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     refreshChanges(folder)
   }
   const updateAll = async (scope: IndexSide, files: readonly BranchFile[]) => {
-    if (indexPending) return
+    if (indexPending || stale) return
     setIndexPending(true)
     setIndexError(undefined)
     try {
@@ -422,7 +447,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     }
   }
   const discardAll = async (files: readonly BranchFile[]) => {
-    if (indexPending) return
+    if (indexPending || stale) return
     const fresh = files.filter((file) => file.untracked)
     const edited = files.length - fresh.length
     setIndexPending(true)
@@ -556,6 +581,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   return (
     <FollowContext.Provider value={follow}>
     <ChangesFindScope
+      place={`changes\0${folder}`}
       onKeyDown={(e) => {
         // Ctrl+Enter sends the notes still to send, to the one agent working in the folder (with
         // several, the Send notes menu asks which). Only with the keys on the changes themselves:
@@ -586,7 +612,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         <ChangesTotal folder={folder} />
         {/* It asks Git of the whole folder again with each list read: before the first, that would only hold the list up. */}
         {all !== NONE && !all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
-          folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} turn={props.busy} onAskAgent={props.onAskAgent} disabled={indexPending} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
+          folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} turn={props.busy} onAskAgent={props.onAskAgent} disabled={indexPending || stale} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
         {props.notes && <NotesBar notes={props.notes} />}
         {operation && <div className="changes-git-operation">
           <span>{t(operation.kind === 'merge' ? 'Merge in progress' : 'Rebase in progress')}</span>
@@ -616,7 +642,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
             row={(file) => unstagedPaths.has(file.path) ? { notes: undefined, viewedAs: 'staged' } : {}}
             onOpenFile={here ? props.onOpenFile : undefined}
             onPreviewHtml={here ? props.onPreviewHtml : undefined}
-            indexAction={{ stage: false, pending: indexPending, run: (file, hunk) => updateIndex('staged', file, hunk), runAll: (files) => updateAll('staged', files) }} />
+            indexAction={{ stage: false, pending: indexPending || stale, run: (file, hunk) => updateIndex('staged', file, hunk), runAll: (files) => updateAll('staged', files) }} />
           <ChangeGroupList key="unstaged" folder={props.folder} group="uncommitted" scope="unstaged" title={t('Unstaged changes')} files={unstaged} more={unstagedRead.more}
             notes={props.notes}
             // What differs from the last commit is what there is to see of a conflict.
@@ -625,7 +651,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
             onOpenFile={here ? props.onOpenFile : undefined}
             onPreviewHtml={here ? props.onPreviewHtml : undefined}
             indexAction={{
-              stage: true, pending: indexPending, run: (file, hunk) => updateIndex('unstaged', file, hunk), runAll: (files) => updateAll('unstaged', files),
+              stage: true, pending: indexPending || stale, run: (file, hunk) => updateIndex('unstaged', file, hunk), runAll: (files) => updateAll('unstaged', files),
               discard, discardAll,
             }} />
         </>}
@@ -672,7 +698,7 @@ function CommitDetails({ details }: { details: NonNullable<BranchChanges['select
 /** The changes of all the folders of a project, under a heading for each; a folder's own view, where it is committed, is a click on its heading. */
 export function AllChanges(props: { folders: readonly { path: string; name: string }[]; busy: boolean; onFolder: (folder: string) => void; onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void }) {
   return (
-    <ChangesFindScope onKeyDown={() => {}}>
+    <ChangesFindScope place={`changes\0${props.folders.map((f) => f.path).join('\0')}`} onKeyDown={() => {}}>
       {props.folders.map((f) => <FolderChanges key={f.path} folder={f.path} name={f.name} busy={props.busy} onFolder={props.onFolder} onOpenFile={props.onOpenFile} />)}
     </ChangesFindScope>
   )
@@ -1079,7 +1105,12 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const [asPages, setAsPages] = useState(false)
   const requested = 'cliPreviewOnly' in file
   const action = file.insideOnly || (requested && file.cliPreviewOnly === true) ? undefined : indexAction
-  const [shown, setShown] = useState(requested)
+  const rowKey = JSON.stringify([props.folder, props.group, props.scope, props.comparison, file.path])
+  const [shown, setShown] = useState(() => requested || openRows.has(rowKey))
+  useEffect(() => {
+    if (shown) keepRecent(openRows, rowKey, true, OPEN_ROWS)
+    else openRows.delete(rowKey)
+  }, [shown, rowKey])
   const follow = useContext(FollowContext)
   useEffect(() => {
     if (!follow?.take(file.path)) return
@@ -1097,6 +1128,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   useEffect(() => {
     if (!showRequested) return
     setShown(true)
+    // Asked for from outside: brought into view, whatever place the list was being read at.
+    row.current?.scrollIntoView({ block: 'nearest' })
     showRequested()
   }, [showRequested])
   const [ignoreTrim, setIgnoreTrim] = useState(false)

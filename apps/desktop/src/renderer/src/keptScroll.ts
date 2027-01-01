@@ -4,7 +4,7 @@ import { keepRecent } from './keptRecent'
 /** How far down each place was being read, kept while the app runs. */
 const tops = new Map<string, number>()
 const MOST = 100
-/** What is shown again may fill in a moment: waited for no longer than this. */
+/** What is shown again may fill in a moment, a part at a time: the place is held for this long. */
 const WAIT_MS = 5000
 const STEP_MS = 30
 
@@ -20,17 +20,25 @@ export function useKeptScroll(box: RefObject<HTMLElement | null>, key: string | 
     let timer: ReturnType<typeof setTimeout> | undefined
     const until = Date.now() + WAIT_MS
     let going = target > 0
+    // Where it was last put here: moved since by something else (a row brought into view), it is left alone.
+    let put: number | undefined
     const stop = () => {
       going = false
       clearTimeout(timer)
+      el.style.overflowAnchor = ''
     }
     const go = () => {
+      if (put !== undefined && Math.abs(el.scrollTop - put) > 1) return stop()
       el.scrollTop = target
-      if (Math.abs(el.scrollTop - target) < 1 || Date.now() > until) stop()
+      put = el.scrollTop
+      if (Date.now() > until) stop()
       else timer = setTimeout(go, STEP_MS)
     }
-    if (going) go()
-    else el.scrollTop = 0
+    if (going) {
+      // What fills in above must not carry the view along: it is put back where it was until all is in.
+      el.style.overflowAnchor = 'none'
+      go()
+    } else el.scrollTop = 0
     const save = () => { if (!going) keepRecent(tops, key, el.scrollTop, MOST) }
     const moves = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const
     el.addEventListener('scroll', save, { passive: true })
