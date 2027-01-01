@@ -12,6 +12,7 @@ import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, forgetStoppedWork, isWorkingStatus, keepState, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { endAsKept, notePrompt, noteStatus } from './attention'
+import { shownStatus } from './openCards'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
 import { codexInfoOf, refreshChatFolders } from './chatWatch'
@@ -531,12 +532,13 @@ export function createSessionRuntime() {
         // The host reports idle before forwarding the stream result. Its flag covers both
         // failure and interruption: wait for the result to distinguish them.
         const awaitResult = !!(req.stream && req.vendor === 'claude' && status.turnFailed)
-        send('agent:status', req.sessionId, status.status, status.source, awaitResult, status.end, status.resetsAt)
+        const shown = shownStatus(req.sessionId, status.status)
+        send('agent:status', req.sessionId, shown, status.source, awaitResult && shown === status.status, status.end, status.resetsAt)
         mobileChanged()
         // Only more is known of the turn that ended: it is not over once more.
         if (before === status.status && status.end) return
         noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, before, status.status, undefined, status.end)
+        noteStatus(req.sessionId, shownStatus(req.sessionId, before), shown, undefined, status.end)
         // Told once its move is over (see workLocation.ts).
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
