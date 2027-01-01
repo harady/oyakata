@@ -298,11 +298,13 @@ try {
   // With less motion asked for in the system, it does not move: it is simply there.
   await page.emulateMedia({ reducedMotion: 'reduce' })
   assert.deepEqual(await page.evaluate(() => ['.chat-rail-card', '.chat-rail-card-view', '.chat-rail-card-strip'].map((s) => getComputedStyle(document.querySelector(`.pane .chat ${s}`)).transitionDuration)), ['0s', '0s', '0s'], 'with less motion, the card does not move')
-  await page.emulateMedia({ reducedMotion: null })
+  // The computers that run the checks may themselves ask for less motion, so say here that they do not.
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.mouse.move(railBox.x + 12, markMiddle(0))
   await page.waitForTimeout(400)
   const leap = await edgeSteps([1, 2, 3, 2, 1, 0])
   assert.ok(leap < 10, `at the first marks, where the rows above change, the card's edges never leap: ${leap} px in one frame`)
+  await page.emulateMedia({ reducedMotion: null })
   await page.mouse.move(5, 5)
 
   // Filtered, the list has the messages with the words in them; Enter goes to the latest of them.
