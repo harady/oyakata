@@ -37,7 +37,8 @@ beforeEach(() => {
 /** A Codex process, and the app that has it. `turn`: the one it is in. */
 function process(turn: string | null = null) {
   let n = turn ? 1 : 0
-  let steerId: number | undefined
+  /** The steers not yet answered, the oldest first. */
+  const steerIds: number[] = []
   let refuseNextStart = false
   let data: (line: string, again?: boolean) => void = () => {}
   const say = (o: unknown) => data(JSON.stringify(o) + '\n')
@@ -57,7 +58,7 @@ function process(turn: string | null = null) {
           turn = `turn-${++n}`
           say({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
           say({ method: 'turn/started', params: { threadId: THREAD, turn: { id: turn, status: 'inProgress' } } })
-        } else if (m.method === 'turn/steer') steerId = m.id
+        } else if (m.method === 'turn/steer') steerIds.push(m.id)
         else if (m.id !== undefined && m.method) say({ id: m.id, result: {} })
       })
     },
@@ -81,8 +82,9 @@ function process(turn: string | null = null) {
     refuseStart: () => { refuseNextStart = true },
     startStillPending: () => refuseNextStart,
     async answerSteer(taken: boolean) {
-      assert.notEqual(steerId, undefined)
-      say({ id: steerId, ...(taken ? { result: {} } : { error: { message: 'Turn ended' } }) })
+      const id = steerIds.shift()
+      assert.notEqual(id, undefined)
+      say({ id, ...(taken ? { result: {} } : { error: { message: 'Turn ended' } }) })
       await settled()
     },
     end: () => codex.codexServerEnded('s', terminal as never),
@@ -114,6 +116,33 @@ test('a steer refused after a completed turn goes first without another click', 
   assert.deepEqual([turns, kept()], [['first', 'then this'], ['and this']])
   await p.endTurn()
   assert.deepEqual([turns, kept()], [['first', 'then this', 'and this'], undefined])
+  p.end()
+})
+
+for (const [pressed, which] of [['the first then the second', [0, 1]], ['the second then the first', [1, 0]]] as const) {
+  test(`two steers both refused, ${pressed}, keep the order they were queued in`, async () => {
+    const p = await inTurn()
+    assert.ok(add('and last'))
+    const ids = shown().map(({ id }) => id)
+    for (const at of which) assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: ids[at]! }))
+    await p.endTurn()
+    await p.answerSteer(false)
+    await p.answerSteer(false)
+    assert.deepEqual([turns, kept()], [['first', 'then this'], ['and this', 'and last']])
+    await p.endTurn()
+    await p.endTurn()
+    assert.deepEqual([turns, kept()], [['first', 'then this', 'and this', 'and last'], undefined])
+    p.end()
+  })
+}
+
+test('a refused steer goes back ahead of what was queued while it was on its way', async () => {
+  const p = await inTurn()
+  assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[1]!.id }))
+  assert.ok(add('added since'))
+  await settled()
+  await p.answerSteer(false)
+  assert.deepEqual(kept(), ['then this', 'and this', 'added since'])
   p.end()
 })
 
