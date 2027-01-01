@@ -5,7 +5,7 @@
 
 import type { HistoryFind } from '../../shared/api'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
-import {
+import { parseItemAnswerMessage, parseHandoff, parsePullRequestAsk, parseBotWake,
   beginCompaction,
   usesAcp,
   usesCodexAppServer,
@@ -255,9 +255,11 @@ export function ChatView(props: {
   const held = useHeld(session.id)
   const waiting = useMemo(() => unshownMessages(sent, items), [sent, items])
   const previousPrompt = () => {
-    const pending = waiting.findLast((message) => !message.begun && !message.text.startsWith('[Oyakata:'))
+    // What the app wrote for the person is not theirs to write again.
+    const typed = (text: string) => !text.startsWith('[Oyakata:') && !isGoOnWords(text) && !parseItemAnswerMessage(text) && !parseHandoff(text) && !parsePullRequestAsk(text) && !parseBotWake(text)
+    const pending = waiting.findLast((message) => !message.begun && typed(message.text))
     if (pending) return pending.text
-    const last = items.findLast((item) => item.kind === 'user' && !item.text.startsWith('[Oyakata:'))
+    const last = items.findLast((item) => item.kind === 'user' && typed(item.text))
     return last?.kind === 'user' ? last.text : ''
   }
   const overSsh = props.overSsh ?? isOverSsh(session.cwd)

@@ -8,7 +8,7 @@ import type { ChatEntry } from '@oyakata/core'
 import { END_BYTES, newReading, readNew, readNewer, readPart } from './main/chatRead.ts'
 import { searchBodies } from './main/historySearch.ts'
 import { findInConversation } from './main/chatSearch.ts'
-import { countMatches, findPattern, findText, rawWordOf } from './shared/chatFindText.ts'
+import { countMatches, findPattern, findText, rawWordOf, userText, wordsShown, quoteShown } from './shared/chatFindText.ts'
 
 // A Claude Code conversation (questions, commands and their output, replies in Markdown) a few
 // times as long as the part a chat reads at a time, to find things in and go to.
@@ -160,4 +160,18 @@ test('the word looked for in the file is the query\'s longest, without Markdown 
   assert.equal(rawWordOf('C:\\path\\to'), 'path')
   assert.equal(rawWordOf('**'), '')
   assert.equal(rawWordOf('設計 へ'), '設計')
+})
+
+test('a sent message is looked in as it reads: no paths of pictures, an item answer as a reply', () => {
+  const said = (text: string) => userText({ kind: 'user', id: 'u', text, images: [] })
+  assert.equal(said('/w/banana.png\nPeel the banana'), 'Peel the banana')
+  assert.equal(said('> /w/banana.png\n> Peel the banana\n\nDone?'), '> Peel the banana\n\nDone?')
+  assert.equal(said('> /w/banana.png\n\nWhich one?'), '> /w/banana.png\n\nWhich one?')
+  const answer = said('The person answered your question on item 1 (Release).\nQuestion: Which day?\nAnswer: After lunch')
+  assert.ok(answer.endsWith('After lunch') && !answer.includes('answered'), answer)
+  // A picture that cannot be shown stays in the words.
+  assert.equal(userText({ kind: 'user', id: 'u', text: '/w/gone.png\nLook', images: [] }, () => []), '/w/gone.png\nLook')
+  assert.equal(wordsShown('plain words'), 'plain words')
+  assert.equal(quoteShown('/w/banana.png\nPeel the banana'), 'Peel the banana')
+  assert.equal(quoteShown('/w/banana.png'), '/w/banana.png')
 })
