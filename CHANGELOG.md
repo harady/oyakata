@@ -18,6 +18,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - When another program moves a file away while you save it, the save is not shown as done: what you typed stays unsaved, with the usual notice.
 - With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
 - A session dragged from the sidebar to the edge of a pane leaves no empty pane where it was.
+- With two cards waiting in one chat, answering one no longer takes the session's **Needs you** mark away while the other still waits.
 
 ## [0.5.6] - 2027-01-01
 
