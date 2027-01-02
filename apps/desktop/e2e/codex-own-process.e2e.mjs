@@ -24,6 +24,7 @@ const stand = join(root, 'codex-stand-in.mjs')
 writeFileSync(stand, `
 import { appendFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+if (args[0] === 'login') process.exit(0)
 if (args[0] === 'debug' || args.includes('--version')) { console.log('codex-cli 0.177.3'); process.exit(0) }
 appendFileSync(${JSON.stringify(started)}, JSON.stringify(args) + '\\n')
 setInterval(() => {}, 1000)
