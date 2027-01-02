@@ -70,10 +70,17 @@ test('a command keeps the folder it runs in only where that is not the session\'
   assert.equal(ask('written otherwise', 'c:/Work/App/'), undefined)
   assert.equal(ask('elsewhere', 'C:\\work\\api'), 'C:\\work\\api')
   assert.equal(ask('inside', 'C:\\work\\app\\packages'), 'C:\\work\\app\\packages')
-  // At the top of a drive: a drive alone says no folder.
+  // A path that is not whole is a folder not known, and stays as it was given.
   onApprovals({ request: () => {}, cleared: () => {}, folder: () => 'C:/' })
   assert.equal(ask('the top', 'c:\\'), undefined)
-  assert.equal(ask('a drive alone', 'c:'), 'c:')
+  for (const given of ['c:', 'C:app', 'app', '.', '..', '~', '\\work']) {
+    assert.equal(ask(given, given), given)
+    onApprovals({ request: () => {}, cleared: () => {}, folder: () => given })
+    assert.equal(ask(`${given} twice`, given), given)
+    onApprovals({ request: () => {}, cleared: () => {}, folder: () => 'C:/' })
+  }
+  onApprovals({ request: () => {}, cleared: () => {}, folder: () => 'ssh://box/home/me/app' })
+  assert.equal(ask('on another machine', '/home/me/app'), undefined)
   onApprovals({ request: () => {}, cleared: () => {} })
   assert.equal(ask('folder not known', 'C:\\work\\app'), 'C:\\work\\app')
   releaseSession('where')

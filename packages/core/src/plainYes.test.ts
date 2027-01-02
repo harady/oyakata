@@ -76,6 +76,8 @@ test('a tool of an MCP server shows every field it is given', () => {
 })
 
 const FOLDER = 'C:\\app'
+/** Where each of these is hangs on something it does not say. */
+const NOT_WHOLE = ['C:', 'c:', '\\\\?\\C:', 'C:.', 'C:app', 'app', '.', '..', './app', '~', '~/app', '\\app', '\\', ' C:\\app', ' ']
 /** As the hook sends it. */
 const hook = (more: object, folder: string | undefined = FOLDER) => plainHere(parsePermissionRequest('a', 's', {
   session_id: 'x', transcript_path: 'C:/home/x.jsonl', cwd: 'C:\\app', prompt_id: 'p', permission_mode: 'default', effort: { level: 'medium' }, model: 'm', context_window: { context_window_size: 1 },
@@ -87,12 +89,20 @@ test('a request of the hook in the session’s folder, with nothing around it th
   assert.equal(hook({ cwd: 'c:/App/' }), true)
   assert.equal(hook({ agent_id: 'b', agent_type: 'helper', turn_id: 't' }), true)
   for (const more of [{ cwd: 'C:\\app\\src' }, { cwd: 'C:\\' }, { cwd: 1 }, { cwd: undefined }, { cwd: null }, { cwd: '' }, { a_new_field: 'x' }]) assert.equal(hook(more), false, JSON.stringify(more))
-  // At the top of a drive: a drive alone says no folder.
+  // At the top of a drive.
   for (const top of ['C:/', 'C:\\', 'c:\\']) {
     for (const cwd of ['C:/', 'c:/', 'C:\\', 'c:\\']) assert.equal(hook({ cwd }, top), true, `${cwd} in ${top}`)
-    for (const cwd of ['C:', 'c:', '\\\\?\\C:', 'D:/', 'C:.', 'C:app']) assert.equal(hook({ cwd }, top), false, `${cwd} in ${top}`)
+    for (const cwd of [...NOT_WHOLE, 'D:/']) assert.equal(hook({ cwd }, top), false, `${cwd} in ${top}`)
   }
-  for (const cwd of ['C:', 'c:', 'C:/']) assert.equal(hook({ cwd }, 'C:'), false, cwd)
+  // A path that is not whole is a folder not known, whatever the session's is, and the session's own too.
+  for (const cwd of NOT_WHOLE) for (const folder of ['C:\\app', '/work/app', 'ssh://box/home/me/app', 'wsl://Ubuntu/home/me/app', cwd]) assert.equal(hook({ cwd }, folder), false, `${cwd} in ${folder}`)
+  for (const folder of NOT_WHOLE) for (const cwd of ['C:/', '/', FOLDER]) assert.equal(hook({ cwd }, folder), false, `${cwd} in ${folder}`)
+  // A whole one is, on every kind of machine.
+  for (const [cwd, folder] of [
+    ['/work/app', '/work/app'], ['/work/app/', '/work/app'], ['/home/me/app', 'ssh://box/home/me/app'], ['/home/me/app', 'wsl://Ubuntu/home/me/app'],
+    ['C:\\Users\\me\\app', 'ssh://pc/C:/Users/me/app'], ['\\\\server\\share\\app', '\\\\Server\\share\\app'], ['\\\\?\\C:\\app', FOLDER],
+  ] as const) assert.equal(hook({ cwd }, folder), true, `${cwd} in ${folder}`)
+  for (const [cwd, folder] of [['/home/Me/app', 'ssh://box/home/me/app'], ['C:/app/../app', FOLDER], ['C:/app/.', FOLDER]] as const) assert.equal(hook({ cwd }, folder), false, `${cwd} in ${folder}`)
   const [none] = [parsePermissionRequest('a', 's', { tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: '/app' })!]
   // Until it is settled, and where the folder is not known, it is not plain.
   assert.equal(none.plainYes, undefined)
@@ -119,7 +129,7 @@ test('a request of the stream, with no reason but that it needs a yes', () => {
   assert.equal(stream({ mcp_server: { name: 'notes', source: 'dynamic' }, server_policy_ask_only: false }, 'mcp__notes__add_note', { text: 'hello' }), true)
   for (const more of [
     { ...USUAL, decision_reason: 'Another reason' }, { ...USUAL, decision_reason_type: 'workingDir' }, { ...USUAL, decision_reason_type: undefined }, { decision_reason_type: 'aNewType' },
-    { blocked_path: 'C:\\other\\made.txt' }, { blocked_path: 'C:\\app\\..\\made.txt' }, { blocked_path: 'C:\\application\\made.txt' }, { blocked_path: ['a'] },
+    { blocked_path: 'C:\\other\\made.txt' }, { blocked_path: 'made.txt' }, { blocked_path: 'C:made.txt' }, { blocked_path: '\\app\\made.txt' }, { blocked_path: 'C:\\app\\..\\made.txt' }, { blocked_path: 'C:\\application\\made.txt' }, { blocked_path: ['a'] },
     { description: 'Something else' }, { title: 'A question of its own' }, { server_policy_ask_only: true }, { auto_mode_unchecked: true }, { a_new_field: 'x' },
   ]) assert.equal(stream(more), false, JSON.stringify(more))
   assert.equal(stream({}, 'Bash', { command: 'npm test', dangerouslyDisableSandbox: true }), false)
@@ -136,9 +146,10 @@ test('a command of Codex, said whole', () => {
   const usual = { kind: 'command', command: 'npm test', cwd: '/work/app', reason: 'Check it', environmentId: 'local', commandActions: [], networkApprovalContext: null, availableDecisions: ['accept', 'cancel'] }
   assert.equal(command(usual), true)
   assert.equal(command({ command: 'npm test', cwd: '/work/app' }), true)
-  // At the top of a drive: a drive alone says no folder.
-  const inTop = (cwd: string) => plainHere(codexServerApproval('a', 's', parseCodexServerLine(JSON.stringify({ id: 1, method: 'item/commandExecution/requestApproval', params: { ...IDS, ...usual, cwd } }))[0] as CodexServerAsk), 'C:/').plainYes === true
-  assert.deepEqual(['C:/', 'c:\\', 'C:', 'c:'].map(inTop), [true, true, false, false])
+  // A path that is not whole is a folder not known.
+  const inFolder = (cwd: string, folder: string) => plainHere(codexServerApproval('a', 's', parseCodexServerLine(JSON.stringify({ id: 1, method: 'item/commandExecution/requestApproval', params: { ...IDS, ...usual, cwd } }))[0] as CodexServerAsk), folder).plainYes === true
+  for (const [cwd, folder] of [['C:/', 'C:/'], ['c:\\', 'C:/'], ['c:/App/', FOLDER], ['/home/me/app', 'ssh://box/home/me/app'], ['/home/me/app', 'wsl://Ubuntu/home/me/app']] as const) assert.equal(inFolder(cwd, folder), true, `${cwd} in ${folder}`)
+  for (const cwd of NOT_WHOLE) for (const folder of ['C:/', FOLDER, '/work/app', cwd]) assert.equal(inFolder(cwd, folder), false, `${cwd} in ${folder}`)
   // The reason stands beside the command, and is no part of its frame.
   const card = (params: object) => codexServerApproval('a', 's', parseCodexServerLine(JSON.stringify({ id: 1, method: 'item/commandExecution/requestApproval', params: { ...IDS, ...params } }))[0] as CodexServerAsk)
   assert.deepEqual([card(usual).detail, card(usual).reason], ['npm test', 'Check it'])
