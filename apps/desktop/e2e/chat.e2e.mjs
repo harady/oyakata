@@ -210,6 +210,7 @@ const showImage = () => {
 }
 let boxShown = false
 process.stdin.on('data', (d) => {
+  appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'stdin.log'), new Date().toISOString() + ' ' + process.pid + ' busy=' + busy + ' selector=' + selector + ' asking=' + asking + ' buf=' + JSON.stringify(buf.slice(-60)) + ' d=' + JSON.stringify(d.slice(0, 120)) + '\\n')
   // The screen after signing in, with nothing to pick from: Enter passes it.
   if (selector === 'press') {
     if (d.includes('\\r')) {
@@ -2520,6 +2521,7 @@ try {
   check('an agent cut off by a restart is asked to continue once it is resumed', asked)
   if (!asked) {
     console.log('GOONT kept', readFileSync(join(userData, 'working-sessions.json'), 'utf8'))
+    for (const l of readFileSync(join(claudeConfig, 'stdin.log'), 'utf8').trim().split('\n').slice(-12)) console.log('GOONT stdin', l)
     console.log('GOONT page', await page.evaluate(() => [document.querySelector('.pane .tab-status')?.className, [...document.querySelectorAll('.chat .chat-user-text, .chat .md')].slice(-3).map((e) => e.textContent.slice(0, 60)).join(' / ')].join(' ')))
   }
   await resumed.getByText(/^Echo: Oyakata restarted while you were working/).waitFor({ timeout: 10_000 })

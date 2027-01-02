@@ -141,6 +141,7 @@ function sendHere(sessionId: string, text: string, vendor: string, attachments: 
       if (i > 0 && typedSince(sessionId, pastedAt)) typedBetween = true
       if (hold?.cancelled) continue
       const marks = i < images ? imagesInBox(sessionId) : null
+      if (isGoOnWords(text)) console.log('GOON paste same=' + (e.drawing === d) + ' before=' + !!before + ' bracketed=' + d.term.modes.bracketedPasteMode + '')
       if (e.drawing === d) d.term.paste(paste)
       if (hold) {
         hold.pasted = true
@@ -166,6 +167,7 @@ function sendHere(sessionId: string, text: string, vendor: string, attachments: 
       freeAt = pastedFreeAt
     }
     await pause(enterAfter)
+    if (isGoOnWords(text)) console.log('GOON after pause same=' + (e.drawing === d) + ' typedBetween=' + typedBetween + ' typedSince=' + typedSince(sessionId, pastedAt) + '')
     if (e.drawing !== d) {
       settle(false)
       return after?.('gone')
@@ -179,6 +181,7 @@ function sendHere(sessionId: string, text: string, vendor: string, attachments: 
     }
     if (hold) hold.entered = true
     window.oyakata.notePrompt(sessionId, source)
+    if (isGoOnWords(text)) console.log('GOON enter')
     d.term.input('\r', true)
     settle(true)
     after?.('sent')

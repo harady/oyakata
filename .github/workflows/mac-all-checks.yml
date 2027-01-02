@@ -94,7 +94,7 @@ jobs:
           OYAKATA_E2E_OWN_HOME: '1'
           OYAKATA_E2E_AGAIN: '0'
         run: |
-          for one in fix fix2 restart why; do node ../trial/$one.mjs; done
+          for one in fix fix2 restart why recv; do node ../trial/$one.mjs; done
           pnpm install --frozen-lockfile
           (cd apps/desktop && (node -e "require('electron')" || node -e "require('electron')"))
           pnpm build
