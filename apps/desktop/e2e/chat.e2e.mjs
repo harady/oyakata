@@ -1675,6 +1675,10 @@ try {
   let tried = 0
   let unsent = 0
   const again = async () => {
+    await box.fill(`Links: [the guide](${previewUrl}) again ${tried}`)
+    await box.press('Enter')
+    await guide.waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(500)
     await guide.click({ button: 'right' })
     await pathMenu.getByText('Open in Oyakata', { exact: true }).click()
     await address.waitFor({ timeout: 10_000 })
