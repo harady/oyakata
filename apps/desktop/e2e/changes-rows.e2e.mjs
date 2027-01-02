@@ -95,7 +95,7 @@ try {
   check('a closed row is one line, its buttons out of sight', idle.height < 30 && !idle.shows, JSON.stringify(idle))
   await shot('changes-rows.png')
 
-  await row('cart.js').locator('.changes-file-row').hover()
+  await row('cart.js').locator('.changes-file-row').hover({ position: { x: 40, y: 8 } })
   // Where a press on the row lands by default: its middle, not under a button.
   const middle = await row('cart.js').locator('.changes-file-heading').evaluate((heading) => {
     const at = heading.querySelector('.changes-file-row').getBoundingClientRect()
@@ -137,6 +137,15 @@ try {
   check('a long diff has the height of the panel, and ends within it', long.diff > long.panel - 140 && long.below <= 0, JSON.stringify(long))
   await shot('changes-rows-long-diff.png')
 
+  // Stepping back from nowhere goes to the last change, at the foot of a box that may reach below the panel.
+  await row('report.js').evaluate((e) => { const v = e.closest('.changes-view'); v.scrollTop -= 400 })
+  await row('report.js').getByRole('button', { name: 'Previous change' }).evaluate((b) => b.click())
+  const stepped = await row('report.js').locator('.diff').evaluate((d) => {
+    const line = [...d.querySelectorAll('.diff-line.add')].at(-1).getBoundingClientRect()
+    const panel = d.closest('.changes-view').getBoundingClientRect()
+    return { line: Math.round(line.bottom), panel: Math.round(panel.bottom) }
+  })
+  check('a change stepped to is in sight in the panel', stepped.line <= stepped.panel, JSON.stringify(stepped))
   const session = await page.context().newCDPSession(page)
   await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
   const nothingToPoint = await page.evaluate(() => matchMedia('(hover: none)').matches)
