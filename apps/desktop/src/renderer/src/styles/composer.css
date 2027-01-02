@@ -30,12 +30,13 @@
 /* The cards keep their height, and scroll past a part of the screen, unless the agent asks for something below them. */
 .composer:has(> .chat-waiting):not(:has(> :is(.approval, .question-card))) { flex-shrink: 0; }
 .composer > .chat-waiting { max-height: 35dvh; margin-top: 6px; }
-/* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
+/* The turn going on, at the end of the conversation: how long, and what the agent is doing now.
+   Contained, so that its mark and seconds, several times a second, lay out this row and not the conversation. */
 /* Of a set height: the mark's shapes come from whichever font has each, of different heights, and
    a row that grew and shrank with them moved the whole conversation by a pixel back and forth. */
 /* The working line's room, kept when it goes (see chat.tsx). */
 .chat-tail { flex: none; min-height: 30px; }
-.chat-working { color: var(--muted); font-size: 12px; margin-top: 4px; margin-bottom: 8px; display: flex; gap: 6px; align-items: center; height: 18px; line-height: 18px; min-width: 0; }
+.chat-working { color: var(--muted); font-size: 12px; margin-top: 4px; margin-bottom: 8px; display: flex; gap: 6px; align-items: center; height: 18px; line-height: 18px; min-width: 0; contain: strict; }
 /* Its shapes are not all as wide: a fixed box keeps the time beside it still. */
 .chat-working-mark { flex: 0 0 auto; display: inline-block; width: 1em; height: 18px; line-height: 18px; text-align: center; overflow: hidden; }
 .chat-working-time { font-variant-numeric: tabular-nums; }

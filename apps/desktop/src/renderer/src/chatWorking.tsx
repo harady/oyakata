@@ -4,7 +4,7 @@ import { isCompactCommand, type ChatItem } from '@oyakata/core'
 import { workingTurnStart } from './workingTurnStart'
 import { elapsedText } from './chatFormat'
 import { t } from './i18n'
-import { STILL, useWorkingMark } from './spin'
+import { STILL, everySecond, useWorkingMark } from './spin'
 
 /**
  * At the end of the conversation while the agent works: how long its turn has run, and what it
@@ -36,15 +36,15 @@ export function WorkingRow(props: {
     const el = ref.current
     if (!el) return
     let onScreen = false
-    let timer: ReturnType<typeof setInterval> | null = null
+    let stop: (() => void) | null = null
     const update = () => {
       const run = onScreen && !document.hidden
-      if (run && !timer) {
+      if (run && !stop) {
         tick()
-        timer = setInterval(tick, 1000)
-      } else if (!run && timer) {
-        clearInterval(timer)
-        timer = null
+        stop = everySecond(tick)
+      } else if (!run && stop) {
+        stop()
+        stop = null
       }
     }
     const seen = new IntersectionObserver((entries) => {
@@ -56,7 +56,7 @@ export function WorkingRow(props: {
     return () => {
       seen.disconnect()
       document.removeEventListener('visibilitychange', update)
-      if (timer) clearInterval(timer)
+      stop?.()
     }
   }, [])
   const last = props.items[props.items.length - 1]

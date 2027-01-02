@@ -1114,6 +1114,22 @@ try {
   }
   check('its mark twinkles through the star’s shapes', shapes.size >= 3 && [...shapes].every((c) => c && '·✢✳✶✻✽'.includes(c)), [...shapes].join(''))
   check('nothing moves as it twinkles and counts (the row, its mark, the conversation)', layouts.size === 1, `${shapes.size} shapes, ${layouts.size} layouts: ${[...layouts].join(' ')}`)
+  // They move together, for the window to be drawn once for them all: the marks of the sidebar and the tab
+  // turn, and the seconds count, as the star takes a shape.
+  const moves = await page.evaluate(() => new Promise((done) => {
+    const at = { shape: [], turn: [], second: [] }
+    const heard = new MutationObserver((records) => {
+      for (const r of records) {
+        const kind = r.type === 'attributes' ? 'turn' : r.target.parentElement?.closest('.chat-working-mark') ? 'shape' : r.target.parentElement?.closest('.chat-working-time') ? 'second' : null
+        if (kind) at[kind].push(performance.now())
+      }
+    })
+    heard.observe(document.querySelector('.pane .chat-list .chat-working'), { characterData: true, subtree: true })
+    for (const mark of document.querySelectorAll('.ts-working [style*="rotate"], .ts-working[style*="rotate"], .status [style*="rotate"]')) heard.observe(mark, { attributes: true, attributeFilter: ['style'] })
+    setTimeout(() => { heard.disconnect(); done(at) }, 4200)
+  }))
+  const apart = [...moves.turn, ...moves.second].map((t) => Math.min(...moves.shape.map((s) => Math.abs(s - t))))
+  check('the other marks and the seconds move as it does', moves.turn.length >= 6 && moves.second.length >= 3 && apart.every((ms) => ms < 60), JSON.stringify({ shapes: moves.shape.length, turns: moves.turn.length, seconds: moves.second.length, apart: apart.map(Math.round) }))
   // Less motion asked for: it stays a whole star.
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.waitForTimeout(200)
@@ -1123,6 +1139,8 @@ try {
     await page.waitForTimeout(120)
   }
   check('with less motion asked for, it stays a whole star', [...still].join('') === '✳', [...still].join(''))
+  const secondsThen = await workingText()
+  check('and the seconds still count', await soon(async () => (await workingText()) !== secondsThen, 3_000), secondsThen)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   check('nothing about it sits above the box', (await chat.locator('.composer-note.work').count()) === 0)
   const stopButton = chat.getByRole('button', { name: 'Stop', exact: true })
