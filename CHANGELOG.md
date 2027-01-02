@@ -11,6 +11,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - With one chat open in two windows, a message you queue in each is kept in both, over a restart too.
 - A message that waits for a large file to be read as you send or queue it goes with the words it had then; what you type on meanwhile stays in the box.
 - On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
+- A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
 - On the phone, a new session’s first message stays when the page is loaded again, until the session is started. If no answer to the start came, the page says that it may have started.
 - On the phone, what you are writing for a commit stays when you tap a notification.
 - On the phone, a message whose photo the computer no longer has now says so, instead of only that it could not be sent.

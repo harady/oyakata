@@ -194,6 +194,10 @@ export function setQueueKeeper(to: QueueKeeper): void {
   tookBefore = false
 }
 
+/** The looks at what is left that are under way, and the sessions one of them found nothing for. */
+let looking = 0
+const unfound = new Set<string>()
+
 /**
  * This window looks after these sessions now: what pages now gone kept for them is kept here. After
  * the app was closed it waits for the person, unless the session ran on or works again: an agent that
@@ -203,6 +207,7 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
   const anew = !tookBefore
   tookBefore = true
   if (!sessionIds.length && !anew) return
+  looking++
   let took = true
   // Asked before the queues are taken: nothing is waited for between taking them and holding them.
   const live = await livePages()
@@ -210,8 +215,7 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
     took = false
     return {} as Record<string, LeftQueue>
   })
-  // A change left to a queue that is not there is let go now, not kept for a later message of the same words.
-  if (took) for (const id of sessionIds) if (!left[id]) takeQueuedEdit(id, [], live)
+  if (took) for (const id of sessionIds) if (!left[id]) unfound.add(id)
   for (const [id, { messages: all, pause, missing: gone = [] }] of Object.entries(left)) {
     const lacking = (m: QueuedMessage) => (m.attachments ?? []).map((a) => a.path).filter((p) => gone.includes(p))
     const first = all.find((m) => m.first)
@@ -239,6 +243,11 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
     setHeld(id, [...messages.map((m) => ({ ...m, id: nextId++ })), ...heldOf(id)])
     releaseEnded(id, status)
   }
+  // A change left to a queue that is not there is let go, not kept for a later message of the same words: once no
+  // look is under way, as another may yet come back with that queue, when its files are slow to be found.
+  if (--looking) return
+  for (const id of unfound) takeQueuedEdit(id, [], live)
+  unfound.clear()
 }
 
 /** The session was found running as this window took it up: nothing kept for it waits for the person. */
