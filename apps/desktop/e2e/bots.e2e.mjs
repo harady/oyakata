@@ -269,6 +269,16 @@ try {
   const otherFront = () => other.locator('.pane').first().locator('.tab.on').innerText().catch(() => '')
   await otherWork.waitFor()
   check('another window shows the bot', (await otherWork.count()) === 1)
+  // The blue line is on what each window shows: the bot's row there, the workbench's row here.
+  const lined = (window) => window.evaluate(() => [...document.querySelectorAll('.workbench-list li')]
+    .filter((li) => getComputedStyle(li, '::before').width === '3px')
+    .map((li) => li.querySelector('.wb-name')?.textContent).join(','))
+  check('the bot’s row has the blue line in the window that shows it, and not in the other', await until(async () => (await lined(other)) === bot.name && (await lined(page)) === 'Main'), `${await lined(other)} | ${await lined(page)}`)
+  const places = (window) => window.evaluate((id) => {
+    const row = document.querySelector(`button.workbench.bot[data-bot-id="${id}"]`)
+    return [row, ...row.children].map((el) => Math.round(el.getBoundingClientRect().left)).slice(0, 3).join(',')
+  }, bot.id)
+  check('and the line moves nothing in the row', (await places(other)) === (await places(page)), `${await places(other)} | ${await places(page)}`)
   await otherWork.hover()
   await otherWork.getByRole('button', { name: 'Close tab Work' }).click()
   await other.locator('.pane').first().getByRole('button', { name: 'New session in this pane' }).click()

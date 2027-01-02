@@ -21,8 +21,8 @@
 :root[data-theme='dark'] { --wb-on: #333; }
 @media (forced-colors: none) { :root:is([data-accent='blue'], [data-accent='purple']) { --wb-on: var(--accent-soft); } }
 .workbench-list li.on { background: var(--wb-on); }
-.workbench-list:not(.bot-list) li.on { position: relative; }
-.workbench-list:not(.bot-list) li.on::before { content: ''; position: absolute; inset-block: 5px; inset-inline-start: 0; width: 3px; border-radius: 2px; background: var(--pane-focus); pointer-events: none; }
+.workbench-list li.on { position: relative; }
+.workbench-list li.on::before { content: ''; position: absolute; inset-block: 5px; inset-inline-start: 0; width: 3px; border-radius: 2px; background: var(--pane-focus); pointer-events: none; }
 .workbench-list li:hover .row-action { visibility: visible; }
 .workbench { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; border-radius: 8px; padding: 5px 8px; text-align: left; }
 .workbench-list li.on .workbench { color: var(--accent); font-weight: 700; }
