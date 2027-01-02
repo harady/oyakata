@@ -101,6 +101,57 @@ try {
   await side('Changes')
   const left = await until(() => rows.count(), (count) => count === 79)
   check('what changed meanwhile shows', left === 79, `${left}`)
+
+  // Written to since its diff was shown (the file is changed and the button pressed before the list
+  // has heard of it): the button does nothing but show the new diff and say so.
+  const asked = []
+  page.on('dialog', (dialog) => { asked.push(dialog.message()); void dialog.accept() })
+  const staged = () => git('diff', '--cached', '--name-only').toString().trim()
+  const row = (name) => rows.filter({ hasText: name })
+  const said = body.getByRole('alert').getByText('The diff changed. Review it and try again.')
+  await row('f002.txt').scrollIntoViewIfNeeded()
+  const shows = (text) => until(async () => (await row('f002.txt').locator('.diff').allTextContents()).join('').includes(`+ ${text}`), Boolean)
+  await shows('two')
+  await until(() => row('f002.txt').getByRole('button', { name: 'Stage f002.txt', exact: true }).isEnabled(), Boolean)
+  const pressedAfterWriting = async (text, button) => {
+    await button.scrollIntoViewIfNeeded()
+    writeFileSync(join(repo, 'f002.txt'), `one\ntwo\n${text}\n`)
+    await button.dispatchEvent('click')
+    return { refused: await until(() => said.count(), (count) => count > 0), shown: await shows(text) }
+  }
+  let got = await pressedAfterWriting('three', row('f002.txt').getByRole('button', { name: 'Stage f002.txt', exact: true }))
+  check('Stage on a diff that has changed stages nothing, and shows the new one', got.refused > 0 && got.shown && staged() === '', JSON.stringify({ ...got, staged: staged() }))
+
+  await page.waitForTimeout(1500)
+  got = await pressedAfterWriting('four', row('f002.txt').getByRole('button', { name: 'Discard changes in f002.txt' }))
+  check('nor is it discarded, or asked about', got.refused > 0 && got.shown && asked.length === 0, JSON.stringify({ ...got, asked }))
+
+  await page.waitForTimeout(1500)
+  got = await pressedAfterWriting('five', body.getByRole('button', { name: 'Stage all', exact: true }))
+  check('nor by Stage all', got.refused > 0 && got.shown && staged() === '', JSON.stringify({ ...got, staged: staged() }))
+
+  // While the file goes on being written, the buttons do not blink off and on, nor stay off.
+  await page.waitForTimeout(1500)
+  await page.evaluate(() => {
+    const off = (window.turnedOff = [])
+    const look = () => {
+      for (const button of document.querySelectorAll('.right-side-body .changes-group button.mini'))
+        if (button.disabled && /^(Stage|Discard)/.test(button.textContent)) off.push(button.textContent)
+    }
+    window.watching = new MutationObserver(look)
+    window.watching.observe(document.querySelector('.right-side-body'), { subtree: true, childList: true, attributes: true })
+  })
+  for (let i = 0; i < 12; i++) {
+    writeFileSync(join(repo, 'f002.txt'), `one\ntwo\nwritten ${i}\n`)
+    await page.waitForTimeout(250)
+  }
+  await shows('written 11')
+  const off = await page.evaluate(() => { window.watching.disconnect(); return window.turnedOff })
+  check('the buttons stay on while the file is written to', off.length === 0, `${off.length} ${off[0]}`)
+  await page.waitForTimeout(1500)
+  await row('f002.txt').getByRole('button', { name: 'Stage f002.txt', exact: true }).click()
+  const now2 = await until(async () => staged(), (names) => names === 'f002.txt')
+  check('and once it reads as shown, Stage stages it', now2 === 'f002.txt', now2)
 } finally {
   await closeApp(app)
 }
