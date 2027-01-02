@@ -38,7 +38,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - Renaming a file or folder in the file tree never replaces another that takes the new name at the same moment: you are told the name is in use.
 - When another program moves a file away while you save it, the save is not shown as done: what you typed stays unsaved, with the usual notice.
 - `oyakata ask` waits for the answer as long as you give it (`--timeout`), not a little under three minutes.
-- The card that asks for a browser tab also works when you answer it minutes later.
+- The card that asks for a browser tab also works when you answer it minutes later. If your sessions went on through the update, this and the longer wait of `oyakata ask` begin once you quit Oyakata and open it again.
 - Answers in Japanese and other languages come through `oyakata ask` without broken characters.
 - When the app is too busy to answer an `oyakata` command in time, the command says it is not known whether it was done.
 - With one pane maximized, a file, page or session you open beside it is in sight: all panes are shown again. **Ctrl+Alt+arrow** leads out of it to the pane on that side.
@@ -54,6 +54,10 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - In the chat of an agent other than Claude Code and Codex, two messages of yours that follow each other in a conversation opened again (you stopped the first before a reply) are shown as two, not joined into one.
 - In a Codex chat, two queued messages you **Steer** one after the other that Codex does not take stay in the order they were queued, instead of going in the reverse order.
 - In the chat of an agent other than Claude Code and Codex, a reply that is a picture shows it instead of being empty, and a tool’s picture shows when it comes apart from the tool’s end.
+- When you change a cell of a CSV or TSV file in the table preview, the line breaks inside the other cells are saved as they were.
+- Find in a chat (**Ctrl+F**) counts and marks what your messages show on screen, and a reply quotes the same words. **Up** in an empty message box brings back what you typed yourself.
+- At the marks at the right of a chat, the message you chose with the wheel stays as the pointer moves over to its card, and a press inside the open list keeps the list and its filter.
+- In a Claude Code chat on another machine, what you are writing on a question or a plan stays when the connection drops and is made again.
 
 ## [0.5.6] - 2027-01-01
 
