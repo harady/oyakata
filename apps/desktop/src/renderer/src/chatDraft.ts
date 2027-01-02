@@ -53,7 +53,7 @@ const unsavedReplies = new Map<string, string>()
 const sendingDrafts = new Set<string>()
 
 export function draftReply(sessionId: string): string {
-  const excerpt = repliedHere.get(sessionId) ?? unsavedReplies.get(sessionId) ?? readReplies()[sessionId]
+  const excerpt = ownDrafts.get(sessionId)?.reply ?? unsavedReplies.get(sessionId) ?? readReplies()[sessionId]
   return typeof excerpt === 'string' ? excerpt : ''
 }
 
@@ -71,19 +71,18 @@ export function setDraftSending(sessionId: string, sending: boolean): void {
 export function saveDraftReply(sessionId: string, excerpt: string, shown?: string): void {
   const had = draftReply(sessionId)
   if (shown?.trim() && excerpt !== had) changedElsewhere?.postMessage({ sessionId, from: shown } satisfies DraftChanged)
-  const own = writtenHere.get(sessionId)
+  const own = ownDraft(sessionId)
+  own.reply = excerpt
   unsavedReplies.delete(sessionId)
-  // Without words of its own, the window shows the stored draft, and the quote stored with it.
-  if (own !== undefined) repliedHere.set(sessionId, excerpt)
-  else repliedHere.delete(sessionId)
   const replies = readReplies()
   const stored = readDrafts()[sessionId]
-  const mine = own ?? (shown?.trim() ? shown : undefined)
   if (excerpt) {
-    // With this window's own words, the two take the storage together, as the last written.
-    if (own !== undefined) saveJson(DRAFTS_KEY, { ...readDrafts(), [sessionId]: own })
+    // With this window's words, the two take the storage together, as the last written. Over an empty box, the
+    // quote is stored only where no other window's words are.
+    if (own.text.trim()) saveJson(DRAFTS_KEY, { ...readDrafts(), [sessionId]: own.text })
+    else if (stored) return queueingListeners.tell()
     replies[sessionId] = excerpt
-  } else if (mine !== undefined ? stored === mine || !stored : replies[sessionId] === had) {
+  } else if (own.text.trim() ? stored === own.text || !stored : !stored) {
     // Taken away (or sent, the box emptied just before): from the storage only while it is with these words or
     // with none, not with those another window wrote since.
     delete replies[sessionId]
@@ -119,13 +118,25 @@ export function quoteItemQuestion(sessionId: string, excerpt: string, attached: 
   saveDraftReply(sessionId, excerpt)
 }
 
-// What this window wrote in a session's draft, for as long as the page lasts. The storage holds one draft a
-// session for every window, the last written; another window emptying or sending its own must not take this
-// window's from its box when the box is shown again. Only what is written here is kept, never what was read.
-const writtenHere = new Map<string, string>()
-// What this window's own words reply to ('' for none), kept with them: words written here never go under a
-// quote another window chose, nor the other way round. Unset, the stored one is shown, as the stored words are.
-const repliedHere = new Map<string, string>()
+// A session's draft in this window, once written on here, for as long as the page lasts: its words and what they
+// reply to ('' for none), the two together. The storage holds one draft a session for every window, the last
+// written, and a window reads it only until it writes its own: after that, emptied, sent or queued too, the box
+// shows this window's own, never the words or the quote of another window, nor the two mixed.
+interface OwnDraft {
+  text: string
+  reply: string
+}
+const ownDrafts = new Map<string, OwnDraft>()
+
+/** This window's draft of a session, taken from what the box shows the first time it is written on here. */
+function ownDraft(sessionId: string): OwnDraft {
+  let own = ownDrafts.get(sessionId)
+  if (!own) {
+    own = { text: draftText(sessionId), reply: draftReply(sessionId) }
+    ownDrafts.set(sessionId, own)
+  }
+  return own
+}
 
 /** A window changed a session's draft from the words its box had: `from` is what was in the box just before. */
 interface DraftChanged {
@@ -139,17 +150,14 @@ interface DraftChanged {
 const changedElsewhere = typeof BroadcastChannel === 'function' ? new BroadcastChannel('oyakata.chatDraftChanged') : null
 changedElsewhere?.addEventListener('message', (e: MessageEvent<DraftChanged>) => {
   const { sessionId, from } = e.data ?? {}
-  if (typeof sessionId === 'string' && typeof from === 'string' && from.trim() && writtenHere.get(sessionId) === from) {
-    writtenHere.delete(sessionId)
-    repliedHere.delete(sessionId)
-  }
+  if (typeof sessionId === 'string' && typeof from === 'string' && from.trim() && ownDrafts.get(sessionId)?.text === from) ownDrafts.delete(sessionId)
 })
 // (Nothing of the page may wait for it to close.)
 ;(changedElsewhere as { unref?: () => void } | null)?.unref?.()
 
 export function draftText(sessionId: string): string {
-  const own = writtenHere.get(sessionId)
-  if (own !== undefined) return own
+  const own = ownDrafts.get(sessionId)
+  if (own) return own.text
   const text = readDrafts()[sessionId]
   return typeof text === 'string' ? text : ''
 }
@@ -208,8 +216,7 @@ export function forgetChatDrafts(): void {
   unsavedReplies.clear()
   unsavedEdits.clear()
   draftCarets.clear()
-  writtenHere.clear()
-  repliedHere.clear()
+  ownDrafts.clear()
 }
 
 /** A change to a session's saved draft, reflected in the composer that's showing it. */
@@ -283,17 +290,11 @@ export function insertChatReference(sessionId: string, reference: string): void 
 export function saveDraftText(sessionId: string, text: string, from?: string): void {
   const had = from ?? draftText(sessionId)
   if (from?.trim() && from !== text) changedElsewhere?.postMessage({ sessionId, from } satisfies DraftChanged)
+  const own = ownDraft(sessionId)
+  own.text = text
   const drafts = readDrafts()
-  const replies = readReplies()
-  if (text.trim()) {
-    // Words written here go on under the quote the box showed as they began.
-    if (!repliedHere.has(sessionId)) repliedHere.set(sessionId, draftReply(sessionId))
-    writtenHere.set(sessionId, text)
-    drafts[sessionId] = text
-  } else {
+  if (!text.trim()) {
     draftCarets.delete(sessionId)
-    writtenHere.delete(sessionId)
-    repliedHere.delete(sessionId)
     // Emptied, sent or queued: out of the storage only while it holds these words, not those another window
     // wrote since (this window may have been off the chat while they were queued). The quote stored with them
     // stays until it is taken off too.
@@ -301,12 +302,13 @@ export function saveDraftText(sessionId: string, text: string, from?: string): v
     delete drafts[sessionId]
     return saveJson(DRAFTS_KEY, drafts)
   }
+  drafts[sessionId] = text
   // Storage can be full or unavailable; the draft then lasts only while the box is shown.
   saveJson(DRAFTS_KEY, drafts)
   // What the words reply to is stored with them, so that no page reads them under another's quote.
-  const reply = repliedHere.get(sessionId) ?? ''
-  if ((replies[sessionId] ?? '') === reply) return
-  if (reply) replies[sessionId] = reply
+  const replies = readReplies()
+  if ((replies[sessionId] ?? '') === own.reply) return
+  if (own.reply) replies[sessionId] = own.reply
   else delete replies[sessionId]
   saveJson(REPLIES_KEY, replies)
 }

@@ -125,12 +125,31 @@ test('a quote chosen or taken off in the other window over this window\'s words 
   assert.equal(windows[0]!.draftReply('l'), '')
 })
 
-test('a quote chosen in a window with no words of its own is the stored one, as its words are', async () => {
-  windows[0]!.saveDraftReply('m', 'remove file B?')
-  windows[1]!.saveDraftReply('m', '')
+test('a quote chosen over an empty box is that window\'s, and the other window\'s words never go under it', async () => {
+  windows[0]!.saveDraftReply('m', 'remove file B?', '')
+  windows[1]!.saveDraftReply('m', '', '')
   windows[1]!.saveDraftText('m', 'hi', '')
   await told()
-  assert.deepEqual([shown(0, 'm'), windows[0]!.draftReply('m')], ['hi', ''])
+  assert.deepEqual([shown(0, 'm'), windows[0]!.draftReply('m')], ['', 'remove file B?'])
+  const reloaded = await newPage()
+  assert.deepEqual([reloaded.draftText('m'), reloaded.draftReply('m')], ['hi', ''])
+})
+
+test('a window that sent or queued its words shows its empty box, not what the other window wrote', async () => {
+  windows[0]!.saveDraftReply('p', 'mine', '')
+  type(0, 'p', 'queue A')
+  windows[1]!.saveDraftReply('p', 'theirs', '')
+  windows[1]!.saveDraftText('p', 'B only', '')
+  await told()
+  // Queued with the box still shown, or sent: emptied, then the quote taken off.
+  windows[0]!.saveDraftText('p', '', 'queue A')
+  windows[0]!.saveDraftReply('p', '', 'queue A')
+  await told()
+  assert.deepEqual([shown(0, 'p'), windows[0]!.draftReply('p')], ['', ''])
+  // The next words written there go with no quote.
+  type(0, 'p', 'next')
+  assert.deepEqual([shown(0, 'p'), windows[0]!.draftReply('p')], ['next', ''])
+  assert.deepEqual([shown(1, 'p'), windows[1]!.draftReply('p')], ['B only', 'theirs'])
 })
 
 test('words sent with their quote take it off', async () => {
