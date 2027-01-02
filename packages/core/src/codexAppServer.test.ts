@@ -303,14 +303,16 @@ test('a sandbox retry keeps the command item but has its own request and decisio
   const ask = retry(['accept', 'cancel'])
   const card = codexServerApproval('retry', 's_1', ask)
   assert.equal(ask.itemId, 'exec-1')
-  assert.ok(card.detail.includes(reason))
+  // Beside the command, whose frame holds the command alone.
+  assert.equal(card.reason, reason)
+  assert.equal(card.detail, command.params.command)
   assert.deepEqual(card.suggestions, [])
   const answer = (behavior: ApprovalAnswer | null) => JSON.parse(codexServerAnswerLine(ask, behavior))
   assert.deepEqual(answer({ behavior: 'allow' }), { id: 7, result: { decision: 'accept' } })
   for (const refused of [{ behavior: 'deny' }, { behavior: 'allow', suggestion: 0 }, null] as const) {
     assert.deepEqual(answer(refused), { id: 7, result: { decision: 'decline' } })
   }
-  assert.ok(retry(['accept', 'cancel'], 'echo ' + 'x'.repeat(5000)).detail.startsWith(reason))
+  assert.equal(codexServerApproval('long', 's_1', retry(['accept', 'cancel'], 'echo ' + 'x'.repeat(5000))).reason, reason)
   const network = retry(['accept', 'acceptForSession', 'decline', 'cancel'])
   assert.equal(codexServerApproval('network', 's_1', network).suggestions.length, 1)
   assert.equal(JSON.parse(codexServerAnswerLine(network, { behavior: 'allow', suggestion: 0 })).result.decision, 'acceptForSession')

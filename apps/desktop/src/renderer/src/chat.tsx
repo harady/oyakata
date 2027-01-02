@@ -61,7 +61,7 @@ import { askAside, hasSideQuestion } from './sideQuestion'
 import { latestTurnPrompt, promptAtRest } from './workingTurnStart'
 import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING, type SentNote } from './chatComposer'
-import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
+import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, takesHeld, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener, ClearedLine } from './chatMessage'
 import { ChatRail } from './messageRail'
@@ -516,7 +516,8 @@ export function ChatView(props: {
   useEffect(() => setReleaser(session.id, (message, at) => showReleasedRef.current(message, at)), [session.id])
   // The turn ended (the app also watches this where no chat is on the page).
   useEffect(() => {
-    if (held.length) releaseHeld(session.id, status)
+    // This can run a while after the drawing it belongs to: the next turn may have begun since.
+    if (held.length && takesHeld(status)) releaseHeld(session.id, chatTerminal().statusOf(session.id))
   })
   const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
   // What the list shows below the conversation's rows.
