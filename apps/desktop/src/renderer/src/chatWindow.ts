@@ -558,18 +558,19 @@ export function useChatWindow(props: {
         return
       }
     }
-    // Scrolled, and not heard of yet (the event comes with the next frame): what was being read is
-    // where it was scrolled from, and going back there would undo the scroll. Not a view the browser
-    // brought up as the list got shorter, nor one it put back at the top.
-    const moved = el.scrollTop > 0 && Math.abs(el.scrollTop - lastTop.current) > 1
-    if (moved && lastTop.current <= el.scrollHeight - el.clientHeight + 1) return
     // The first block read that is still on the page: one folded away gives way to the next.
     const at = reading.current.find((r) => r.el.isConnected)
     if (at) {
-      const want = at.el.offsetTop - at.top
+      // Scrolled, and not heard of yet (the event comes with the next frame): by that much the view
+      // is on from what was being read. Not a view the browser brought up as the list got shorter,
+      // nor one it put back at the top.
+      const moved = el.scrollTop > 0 && lastTop.current <= el.scrollHeight - el.clientHeight + 1
+      const unheard = moved ? el.scrollTop - lastTop.current : 0
+      const want = at.el.offsetTop - at.top + unheard
       if (Math.abs(el.scrollTop - want) > 1) {
         el.scrollTop = want
-        lastTop.current = el.scrollTop
+        // Still a scroll to be heard of, unless the top of the list was reached.
+        lastTop.current = want < 0 ? el.scrollTop : el.scrollTop - unheard
         // The top of the list reached first (the rows above were estimated taller): they stay where
         // they are now, not where they were, as what came before is added above.
         if (want < 0) rememberView(noteReading(el))
