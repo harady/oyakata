@@ -13,6 +13,8 @@ import { loadAsBuilt } from './mainImports.ts'
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-go-on-there-'))
 after(async () => {
   await workingWriteOnItsWay()
+  // The state is written a moment after it changed: done now, or it would make the folder anew.
+  await saveState()
   rmSync(dir, { recursive: true, force: true })
 })
 const said = new Set<string>()
@@ -29,7 +31,7 @@ loadAsBuilt({
 const file = join(dir, 'working-sessions.json')
 const ids = ['s_same', 's_other', 's_silent', 's_later']
 writeFileSync(file, JSON.stringify(ids))
-const { cutOffNow, noteGoOnTurn, noteWorking, hasUnfinishedWork, keepState, waitsToGoOn, workingWriteOnItsWay } = await import('./main/appState.ts')
+const { cutOffNow, noteGoOnTurn, noteWorking, hasUnfinishedWork, keepState, saveState, waitsToGoOn, workingWriteOnItsWay } = await import('./main/appState.ts')
 const { noteMachineIdentity, noteStartedThere, startMachineIdentities } = await import('./main/machineIdentity.ts')
 const { turnToGoOn } = await import('./main/waitedForMachine.ts')
 
