@@ -67,10 +67,8 @@ const MODIFIERS = new Set(['Control', 'Meta', 'Alt', 'Shift', 'AltGraph', 'OS'])
 let had: { el: Element; place: Element; gone: number } | null = null
 /** The person's last press (a click, Enter, Esc, a shortcut): the place it was in, and when. */
 let lastPress: { place: Element; at: number } | null = null
-/** What had the keyboard went away by itself: nothing is taken to a box until the person presses somewhere, or moves the keyboard with Tab or a shortcut. */
+/** What had the keyboard went away by itself: nothing is taken to a box until the person presses somewhere, or moves the keyboard with a shortcut. */
 let waitsForPress = false
-/** When what had the keyboard went away, for a wait that began so. */
-let waitFrom = 0
 
 const placeOf = (el: Element) => el.closest(PLACE) ?? el
 
@@ -100,10 +98,7 @@ export function keysWaitForPress(): boolean {
   const gone = had.gone || performance.now()
   const byPress = !!press && press.place === had.place && press.at <= gone && gone - press.at < CLOSED_BY_PRESS_MS
   had = null
-  if (!byPress) {
-    waitsForPress = true
-    waitFrom = gone
-  }
+  if (!byPress) waitsForPress = true
   return waitsForPress
 }
 
@@ -131,15 +126,15 @@ function onFocusOut(e: FocusEvent): void {
 function onPress(e: Event): void {
   if (!e.isTrusted || !(e.target instanceof Element)) return
   if (e instanceof KeyboardEvent) {
+    // Before the key moves the keyboard (Tab does): whether it was lost is settled where it was lost.
+    keysWaitForPress()
     if (e.isComposing || e.repeat) return
     const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !MODIFIERS.has(e.key) && !EDITS.has(e.key.length === 1 ? e.key.toLowerCase() : e.key)
     const inText = !!e.target.closest(TEXT)
-    // Tab or a shortcut is the person moving the keyboard themselves: from there, keys go on as usual.
-    // Just after, a Tab may still be meant for the next field of what went away: only a later one counts.
-    if (e.key === 'Tab' || shortcut) {
-      keysWaitForPress()
-      if (shortcut || performance.now() - waitFrom >= CLOSED_BY_PRESS_MS) waitsForPress = false
-    }
+    // A shortcut is the person moving the keyboard themselves. Tab is not: it may still be meant for
+    // the next field of what went away. A Tab into a message box itself writes there, as any box does.
+    // A key in a message box itself: the person writes there, as they mean to.
+    if (shortcut || e.target.closest('.composer-box textarea')) waitsForPress = false
     if (!(e.key === 'Enter' || e.key === 'Escape' || shortcut || (e.key === ' ' && !inText))) return
   } else {
     waitsForPress = false
