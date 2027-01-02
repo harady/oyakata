@@ -65,6 +65,7 @@ try {
       within: [...el.querySelectorAll('input, .ts-count, button')].every((c) => inside(c).left >= chat.left && inside(c).right <= chat.right),
       // Where each part stands from the pane's left edge, to see what is wider than it.
       parts: [el, ...el.querySelectorAll('input, .chat-find-tools, .ts-count, button')].map((c) => [Math.round(inside(c).left - chat.left), Math.round(inside(c).width)]),
+      tops: [...el.querySelectorAll('button')].map((c) => Math.round(inside(c).top)),
       clear: !current || inside(current).top >= inside(el).bottom - 1 || inside(current).bottom <= inside(el).top,
     }
   })
@@ -82,6 +83,14 @@ try {
     check(`${name}: the box can be typed in and read`, seen.input >= 90, String(seen.input))
     check(`${name}: all of the bar is in the pane`, seen.within)
     check(`${name}: the match gone to is clear of the bar`, seen.clear)
+    // A longer count takes more of the line.
+    await input.fill('server')
+    await page.waitForTimeout(800)
+    const many = await measure()
+    console.log(name, 'many', JSON.stringify(many))
+    check(`${name}: all of the bar is in the pane with many matches`, many.within)
+    // The last three parts are the buttons.
+    check(`${name}: the buttons are on one line`, new Set(many.tops.slice(-3)).size === 1, JSON.stringify(many.tops))
     await input.press('Escape')
   }
   await look('narrow')
@@ -99,11 +108,12 @@ try {
   const wide = await bar.evaluate((el) => {
     const box = el.querySelector('input').getBoundingClientRect()
     const tools = el.querySelector('.chat-find-tools').getBoundingClientRect()
-    return { chat: Math.round(el.closest('.chat').getBoundingClientRect().width), input: Math.round(box.width), oneLine: tools.left >= box.right }
+    return { chat: Math.round(el.closest('.chat').getBoundingClientRect().width), input: Math.round(box.width), oneLine: tools.left >= box.right, count: Math.round(el.querySelector('.ts-count').getBoundingClientRect().width) }
   })
   console.log('wide', JSON.stringify(wide))
   check('wide: the box keeps its width', wide.input === 180, String(wide.input))
   check('wide: one line', wide.oneLine)
+  check('wide: the count keeps its room', wide.count === 64, String(wide.count))
 } finally {
   await closeApp(app)
 }
