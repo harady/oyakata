@@ -2,6 +2,7 @@ import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef
 import type { DiffLine } from '@oyakata/core'
 import { placeAfter } from './diffPlace'
 import { t } from './i18n'
+import { useKeptScroll } from './keptScroll'
 
 const FIND_EVENT = 'oyakata:find-in-changes'
 const MATCH_LIMIT = 1000
@@ -51,7 +52,8 @@ function matchesIn(diffs: ReadonlySet<LoadedDiff>, query: string) {
   return matches
 }
 
-export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode; onKeyDown: KeyboardEventHandler<HTMLDivElement> }) {
+/** `place` names what is listed, so that how far down it was read is kept. */
+export function ChangesFindScope({ children, onKeyDown, place }: { children: ReactNode; onKeyDown: KeyboardEventHandler<HTMLDivElement>; place: string }) {
   const [diffs, setDiffs] = useState<ReadonlySet<LoadedDiff>>(() => new Set())
   const [request, setRequest] = useState(0)
   const [openDiffs, setOpenDiffs] = useState(0)
@@ -59,6 +61,7 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
   const [query, setQuery] = useState('')
   const [selection, setSelection] = useState({ index: 0 })
   const scope = useRef<HTMLDivElement>(null)
+  useKeptScroll(scope, place)
   const search = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLElement | null>(null)
   const register = useCallback((diff: LoadedDiff) => {

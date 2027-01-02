@@ -9,9 +9,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A row you open at the end of a chat stays where you pressed it, unless a reply is being written.
 - In a chat, pressing Up again in the message box goes on to earlier messages you sent, and Down comes forward to the empty box.
 - A border between panes stays under the pointer: dragged past where it stops, it comes back with the pointer, and it stops before any pane, nested ones too, gets too narrow to use. Double-click a border to give the panes along it the same size.
+- While an agent works in a chat, the window is drawn less often, which takes less of the processor.
 
 ### Fixed
-- The app starts faster when no change to a queued message was left unsaved.
+- Find in a long conversation no longer goes back to an older part after you have stepped on to a match already on the page.
+- Coming back to **Changes** shows the list as it was while it is read again, with the diffs you had open and how far down you had read. Staging and discarding wait for the new read.
 - In a narrow pane, find in a chat stays inside the pane: the count and the buttons go to a second line, so you can read what you type.
 - A message that the agent has is no longer sometimes left marked “Not delivered?”, which led to sending it twice.
 - Coming back to a file’s tab or to the list of files, you are where you were reading: the lines in view, a Markdown preview, and how far down the list you had gone.
@@ -21,6 +23,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
 - With one chat open in two windows, a message queued in one of them goes as the turn ends when that window is closed, not later when the other window opens another session.
 - Closing or reloading a window while you change a queued message, in a chat with Claude Code or Codex, no longer sends it as it was; what you had written comes back to the message box in another window.
+- The app starts faster when no change to a queued message was left unsaved.
 
 ## [0.5.7] - 2027-01-02
 

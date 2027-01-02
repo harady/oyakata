@@ -141,6 +141,40 @@ try {
   await fileTab('doc.md').click()
   const docNow = await until(() => preview.count().then((n) => (n ? preview.evaluate((el) => el.scrollTop) : null)), (top) => top !== null && Math.abs(top - docWas) < 2)
   check('a document is still shown as one, where it was', docNow !== null && Math.abs(docNow - docWas) < 2, `${docWas} then ${docNow}`)
+
+  // Read on in the source after that, then through the document and another tab: the later place is the one kept.
+  const showSource = () => pane.getByRole('button', { name: 'Show source', exact: true }).click()
+  const showPreview = () => pane.getByRole('button', { name: 'Preview', exact: true }).click()
+  const selected = () => pane.locator('.file-editor .selected-text').count()
+  const away = async () => {
+    await fileTab('b.txt').click()
+    await pane.locator('.file-editor .view-lines').waitFor()
+    await fileTab('doc.md').click()
+  }
+  await showSource()
+  await pane.locator('.file-editor .view-lines').click({ position: { x: 100, y: 30 } })
+  for (let i = 0; i < 3; i++) await page.keyboard.press('PageDown')
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.waitForTimeout(500)
+  const early = await firstLine()
+  await away()
+  await until(firstLine, (at) => at === early)
+  check('a selection is there again on coming back', await selected() > 0)
+  // The text itself is taller than the editor and moved up by now: the editor is what is on the screen.
+  await pane.locator('.file-editor .monaco-editor').first().click({ position: { x: 160, y: 30 } })
+  for (let i = 0; i < 4; i++) await page.keyboard.press('PageDown')
+  await page.waitForTimeout(500)
+  const later = await firstLine()
+  check('the source scrolls on', early > 10 && later > early + 10, `${early} then ${later}`)
+  await showPreview()
+  await preview.locator('h2').first().waitFor()
+  await away()
+  await preview.locator('h2').first().waitFor()
+  await showSource()
+  const after = await until(firstLine, (at) => at === later)
+  check('after the document and another tab, the source is where it was last read', after === later, `${later} then ${after}`)
+  check('and an earlier selection does not come back', await selected() === 0, `${await selected()}`)
 } finally {
   await closeApp(app)
 }

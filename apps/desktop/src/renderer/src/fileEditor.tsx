@@ -406,12 +406,21 @@ export function FileEditor(props: {
     editor.layout()
     editor.restoreViewState(view)
   }, [state, preview, showChanges])
+  // Taken as the source gives way to the document or the changes: hidden, the editor has no place to tell.
+  const placeWhileHidden = useRef<Monaco.editor.ICodeEditorViewState | null>(null)
+  useLayoutEffect(() => {
+    if (state !== 'ready' || preview || showChanges) return
+    placeWhileHidden.current = null
+    return () => {
+      if (root.current?.offsetParent && !viewToRestore.current) placeWhileHidden.current = activeEditor.current?.saveViewState() ?? null
+    }
+  }, [state, preview, showChanges])
   // Taken before the editor goes. One never brought into view keeps the place it had.
   useLayoutEffect(() => () => {
     const editor = activeEditor.current
     if (!editor) return
     const inView = !!editor.getDomNode()?.offsetParent
-    const view = inView && !viewToRestore.current ? editor.saveViewState() : viewToRestore.current ?? places.get(placeKey)?.view
+    const view = inView && !viewToRestore.current ? editor.saveViewState() : viewToRestore.current ?? placeWhileHidden.current ?? places.get(placeKey)?.view
     const place = { view, preview: previewShown.current }
     for (const key of [placeKey, path]) keepRecent(places, key, place, PLACES_KEPT)
   }, [placeKey, path])

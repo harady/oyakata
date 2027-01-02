@@ -429,6 +429,7 @@ export function ChatView(props: {
     below: [streamingText, begun, showWorking, compactionError, allowed, ciResult],
     searchMatch,
     matchShown,
+    replying: showWorking || streamingText.length > 0,
   })
   const findStartNow = useRef(findStart)
   findStartNow.current = findStart
@@ -603,7 +604,7 @@ export function ChatView(props: {
         aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={onScroll}
         onMouseDown={onMouseDown}
-        onClickCapture={(e) => onOpenRow(e, showWorking || streamingText.length > 0)}
+        onClickCapture={onOpenRow}
       >
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to. One sent

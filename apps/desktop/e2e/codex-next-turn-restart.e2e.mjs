@@ -68,6 +68,7 @@ const models = [model('plain-model', 'Plain Model', 0), model('quick-model', 'Qu
 writeFileSync(join(data, 'codex-stand-in.mjs'), `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
+if (args.includes('app-server')) appendFileSync(join(process.env.OYAKATA_E2E_DIR, 'agents.pid'), process.pid + '\\n')
 if (args.join(' ') === 'login status') { console.log('Logged in using ChatGPT'); process.exit(0) }
 if (args.join(' ') === 'debug models') { console.log(JSON.stringify({ models: ${JSON.stringify(models)} })); process.exit(0) }
 if (!args.includes('app-server')) { console.log('stand-in 1.2.3'); process.exit(0) }
@@ -217,5 +218,7 @@ try {
   if (open) await open.page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
   await sleep(1500)
   for (const pid of [before.proc.pid, after?.proc.pid, last?.proc.pid, host]) if (pid && alive(pid)) process.kill(pid)
+  // The host's agents end as their input closes, a moment after it: still running later, they are told of.
+  await until(() => read(data, 'agents.pid').split('\n').filter(Boolean).every((pid) => !alive(Number(pid))), 10_000)
 }
 process.exit(failed ? 1 : 0)
