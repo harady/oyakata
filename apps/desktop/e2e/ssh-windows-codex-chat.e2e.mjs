@@ -50,6 +50,7 @@ const SIDE = randomUUID()
 writeFileSync(join(bin, 'codex.js'), `const { appendFileSync, existsSync, mkdirSync } = require('node:fs')
 const { homedir } = require('node:os')
 const { join } = require('node:path')
+const { randomUUID } = require('node:crypto')
 const args = process.argv.slice(2)
 if (args.join(' ') === 'debug models') {
   // Listed only when asked from the home folder there.
@@ -94,12 +95,12 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ method: 'item/completed', params: { ...ids, item: { type: 'agentMessage', id: 'aside-1', text: 'Side answer: ' + said + ' | ' + process.cwd() + ' | ' + (process.env.USERNAME ?? '-') } } })
       out({ method: 'turn/completed', params: { threadId: '${SIDE}', turn: { id: 'aside', status: 'completed', error: null } } })
     } else if (m.method === 'turn/start') {
-      turn = 'turn-' + process.pid + '-' + ++n
+      turn = 'turn-' + randomUUID() + '-' + ++n
       const said = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USERNAME ?? '-')
-      const item = 'msg_' + process.pid + '_' + n
+      const item = 'msg_' + randomUUID() + '_' + n
       const written = [
         ['event_msg', { type: 'task_started', turn_id: turn }],
         ['turn_context', { turn_id: turn, model: 'stand-in' }],

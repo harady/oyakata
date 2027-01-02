@@ -297,11 +297,13 @@
 .approval-summary { color: var(--muted); overflow-wrap: anywhere; }
 .browser-site-title { min-width: 0; overflow-wrap: anywhere; }
 .approval-summary.browser-site-own { color: var(--warn); }
-/* Its lines as the agent wrote them; long steps scroll, so that the field stays in view. */
-.approval-summary.secret-reason { white-space: pre-wrap; max-height: 30vh; overflow: auto; }
+/* Why a command is asked for, over the frame that holds the command (a long one scrolls, so that the
+   buttons stay in view), and the steps to a secret, its lines as the agent wrote them. */
+.approval-summary:is(.approval-why, .secret-reason) { white-space: pre-wrap; max-height: 30vh; overflow: auto; }
 .composer > .approval > .secret-reason { flex-shrink: 1; min-height: 3em; }
-.secret-reason::-webkit-scrollbar { width: 8px; }
-.secret-reason::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
+.composer > .approval > .approval-why { flex-shrink: 1; min-height: 1.5em; }
+:is(.approval-why, .secret-reason)::-webkit-scrollbar { width: 8px; }
+:is(.approval-why, .secret-reason)::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
 .schedule-here-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
 .schedule-here-card dt { color: var(--muted); }
 .schedule-here-card dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

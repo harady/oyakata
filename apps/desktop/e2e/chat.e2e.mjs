@@ -554,11 +554,15 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 // Copying in a test run stays inside the app; this reads it (the computer's clipboard is never touched).
 const copiedText = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
 
+// The app asks a session cut off by a restart to go on only while the computer has room (see
+// main/goOnTurns.ts), and one of GitHub's Macs is busy for a while as the app starts: the room is given.
+const room = join(userData, 'room.json')
+writeFileSync(room, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
 const launch = async (extra = {}) => {
   const app = await electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template, ...extra },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template, OYAKATA_TEST_SYSTEM_ROOM: room, ...extra },
   })
   // Once it is drawn: a page still loading would go back to its own size.
   await (await app.firstWindow()).locator('.sidebar').waitFor({ timeout: 40_000 })
@@ -1204,16 +1208,11 @@ try {
   await showAs('Chat')
   check('an unsent draft stays when the view changes', (await chat.getByRole('textbox').inputValue()) === 'a half-written thought')
   // A reply kept with the draft is read from storage each time the box is shown: a tab moved to
-  // another window and back finds what was chosen or taken off there over its words, as that window tells.
+  // another window and back finds what was chosen or taken off there.
   const replyLine = chat.getByRole('group', { name: 'Replying to your message' })
   const keptElsewhere = async (excerpt) => {
     await showAs('Terminal')
-    await page.evaluate(([id, words]) => {
-      localStorage.setItem('oyakata.chatDraftReplies', JSON.stringify(words ? { [id]: words } : {}))
-      const other = new BroadcastChannel('oyakata.chatDraftChanged')
-      other.postMessage({ sessionId: id, from: 'a half-written thought' })
-      other.close()
-    }, [saved().sessions[0].id, excerpt])
+    await page.evaluate(([id, words]) => localStorage.setItem('oyakata.chatDraftReplies', JSON.stringify(words ? { [id]: words } : {})), [saved().sessions[0].id, excerpt])
     await showAs('Chat')
   }
   await keptElsewhere('chosen elsewhere')
@@ -1673,6 +1672,10 @@ try {
   await shot('chat-25d-web-link-beside.png')
   await browserPane.locator('.tab.on .tab-x').click({ timeout: 5000 })
   await guide.waitFor({ timeout: 5000 })
+  // A tab pressed lends the message box the keyboard a moment later, and the first Enter in a box on loan
+  // sends nothing (see typingToComposer.ts): with the tab gone, the box is pressed, which ends a loan.
+  await browserPane.waitFor({ state: 'detached', timeout: 5000 })
+  await box.click()
 
   // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
   // One too large to show opens in the program the system picks, as any other file.

@@ -124,7 +124,8 @@ const waitForSignal = async (file) => {
   while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
 }
 const reply = async (text, waitAfterOpening, plan = false) => {
-  const item = 'msg_' + process.pid + '_' + ++n
+  // A process number is given again, and the chat shows a record of one name once.
+  const item = 'msg_' + randomUUID()
   for (const [index, w] of text.split(/(?<= )/).entries()) {
     out({ method: plan ? 'item/plan/delta' : 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     // Keep the opening words on screen until the streaming check has seen them.
@@ -240,7 +241,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         continue
       }
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
-      record({ type: 'message', role: 'user', id: 'steer-' + process.pid + '-' + m.id, content: [{ type: 'input_text', text }] })
+      record({ type: 'message', role: 'user', id: 'steer-' + randomUUID() + '-' + m.id, content: [{ type: 'input_text', text }] })
       out({ id: m.id, result: { turnId: turn } })
       if (cutBySteer) {
         // Codex leaves the reply it was writing there, tells of no end of it, and answers the message.
@@ -419,9 +420,9 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await waitForSignal(${JSON.stringify(sendFourthApproval)})
         asked.set('fourth-change', 'fourth')
         out({ method: 'item/fileChange/requestApproval', id: 'fourth-change', params: { threadId, turnId: turn, itemId: 'patch-2', reason: 'Check the fourth change' } })
-      } else if (text === 'run' || text === 'skip command') {
+      } else if (text === 'run' || text === 'skip command' || text === 'give a long reason') {
         asked.set(100 + n, 'run')
-        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + turn, startedAtMs: 1, command: 'echo hi > c.txt', cwd: text === 'run' ? process.cwd() : join(process.cwd(), 'src'), reason: null, availableDecisions: ['accept', 'cancel'] } })
+        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + turn, startedAtMs: 1, command: 'echo hi > c.txt', cwd: text === 'skip command' ? join(process.cwd(), 'src') : process.cwd(), reason: text === 'run' ? 'Do you want to write the greeting to c.txt?' : text === 'skip command' ? null : ('The greeting goes in c.txt, for the next step to read it from there. '.repeat(30) + 'Write it now?'), availableDecisions: ['accept', 'cancel'] } })
       } else if (text === 'save rule') {
         const prefix = ['git', 'status']
         asked.set('save-rule', 'save-rule')
@@ -589,7 +590,7 @@ async function checkBackgroundApprovals(app, page) {
   const hasDecision = (id) => sent().find((m) => m.id === id && m.result?.decision)
   const helperTab = page.locator('.pane .tab', { hasText: 'Review helper' })
   check('its approval is pending while the caller stays visible', await until(async () =>
-    (await page.evaluate(() => window.oyakata.pendingApprovals())).some((r) => r.detail.includes('Check the first command'))) && !await helperTab.evaluate((el) => el.classList.contains('on')))
+    (await page.evaluate(() => window.oyakata.pendingApprovals())).some((r) => r.reason?.includes('Check the first command'))) && !await helperTab.evaluate((el) => el.classList.contains('on')))
   await helperTab.click()
   const approvalCard = page.locator('.composer .approval')
   await approvalCard.filter({ hasText: 'Check the first command' }).waitFor()
@@ -943,6 +944,9 @@ try {
     // Yes with Enter in the empty message box, once the card shows that it would. The other runs in another folder.
     if (button === 'Yes') {
       await allow.locator('.approval-yes kbd').waitFor()
+      check('the reason for a command stands beside it, and the frame holds the command alone', (await allow.locator('.approval-why').innerText()) === 'Reason: Do you want to write the greeting to c.txt?' &&
+        (await allow.locator('.approval-detail').innerText()) === 'echo hi > c.txt')
+      await captureWindow(app, join(shotsDir, 'codex-reason.png'))
       await box.press('Enter')
     } else {
       await page.waitForTimeout(900)
@@ -955,6 +959,43 @@ try {
       (await page.locator('.chat-list').innerText()).includes('Command decision: ' + decision + '.')))
     await settled(page)
   }
+
+  // A long reason in a low pane scrolls in its own place: the command and the buttons stay in view,
+  // and Enter waits until all of it has been on screen.
+  const whyFits = (card) => card.evaluate((el) => {
+    const why = el.querySelector('.approval-why')
+    const yes = el.querySelector('.approval-yes, .primary').getBoundingClientRect()
+    const frame = el.querySelector('.approval-detail').getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    return { cut: why.scrollHeight > why.clientHeight + 2, why: why.clientHeight, yes: yes.height > 0 && yes.top >= r.top && yes.bottom <= Math.min(r.bottom, innerHeight), command: frame.top >= r.top && frame.bottom <= r.bottom, whole: el.scrollHeight <= el.clientHeight + 1 }
+  })
+  const sized = (height) => app.evaluate(({ BrowserWindow }, height) => {
+    const w = BrowserWindow.getAllWindows()[0]
+    const [width, was] = w.getContentSize()
+    w.setMinimumSize(200, 200)
+    w.setContentSize(width, height)
+    return was
+  }, height)
+  const wasHigh = await sized(395)
+  await box.fill('give a long reason')
+  await box.press('Enter')
+  await allow.waitFor()
+  await until(async () => (await page.locator('.pane').first().boundingBox()).height < 345)
+  const low = await whyFits(allow)
+  check('in a low pane a long reason scrolls, with the command and Yes in view', low.cut && low.yes && low.command && low.whole, JSON.stringify([await page.locator('.pane').first().boundingBox(), low]))
+  await page.waitForTimeout(900)
+  await captureWindow(app, join(shotsDir, 'codex-long-reason-low.png'))
+  await box.press('Enter')
+  await page.waitForTimeout(300)
+  check('Enter does not answer before all of the reason was on screen', await allow.isVisible() && (await allow.locator('kbd').count()) === 0)
+  await allow.locator('.approval-why').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  await allow.locator('.approval-yes kbd').waitFor()
+  const decisions = () => page.locator('.chat-list').innerText().then((words) => words.split('Command decision: accept.').length - 1)
+  const decidedBefore = await decisions()
+  await box.press('Enter')
+  check('and answers once it was', await until(async () => (await decisions()) === decidedBefore + 1))
+  await settled(page)
+  await sized(wasHigh)
 
   // A paired phone answers the same card. Only the stand-in receives the proposed rule.
   const address = await page.evaluate(async () => {
@@ -998,6 +1039,20 @@ try {
     await captureCards('codex-edit')
     await phone.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
     check('declining the edit answers its request', await until(async () => (await page.locator('.chat-list').innerText()).includes('Edit decision: decline.')))
+    await settled(page)
+    await box.fill('give a long reason')
+    await box.press('Enter')
+    const phoneCard = phone.locator('.composer .approval')
+    await phoneCard.locator('.approval-why').waitFor()
+    for (const height of [812, 420]) {
+      await app.evaluate(({ BrowserWindow }, height) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('http://127.0.0.1')).setContentSize(375, height), height)
+      await until(() => phone.evaluate((height) => innerHeight === height, height))
+      const fits = await whyFits(phoneCard)
+      check('on a phone ' + height + ' high a long reason scrolls, with the command and Yes in view', fits.cut && fits.yes && fits.command && fits.whole, JSON.stringify(fits))
+      await captureCards('codex-long-reason-' + height)
+    }
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('http://127.0.0.1')).setContentSize(375, 812))
+    await phoneCard.getByRole('button', { name: 'Yes', exact: true }).click()
     await settled(page)
     await box.fill('save rule')
     await box.press('Enter')

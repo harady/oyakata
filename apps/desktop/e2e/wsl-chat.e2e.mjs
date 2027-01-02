@@ -50,6 +50,7 @@ there.write(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, exis
 import { execFileSync } from 'node:child_process'
 import { getPriority, homedir } from 'node:os'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 const args = process.argv.slice(2)
 // The priority a chat's program was started at, and that of what it starts.
 if (args.includes('--settings')) appendFileSync('priority.log', getPriority() + ' ' + execFileSync(process.execPath, ['-p', 'os.getPriority()'], { encoding: 'utf8' }).trim() + '\\n')
@@ -65,7 +66,7 @@ if (args.includes('--resume') && !existsSync(file)) {
 let n = 0
 let last = null
 const record = (o) => {
-  const uuid = process.pid.toString(16).padStart(8, '0') + '-0000-4000-8000-' + String(++n).padStart(12, '0')
+  const uuid = randomUUID().slice(0, 8) + '-0000-4000-8000-' + String(++n).padStart(12, '0')
   appendFileSync(file, JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
   last = uuid
 }
@@ -131,7 +132,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 ${CHANGES_FILE}    const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
       // A file it was given comes first, by its path.
       + (existsSync(said.split('\\n')[0]) ? ' | read ' + readFileSync(said.split('\\n')[0]).length : '')
-    const mid = 'msg_' + n
+    const mid = 'msg_' + randomUUID()
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
     record({ type: 'assistant', message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })

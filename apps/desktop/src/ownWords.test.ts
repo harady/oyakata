@@ -5,7 +5,7 @@ import { changeItem, itemsWorkStarted, KEY_IN_COMMAND, type Item, type ItemActor
 import { whyReplaced } from './shared/hostRenewal.ts'
 import { FIXED_PORT, PORT_IN_SCRIPT, PORT_UNKNOWN } from './main/previewStart.ts'
 import { ja } from './renderer/src/i18n.ja.ts'
-import { botProblem, itemLogLines, requestDetail, runDetail, whyNotStarted, worktreeProblem } from './renderer/src/ownWords.ts'
+import { botProblem, itemLogLines, requestDetail, requestSays, runDetail, whyNotStarted, worktreeProblem } from './renderer/src/ownWords.ts'
 
 // The histories keep the app's own words in English; the screens show them in the person's language.
 
@@ -19,6 +19,14 @@ test('a missing edit diff is marked even with a reason or requested folder', () 
     assert.equal(requestDetail({ ...request, diffUnavailable: true }, en), 'Diff: Unknown\n' + detail)
     assert.equal(requestDetail(request, en), detail)
   }
+})
+
+test('only the words the app puts in place of none are translated', () => {
+  const t = (text: string) => `[${text}]`
+  const write = { toolName: 'Tool', summary: 'A tool', detail: 'A command' }
+  assert.deepEqual([requestSays(write, 'toolName', t), requestSays(write, 'summary', t), requestDetail(write, t)], ['Tool', 'A tool', 'A command'])
+  const own = { ...write, appWords: ['toolName', 'summary', 'detail'] }
+  assert.deepEqual([requestSays(own, 'toolName', t), requestSays(own, 'summary', t), requestDetail(own, t)], ['[Tool]', '[A tool]', '[A command]'])
 })
 
 /** An item's log after `changes`, made by the code that writes it. */
