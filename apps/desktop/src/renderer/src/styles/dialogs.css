@@ -50,6 +50,9 @@
 .phone .image-viewer { --title-bar: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom); }
 .phone .image-viewer-close::after { content: ''; position: absolute; inset: -7px; }
 .phone .image-viewer-foot button { min-height: 36px; }
+/* The two sides need not be as wide as each other here: the name gives way, and nothing folds. */
+.phone .image-viewer-foot { grid-template-columns: minmax(0, 1fr) auto auto; }
+.phone .image-viewer-size, .phone .image-viewer-count { white-space: nowrap; }
 .image-viewer-foot button:hover:not(:disabled) { background: rgba(255, 255, 255, .24); }
 .image-viewer-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 8px 16px 12px; }
 .image-viewer-foot button { border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #fff; padding: 2px 9px; font-size: 12px; }

@@ -177,6 +177,29 @@ try {
 
   await phone.goBack().catch(() => {})
   check('one back from the chat is the list: no step was left over', await until(async () => (await phone.locator('.phone-chat').count()) === 0 && (await phone.locator('.phone-session').count()) === 1))
+  // The foot on a narrow phone, with a long name and a zoom of three figures.
+  // Narrower than a window of the app goes: the page is told it is that wide.
+  await app.evaluate(async ({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+    await w.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true })
+  })
+  await phone.locator('.phone-session', { hasText: 'Pictures' }).click()
+  await until(async () => (await pictures.count()) === 2)
+  await pictures.first().click()
+  await until(async () => (await viewer.count()) === 1)
+  await sized()
+  await touch('touchStart', [[150, 390], [210, 390]])
+  for (const spread of [20, 60, 100]) await touch('touchMove', [[150 - spread, 390], [210 + spread, 390]])
+  await touch('touchEnd', [])
+  await until(async () => (await percent()) >= 100)
+  await viewer.locator('.image-viewer-name').evaluate((el) => { el.textContent = 'a-screenshot-with-a-very-long-name-of-the-settings-page.png' })
+  const foot = await viewer.locator('.image-viewer-foot').evaluate((el) => ({
+    width: window.innerWidth,
+    right: Math.max(...[...el.querySelectorAll('button, span')].map((x) => x.getBoundingClientRect().right)),
+    lines: [...el.querySelectorAll('.image-viewer-size, .image-viewer-count')].map((x) => x.getClientRects().length === 1 && x.getBoundingClientRect().height < 24),
+  }))
+  check('on a narrow phone the foot stays in one line, on the screen', foot.width <= 360 && foot.right <= foot.width && foot.lines.length === 2 && foot.lines.every(Boolean), JSON.stringify({ ...foot, percent: await percent() }))
+  await shot('mobile-chat-image-4-narrow.png')
   check('the page has no error', errors.length === 0, errors.join(' / '))
 } finally {
   await app.close().catch(() => {})
