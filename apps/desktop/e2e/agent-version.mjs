@@ -165,7 +165,7 @@ await withApp('opened-again', async (page) => {
     assert(await until(() => offer.isVisible(), 40), 'No newer version is offered')
     await page.screenshot({ path: join(shots, 'offer.png') })
     await offer.click()
-    await enter(page)
+    await enter(page, 'update')
     assert(await until(() => versionNow() !== older, 180), 'It is still the older version')
     console.log('Updated to ' + versionNow())
   })

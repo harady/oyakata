@@ -82,9 +82,15 @@ export async function newSession(page) {
   await wait(6000)
 }
 export const missing = async (page) => await button(page, 'Install').isVisible()
-/** Enter in the terminal that is showing: the command is there, waiting for it. */
-export async function enter(page) {
-  await wait(5000)
+/**
+ * Enter in the terminal that is showing, once the command of `step` waits there for it. A shell that is slow to
+ * start gets its command later, and an Enter before that only brings a new prompt.
+ */
+export async function enter(page, step) {
+  const line = setupLine(agent, step, process.platform, vendor.command).replace(/\s+/g, '')
+  // A long command goes on in the next row, wherever the row ends.
+  assert(await until(async () => (await terminal(page)).replace(/\s+/g, '').endsWith(line), 60), 'The command to ' + step + ' is not in the terminal')
+  await wait(1000)
   await page.locator('.xterm:visible').last().click()
   await page.keyboard.press('Enter')
 }
