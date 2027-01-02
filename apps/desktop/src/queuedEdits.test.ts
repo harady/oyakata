@@ -107,3 +107,12 @@ test('windows changing messages of one queue each keep their own, and each is ta
   assert.deepEqual(messages, [{ text: 'second' }])
   stored.clear()
 })
+
+test('words being taken up are kept beside the change this page has under way', () => {
+  stored.clear()
+  keepQueuedEdit('s_a', { text: 'mine', was: 'second' }, true)
+  keepQueuedEdit('s_a', { text: 'theirs', was: 'first' }, true, 'q_1')
+  keepQueuedEdit('s_a', null, true, 'q_1')
+  assert.deepEqual(Object.values(JSON.parse(stored.get(KEY)!) as Record<string, { text: string }>).map((e) => e.text), ['mine'])
+  stored.clear()
+})

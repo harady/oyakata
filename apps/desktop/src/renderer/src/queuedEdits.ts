@@ -67,12 +67,13 @@ export interface QueuedEdit {
 const filesOf = (message: { attachments?: readonly { path: string }[] }): string[] => (message.attachments ?? []).map((a) => a.path)
 
 /**
- * One for each session and page: windows changing messages of the same queue each keep their own. `codex`: of a
+ * One for each session and page: windows changing messages of the same queue each keep their own. A page also keeps,
+ * apart from its own, the words it is taking up from one gone. `codex`: of a
  * Codex follow-up, whose queue the app keeps and hands the page by another way.
  */
 type Kept = Record<string, QueuedEdit & { page: string; codex?: true }>
 
-const keyOf = (sessionId: string, page: string) => sessionId + '\n' + page
+const keyOf = (sessionId: string, page: string, of?: string | number) => sessionId + '\n' + page + (of === undefined ? '' : '\n' + of)
 /** The session a stored change is of; one an earlier version kept is stored under the session alone. */
 export const sessionOfKept = (key: string): string => key.split('\n')[0]!
 const keptFor = (kept: Kept, sessionId: string) => Object.entries(kept).filter(([key]) => sessionOfKept(key) === sessionId)
@@ -82,12 +83,15 @@ function readKept(): Kept {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Kept) : {}
 }
 
-/** The change under way in a session's queue; null once there is none. */
-export function keepQueuedEdit(sessionId: string, edit: QueuedEdit | null, codex = false): void {
+/**
+ * The change under way in a session's queue; null once there is none. `of`: the message whose words, left by another
+ * window, are being taken up: they are kept beside the change this page has under way, not over it.
+ */
+export function keepQueuedEdit(sessionId: string, edit: QueuedEdit | null, codex = false, of?: string | number): void {
   // Before anything is written: another window never finds these words with no page holding them.
   holdPage()
   const kept = readKept()
-  const key = keyOf(sessionId, PAGE)
+  const key = keyOf(sessionId, PAGE, of)
   if (edit) kept[key] = { text: edit.text, was: edit.was, files: edit.files ?? [], page: PAGE, ...(codex ? { codex: true as const } : {}) }
   else if (kept[key]) delete kept[key]
   else return
