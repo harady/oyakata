@@ -27,10 +27,12 @@ export interface PlainWhere {
 export const plainMark = (plain: boolean, where: PlainWhere = {}): { plainYes?: true; plainWhere?: PlainWhere } =>
   !plain || ('at' in where && !where.at) ? {} : where.at === undefined && where.reaches === undefined ? { plainYes: true } : { plainWhere: where }
 
-/** A path to compare: as Windows compares them where it is one of Windows'. */
+/** A path to compare: as Windows compares them where it is one of Windows'. Empty: not a whole path, so not known where it is. */
 function written(path: string): string {
   const plain = path.replace(/^\\\\\?\\(?=[a-z]:)/i, '')
-  return /^(?:[a-z]:[\\/]|\\\\)/i.test(plain) ? plain.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : plain.replace(/\/+$/, '')
+  const windows = /^(?:[a-z]:[\\/]|\\\\)/i.test(plain)
+  if (!windows && !plain.startsWith('/')) return ''
+  return (windows ? plain.replace(/\\/g, '/').toLowerCase() : plain).replace(/\/+$/, '')
 }
 
 /** The request with its mark settled. `folder`: the session's; not known, nothing is plain that hangs on it. */
