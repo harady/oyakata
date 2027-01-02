@@ -34,6 +34,12 @@ function selectedIn(el: HTMLElement): boolean {
 const EARLIER_AT_PX = 300
 /** The top of the list find's bar covers: a match under it is not one on the screen. */
 const FIND_BAR_PX = 44
+
+/** The room the find bar takes at the top of the list: more where a narrow pane gives it two lines. */
+function underFindBar(list: HTMLElement): number {
+  const bar = list.parentElement?.querySelector(':scope > .terminal-search')
+  return bar ? Math.max(FIND_BAR_PX, bar.getBoundingClientRect().bottom - list.getBoundingClientRect().top + 10) : FIND_BAR_PX
+}
 /**
  * Scrolled into a part of a long conversation not read, the part under the view is read this long
  * after, and again as the view goes on: waiting for the scrolling to rest left it blank for as
@@ -747,7 +753,7 @@ export function useChatWindow(props: {
       for (let k = 0; k < ranges.length; k++) {
         const at = ranges[k]!.getBoundingClientRect()
         // One in a closed row takes no room.
-        if (at.height && at.top >= view.top + FIND_BAR_PX && at.bottom <= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
+        if (at.height && at.top >= view.top + underFindBar(list) && at.bottom <= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
         if (at.height && at.top >= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
       }
     }
@@ -833,10 +839,11 @@ export function useChatWindow(props: {
       const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
       const view = list.getBoundingClientRect()
       // One already on the screen, clear of the find bar, is marked where it is.
-      if (target.top < view.top + FIND_BAR_PX || target.bottom > view.bottom) {
+      const bar = underFindBar(list)
+      if (target.top < view.top + bar || target.bottom > view.bottom) {
         stick.current = false
         setAtEnd(false)
-        list.scrollTop += target.top - view.top - FIND_BAR_PX
+        list.scrollTop += target.top - view.top - bar
         lastTop.current = list.scrollTop
         rememberView(noteReading(list))
         fitWindow(list)

@@ -274,10 +274,13 @@ export function ChatFind(props: {
           step(event.shiftKey ? -1 : 1)
         }}
       />
-      <span className="ts-count" aria-live="polite">{count}</span>
-      <button className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!matches.length} onClick={() => step(-1)}>↑</button>
-      <button className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!matches.length} onClick={() => step(1)}>↓</button>
-      <button className="mini" title={t('Close (Esc)')} aria-label={t('Close')} onClick={onClose}>×</button>
+      {/* Together, so that a narrow pane moves all of them under the box. */}
+      <span className="chat-find-tools">
+        <span className="ts-count" aria-live="polite">{count}</span>
+        <button className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!matches.length} onClick={() => step(-1)}>↑</button>
+        <button className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!matches.length} onClick={() => step(1)}>↓</button>
+        <button className="mini" title={t('Close (Esc)')} aria-label={t('Close')} onClick={onClose}>×</button>
+      </span>
     </div>
   )
 }
