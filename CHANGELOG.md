@@ -6,6 +6,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - A New session page opened from a link, an item or a pull request always has its first message, also when a session changes at the same moment.
+- A mouse’s back and forward buttons over a web page now go back and forward in that page, instead of moving to another conversation.
 
 ## [0.5.7] - 2027-01-02
 
