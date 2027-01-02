@@ -190,7 +190,7 @@ try {
 
   // The mouse's back and forward buttons over the page are the page's own.
   const mouseButton = async (direction) => {
-    if (process.platform === 'darwin') await win.locator('.web-bar').first().dispatchEvent('auxclick', { button: direction === 'backward' ? 3 : 4 })
+    if (process.platform === 'darwin') await win.locator('.web-bar').first().dispatchEvent('auxclick', { button: direction === 'backward' ? 3 : 4, clientX: middle.x, clientY: middle.y })
     // The window is out of sight, so the system's pointer is said to be over the page.
     else await app.evaluate(({ BrowserWindow, screen }, { cmd, point }) => {
       const window = BrowserWindow.getAllWindows()[0]
