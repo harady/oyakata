@@ -471,6 +471,18 @@ try {
     } else await two.click()
     await page.keyboard.type('mine')
     check(`and once ${back === 'Tab' ? 'Tab reaches a box' : 'pressed'}, it takes what is typed (${what}${left ? ', app left' : ''})`, (await two.inputValue()) + (await one.inputValue()) === 'mine', `${await two.inputValue()} | ${await one.inputValue()} ${await focused()}`)
+    // Written in the box reached with Tab, the keyboard is the box's again: a card answered with the keyboard gives it back.
+    if (back === 'Tab') {
+      await two.fill('')
+      await page.keyboard.type('permission please')
+      await page.keyboard.press('Enter')
+      const asks = chatOf('s_two').locator('.approval')
+      await asks.waitFor({ timeout: 20_000 })
+      await asks.getByRole('button', { name: 'No', exact: true }).first().focus()
+      await page.keyboard.press('Enter')
+      await until(async () => (await asks.count()) === 0, 10_000)
+      check('and after writing there, a card answered with the keyboard gives the box the keyboard', await until(() => inBox(two), 3000), await focused())
+    }
     await two.fill('')
     await one.fill('')
     await nowhere()

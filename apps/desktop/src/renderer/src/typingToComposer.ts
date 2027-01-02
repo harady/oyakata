@@ -133,7 +133,8 @@ function onPress(e: Event): void {
     const inText = !!e.target.closest(TEXT)
     // A shortcut is the person moving the keyboard themselves. Tab is not: it may still be meant for
     // the next field of what went away. A Tab into a message box itself writes there, as any box does.
-    if (shortcut) waitsForPress = false
+    // A key in a message box itself: the person writes there, as they mean to.
+    if (shortcut || e.target.closest('.composer-box textarea')) waitsForPress = false
     if (!(e.key === 'Enter' || e.key === 'Escape' || shortcut || (e.key === ' ' && !inText))) return
   } else {
     waitsForPress = false
