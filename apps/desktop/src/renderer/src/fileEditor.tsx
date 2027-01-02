@@ -19,6 +19,7 @@ import { DiffView } from './chatDiff'
 import type { ChangePatch } from '../../shared/api'
 
 import type { DocumentNotes } from './documentNotes'
+import { keepRecent } from './keptRecent'
 const DocumentPreview = lazy(() => import('./documentPreview'))
 
 type MonacoApi = typeof Monaco
@@ -346,6 +347,14 @@ function ReadOnlyText({ path, text, at }: { path: string; text: string; at: File
   return <div className="file-editor-box" ref={box} />
 }
 
+/**
+ * Where each file was being read in each pane, kept while the app runs: the line, the selection and
+ * what was folded, and whether it was shown as a document. Also kept under the file alone, for a tab
+ * that moves to another pane or is opened again.
+ */
+const places = new Map<string, { view?: Monaco.editor.ICodeEditorViewState | null; preview: boolean }>()
+const PLACES_KEPT = 200
+
 export function FileEditor(props: {
   path: string
   folder: string | null
@@ -371,7 +380,9 @@ export function FileEditor(props: {
   const markdown = /\.(?:md|markdown|mdown|mkd)$/i.test(path)
   const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb|svg)$/i.test(path)
   const svg = /\.svg$/i.test(path)
-  const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid|svg)$/i.test(path))
+  const placeKey = `${props.paneId}\0${path}`
+  const [was] = useState(() => places.get(placeKey) ?? places.get(path))
+  const [preview, setPreview] = useState(() => was?.preview ?? /\.(?:[ct]sv|ipynb|mmd|mermaid|svg)$/i.test(path))
   const [outline, setOutline] = useState(true)
   const [findRequest, setFindRequest] = useState<number | null>(null)
   const [showChanges, setShowChanges] = useState(false)
@@ -383,6 +394,27 @@ export function FileEditor(props: {
   // Where a link names a file outside the folder: gone to once it is shown.
   const [outsideAt, setOutsideAt] = useState<FileLinkPosition | null>(null)
   const [imageFailed, setImageFailed] = useState(false)
+  // The editor's place, put back once it is in view (before that it has no size to scroll in).
+  const viewToRestore = useRef(was?.view ?? null)
+  const previewShown = useRef(preview)
+  previewShown.current = preview
+  useLayoutEffect(() => {
+    const editor = activeEditor.current
+    const view = viewToRestore.current
+    if (!view || state !== 'ready' || preview || showChanges || !editor) return
+    viewToRestore.current = null
+    editor.layout()
+    editor.restoreViewState(view)
+  }, [state, preview, showChanges])
+  // Taken before the editor goes. One never brought into view keeps the place it had.
+  useLayoutEffect(() => () => {
+    const editor = activeEditor.current
+    if (!editor) return
+    const inView = !!editor.getDomNode()?.offsetParent
+    const view = inView && !viewToRestore.current ? editor.saveViewState() : viewToRestore.current ?? places.get(placeKey)?.view
+    const place = { view, preview: previewShown.current }
+    for (const key of [placeKey, path]) keepRecent(places, key, place, PLACES_KEPT)
+  }, [placeKey, path])
   useLayoutEffect(() => {
     const element = root.current
     if (!element || !markdown || !doc) return

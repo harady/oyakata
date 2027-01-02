@@ -13,6 +13,7 @@ import { keepOnDisk, onDisk } from './lineBreaksOnDisk'
 import { Diagram } from './diagram'
 import { t } from './i18n'
 import { openFile } from './files'
+import { useKeptScroll } from './keptScroll'
 
 function DocumentImage({ path, src, alt }: { path: string; src: string; alt: string }) {
   const holder = useRef<HTMLSpanElement>(null)
@@ -188,6 +189,7 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
   const separator = useRef<{ path: string; is: string } | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const article = useRef<HTMLElement>(null)
+  useKeptScroll(article, `preview\0${path}`)
   const quoteOffer = useSelectionOffer(article, !!onQuote)
   const [headings, setHeadings] = useState<{ level: number; text: string }[]>([])
   // Read from what is drawn, so that every kind of heading is found (and in the order it is shown).
