@@ -105,8 +105,13 @@ try {
   const draft = async () => {
     await sidebar.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
     await dialog.getByText('notes.txt', { exact: true }).waitFor()
+    // The box keeps the words it had when the dialog was closed: the draft is the words that take their place.
+    const before = await message.inputValue()
     await dialog.getByRole('button', { name: 'Generate with AI' }).click()
-    for (const end = Date.now() + 30_000; Date.now() < end && !(await message.inputValue()).startsWith('Draft by'); ) await page.waitForTimeout(50)
+    for (const end = Date.now() + 30_000; Date.now() < end; await page.waitForTimeout(50)) {
+      const now = await message.inputValue()
+      if (now !== before && now.startsWith('Draft by')) break
+    }
     const value = await message.inputValue()
     const alert = dialog.getByRole('alert')
     if (!value.startsWith('Draft by') && await alert.count()) console.log('the dialog said: ' + await alert.first().innerText())
