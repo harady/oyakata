@@ -64,10 +64,16 @@ const EDITS = new Set(['v', 'x', 'z', 'y', 'a', 'Backspace', 'Delete', 'Insert']
 let had: { el: Element; place: Element; gone: number } | null = null
 /** The person's last press (a click, Enter, Esc, a shortcut): the place it was in, and when. */
 let lastPress: { place: Element; at: number } | null = null
-/** What had the keyboard went away by itself: nothing is taken to a box until the person presses somewhere. */
+/** What had the keyboard went away by itself: nothing is taken to a box until the person presses somewhere, or moves the keyboard with Tab or a shortcut. */
 let waitsForPress = false
 
 const placeOf = (el: Element) => el.closest(PLACE) ?? el
+
+/** Where text is typed. */
+const TEXT = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+
+/** What is watched while it has the keyboard: a card, or a field other than a message box. */
+const watched = (el: Element) => !!el.closest(PLACE) || (el.matches(TEXT) && !el.closest('.composer-box'))
 
 const watchGone = new MutationObserver(() => {
   if (had && !had.gone && !had.el.isConnected) {
@@ -94,9 +100,10 @@ export function keysWaitForPress(): boolean {
 }
 
 function onFocusIn(e: FocusEvent): void {
-  if (!(e.target instanceof Element)) return
-  had = { el: e.target, place: placeOf(e.target), gone: 0 }
   watchGone.disconnect()
+  had = null
+  if (!(e.target instanceof Element) || !watched(e.target)) return
+  had = { el: e.target, place: placeOf(e.target), gone: 0 }
   watchGone.observe(document.body, { childList: true, subtree: true })
 }
 
@@ -118,9 +125,15 @@ function onPress(e: Event): void {
   if (e instanceof KeyboardEvent) {
     if (e.isComposing || e.repeat) return
     const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !EDITS.has(e.key.length === 1 ? e.key.toLowerCase() : e.key)
-    const inText = !!e.target.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')
+    const inText = !!e.target.closest(TEXT)
+    // Tab or a shortcut is the person moving the keyboard themselves: from there, keys go on as usual.
+    if (e.key === 'Tab' || shortcut) waitsForPress = false
     if (!(e.key === 'Enter' || e.key === 'Escape' || shortcut || (e.key === ' ' && !inText))) return
-  } else waitsForPress = false
+  } else {
+    waitsForPress = false
+    // A click in a field only puts the keyboard there: it closes nothing.
+    if (e.target.closest(TEXT)) return
+  }
   lastPress = { place: placeOf(e.target), at: performance.now() }
 }
 

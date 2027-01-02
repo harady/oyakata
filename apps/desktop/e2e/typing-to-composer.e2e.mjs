@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -427,21 +428,23 @@ try {
   // A card that closes while the keyboard is in it, not by a press there: the box waits to be pressed.
   // The last, as the stand-in's turn stays open once its question is declined.
   const closings = [
-    ['card with a text box', '.secret-card', 'input', false, () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
+    ['card with a text box', '.secret-card', 'input', 'click', () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
       () => page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })],
-    ['card with a text box', '.secret-card', 'input', true, () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
+    ['card with a text box', '.secret-card', 'input', 'left', () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
       () => page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })],
-    ['question card', '.question-card', 'textarea.question-other', false, () => say(two, 'question please'),
+    ['card with a text box', '.secret-card', 'input', 'Tab', () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
+      () => page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })],
+    ['question card', '.question-card', 'textarea.question-other', 'click', () => say(two, 'question please'),
       () => page.evaluate(async () => { for (const r of await window.oyakata.pendingApprovals()) await window.oyakata.answerApproval(r.id, { behavior: 'deny' }) })],
   ]
-  for (const [what, selector, field, left, raise, closeElsewhere] of closings) {
+  for (const [what, selector, field, back, raise, closeElsewhere] of closings) {
+    const left = back === 'left'
     const how = `${what} closes by itself${left ? ' while the app is left' : ''}`
     await raise()
     const card = chatOf('s_two').locator(selector)
     await card.waitFor({ timeout: 20_000 })
     await card.locator(field).first().click()
     await page.keyboard.type('ab')
-    await wait(2500)
     // Leaving the app keeps the keyboard where it was, and it is told it lost it.
     if (left) await page.evaluate(() => document.activeElement?.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
     await closeElsewhere()
@@ -451,21 +454,23 @@ try {
     await page.keyboard.type('REST')
     if (process.env.CI) {
       await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
-      await page.keyboard.press('Control+v')
+      await page.keyboard.press(command('Control+v'))
     }
     await page.keyboard.press('Enter')
     await wait(500)
     check(`after a ${how}, the box waits until it is pressed`, (await two.inputValue()) === '' && !(await inBox(two)), `${await two.inputValue()} ${await focused()}`)
-    await two.click()
+    // The person moves the keyboard: by a press, or with Tab.
+    if (back === 'Tab') await page.keyboard.press('Tab')
+    else await two.click()
     await page.keyboard.type('mine')
-    check(`and once pressed, it takes what is typed (${what}${left ? ", app left" : ""})`, (await two.inputValue()) === 'mine', await two.inputValue())
+    check(`and once ${back === 'Tab' ? 'Tab moves the keyboard' : 'pressed'}, it takes what is typed (${what}${left ? ', app left' : ''})`, (await two.inputValue()) === 'mine', await two.inputValue())
     await two.fill('')
     await nowhere()
   }
 
   // Keys pressed in one pane go to its own conversation, not to the chosen pane's.
   await one.click()
-  await page.keyboard.press('Control+f')
+  await page.keyboard.press(command('Control+f'))
   const finder = chatOf('s_one').locator('.terminal-search input')
   await finder.waitFor({ timeout: 5000 })
   await finder.fill('Reply')
