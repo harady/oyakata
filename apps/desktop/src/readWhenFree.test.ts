@@ -17,6 +17,8 @@ const dir = mkdtempSync(join(tmpdir(), 'oyakata-free-'))
 const holders: ChildProcess[] = []
 after(async () => {
   for (const p of holders) if (p.exitCode === null && p.kill()) await new Promise((done) => p.once('exit', done))
+  // The state is written a moment after it changed: done now, or it would land in the folder as it goes.
+  await (await import('./main/appState.ts')).saveState()
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 loadAsBuilt({
