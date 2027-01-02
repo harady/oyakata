@@ -112,8 +112,10 @@ export function useChatWindow(props: {
   /** Find's match to show, and the one the chat was last taken to (forgotten as Find closes). */
   searchMatch: ChatFindMatch | null
   matchShown: RefObject<string | null>
+  /** A reply is being written: the end is followed, whatever is opened. */
+  replying: boolean
 }) {
-  const { session, blocks, showEmpty, searchMatch, matchShown } = props
+  const { session, blocks, showEmpty, searchMatch, matchShown, replying } = props
   const { loaded, before, after, reading: readingFile, outline, landed } = props.conversation
   // There is more of the conversation before the items, or after them (a part away from its end).
   const earlier = before > 0
@@ -684,17 +686,10 @@ export function useChatWindow(props: {
   }
 
   /**
-   * A row about to be opened by this click, while following the end of a conversation at rest: the
-   * end is left, so that the row stays where it was pressed and what it opens to reads on below it.
-   * Where nothing came of it below the view, the end is followed again.
+   * Stays where it is while what is on the screen changes height, instead of following the end; where
+   * nothing came of it below the view, the end is followed again.
    */
-  const onOpenRow = (e: MouseEvent<HTMLDivElement>, replying: boolean) => {
-    const el = e.currentTarget
-    if (replying || !stick.current || !(e.target instanceof Element)) return
-    const opens = e.target.closest('summary, .chat-plan-more')
-    // A button or link on the row does its own thing and leaves the row as it is.
-    const control = e.target.closest('a, button')
-    if (!opens || (control && control !== opens) || (opens.parentElement instanceof HTMLDetailsElement && opens.parentElement.open)) return
+  const stayHere = (el: HTMLElement) => {
     endGlide.stop()
     stick.current = false
     noteReading(el)
@@ -708,6 +703,20 @@ export function useChatWindow(props: {
         rememberView(noteReading(el))
       }
     }))
+  }
+
+  /**
+   * A row about to be opened by this click, while following the end of a conversation at rest: the
+   * end is left, so that the row stays where it was pressed and what it opens to reads on below it.
+   */
+  const onOpenRow = (e: MouseEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    if (replying || !stick.current || !(e.target instanceof Element)) return
+    const opens = e.target.closest('summary, .chat-plan-more')
+    // A button or link on the row does its own thing and leaves the row as it is.
+    const control = e.target.closest('a, button')
+    if (!opens || (control && control !== opens) || (opens.parentElement instanceof HTMLDetailsElement && opens.parentElement.open)) return
+    stayHere(el)
   }
 
   const readAtScroll = (el: HTMLElement) => {
@@ -753,8 +762,7 @@ export function useChatWindow(props: {
       for (let k = 0; k < ranges.length; k++) {
         const at = ranges[k]!.getBoundingClientRect()
         // One in a closed row takes no room.
-        if (at.height && at.top >= view.top + underFindBar(list) && at.bottom <= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
-        if (at.height && at.top >= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
+        if (at.height && at.top >= view.top + underFindBar(list)) return matches[first + k]?.blockIndex === start + i ? first + k : first
       }
     }
     const below = lastInView < 0 ? -1 : matches.findIndex((m) => m.blockIndex > lastInView || (m.at !== undefined && after !== null && m.at >= after))
@@ -815,6 +823,12 @@ export function useChatWindow(props: {
         closePeek()
       }
     }
+    // One already read: a part on its way for a match stepped past is not gone to.
+    if (!gone) {
+      landing.current = null
+      const conversation = conversationFor(session)
+      if (conversation.partAt !== null) dropPart(conversation, conversation.partAt)
+    }
     if (blockIndex < start || blockIndex >= end) {
       if (!gone) {
         stick.current = false
@@ -847,6 +861,9 @@ export function useChatWindow(props: {
         lastTop.current = list.scrollTop
         rememberView(noteReading(list))
         fitWindow(list)
+      } else if (stick.current && !replying) {
+        // Finding it may have opened its row, which the end followed would carry away.
+        stayHere(list)
       }
     }
     return () => { globalThis.CSS?.highlights?.delete('chat-find') }
