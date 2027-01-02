@@ -80,7 +80,7 @@ const FOLDER = 'C:\\app'
 const NOT_WHOLE = ['C:', 'c:', '\\\\?\\C:', 'C:.', 'C:app', 'app', '.', '..', './app', '~', '~/app', '\\app', '\\', ' C:\\app', ' ']
 /** As the hook sends it. */
 const hook = (more: object, folder: string | undefined = FOLDER) => plainHere(parsePermissionRequest('a', 's', {
-  session_id: 'x', transcript_path: 'C:/home/x.jsonl', cwd: 'C:\\app', prompt_id: 'p', permission_mode: 'default', effort: { level: 'medium' }, model: 'm', context_window: { context_window_size: 1 },
+  session_id: 'x', transcript_path: 'C:/home/x.jsonl', cwd: 'C:\\app', scratchpad_dir: 'C:\\temp\\x\\scratchpad', prompt_id: 'p', permission_mode: 'default', effort: { level: 'medium' }, model: 'm', context_window: { context_window_size: 1 },
   hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -r build' }, permission_suggestions: [], ...more,
 })!, folder).plainYes === true
 
