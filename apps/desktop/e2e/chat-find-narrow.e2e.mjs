@@ -62,7 +62,9 @@ try {
     return {
       chat: Math.round(chat.width),
       input: Math.round(input.width),
-      within: [...el.children].every((c) => inside(c).left >= chat.left && inside(c).right <= chat.right),
+      within: [...el.querySelectorAll('input, .ts-count, button')].every((c) => inside(c).left >= chat.left && inside(c).right <= chat.right),
+      // Where each part stands from the pane's left edge, to see what is wider than it.
+      parts: [el, ...el.querySelectorAll('input, .chat-find-tools, .ts-count, button')].map((c) => [Math.round(inside(c).left - chat.left), Math.round(inside(c).width)]),
       clear: !current || inside(current).top >= inside(el).bottom - 1 || inside(current).bottom <= inside(el).top,
     }
   })
