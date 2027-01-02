@@ -44,6 +44,10 @@ export interface ApprovalRequest {
   detail: string
   /** Why the agent asks to run the command in `detail`, in its words: shown beside it, never in its frame. */
   reason?: string
+  /** How long the command in `detail` may take at most (ms), where the agent says so: shown over its frame. */
+  timeoutMs?: number
+  /** The command in `detail` is to go on in the background while the agent does: said there too. */
+  inBackground?: true
   /** Which of these hold words of the app's own, as the agent sent none: shown in the person's language. */
   appWords?: readonly ('toolName' | 'summary' | 'detail')[]
   /** No matching diff was available for this edit request. */
@@ -186,8 +190,13 @@ function detailOf(tool: string, input: Record<string, unknown>): string {
   return text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text
 }
 
-/** What the card of a tool call says beside the tool's name, and in its frame. */
-export const toolCardSays = (tool: string, input: Record<string, unknown>) => ({ summary: toolSummary(tool, input), detail: detailOf(tool, input) })
+/** What the card of a tool call says beside the tool's name, in its frame, and over that of a command. */
+export const toolCardSays = (tool: string, input: Record<string, unknown>): Pick<ApprovalRequest, 'summary' | 'detail' | 'timeoutMs' | 'inBackground'> => ({
+  summary: toolSummary(tool, input),
+  detail: detailOf(tool, input),
+  ...(SHELL_TOOLS.has(tool) && Number.isSafeInteger(input.timeout) && (input.timeout as number) > 0 ? { timeoutMs: input.timeout as number } : {}),
+  ...(SHELL_TOOLS.has(tool) && input.run_in_background === true ? { inBackground: true as const } : {}),
+})
 
 /** Reads a `PermissionRequest` hook payload. Returns null for anything else. */
 export function parsePermissionRequest(id: string, sessionId: string, body: unknown): ApprovalRequest | null {
@@ -201,7 +210,8 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     const label = suggestionLabel(s)
     if (label) suggestions.push({ label, update: s })
   }
-  const { summary, detail } = toolCardSays(body.tool_name, input)
+  const says = toolCardSays(body.tool_name, input)
+  const { summary, detail, ...runs } = says
   const file = input.file_path ?? input.notebook_path
   const outsideSandbox = SHELL_TOOLS.has(body.tool_name) && input.dangerouslyDisableSandbox === true
   return {
@@ -211,9 +221,10 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     summary,
     ...(FILE_TOOLS.has(body.tool_name) && summary && summary === file ? { file: summary } : {}),
     detail,
+    ...runs,
     suggestions,
     answerInTerminal,
-    ...hookPlain(body, { summary, detail }),
+    ...hookPlain(body, says),
     ...(!answerInTerminal ? { canExplainDenial: true } : {}),
     ...(body.tool_name === 'AskUserQuestion' ? { questions: parseAskQuestions(input) } : {}),
     ...(body.tool_name === 'ExitPlanMode' && typeof input.plan === 'string' ? { plan: input.plan } : {}),

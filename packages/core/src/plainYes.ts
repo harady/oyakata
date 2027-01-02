@@ -53,11 +53,13 @@ const only = (o: Record<string, unknown>, known: readonly string[]) => Object.ke
 
 const filled = (value: unknown): value is Record<string, unknown> => isRecord(value) && Object.keys(value).length > 0
 
-/** What a card says: its line beside the tool's name, its frame, and a reason beside those. */
+/** What a card says: its line beside the tool's name, its frame, and beside those a reason, or how a command runs. */
 export interface CardSays {
   summary: string
   detail: string
   reason?: string
+  timeoutMs?: number
+  inBackground?: true
 }
 
 const json = (value: unknown) => JSON.stringify(value, null, 2)
@@ -73,12 +75,13 @@ const asOneLine = (text: unknown): text is string => typeof text === 'string' &&
 /** Said to be off, or not said. */
 const off = (value: unknown) => unset(value) || value === false
 
-type ToolForm = { fields: readonly string[]; frame: (input: Record<string, unknown>) => string | undefined; summary?: string }
+type ToolForm = { fields: readonly string[]; frame: (input: Record<string, unknown>, card: CardSays) => string | undefined; summary?: string }
 
 const command: ToolForm = {
-  // The two that may be there only as false. How long it may take, and that it goes on behind, no card says.
-  fields: ['command', 'description', 'run_in_background', 'dangerouslyDisableSandbox'],
-  frame: (i) => (typeof i.command === 'string' && off(i.run_in_background) && off(i.dangerouslyDisableSandbox) ? i.command : undefined),
+  // The last may be there only as false.
+  fields: ['command', 'description', 'timeout', 'run_in_background', 'dangerouslyDisableSandbox'],
+  frame: (i, card) => (typeof i.command === 'string' && (i.timeout ?? undefined) === card.timeoutMs && (off(i.run_in_background) ? undefined : i.run_in_background) === card.inBackground
+    && off(i.dangerouslyDisableSandbox) ? i.command : undefined),
   summary: 'description',
 }
 const marked = (text: string, mark: string) => text.split('\n').map((line) => `${mark} ${line}`).join('\n')
@@ -94,8 +97,8 @@ const TOOL_FORMS: Record<string, ToolForm> = {
     summary: 'file_path',
   },
   Read: { fields: ['file_path', 'offset', 'limit', 'pages'], frame: (i) => (typeof i.file_path !== 'string' ? undefined : Object.keys(i).length === 1 ? i.file_path : json(i)) },
-  WebFetch: { fields: ['url', 'prompt'], frame: json },
-  WebSearch: { fields: ['query', 'allowed_domains', 'blocked_domains'], frame: json },
+  WebFetch: { fields: ['url', 'prompt'], frame: (i) => json(i) },
+  WebSearch: { fields: ['query', 'mode', 'allowed_domains', 'blocked_domains'], frame: (i) => json(i) },
 }
 
 /** A tool call as Claude Code, and Codex in a terminal, ask about it. */
@@ -104,7 +107,7 @@ export function toolYesIsPlain(tool: string, input: unknown, card: CardSays): bo
   // A tool of an MCP server: its frame holds its whole input.
   if (/^mcp__[\w.-]+$/.test(tool)) return card.detail === json(input)
   const form = Object.hasOwn(TOOL_FORMS, tool) ? TOOL_FORMS[tool]! : undefined
-  const frame = form?.frame(input)
+  const frame = form?.frame(input, card)
   if (!form || !frame?.trim() || card.detail !== frame || !only(input, form.fields)) return false
   const named = form.summary && input[form.summary]
   // The heading leaves its line out where the frame says the same.
