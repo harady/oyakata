@@ -4,17 +4,24 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- With one chat open in three windows or more, closing a window while you change a queued message there brings your words to another window’s message box, also when you changed a message of your own meanwhile.
+
+## [0.5.9] - 2027-01-03
+
 ### Added
-- **Enter** in an empty message box answers **Yes** to the chat's permission card, for this one time. The button shows ↵ while it does.
-- A permission card says more of what is asked: the host and reason when only a connection is asked for, a command that runs outside the sandbox, a folder other than the session's, a plan to go ahead with, and changes shown as lines taken out and put in, with a few lines around them. A letter that cannot be seen shows as its code, such as `<U+200B>`.
+- **Enter** in an empty message box answers **Yes** to the chat's permission card, for this one time. The button shows ↵ while it does; requests without it are answered with the card's buttons.
+- A permission card says more of what is asked: the host and the reason when only a connection is asked for, a command that runs outside the sandbox, a folder other than the session's, a plan to go ahead with, and every field given to a tool of an MCP server. Changes show as lines taken out and put in, with a few lines around them, and a letter that cannot be seen shows as its code, such as `<U+200B>`.
+
+### Changed
+- A permission card keeps commands and the text of files in the agent's own words, in every language of the app.
+- In a Codex chat with no terminal, the reason for a command stands above the command, outside its frame. A long one scrolls there, with the buttons in view.
 
 ### Fixed
-- In Changes, a note being written is no longer put on other text that takes the same line number. The words are kept for their own line.
-- A commit made while Changes is being read no longer leaves a file listed as both staged and committed until the next read: the list is read once more at once.
-- In Changes, a diff goes on being read anew when the line you were writing a note on is gone from it. The words are kept, and the box is back when the line is.
-- With one chat open in three windows or more, closing a window while you change a queued message there brings your words to another window’s message box, also when you changed a message of your own meanwhile.
+- Messages queued behind a turn that failed, at a usage limit for instance, go when the next turn ends well.
 - With one chat open in several windows, messages queued in a window that is closed go also when the window that takes them up is changing one of its own queued messages: once that change is over.
-- With one chat open in two windows, emptying, sending or queueing in one window’s message box leaves what you wrote in the other, with the message it replies to: it is still there when you come back to that window’s tab, or reopen that window.
+- In **Changes**, a note being written stays with the words of its line. When that line is gone, the words are kept, the diff goes on being read anew, and the box is back when the line is.
+- A commit made while **Changes** is being read shows at once: the list is read once more.
 
 ## [0.5.8] - 2027-01-02
 
