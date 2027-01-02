@@ -134,13 +134,13 @@ const textsOf = (value: unknown): string[] =>
   typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(textsOf) : isRecord(value) ? Object.values(value).flatMap(textsOf) : []
 
 /**
- * Whether the raw input of an ACP agent's call, or its title for a path, already says what came
- * beside it. The card then says it once (see acpApproval).
+ * Whether the raw input of an ACP agent's call, or a title that is a path and no more, already says
+ * what came beside it. The card then says it once (see acpApproval).
  */
 export function acpInputSays(rawInput: unknown, title: unknown) {
   const said = textsOf(rawInput)
   const text = (value: unknown) => typeof value === 'string' && said.includes(value)
-  const path = (value: unknown) => typeof value === 'string' && !!value && (said.includes(value) || !!str(title)?.includes(value))
+  const path = (value: unknown) => typeof value === 'string' && !!value && (said.includes(value) || str(title)?.trim() === value)
   const records = typeof rawInput === 'string' ? [{ content: rawInput }] : recordsOf(rawInput)
   const change = (d: Record<string, unknown>) => path(d.path) && records.some((r) => {
     const fields = acpFieldsOf(r, d)

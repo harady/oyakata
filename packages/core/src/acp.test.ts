@@ -491,7 +491,7 @@ test('what a request gives both in its input and beside it is shown once', () =>
   // As lines, under the rest of the input.
   const lines = text.split('\n').map((line) => '\n+ ' + line).join('')
   const both = askEdit([fresh], input)
-  assert.equal(both.detail, JSON.stringify({ path: '/w/a.ts' }, null, 2) + '\n\n/w/a.ts' + lines)
+  assert.equal(both.detail, JSON.stringify({ path: '/w/a.ts', content: '…' }, null, 2) + '\n\n/w/a.ts' + lines)
   assert.equal(both.plainYes, true)
   const swap = askEdit([{ ...fresh, oldText: 'a\nb', newText: 'a\nc' }], { path: '/w/a.ts', old: 'a\nb', new: 'a\nc', all: true })
   assert.equal(swap.detail, JSON.stringify({ path: '/w/a.ts', all: true }, null, 2) + '\n\n/w/a.ts\n  a\n- b\n+ c')
@@ -512,6 +512,15 @@ test('what a request gives both in its input and beside it is shown once', () =>
     assert.equal(card.detail, JSON.stringify(given, null, 2))
     assert.equal(card.diffFrom, undefined)
     assert.equal(card.plainYes, true)
+  }
+  // Put in where nothing was: the field that says it stays, and the lines say how the text ends.
+  for (const [oldText, old] of [[undefined, undefined], ['', undefined], [undefined, ''], ['', '']]) for (const key of ['content', 'new_string', 'text']) {
+    for (const [now, lines] of [['a', '+ a'], ['a\n', '+ a\n+ '], ['a\n\n', '+ a\n+ \n+ '], ['…', '+ …']] as const) {
+      const before = { path: '/w/a.ts', ...(old === undefined ? {} : { old }) }
+      const card = askEdit([{ ...fresh, oldText, newText: now }], { ...before, [key]: now })
+      assert.equal(card.detail, JSON.stringify({ ...before, [key]: '…' }, null, 2) + '\n\n/w/a.ts\n' + lines)
+      assert.equal(card.plainYes, true)
+    }
   }
   const gone = { path: '/w/a.ts', old: '# a\n', new: '' }
   assert.equal(askEdit([{ ...fresh, oldText: '# a\n', newText: '' }], gone).detail, JSON.stringify(gone, null, 2))
@@ -542,10 +551,24 @@ test('only fields whose names say what the lines do are shown as them, and the r
   // A field of another name is not one of them.
   both({ a_new_field: 'two()' }, { ...change, oldText: undefined })
   const more = askEdit([{ ...change, oldText: undefined }], { path: '/w/a.ts', content: 'two()', a_new_field: 'two()' })
-  assert.equal(more.detail, JSON.stringify({ path: '/w/a.ts', a_new_field: 'two()' }, null, 2) + '\n\n/w/a.ts\n+ two()')
+  assert.equal(more.detail, JSON.stringify({ path: '/w/a.ts', content: '…', a_new_field: 'two()' }, null, 2) + '\n\n/w/a.ts\n+ two()')
   for (const [old, now] of [['oldText', 'newText'], ['TargetContent', 'ReplacementContent'], ['old_str', 'new_str']] as const) {
     const card = askEdit([change], { path: '/w/a.ts', [old]: 'one()', [now]: 'two()' })
     assert.equal(card.detail, JSON.stringify({ path: '/w/a.ts' }, null, 2) + '\n\n/w/a.ts\n- one()\n+ two()')
+    assert.equal(card.plainYes, true)
+  }
+})
+
+test('a change names its file, unless the input or the title is that path', () => {
+  const edits = { edits: [{ old: 'one', new: 'two' }] }
+  const asks = (title: string, path: string, rawInput: object) => acpApproval('e', 's', permissionOf({ title, kind: 'edit', content: [{ type: 'diff', path, oldText: 'one', newText: 'two' }], rawInput }))
+  for (const title of ['/w/a.ts', 'Edit /w/a.ts', 'Edit /w/a b.ts', 'Edit a.ts']) for (const path of ['/w/a', 'a', 'b.ts']) {
+    const card = asks(title, path, edits)
+    assert.equal(card.detail, JSON.stringify(edits, null, 2) + '\n\n' + path + '\n- one\n+ two', title + ' ' + path)
+    assert.equal(card.plainYes, undefined)
+  }
+  for (const card of [asks('/w/a.ts', '/w/a.ts', edits), asks('Edit it', '/w/a.ts', { path: '/w/a.ts', ...edits })]) {
+    assert.ok(!card.detail.includes('- one'))
     assert.equal(card.plainYes, true)
   }
 })
