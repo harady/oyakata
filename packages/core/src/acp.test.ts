@@ -511,7 +511,7 @@ test('what a request gives both in its input and beside it is shown once', () =>
     const card = askEdit([{ ...fresh, ...change }], given)
     assert.equal(card.detail, JSON.stringify(given, null, 2))
     assert.equal(card.diffFrom, undefined)
-    assert.equal(card.plainYes, true)
+    assert.equal(card.plainYes, 'edits' in given! ? undefined : true)
   }
   // Put in where nothing was: the field that says it stays, and the lines say how the text ends.
   for (const [oldText, old] of [[undefined, undefined], ['', undefined], [undefined, ''], ['', '']]) for (const key of ['content', 'new_string', 'text']) {
@@ -569,8 +569,20 @@ test('a change names its file, unless the input or the title is that path', () =
   }
   for (const card of [asks('/w/a.ts', '/w/a.ts', edits), asks('Edit it', '/w/a.ts', { path: '/w/a.ts', ...edits })]) {
     assert.ok(!card.detail.includes('- one'))
-    assert.equal(card.plainYes, true)
+    assert.equal(card.plainYes, undefined)
   }
+})
+
+test('a change is said by the input only where its file and its words stand together', () => {
+  const edits = [{ path: 'a.txt', old: 'one', new: 'two' }, { path: 'b.txt', old: 'three', new: 'four' }]
+  const asks = (paths: string[], rawInput: object = { edits }) => askEdit(edits.map((r, i) => ({ type: 'diff', path: paths[i], oldText: r.old, newText: r.new })), rawInput)
+  assert.equal(asks(['a.txt', 'b.txt']).detail, JSON.stringify({ edits }, null, 2))
+  assert.equal(asks(['b.txt', 'a.txt']).detail, JSON.stringify({ edits }, null, 2) + '\n\nb.txt\n- one\n+ two\n\na.txt\n- three\n+ four')
+  // A file around the edits is theirs, unless they name one.
+  const bare = edits.map(({ path: _, ...rest }) => rest)
+  assert.equal(asks(['c.txt', 'c.txt'], { path: 'c.txt', edits: bare }).detail, JSON.stringify({ path: 'c.txt', edits: bare }, null, 2))
+  assert.ok(asks(['c.txt', 'c.txt'], { path: 'c.txt', edits }).detail.endsWith('\n\nc.txt\n- one\n+ two\n\nc.txt\n- three\n+ four'))
+  for (const paths of [['a.txt', 'b.txt'], ['b.txt', 'a.txt']]) assert.equal(asks(paths).plainYes, undefined)
 })
 
 test('a file written over shows what changes in it, and the rest of the input', () => {

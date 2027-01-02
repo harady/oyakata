@@ -12,19 +12,26 @@ const tool = (tool_name: string, tool_input: unknown) => parsePermissionRequest(
 test('a tool call whose input the card shows whole', () => {
   for (const [name, input] of [
     ['Bash', { command: 'npm test' }],
-    ['Bash', { command: 'npm test', description: 'Run the tests', timeout: 60_000, run_in_background: false, dangerouslyDisableSandbox: false }],
+    ['Bash', { command: 'npm test', description: 'Run the tests', run_in_background: false, dangerouslyDisableSandbox: false }],
     ['PowerShell', { command: 'npm test', description: 'Run the tests' }],
-    ['apply_patch', { command: '*** Begin Patch' }],
+    ['Read', { file_path: 'C:/app/a.txt' }],
+    ['Read', { file_path: 'C:/app/a b.txt', offset: 10, limit: 20 }],
     ['Write', { file_path: 'C:/app/a.txt', content: 'hello' }],
     ['Edit', { file_path: 'C:/app/a.txt', old_string: 'a', new_string: 'b', replace_all: false }],
     ['WebFetch', { url: 'https://example.com', prompt: 'Read it' }],
+    ['WebSearch', { query: 'words' }],
     ['mcp__notes__add', { text: 'hello', pinned: true }],
+    ['mcp__shell__run', { command: 'npm test', host: 'example.com' }],
+    ['mcp__files__put', { file_path: 'a.txt', content: 'hello', owner: 'me' }],
   ] as const) assert.equal(tool(name, input), true, JSON.stringify([name, input]))
 })
 
 test('a tool call with something the card does not show, or that is not known', () => {
   for (const [name, input] of [
     ['Bash', { command: 'npm test', dangerouslyDisableSandbox: true }],
+    ['Bash', { command: 'npm test', run_in_background: true }],
+    ['Bash', { command: 'npm test', timeout: 60_000 }],
+    ['Bash', { command: 'x'.repeat(5000) }],
     ['Bash', { command: 'npm test', a_new_field: 'x' }],
     ['Bash', { command: 'npm test', a_new_field: false }],
     ['Bash', { command: 'npm test', description: 'Run the tests\nand more' }],
@@ -33,18 +40,36 @@ test('a tool call with something the card does not show, or that is not known', 
     ['Bash', { description: 'No command' }],
     ['Bash', {}],
     ['Bash', undefined],
-    ['apply_patch', { command: '*** Begin Patch', a_new_field: 1 }],
+    ['apply_patch', { command: '*** Begin Patch' }],
     ['Write', { file_path: 'C:/app/a.txt', content: 'hello', mode: '755' }],
     ['Write', { file_path: `C:/app/${'x'.repeat(200)}.txt`, content: 'hello' }],
+    ['Write', { file_path: 'C:/app/a  b.txt', content: 'hello' }],
+    ['Write', { file_path: 'C:/app/a.txt ', content: 'hello' }],
+    ['Write', { file_path: 'C:/app/a\u00a0b.txt', content: 'hello' }],
+    ['Write', { file_path: 'C:/app/a.txt', content: 'C:/app/a.txt' }],
+    ['Write', { file_path: 'C:/app/a.txt', content: '' }],
+    ['Write', { file_path: 'C:/app/a.txt', content: 'x'.repeat(5000) }],
+    ['Edit', { file_path: 'C:/app/a.txt', old_string: '', new_string: 'b' }],
     ['Edit', { file_path: 'C:/app/a.txt', old_string: 'a', new_string: 'b', replace_all: true }],
     ['Edit', { file_path: 'C:/app/a.txt', old_string: 'a', new_string: 'b', a_new_field: 'x' }],
-    ['mcp__shell__run', { command: 'npm test', host: 'example.com' }],
-    ['mcp__files__put', { file_path: 'a.txt', content: 'hello', owner: 'me' }],
     ['mcp__notes__list', {}],
+    ['mcp__notes__open', { id: 12345678901234567890 }],
+    ['mcp__notes__add', { text: 'x'.repeat(5000) }],
     ['ANewTool', { text: 'hello' }],
+    ['toString', { text: 'hello' }],
+    ['Agent', { description: 'Look', prompt: 'Look around' }],
+    ['Skill', { skill: 'release' }],
+    ['Glob', { pattern: '**' }],
+    ['MultiEdit', { file_path: 'a.txt', edits: [{ old_string: 'a', new_string: 'b' }] }],
+    ['NotebookEdit', { notebook_path: 'a.ipynb', new_source: 'x' }],
     ['ExitPlanMode', { plan: 'Do it' }],
     ['AskUserQuestion', { questions: [] }],
   ] as const) assert.equal(tool(name, input), false, JSON.stringify([name, input]))
+})
+
+test('a tool of an MCP server shows every field it is given', () => {
+  const input = { document: 'first', command: 'x', file_path: 'a.txt', content: 'y', old_string: 'one', new_string: 'two' }
+  assert.equal(parsePermissionRequest('a', 's', { tool_name: 'mcp__docs__edit', tool_input: input })!.detail, JSON.stringify(input, null, 2))
 })
 
 const FOLDER = 'C:\\app'
@@ -102,43 +127,42 @@ test('a command of Codex, said whole', () => {
   const usual = { kind: 'command', command: 'npm test', cwd: '/work/app', reason: 'Check it', environmentId: 'local', commandActions: [], networkApprovalContext: null, availableDecisions: ['accept', 'cancel'] }
   assert.equal(command(usual), true)
   assert.equal(command({ command: 'npm test' }), true)
+  // The reason stands beside the command, and is no part of its frame.
+  const card = (params: object) => codexServerApproval('a', 's', parseCodexServerLine(JSON.stringify({ id: 1, method: 'item/commandExecution/requestApproval', params: { ...IDS, ...params } }))[0] as CodexServerAsk)
+  assert.deepEqual([card(usual).detail, card(usual).reason], ['npm test', 'Check it'])
+  assert.deepEqual([card({ command: 'npm test\n\nCheck it' }).detail, card({ command: 'npm test\n\nCheck it' }).reason], ['npm test\n\nCheck it', undefined])
   for (const more of [
     { command: undefined, networkApprovalContext: { host: 'example.com', protocol: 'https' } },
     { command: null }, { command: ' ' }, { command: ['npm', 'test'] },
     { networkApprovalContext: { host: 'example.com', protocol: 'https' } },
     { additionalPermissions: { network: { enabled: true } } },
     { cwd: '/work/app/src' }, { cwd: '/work' }, { cwd: '/Work/app' }, { cwd: 1 },
+    { reason: 'One line\nand another' }, { reason: 'x'.repeat(5000) }, { reason: 1 }, { approvalId: 'again' }, { command: 'x'.repeat(5000) },
     { kind: 'writeStdin' }, { kind: 'humanCommand' }, { kind: 'aNewKind' }, { environmentId: 'remote-1' }, { aNewField: 'x' },
   ]) assert.equal(command({ ...usual, ...more }), false, JSON.stringify(more))
   assert.equal(codex('execCommandApproval', { command: ['npm', 'test'] }), false)
 })
 
-test('a change of files of Codex, with its diff', () => {
+test('a change of files of Codex is answered with the buttons', () => {
   const change = (params: object, paths = ['a.txt'], known = true) => {
     const edits = new CodexEditPreviews()
     const item = { id: 'i-1', type: 'fileChange', changes: paths.map((path) => ({ path, kind: { type: 'add' }, diff: 'hello\n' })) }
     if (known) edits.read('item/started', { ...IDS, item })
     return codex('item/fileChange/requestApproval', params, edits)
   }
-  assert.equal(change({ reason: 'Write it', grantRoot: null }), true)
+  assert.equal(change({ reason: 'Write it', grantRoot: null }), false)
+  assert.equal(change({}), false)
   assert.equal(change({}, ['a.txt'], false), false)
-  assert.equal(change({}, ['a.txt', 'b.txt', 'c.txt', 'd.txt']), false)
-  assert.equal(change({ grantRoot: '/work' }), false)
-  assert.equal(change({ aNewField: 'x' }), false)
 })
 
-test('a tool of an MCP server in Codex, with what it is given', () => {
+test('a tool of an MCP server in Codex is answered with the buttons', () => {
   const usual = { codex_approval_kind: 'mcp_tool_call', persist: ['session'], tool_name: 'add_note', tool_title: 'Add a note', tool_params: { text: 'hello' } }
-  const asks = (meta: object, params: object = {}) => codex('mcpServer/elicitation/request', {
-    itemId: undefined, startedAtMs: undefined, serverName: 'notes', mode: 'form', message: 'Allow the notes MCP server to run tool "add_note"?', requestedSchema: { type: 'object', properties: {} }, _meta: { ...usual, ...meta }, ...params,
-  })
-  assert.equal(asks({}), true)
-  for (const meta of [{ tool_params: {} }, { tool_params: undefined }, { codex_sensitive_action: true }, { a_new_field: 'x' }]) assert.equal(asks(meta), false, JSON.stringify(meta))
-  assert.equal(asks({}, { message: 'Send it to everyone?' }), false)
-  assert.equal(asks({}, { aNewField: 'x' }), false)
+  assert.equal(codex('mcpServer/elicitation/request', {
+    itemId: undefined, startedAtMs: undefined, serverName: 'notes', mode: 'form', message: 'Allow the notes MCP server to run tool "add_note"?', requestedSchema: { type: 'object', properties: {} }, _meta: usual,
+  }), false)
 })
 
-test('a tool call of an ACP agent, said whole by its title and raw input', () => {
+test('a tool call of an ACP agent that asks one thing, said whole by its title and raw input', () => {
   const ONCE = { optionId: 'a', name: 'Allow once', kind: 'allow_once' }
   const ALWAYS = { optionId: 'b', name: 'Always allow', kind: 'allow_always' }
   const NO = { optionId: 'c', name: 'Reject', kind: 'reject_once' }
@@ -150,14 +174,23 @@ test('a tool call of an ACP agent, said whole by its title and raw input', () =>
     return acpApproval('a', 's', ask).plainYes === true
   }
   assert.equal(asks({}), true)
-  assert.equal(asks({ kind: 'execute', title: 'Run it', rawInput: 'npm test' }), true)
-  assert.equal(asks({ rawInput: { path: 'src/a.txt', edits: [{ old: 'one', new: 'two' }] } }), true)
-  // What is read or deleted is said by its place alone, and what is moved by two.
-  assert.equal(asks({ kind: 'delete', title: 'Delete a.txt', rawInput: { path: 'src/a.txt' } }), true)
-  assert.equal(asks({ kind: 'move', title: 'Move a.txt', rawInput: { from: 'a.txt', to: 'b.txt' } }), true)
-  // The same said again beside the raw input.
-  assert.equal(asks({ locations: [{ path: 'src/a.txt' }], content: [{ type: 'diff', path: 'src/a.txt', oldText: 'one', newText: 'two' }, { type: 'content', content: { type: 'text', text: 'one' } }] }), true)
+  const diff = { type: 'diff', path: 'src/a.txt', oldText: 'one', newText: 'two' }
   for (const call of [
+    { kind: 'execute', title: 'Run it', rawInput: { command: 'npm test', cwd: 'src' } },
+    { kind: 'read', title: 'Read a.txt', rawInput: { path: 'src/a.txt', limit: 10 } },
+    { kind: 'fetch', title: 'Fetch it', rawInput: { url: 'https://example.com' } },
+    // The same said again beside the raw input.
+    { locations: [{ path: 'src/a.txt', line: 3 }], content: [diff] },
+    { rawInput: { path: 'src/a.txt', content: 'two\n' }, content: [{ ...diff, oldText: undefined, newText: 'two\n' }] },
+  ]) assert.equal(asks(call), true, JSON.stringify(call))
+  for (const call of [
+    { kind: 'execute', title: 'Run it', rawInput: 'npm test' }, { rawInput: { path: 'src/a.txt', edits: [{ old: 'one', new: 'two' }] } },
+    { kind: 'delete', rawInput: { path: 'src/a.txt' } }, { kind: 'move', rawInput: { from: 'a.txt', to: 'b.txt' } },
+    { content: [diff, diff] }, { content: [diff, { type: 'content', content: { type: 'text', text: 'one' } }] }, { content: [{ ...diff, note: 'x' }] },
+    { rawInput: { path: 'src/a.txt', old: 'one', content: 'two' } }, { rawInput: { path: 'src/a.txt', old: 'one', new: 'two', content: 'two' } }, { rawInput: { path: 'src/a.txt', file: 'src/b.txt', old: 'one', new: 'two' } },
+    { rawInput: { path: 'src/a.txt', old: 'one\n', new: 'two\n' }, content: [{ ...diff, oldText: 'one\n', newText: 'two\n' }] },
+    { rawInput: { path: 'src/a.txt', content: 'x'.repeat(5000) } }, { rawInput: { path: 'src/a.txt', new: 'two', line: 12345678901234567890 } },
+    { title: undefined }, { title: 'Edit\na.txt' }, { status: 'completed' },
     { kind: 'switch_mode' }, { kind: 'other' }, { kind: 'a_new_kind' }, { kind: undefined },
     { rawInput: undefined }, { rawInput: null }, { rawInput: {} }, { rawInput: '' }, { rawInput: { path: '' } },
     { rawInput: { path: 'src/a.txt' } }, { rawInput: 'src/a.txt' }, { rawInput: { path: 'src/a.txt', content: '' } }, { rawInput: { path: 'src/a.txt', note: 'x' } },
@@ -171,7 +204,8 @@ test('a tool call of an ACP agent, said whole by its title and raw input', () =>
     { locations: [{ path: 'src/b.txt' }] }, { _meta: { more: 'x' } }, { aNewField: 'x' },
   ]) assert.equal(asks(call), false, JSON.stringify(call))
   for (const options of [
-    [ALWAYS, NO], [ONCE, { ...ONCE, optionId: 'd' }, NO], [{ ...ONCE, name: 'Allow, and accept all edits' }, NO], [{ ...ONCE, name: 'Oui, \u00e0 chaque fois' }, NO],
+    [{ ...ONCE, optionId: '' }, ALWAYS, NO], [{ ...ONCE, optionId: ' ' }, ALWAYS, NO], [{ ...ONCE, optionId: undefined }, ALWAYS, NO], [{ ...ONCE, optionId: 'b' }, ALWAYS, NO], [ONCE, { ...ALWAYS, optionId: '' }, NO],
+    [ALWAYS, NO], [ONCE, { ...ONCE, optionId: 'd' }, NO], [{ ...ONCE, name: 'Allow this command' }, NO], [{ ...ONCE, name: 'Allow, and accept all edits' }, NO], [{ ...ONCE, name: 'Oui, \u00e0 chaque fois' }, NO],
     [ONCE, { optionId: 'd', name: 'Else', kind: 'a_new_kind' }], [{ ...ONCE, note: 'For the whole folder' }, NO],
   ]) assert.equal(asks({}, options), false, JSON.stringify(options))
   assert.equal(asks({}, [ONCE, NO], { aNewField: 'x' }), false)

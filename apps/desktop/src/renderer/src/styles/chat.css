@@ -297,6 +297,8 @@
 .approval-summary { color: var(--muted); overflow-wrap: anywhere; }
 .browser-site-title { min-width: 0; overflow-wrap: anywhere; }
 .approval-summary.browser-site-own { color: var(--warn); }
+/* Why a command is asked for, over the frame that holds the command. */
+.approval-why { white-space: pre-wrap; max-height: 30vh; overflow: auto; }
 /* Its lines as the agent wrote them; long steps scroll, so that the field stays in view. */
 .approval-summary.secret-reason { white-space: pre-wrap; max-height: 30vh; overflow: auto; }
 .composer > .approval > .secret-reason { flex-shrink: 1; min-height: 3em; }

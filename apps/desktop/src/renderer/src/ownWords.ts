@@ -12,13 +12,18 @@ export function standIn(text: string, t: Translate): string {
   return STAND_INS.includes(text) ? t(text) : text
 }
 
+type Request = { toolName: string; summary: string; detail: string; appWords?: readonly string[]; diffUnavailable?: true; grantRoot?: string }
+
+/** What a request says in one of its places: the agent's words as they are, and only the app's own translated. */
+export const requestSays = (request: Request, place: 'toolName' | 'summary' | 'detail', t: Translate): string => (request.appWords?.includes(place) ? standIn(request[place], t) : request[place])
+
 /** A request's detail. A request to change files may add a line of the app's own naming the folder asked for. */
-export function requestDetail(request: { toolName: string; summary: string; detail: string; diffUnavailable?: true; grantRoot?: string }, t: Translate): string {
+export function requestDetail(request: Request, t: Translate): string {
   const path = request.grantRoot ?? request.summary
   const grant = `Write access to ${path}`
   const detail = request.toolName === 'Edit' && request.detail.includes(grant)
     ? request.detail.split('\n').map((line) => (line === grant ? t('Write access to {path}', { path }) : line)).join('\n')
-    : standIn(request.detail, t)
+    : requestSays(request, 'detail', t)
   return request.diffUnavailable ? t('Diff') + ': ' + t('Unknown') + '\n' + detail : detail
 }
 

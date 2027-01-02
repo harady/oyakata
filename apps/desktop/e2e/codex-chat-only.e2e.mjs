@@ -421,7 +421,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'item/fileChange/requestApproval', id: 'fourth-change', params: { threadId, turnId: turn, itemId: 'patch-2', reason: 'Check the fourth change' } })
       } else if (text === 'run' || text === 'skip command') {
         asked.set(100 + n, 'run')
-        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + turn, startedAtMs: 1, command: 'echo hi > c.txt', cwd: text === 'run' ? process.cwd() : join(process.cwd(), 'src'), reason: null, availableDecisions: ['accept', 'cancel'] } })
+        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + turn, startedAtMs: 1, command: 'echo hi > c.txt', cwd: text === 'run' ? process.cwd() : join(process.cwd(), 'src'), reason: text === 'run' ? 'Do you want to write the greeting to c.txt?' : null, availableDecisions: ['accept', 'cancel'] } })
       } else if (text === 'save rule') {
         const prefix = ['git', 'status']
         asked.set('save-rule', 'save-rule')
@@ -589,7 +589,7 @@ async function checkBackgroundApprovals(app, page) {
   const hasDecision = (id) => sent().find((m) => m.id === id && m.result?.decision)
   const helperTab = page.locator('.pane .tab', { hasText: 'Review helper' })
   check('its approval is pending while the caller stays visible', await until(async () =>
-    (await page.evaluate(() => window.oyakata.pendingApprovals())).some((r) => r.detail.includes('Check the first command'))) && !await helperTab.evaluate((el) => el.classList.contains('on')))
+    (await page.evaluate(() => window.oyakata.pendingApprovals())).some((r) => r.reason?.includes('Check the first command'))) && !await helperTab.evaluate((el) => el.classList.contains('on')))
   await helperTab.click()
   const approvalCard = page.locator('.composer .approval')
   await approvalCard.filter({ hasText: 'Check the first command' }).waitFor()
@@ -943,6 +943,9 @@ try {
     // Yes with Enter in the empty message box, once the card shows that it would. The other runs in another folder.
     if (button === 'Yes') {
       await allow.locator('.approval-yes kbd').waitFor()
+      check('the reason for a command stands beside it, and the frame holds the command alone', (await allow.locator('.approval-why').innerText()) === 'Reason: Do you want to write the greeting to c.txt?' &&
+        (await allow.locator('.approval-detail').innerText()) === 'echo hi > c.txt')
+      await captureWindow(app, join(shotsDir, 'codex-reason.png'))
       await box.press('Enter')
     } else {
       await page.waitForTimeout(900)
