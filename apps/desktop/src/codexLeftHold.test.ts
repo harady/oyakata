@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
-const asked = ((globalThis as { codexLeftHold?: string[] }).codexLeftHold = [])
+const asked: string[] = ((globalThis as { codexLeftHold?: string[] }).codexLeftHold = [])
 const source = readFileSync(new URL('./main/ipc/streamIpc.ts', import.meta.url), 'utf8')
 const standIns: Record<string, string> = { electron: 'export const BrowserWindow = {}, dialog = {}, shell = {}, app = {}, ipcMain = {}' }
 for (const [, names, from] of source.matchAll(/^import \{ ([^}]+) \} from '(\.[^']+)'$/gm)) {
@@ -22,27 +22,72 @@ loadAsBuilt(standIns)
 const { registerStreamIpc } = await import('./main/ipc/streamIpc.ts')
 const handlers = new Map<string, (...args: unknown[]) => unknown>()
 registerStreamIpc({ handle: (name: string, fn: (...args: unknown[]) => unknown) => handlers.set(name, fn), on() {} } as never)
-const edit = (page: EventEmitter, change: unknown) => handlers.get('codex:follow-up-edit')!({ sender: page }, 's', change)
+let session = 0
+let id = ''
+const edit = (page: EventEmitter, change: unknown) => handlers.get('codex:follow-up-edit')!({ sender: page }, id, change)
+const HOLD = '{"kind":"hold","on":true}'
+const LET_GO = '{"kind":"hold","on":false}'
+const settle = () => new Promise((done) => setTimeout(done, 300))
+const fresh = () => {
+  asked.length = 0
+  id = 'codex-' + ++session
+}
 
 for (const changed of [false, true]) test(`a window closed while a follow-up is edited there, ${changed ? 'with' : 'without'} words changed`, async () => {
-  asked.length = 0
+  fresh()
   const page = new EventEmitter()
   edit(page, { kind: 'hold', on: true })
-  if (changed) {
-    edit(page, { kind: 'changed', on: true })
-  } else {
-    // Changed and back again: nothing is left to take up.
-    edit(page, { kind: 'changed', on: true })
-    edit(page, { kind: 'changed', on: false })
-  }
+  edit(page, { kind: 'changed', on: true })
+  // Changed and back again: nothing is left to take up.
+  if (!changed) edit(page, { kind: 'changed', on: false })
   page.emit('destroyed')
-  await new Promise((done) => setTimeout(done, 300))
-  assert.deepEqual(asked, changed ? ['{"kind":"hold","on":true}', 'read again'] : ['{"kind":"hold","on":true}', '{"kind":"hold","on":false}'])
+  await settle()
+  assert.deepEqual(asked, changed ? [HOLD, 'read again'] : [HOLD, LET_GO])
   // What is left held is let go once taken up.
-  if (changed) assert.equal(edit(new EventEmitter(), { kind: 'release-left' }), true)
+  if (changed) {
+    assert.equal(edit(new EventEmitter(), { kind: 'release-left' }), true)
+    assert.equal(asked.at(-1), LET_GO)
+  }
 })
 
-test('told of a change with no follow-up held, it is refused', () => {
-  asked.length = 0
+const twoWindows: [string, (a: EventEmitter, b: EventEmitter) => void][] = [
+  ['A changes words, B only opens one and goes', (a, b) => { edit(a, { kind: 'hold', on: true }); edit(a, { kind: 'changed', on: true }); edit(b, { kind: 'hold', on: true }); b.emit('destroyed') }],
+  ['B only opens one, A changes words after, B goes', (a, b) => { edit(a, { kind: 'hold', on: true }); edit(b, { kind: 'hold', on: true }); edit(a, { kind: 'changed', on: true }); b.emit('destroyed') }],
+  ['B changes words, A changes words after, B goes', (a, b) => { edit(a, { kind: 'hold', on: true }); edit(b, { kind: 'hold', on: true }); edit(b, { kind: 'changed', on: true }); edit(a, { kind: 'changed', on: true }); b.emit('destroyed') }],
+  ['A changes words, B opens one and cancels it', (a, b) => { edit(a, { kind: 'hold', on: true }); edit(a, { kind: 'changed', on: true }); edit(b, { kind: 'hold', on: true }); edit(b, { kind: 'hold', on: false }) }],
+]
+for (const [name, run] of twoWindows) test(`two windows editing the same queue, ${name}: it stays held while A edits`, async () => {
+  fresh()
+  const a = new EventEmitter()
+  run(a, new EventEmitter())
+  await settle()
+  assert.equal(asked.includes(LET_GO), false, JSON.stringify(asked))
+  // A saves its change: let go, unless words left by B wait to be taken up.
+  edit(a, { kind: 'hold', on: false })
+  const left = asked.includes('read again')
+  assert.equal(asked.at(-1) === LET_GO, !left, JSON.stringify(asked))
+  if (left) {
+    edit(new EventEmitter(), { kind: 'release-left' })
+    assert.equal(asked.at(-1), LET_GO)
+  }
+})
+
+test('two windows that only opened one and went let it go, once the last has gone', async () => {
+  fresh()
+  const a = new EventEmitter()
+  const b = new EventEmitter()
+  edit(a, { kind: 'hold', on: true })
+  edit(b, { kind: 'hold', on: true })
+  a.emit('destroyed')
+  await settle()
+  assert.equal(asked.includes(LET_GO), false)
+  b.emit('destroyed')
+  await settle()
+  assert.equal(asked.at(-1), LET_GO)
+})
+
+test('told of a change by a window that holds nothing, it is refused', () => {
+  fresh()
+  edit(new EventEmitter(), { kind: 'hold', on: true })
   assert.equal(edit(new EventEmitter(), { kind: 'changed', on: true }), false)
 })

@@ -278,43 +278,48 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   // A window closed or loaded again while one is edited there does not say that the edit is over. The
   // queue stays held, as one let go now would send the message as it was: the next page that reads the
   // queue takes up what was written (see queuedEdits.ts), and then lets it go ('release-left'). With no
-  // words changed there is nothing to take up, and it is let go at once.
-  const followUpHolds = new Map<string, () => void>()
+  // words changed there is nothing to take up. Each window editing holds the queue of its own: it is let
+  // go only once no window holds it and nothing left is waiting to be taken up.
+  const followUpHolds = new Map<string, Map<WebContents, { changed: boolean; stop: () => void }>>()
   const leftHolds = new Set<string>()
-  const changedEdits = new Map<string, WebContents>()
+  const letGoIfFree = (sessionId: string): boolean =>
+    followUpHolds.get(sessionId)?.size || leftHolds.has(sessionId) ? true : editCodexFollowUp(sessionId, { kind: 'hold', on: false })
   const holdFollowUps = (page: WebContents, sessionId: string, on: boolean): boolean => {
-    followUpHolds.get(sessionId)?.()
-    leftHolds.delete(sessionId)
-    changedEdits.delete(sessionId)
-    if (on) {
-      const over = () => {
-        const changed = changedEdits.get(sessionId) === page
-        stop()
-        if (!changed) return void editCodexFollowUp(sessionId, { kind: 'hold', on: false })
-        leftHolds.add(sessionId)
-        // Told anew, the pages read the queue again, once the page's lock has gone with it (see gonePagesOnceEditsLeft).
-        // Not at once: the window of the page gone is still listed then, and is sent nothing.
-        setTimeout(() => reportCodexFollowUps(sessionId), 100)
-      }
-      const stop = () => {
-        followUpHolds.delete(sessionId)
-        page.removeListener('destroyed', over)
-        page.removeListener('did-navigate', over)
-      }
-      followUpHolds.set(sessionId, stop)
-      page.once('destroyed', over)
-      page.once('did-navigate', over)
+    const holders = followUpHolds.get(sessionId) ?? new Map<WebContents, { changed: boolean; stop: () => void }>()
+    followUpHolds.set(sessionId, holders)
+    holders.get(page)?.stop()
+    if (!on) {
+      if (!holders.size) followUpHolds.delete(sessionId)
+      return letGoIfFree(sessionId)
     }
+    const over = () => {
+      const changed = holders.get(page)?.changed === true
+      stop()
+      if (!holders.size) followUpHolds.delete(sessionId)
+      if (!changed) return void letGoIfFree(sessionId)
+      leftHolds.add(sessionId)
+      // Told anew, the pages read the queue again, once the page's lock has gone with it (see gonePagesOnceEditsLeft).
+      // Not at once: the window of the page gone is still listed then, and is sent nothing.
+      setTimeout(() => reportCodexFollowUps(sessionId), 100)
+    }
+    const stop = () => {
+      holders.delete(page)
+      page.removeListener('destroyed', over)
+      page.removeListener('did-navigate', over)
+    }
+    holders.set(page, { changed: false, stop })
+    page.once('destroyed', over)
+    page.once('did-navigate', over)
     return editCodexFollowUp(sessionId, { kind: 'hold', on })
   }
   ipcMain.handle('codex:follow-up-edit', (event, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
-    if ((edit as { kind?: unknown }).kind === 'release-left') return leftHolds.delete(sessionId) && editCodexFollowUp(sessionId, { kind: 'hold', on: false })
+    if ((edit as { kind?: unknown }).kind === 'release-left') return leftHolds.delete(sessionId) && letGoIfFree(sessionId)
     if ((edit as { kind?: unknown }).kind === 'changed') {
       // Only for the hold of that page.
-      if (!followUpHolds.has(sessionId)) return false
-      if ((edit as { on?: unknown }).on === true) changedEdits.set(sessionId, event.sender)
-      else if (changedEdits.get(sessionId) === event.sender) changedEdits.delete(sessionId)
+      const mine = followUpHolds.get(sessionId)?.get(event.sender)
+      if (!mine) return false
+      mine.changed = (edit as { on?: unknown }).on === true
       return true
     }
     if ((edit as { kind?: unknown }).kind === 'hold') return holdFollowUps(event.sender, sessionId, (edit as { on?: unknown }).on === true)
