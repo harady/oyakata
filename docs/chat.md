@@ -77,6 +77,8 @@ Code blocks have a **Copy code** button. Replies and your own messages have a **
 
 These sit at the bottom right of the pane, under the box. Select one to open its menu. **Alt+M**, **Ctrl+Shift+E** and **Ctrl+Shift+M** open the model, effort and permission menus from the keyboard. What is offered comes from the agent itself.
 
+When a card in the chat asks for permission, **Enter** in the empty message box answers **Yes**, for this one time. **Yes** shows ↵ while it does: once the card has been in view for half a second, with nothing written or attached and no menu open. Scroll a long command to its end first. Wider permissions, plans, lists of requests and kinds of requests that are new to Oyakata are answered with the card's buttons, and where **Ctrl+Enter** sends your messages, Enter in the box starts a new line as usual.
+
 For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To use your own Codex settings, open the permissions menu and choose **Default**. If a mode appears in parentheses after **Default**, that mode is set in Oyakata.
 
 With **Default**, a new Codex chat in a folder you trust starts in **Workspace**: Codex edits and runs commands in the folder, and asks you for anything beyond it. Where your own Codex settings or the folder's name a permission (`sandbox_mode`, `approval_policy`, `approvals_reviewer`, `default_permissions` or `profile`), or say that the folder or the repository it is a worktree of is not trusted, that counts instead. Chats you began earlier and scheduled tasks keep what they had. On Windows, Codex writes in the folder once [its own sandbox is set up](#set-up-codexs-sandbox-on-windows); until then the chip says **Read only**.

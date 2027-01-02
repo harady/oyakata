@@ -156,6 +156,8 @@ export const app: Readonly<Record<string, string>> = {
   'Choose the effort': '推論レベルを選択',
   'Choose the permission mode': '権限モードを選択',
   'New line': '改行',
+  'Answer Yes to a permission card (in an empty box)': '承認待ちに「はい」と答える（入力欄が空のとき）',
+  'Pick the option with that number in a question card (not while typing in a box)': '質問の選択肢を番号で選ぶ（文字の入力中を除く）',
   'Use the other send action while working (queue, steer, or interrupt and send)': '作業中に Enter と別の送り方を使う（キューに入れる・今すぐ送信・中断して送信）',
   'Send the queued messages now while the agent works, or interrupt and send if it takes one turn at a time': 'キュー内のメッセージを作業中に今すぐ送信する。途中で受け取れないエージェントでは中断して送信する',
   'Add a note on the change shown (with the diff in focus)': '表示中の変更にメモを追加（差分にフォーカスがあるとき）',

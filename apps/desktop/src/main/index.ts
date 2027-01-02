@@ -720,6 +720,7 @@ app.whenReady().then(async () => {
       const folder = sessionById(sessionId)?.cwd
       return folder ? approvalPlace(folder, file) : null
     },
+    folder: (sessionId) => sessionById(sessionId)?.cwd,
   })
   setUpSessionHost()
   // A notice about mail can be written before the first window tells us its language.

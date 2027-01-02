@@ -155,6 +155,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
   { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
   { keys: 'Enter', label: 'Send', group: 'Chat' },
+  { keys: 'Enter', label: 'Answer Yes to a permission card (in an empty box)', group: 'Chat' },
   { keys: 'Shift+Enter', label: 'New line', group: 'Chat' },
   { keys: 'Ctrl+Enter', label: 'Use the other send action while working (queue, steer, or interrupt and send)', group: 'Chat' },
   { keys: 'Ctrl+Shift+Enter', label: 'Send the queued messages now while the agent works, or interrupt and send if it takes one turn at a time', group: 'Chat' },

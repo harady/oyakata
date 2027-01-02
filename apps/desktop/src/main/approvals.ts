@@ -16,7 +16,7 @@
 // terminal. A minimized window still counts as showing it.
 
 import { randomBytes } from 'node:crypto'
-import { parseClaudeHookPayload, parsePermissionRequest, permissionReply, type ApprovalAnswer, type ApprovalRequest } from '@oyakata/core'
+import { parseClaudeHookPayload, parsePermissionRequest, permissionReply, plainHere, type ApprovalAnswer, type ApprovalRequest } from '@oyakata/core'
 
 /** For a hook's request only. Stays inside the hook's own timeout (see `claudeHookSettings`). */
 export const HOLD_MS = 9 * 60_000
@@ -36,6 +36,8 @@ let notify: {
   cleared: (id: string, sessionId: string) => void
   /** A file as a path in the session's folder, when it is surely there (see approvalPlace.ts). */
   place?: (sessionId: string, file: string) => Promise<string | null>
+  /** The session's folder, when it is known. */
+  folder?: (sessionId: string) => string | undefined
 } | null = null
 interface ApprovalAgent { name: string; description?: string }
 const agents = new Map<string, Map<string, ApprovalAgent>>()
@@ -173,7 +175,7 @@ export function holdApproval(
   const hook = options.waitsForChat ? undefined : parseClaudeHookPayload('PermissionRequest', body)
   const agentId = hook?.agentId
   if (agentId && hook?.agentType) noteApprovalAgent(sessionId, agentId, hook.agentType)
-  const card = attributed(request, agentId)
+  const card = plainHere(attributed(request, agentId), notify.folder?.(sessionId))
   pending.set(request.id, { request: card, agentId, answer: (a) => reply(permissionReply(request, a)), timer })
   gone(() => dropApproval(request.id))
   notify.request(card)
@@ -188,7 +190,7 @@ export function holdApproval(
  * even when their chat is in the background.
  */
 export function holdStreamApproval(request: ApprovalRequest, answer: (answer: ApprovalAnswer | null) => void, agentId?: string): void {
-  pending.set(request.id, { request: attributed(request, agentId), agentId, answer })
+  pending.set(request.id, { request: plainHere(attributed(request, agentId), notify?.folder?.(request.sessionId)), agentId, answer })
   const shown = visibleRequest(request.sessionId)
   if (shown) notify?.request(shown)
   void placeFile(request.id)

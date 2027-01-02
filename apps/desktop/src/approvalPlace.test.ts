@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { approvalPlace } from './main/approvalPlace.ts'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals } from './main/approvals.ts'
+import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession } from './main/approvals.ts'
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-approval-place-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }))
@@ -60,6 +60,20 @@ test('the whole path stays for what is outside, or is not surely inside', async 
 test('names Windows reads otherwise keep the whole path', { skip: process.platform !== 'win32' }, async () => {
   for (const name of ['new.txt.', 'new.txt ', 'src.\\new.txt', 'new.txt:stream']) assert.equal(await approvalPlace(folder, `${folder}\\${name}`), null, name)
   assert.equal(await approvalPlace(folder, folder.replaceAll('\\', '/') + '/src/orders.js'), 'src\\orders.js')
+})
+
+test('a request that hangs on the folder is settled as it comes', () => {
+  const told: (true | undefined)[] = []
+  const ask = (cwd: string) => holdApproval('s', { tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd }, () => {}, () => {})
+  const handlers = { request: (r: { plainYes?: true; plainWhere?: unknown }) => { assert.equal(r.plainWhere, undefined); told.push(r.plainYes) }, cleared: () => {} }
+  onApprovals({ ...handlers, folder: () => folder })
+  ask(folder)
+  ask(join(folder, 'src'))
+  releaseSession('s')
+  onApprovals(handlers)
+  ask(folder)
+  releaseSession('s')
+  assert.deepEqual(told, [true, undefined, undefined])
 })
 
 test('the card is there at once with the whole path, and then says the short one', async () => {

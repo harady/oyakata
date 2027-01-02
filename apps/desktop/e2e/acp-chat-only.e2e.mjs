@@ -327,8 +327,11 @@ try {
   const turnBox = page.getByRole('dialog', { name: 'Your turn' })
   check('"Your turn" asks for it too, with no terminal to show', await until(async () => (await turnBox.getByRole('button', { name: 'Yes', exact: true }).count()) === 1) && (await turnBox.getByText('Show terminal').count()) === 0)
   await turnBox.getByRole('button', { name: 'Close', exact: true }).click()
-  await allow.getByRole('button', { name: 'Yes', exact: true }).click()
-  check('allowing it answers with the agent’s own option', await until(() => sent().some((m) => m.id === 50 && m.result?.outcome?.optionId === 'allow')))
+  // With Enter in the empty message box, once the card shows that it would.
+  await box.focus()
+  await allow.locator('.approval-yes kbd').waitFor()
+  await box.press('Enter')
+  check('allowing it with Enter answers with the agent’s own option', await until(() => sent().some((m) => m.id === 50 && m.result?.outcome?.optionId === 'allow')))
   check('the tool call shows, and the reply', await until(async () => (await list.innerText()).includes('Ran it: allow.')))
   await idle(page)
 
