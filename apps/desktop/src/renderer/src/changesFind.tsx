@@ -120,6 +120,14 @@ export function ChangesFindScope({ children, onKeyDown, place }: { children: Rea
     opener.current?.focus({ preventScroll: true })
   }
   const count = !query ? '' : !match ? t('No results') : `${selected + 1} / ${matches.length}${matches.length === MATCH_LIMIT ? '+' : ''}`
+  // How tall the panel is, for the diffs in it (a container query would also move what is fixed inside).
+  useLayoutEffect(() => {
+    const el = scope.current
+    if (!el) return
+    const watch = new ResizeObserver(() => el.style.setProperty('--changes-height', `${el.clientHeight}px`))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
   return (
     <ChangesFindContext.Provider value={context}>
       <div className="changes-view changes-find-scope" ref={scope} onKeyDown={onKeyDown}>

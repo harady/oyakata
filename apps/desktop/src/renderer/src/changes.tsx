@@ -1439,21 +1439,24 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
             )}
           </span>
         </button>
-        {action && <button className="mini changes-index-action" aria-label={actionLabel} title={actionLabel}
-          disabled={action.pending} onClick={() => void action.run(file)}>{t(action.stage ? 'Stage' : 'Unstage')}</button>}
-        {canDiscard && <button type="button" className="mini changes-index-action"
-          aria-label={t('Discard changes in {file}', { file: file.path })} disabled={action?.pending}
-          onClick={() => void action?.discard?.(file)}>{t('Discard…')}</button>}
-        {shown && openPath && onOpenFile && <button className="mini changes-open-file" title={t('Open file')} aria-label={t('Open file')}
-          onClick={() => openHere(openPath)}>↗</button>}
-        {shown && openPath && onPreviewHtml && /\.html?$/i.test(file.path) &&
-          <button className="mini changes-open-file" title={t('Open preview to the side')} aria-label={t('Open preview to the side')}
-            onClick={() => onPreviewHtml(openPath)}>
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
-              <path d="M1 8c2-3 4.4-4.5 7-4.5S13 5 15 8c-2 3-4.4 4.5-7 4.5S3 11 1 8Z" />
-              <circle cx="8" cy="8" r="2" />
-            </svg>
-          </button>}
+        {/* Over the end of a closed row while it is pointed at or has the keys; on a line of its own once open. */}
+        <span className="changes-file-actions">
+          {action && <button className="mini changes-index-action" aria-label={actionLabel} title={actionLabel}
+            disabled={action.pending} onClick={() => void action.run(file)}>{t(action.stage ? 'Stage' : 'Unstage')}</button>}
+          {canDiscard && <button type="button" className="mini changes-index-action"
+            aria-label={t('Discard changes in {file}', { file: file.path })} disabled={action?.pending}
+            onClick={() => void action?.discard?.(file)}>{t('Discard…')}</button>}
+          {shown && openPath && onOpenFile && <button className="mini changes-open-file" title={t('Open file')} aria-label={t('Open file')}
+            onClick={() => openHere(openPath)}>↗</button>}
+          {shown && openPath && onPreviewHtml && /\.html?$/i.test(file.path) &&
+            <button className="mini changes-open-file" title={t('Open preview to the side')} aria-label={t('Open preview to the side')}
+              onClick={() => onPreviewHtml(openPath)}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                <path d="M1 8c2-3 4.4-4.5 7-4.5S13 5 15 8c-2 3-4.4 4.5-7 4.5S3 11 1 8Z" />
+                <circle cx="8" cy="8" r="2" />
+              </svg>
+            </button>}
+        </span>
       </div>
       {places && <button type="button" className="mini changes-resolve" aria-label={t('Compare and resolve {file}', { file: file.path })}
         onClick={() => onOpenFile?.(places.path, true, { line: places.line, column: 1 })}>{t('Compare and resolve')}</button>}

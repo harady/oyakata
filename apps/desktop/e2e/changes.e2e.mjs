@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
+import { pressInRow } from './changeRow.mjs'
 import { command } from './commandKey.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
@@ -632,11 +633,11 @@ try {
   const discard = (name) => unstaged.getByRole('button', { name: `Discard changes in ${name}`, exact: true })
   const latestQuestion = () => page.evaluate(() => globalThis.oyakataTestDialogs.at(-1) ?? '')
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Discard the unstaged changes in this file?' })
-  await discard('README.md').click()
+  await pressInRow(discard('README.md'))
   check('discard confirmation names the file and cancelling keeps the working edit',
     await until(page, async () => (await latestQuestion()).includes('"README.md"')) && readFileSync(join(tree, 'README.md'), 'utf8').includes('Working copy line.'))
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
-  await discard('README.md').click()
+  await pressInRow(discard('README.md'))
   // Git can briefly remove the file while restoring it. Wait for the refreshed unstaged list.
   await unstaged.getByText('README.md', { exact: true }).waitFor({ state: 'detached' })
   check('discard restores the index version without touching the staged text',
@@ -646,7 +647,7 @@ try {
   writeFileSync(join(tree, 'discard1.txt'), 'Keep this neighbor.\n')
   await advancePageTime(page, 5_500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await discard('discard[1].txt').click()
+  await pressInRow(discard('discard[1].txt'))
   check('discard identifies an untracked deletion and removes just that literal file',
     await until(page, async () => (await latestQuestion()).includes('Move this untracked file to the trash?')) &&
     (await latestQuestion()).includes('"discard[1].txt"') &&
@@ -669,16 +670,16 @@ try {
   writeFileSync(indexHook, `#!/bin/sh\nnode '${slash(marker)}' '${slash(marks)}' index-hook\n`)
   chmodSync(indexHook, 0o755)
   git(repo, 'config', 'core.hooksPath', hooks)
-  await stageFile('README.md').click()
+  await pressInRow(stageFile('README.md'))
   await stageFile('README.md').waitFor({ state: 'detached' })
   check('staging a partially staged file replaces just its index version',
     indexOf('README.md').includes('Working copy line.') && workOf('README.md').includes('Working copy line.') &&
     git(tree, 'diff', '--cached', '--name-status', '-M').includes('old-name.txt\tnew-name.txt'))
-  await stageFile('untracked-after-stage[1].txt').click()
+  await pressInRow(stageFile('untracked-after-stage[1].txt'))
   await stageFile('untracked-after-stage[1].txt').waitFor({ state: 'detached' })
   check('staging a new file uses its literal name', indexOf('untracked-after-stage[1].txt') === 'A new file.' &&
     (await stageFile('untracked-after-stage1.txt').count()) === 1)
-  await stageFile('deleted.txt').click()
+  await pressInRow(stageFile('deleted.txt'))
   await stageFile('deleted.txt').waitFor({ state: 'detached' })
   check('staging a deletion records it without recreating the file', git(tree, 'diff', '--cached', '--name-status', '--', 'deleted.txt') === 'D\tdeleted.txt' &&
     !existsSync(join(tree, 'deleted.txt')))
@@ -691,24 +692,24 @@ try {
     await tryStage(join(userData, 'other'), 'README.md') === 'failed' && await tryStage(tree, '../outside.txt') === 'failed')
   check('the stage action leaves conversion filters for the terminal', await tryStage(tree, 'new.filtered') === 'filtered' &&
     !git(tree, 'ls-files', '--', 'new.filtered'))
-  await unstageFile('README.md').click()
+  await pressInRow(unstageFile('README.md'))
   await unstageFile('README.md').waitFor({ state: 'detached' })
   check('unstaging restores the index to HEAD and keeps the working copy', indexOf('README.md').includes('One line.') &&
     workOf('README.md').includes('Working copy line.'))
-  await unstageFile('untracked-after-stage[1].txt').click()
+  await pressInRow(unstageFile('untracked-after-stage[1].txt'))
   await unstageFile('untracked-after-stage[1].txt').waitFor({ state: 'detached' })
   check('unstaging a new file leaves it in the working folder', !git(tree, 'ls-files', '--', ':(literal)untracked-after-stage[1].txt') &&
     workOf('untracked-after-stage[1].txt') === 'A new file.\n')
-  await unstageFile('deleted.txt').click()
+  await pressInRow(unstageFile('deleted.txt'))
   await unstageFile('deleted.txt').waitFor({ state: 'detached' })
   check('unstaging a deletion restores only the index entry', indexOf('deleted.txt') === 'A file to delete.' && !existsSync(join(tree, 'deleted.txt')))
-  await unstageFile('new-name.txt').click()
+  await pressInRow(unstageFile('new-name.txt'))
   await unstageFile('new-name.txt').waitFor({ state: 'detached' })
   check('unstaging a rename resets both paths in the index together', indexOf('old-name.txt') === 'A file to move.' &&
     !git(tree, 'ls-files', '--', 'new-name.txt') && workOf('new-name.txt') === 'A file to move.\n' && !existsSync(join(tree, 'old-name.txt')))
   mkdirSync(join(tree, 'deleted.txt'))
   writeFileSync(join(tree, 'deleted.txt', 'child.txt'), 'Leave this untracked.\n')
-  await stageFile('deleted.txt').click()
+  await pressInRow(stageFile('deleted.txt'))
   await stageFile('deleted.txt').waitFor({ state: 'detached' })
   check('a file replaced by a directory does not stage its children', git(tree, 'diff', '--cached', '--name-only') === 'deleted.txt')
   check('index updates run neither the hook nor the filter named by the repository', readdirSync(marks).length === 0, readdirSync(marks).join(','))
@@ -974,11 +975,11 @@ try {
   const stageConflict = frame.getByRole('button', { name: 'Stage a.txt', exact: true }).last()
   const questions = () => page.evaluate(() => globalThis.oyakataTestDialogs.filter((text) => text.includes('conflict markers')).length)
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'conflict markers' })
-  await stageConflict.click()
+  await pressInRow(stageConflict)
   check('staging a file with conflict markers left asks, and no leaves it',
     await until(page, async () => await questions() === 1 && await stageConflict.isEnabled()) && git(localTree, 'ls-files', '--unmerged') !== '', git(localTree, 'status', '--porcelain'))
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
-  if (git(localTree, 'ls-files', '--unmerged')) await stageConflict.click()
+  if (git(localTree, 'ls-files', '--unmerged')) await pressInRow(stageConflict)
   check('yes stages it as it is', await until(page, () => git(localTree, 'ls-files', '--unmerged') === '') && git(localTree, 'show', ':a.txt').includes('<<<<<<<'))
   // Staged outside the panel, by an agent say: asked about before it is committed.
   writeFileSync(join(localTree, 'a.txt'), '<<<<<<< HEAD\nleft by an agent\n=======\n>>>>>>> main\n')
