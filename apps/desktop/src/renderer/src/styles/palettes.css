@@ -51,9 +51,12 @@
 /* In a narrow pane the box keeps its room, and the count and buttons go to a second line. */
 .chat > .terminal-search { max-width: calc(100% - 28px); flex-wrap: wrap; justify-content: flex-end; }
 .chat > .terminal-search input { flex: 1 1 96px; min-width: 96px; }
-.chat-find-tools { display: flex; align-items: center; gap: 2px; }
+.chat-find-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; }
+.chat-find-buttons { display: flex; gap: 2px; }
 .terminal-search input { width: 180px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 12px; color: var(--ink); }
 .terminal-search .ts-count { min-width: 64px; text-align: right; padding: 0 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+/* The room for the count gives way where wider fonts leave none. */
+.chat-find-tools .ts-count { flex: 1 1 0; width: 64px; max-width: 64px; min-width: min-content; }
 .terminal-search .mini.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
 .file-editor .document-find { position: static; align-self: end; max-width: calc(100% - 16px); margin: 6px 8px 0; box-shadow: none; }
 .document-find input { min-width: 0; }
