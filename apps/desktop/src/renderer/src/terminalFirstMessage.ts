@@ -91,6 +91,9 @@ export function sendWhenReady(
   left?: 'send' | 'box',
 ): void {
   const giveUpAt = Date.now() + mostMs
+  let told = ''
+  const why = (w: string) => { if (turnCome && w !== told) { told = w; console.log('GOON why ' + w) } }
+  why('waits, stream=' + !!entries.get(sessionId)?.stream)
   // Whoever is told by then whether it went is told only once a chat has opened its conversation and taken it.
   const whileOpening = () => (mostMs === Infinity ? undefined : Math.max(0, giveUpAt - Date.now()))
   const kept = !onDone && !turnCome && (files.source === 'composer' || files.source === 'session-new')
@@ -211,16 +214,16 @@ export function sendWhenReady(
         if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)) finish(() => sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source, undefined, undefined, false, whileOpening()))
         return
       }
-      if (!e || !d?.opened || replaying(d) || e.status === 'not-started') return
+      if (!e || !d?.opened || replaying(d) || e.status === 'not-started') return why('no screen yet: entry=' + !!e + ' opened=' + !!d?.opened + ' replaying=' + (!!d && replaying(d)) + ' status=' + e?.status)
       const lastOutputAt = m.lastOutputAt || (m.takenUp ? drawnAt(sessionId, e) : 0)
-      if (!lastOutputAt) return
+      if (!lastOutputAt) return why('nothing printed yet, takenUp=' + m.takenUp + ' status=' + e.status)
       // The terminal's own start-up output (before the shell has started the agent, which can
       // take seconds) leaves the screen blank: nothing is ready until something is drawn.
       // Oyakata's own lines in it are not the agent's: a screen with nothing else is blank too. (The
       // terminal can draw the agent's screen anew around them, leaving a moment where only they show.)
       const own = ownLines()
       const agentScreen = screenLines(sessionId).filter((line) => !own.has(line.trim()))
-      if (!agentScreen.some((line) => line.trim())) return
+      if (!agentScreen.some((line) => line.trim())) return why('screen blank')
       // Claude Code's empty input box on screen: it takes the message after a short settle. Its
       // footer and status line go on changing for seconds after it has drawn the box, so waiting
       // for the screen to be still kept the message back that long. Anything else on screen (a
@@ -234,6 +237,7 @@ export function sendWhenReady(
         if (selectorOpen(agentScreen)) {
           m.since = now
           m.selectorClosedAt = undefined
+          why('a selector is open: ' + JSON.stringify(agentScreen.slice(-8)))
           if (!m.toldWaiting) {
             m.toldWaiting = true
             d.term.write(`\r\n\x1b[33m[${t('Oyakata sends the first message once this is answered')}]\x1b[0m\r\n`)
@@ -253,21 +257,22 @@ export function sendWhenReady(
         finish(false)
         return
       }
-      if (now - lastOutputAt < quiet) return
+      if (now - lastOutputAt < quiet) return why('screen not still, quiet=' + quiet + ' status=' + e.status)
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
       // A go-on never goes in over words in the box (another message being typed, or someone's own):
       // it waits, the clock stopped, until the box is empty.
       if (turnCome && (mailHolds.has(sessionId) || (e.vendor === 'claude' && claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) === false))) {
         m.since = now
-        return
+        return why('words in the box, mailHolds=' + mailHolds.has(sessionId) + ' screen=' + JSON.stringify(screenLines(sessionId, 8, { withoutDim: true })))
       }
       // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
       const turn = turnCome ? turnCome() : true
       if (turn === 'never') return finish(false)
       if (!turn) {
         m.since = now
-        return
+        return why('not its turn')
       }
+      why('sends')
       finish(() => sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
     }, 300),
   }
