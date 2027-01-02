@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- With one chat open in several windows, messages queued in a window that is closed go also when the window that takes them up is changing one of its own queued messages: once that change is over.
+
 ## [0.5.8] - 2027-01-02
 
 ### Changed

@@ -148,3 +148,43 @@ test('a window changing its own queued message as another closes gets the closed
   }
   await settled()
 })
+
+test('a window that changes its own queued message while it waits for another\'s change gets the closed one\'s queue once its own is over', async () => {
+  sent.length = 0
+  status = 'working'
+  const first = await openWindow(8, 'd')
+  const second = await openWindow(9, 'd')
+  const third = await openWindow(10, 'd')
+  first.holdMessage('d', 'from the first', 'claude')
+  third.holdMessage('d', 'from the third', 'claude')
+  there.add('third')
+  stored.set('oyakata.queuedEdits', JSON.stringify({ d: { text: 'changed', was: 'from the third', files: [], page: 'third' } }))
+  windows.delete(8)
+  dropViewer(8, true)
+  await settled()
+  assert.equal(ownerOf('d'), 9)
+  await new Promise((done) => setTimeout(done, 2200))
+  assert.deepEqual(second.heldOf('d'), [])
+  // The second window changes one of its own and leaves the change: the one place kept for the chat is emptied,
+  // and no window is told of it (a window is not told of its own storage).
+  const over = second.keepWhileChanging('d')
+  stored.set('oyakata.queuedEdits', JSON.stringify({ d: { text: 'mine changed', was: 'mine', files: [], page: 'second' } }))
+  stored.delete('oyakata.queuedEdits')
+  over()
+  for (let i = 0; i < 120 && !second.heldOf('d').length; i++) await new Promise((done) => setTimeout(done, 25))
+  assert.deepEqual(second.heldOf('d').map((m) => m.text), ['from the first'])
+  status = 'waiting'
+  for (const page of [second, third]) {
+    page.noteWorking('d', false)
+    page.releaseHeld('d', 'waiting')
+  }
+  await settled()
+  assert.deepEqual([...sent].sort(), ['from the first', 'from the third'])
+  assert.equal(hasQueuedMessages('d'), false)
+  there.clear()
+  for (const id of [9, 10]) {
+    windows.delete(id)
+    dropViewer(id, true)
+  }
+  await settled()
+})
