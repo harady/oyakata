@@ -75,12 +75,12 @@ let lastPress: { place: Element; at: number } | null = null
  * a message box, or another conversation or pane is chosen (the one chosen as the wait began).
  */
 let waitsForPress = false
-let chosenAsWaitBegan: { chat: Element | null; session: string | undefined } | null = null
+let chosenAsWaitBegan: { pane: string | undefined; session: string | undefined } | null = null
 
-/** The conversation shown in the chosen pane. */
-function chosenNow(): { chat: Element | null; session: string | undefined } {
-  const chat = [...document.querySelectorAll<HTMLElement>('.pane.focused .chat[data-session-id]')].find(shown) ?? null
-  return { chat, session: chat?.dataset.sessionId }
+/** The chosen pane and the conversation it shows, by their ids: a pane drawn again is still the same choice. */
+function chosenNow(): { pane: string | undefined; session: string | undefined } {
+  const chat = [...document.querySelectorAll<HTMLElement>('.pane.focused .chat[data-session-id]')].find(shown)
+  return { pane: (chat?.closest<HTMLElement>('.pane[data-pane-id]') ?? document.querySelector<HTMLElement>('.pane.focused[data-pane-id]'))?.dataset.paneId, session: chat?.dataset.sessionId }
 }
 
 const placeOf = (el: Element) => el.closest(PLACE) ?? el
@@ -111,7 +111,7 @@ export function keysWaitForPress(): boolean {
 function settle(moved: boolean): boolean {
   if (waitsForPress) {
     const now = chosenNow()
-    if (now.chat === chosenAsWaitBegan?.chat && now.session === chosenAsWaitBegan?.session) return true
+    if (now.pane === chosenAsWaitBegan?.pane && now.session === chosenAsWaitBegan?.session) return true
     waitsForPress = false
     return false
   }
