@@ -1678,10 +1678,31 @@ try {
   await app.evaluate(() => {
     globalThis.oyakataTestOpened = undefined
   })
+  const look = (when) => page.evaluate(() => {
+    const list = document.querySelector('.chat-list')
+    const box = document.querySelector('.chat textarea')
+    const text = (q, n) => [...document.querySelectorAll(q)].slice(-n).map((e) => e.textContent.slice(0, 60))
+    return {
+      list: list && { top: Math.round(list.scrollTop), height: list.clientHeight, all: list.scrollHeight, width: list.clientWidth },
+      box: box && { value: box.value.slice(0, 60), focused: document.activeElement === box },
+      mine: text('.chat .chat-user-text', 3), replies: text('.chat .md', 3),
+      status: document.querySelector('.pane .tab-status')?.className,
+      queued: text('.chat [class*=queued]', 3), menu: text('[class*=menu]', 3), focus: document.activeElement?.className,
+    }
+  }).then((o) => console.log('LOOK', when, JSON.stringify(o)))
+  await look('before')
   await box.fill(`Images: ${shotPng.replace(/\\/g, '/')} and ${hugePng.replace(/\\/g, '/')}`)
   await box.press('Enter')
   const imagesReply = chat.locator('.md', { hasText: 'Echo: Images' }).last()
-  await imagesReply.waitFor({ timeout: 10_000 })
+  await look('sent')
+  await imagesReply.waitFor({ timeout: 10_000 }).catch(async (e) => {
+    await look('failed')
+    await shot('chat-reply-missing.png')
+    await page.waitForTimeout(15_000)
+    await look('later')
+    await shot('chat-reply-missing-later.png')
+    throw e
+  })
   await page.waitForFunction(() => [...document.querySelectorAll('.chat-list .md')].pop()?.querySelectorAll('.file-link').length === 2, null, { timeout: 5_000 }).catch(() => {})
   await imagesReply.locator('.file-link').first().click()
   const viewer = page.getByRole('dialog', { name: 'shot.png' })
