@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A permission card says more of what is asked: the host and reason when only a connection is asked for, a command that runs outside the sandbox, a folder other than the session's, a plan to go ahead with, and changes shown as lines taken out and put in.
 
 ### Fixed
+- On the phone, coming back to the session list from a chat or Settings, and to a folder from one inside it, finds it where you were.
 - In Changes, a note being written is no longer put on other text that takes the same line number. The words are kept for their own line.
 - A commit made while Changes is being read no longer leaves a file listed as both staged and committed until the next read: the list is read once more at once.
 - In Changes, a diff goes on being read anew when the line you were writing a note on is gone from it. The words are kept, and the box is back when the line is.

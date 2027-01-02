@@ -12,6 +12,7 @@ import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached,
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
+import { KeptPlace, type Place } from './phonePlace'
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isMobileTerminalLine, itemQuestionExcerpt, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type PhoneAccount, type Session } from '@oyakata/core'
@@ -470,6 +471,8 @@ function App() {
     if (item || starting !== 'behind') setStartingItem(item)
     setStarting(true)
   }
+  // Where the list was when a chat, Settings or the form took its place.
+  const listPlace = useRef<Place | null>(null)
   const chat = opened && <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} onOpenSession={showInstead} />
   const preferences = settings && phase.kind === 'live' && !opened && (
     <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
@@ -482,7 +485,7 @@ function App() {
     }} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
   )
   const list = !chat && !preferences && (!form || starting === 'behind') && (
-    <div className={`phone ${off ? 'off' : ''}`}>
+    <KeptPlace place={listPlace} className={`phone ${off ? 'off' : ''}`}>
       <header className="phone-head">
         {/* Which computer this is; an app too old to say has no line. */}
         <span className="phone-title">
@@ -548,7 +551,7 @@ function App() {
       )}
       {turns.length > 0 && <h2 className="phone-heading">{t('All sessions')}</h2>}
       {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} off={off} onOpen={show} />}
-    </div>
+    </KeptPlace>
   )
   const page = chat || preferences || list
   // Keep the same form mounted under a notification or another conversation. Back reveals the draft.
@@ -756,7 +759,7 @@ function PhoneTurns(props: {
       <h2 className="phone-heading">{t('Your turn')} <span className="turn-count">{count}</span></h2>
       <ol className="turn-list">
         {props.turns.map((s) => (
-          <li key={s.id} className={s === open ? 'open' : ''}>
+          <li key={s.id} data-place={`turn:${s.id}`} className={s === open ? 'open' : ''}>
             <div className="turn-row">
               <button type="button" className="turn-pick" aria-expanded={s === open} onClick={() => props.onPick(s.id)}>
                 <AgentMark vendor={s.vendor} size={16} />
@@ -778,7 +781,7 @@ function PhoneTurns(props: {
           </li>
         ))}
         {asks.map((a) => (
-          <li key={askKey(a)} className={a === openAsk ? 'open' : ''}>
+          <li key={askKey(a)} data-place={askKey(a)} className={a === openAsk ? 'open' : ''}>
             <div className="turn-row">
               <button type="button" className="turn-pick" aria-expanded={a === openAsk} onClick={() => props.onPick(askKey(a))}>
                 <span className="item-mark" aria-hidden>#{a.n}</span>
@@ -819,7 +822,7 @@ function PhoneTurns(props: {
           </li>
         ))}
         {doneShown.map((d, i) => (
-          <li key={doneKey(d)} className={doneKey(d) === openRow ? 'open' : ''}>
+          <li key={doneKey(d)} data-place={doneKey(d)} className={doneKey(d) === openRow ? 'open' : ''}>
             <div className="turn-row">
               <button type="button" className="turn-pick" aria-expanded={doneKey(d) === openRow} onClick={() => props.onPick(doneKey(d))}>
                 <span className="item-mark" aria-hidden>#{d.n}</span>
@@ -915,7 +918,7 @@ function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; 
   const rows = (sessions: readonly MobileSession[]) => (
     <ul className="phone-sessions">
       {sessions.map((s) => (
-        <li key={s.id}>
+        <li key={s.id} data-place={s.id}>
           <button
             className={`phone-session ${s.unread ? 'unread' : ''} ${picked?.has(s.id) ? 'picked' : ''}`}
             data-vendor={s.vendor}
