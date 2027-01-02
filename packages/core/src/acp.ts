@@ -15,7 +15,8 @@
 // cannot be understood is skipped, never fatal.
 
 import type { ApprovalAnswer, ApprovalRequest } from './approval.ts'
-import { acpYesIsPlain } from './plainYes.ts'
+import { acpChangeText } from './fileChanges.ts'
+import { acpInputSays, acpYesIsPlain } from './plainYes.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
 type RpcId = number | string
@@ -439,48 +440,59 @@ function allowChoices(ask: Permission): { yes?: Permission['options'][number]; m
 
 /** The changes a call holds, as lines taken out and put in, each file named unless the heading names the one there is. */
 function diffText(diffs: NonNullable<Permission['diffs']>, named: boolean): string {
-  const lines = (text: string, mark: string) => text.split('\n').map((l) => `${mark} ${l}`).join('\n')
-  return diffs.map((d) => [
-    ...(named ? [d.path] : []),
-    ...(d.oldText ? [lines(d.oldText, '-')] : []),
-    lines(d.newText, '+'),
-  ].join('\n')).join('\n\n')
+  return diffs.map((d) => [...(named ? [d.path] : []), acpChangeText(d)].join('\n')).join('\n\n')
+}
+
+/** What the frame holds: its parts one under the other, the changes last, and the line at which those begin. */
+function frame(parts: readonly string[], changes?: string): { detail: string; diffFrom?: number } {
+  const above = parts.join('\n\n')
+  if (changes === undefined) return { detail: above }
+  return parts.length ? { detail: `${above}\n\n${changes}`, diffFrom: above.split('\n').length + 1 } : { detail: changes, diffFrom: 0 }
+}
+
+/** An edit's input without the whole text of a file, where the changes under it say what becomes of that; undefined when that was all. */
+function inputBeside(ask: Permission, changes: NonNullable<Permission['diffs']>): unknown {
+  const shown = (value: unknown) => typeof value === 'string' && !!value.trim() && changes.some((d) => d.newText !== d.oldText && (value === d.newText || value === d.oldText))
+  if (ask.toolKind !== 'edit' || !changes.length) return ask.rawInput
+  if (!isRecord(ask.rawInput)) return shown(ask.rawInput) ? undefined : ask.rawInput
+  const rest = Object.entries(ask.rawInput).filter(([, value]) => !shown(value))
+  return rest.length ? Object.fromEntries(rest) : undefined
 }
 
 /**
  * The chat's approval for a permission request: Yes, the agent's "always" choice if it gives one, No.
  * A plan or a diff is shown as one only where the request surely is one; whatever it holds that such a
- * form does not show (its title, its texts, the rest of its input) stays in the frame below.
+ * form does not show (its title, its texts, the rest of its input) stays in the frame below. What its
+ * input says already is not said again under it.
  */
 export function acpApproval(id: string, sessionId: string, ask: Permission): ApprovalRequest {
   const { yes, more } = allowChoices(ask)
-  const texts = ask.texts ?? []
+  const says = acpInputSays(ask.rawInput, ask.title)
+  const texts = (ask.texts ?? []).filter((text) => !says.text(text))
+  const diffs = (ask.diffs ?? []).filter((d) => !says.change(d))
   // A plan to go ahead with, only where its input says which: the rest of the input and texts that say otherwise stay below it.
   const inputPlan = ask.toolKind === 'switch_mode' && isRecord(ask.rawInput) ? str(ask.rawInput.plan)?.trim() || undefined : undefined
   if (inputPlan) {
     const { plan: _, ...rest } = ask.rawInput as Record<string, unknown>
-    const changes = ask.diffs?.length ? [diffText(ask.diffs, true)] : []
-    const below = [...texts.filter((text) => text.trim() !== inputPlan), ...(Object.keys(rest).length ? [JSON.stringify(rest, null, 2)] : []), ...changes]
-    return card(id, sessionId, ask, { summary: ask.title, detail: below.join('\n\n'), planText: inputPlan, ...(changes.length ? { diffLines: true as const } : {}) }, yes, more)
+    const below = [...texts.filter((text) => text.trim() !== inputPlan), ...(Object.keys(rest).length ? [JSON.stringify(rest, null, 2)] : [])]
+    return card(id, sessionId, ask, { summary: ask.title, ...frame(below, diffs.length ? diffText(diffs, true) : undefined), planText: inputPlan }, yes, more)
   }
-  const input = ask.rawInput === undefined ? undefined : typeof ask.rawInput === 'string' ? ask.rawInput : JSON.stringify(ask.rawInput, null, 2)
+  const given = inputBeside(ask, diffs)
+  const input = given === undefined ? undefined : typeof given === 'string' ? given : JSON.stringify(given, null, 2)
   // Changes found only in its content, shown as a diff. Its heading names the file only for an edit whose title says no more than that.
-  const diffs = input === undefined ? ask.diffs ?? [] : []
-  if (diffs.length) {
+  if (diffs.length && input === undefined) {
     const path = diffs[0]!.path
     const onlyTheFile = diffs.length === 1 && ask.toolKind === 'edit' && [path, path.split(/[\\/]/).pop()].includes(ask.title.trim())
-    const detail = [...texts, diffText(diffs, !onlyTheFile)].join('\n\n')
-    return card(id, sessionId, ask, { summary: onlyTheFile ? path : ask.title, detail, diffLines: true }, yes, more)
+    return card(id, sessionId, ask, { summary: onlyTheFile ? path : ask.title, ...frame(texts, diffText(diffs, !onlyTheFile)) }, yes, more)
   }
   // Its input is what the card shows; its texts and changes follow it.
   const base = input ?? ask.title
-  const changes = ask.diffs?.length ? [diffText(ask.diffs, true)] : []
-  return card(id, sessionId, ask, { summary: ask.title, detail: [base, ...texts.filter((text) => text !== base), ...changes].join('\n\n'), ...(changes.length ? { diffLines: true as const } : {}) }, yes, more)
+  return card(id, sessionId, ask, { summary: ask.title, ...frame([base, ...texts.filter((text) => text !== base)], diffs.length ? diffText(diffs, true) : undefined) }, yes, more)
 }
 
 type Option = Permission['options'][number]
 
-function card(id: string, sessionId: string, ask: Permission, shown: { summary: string; detail: string; planText?: string; diffLines?: true }, yes?: Option, more?: Option): ApprovalRequest {
+function card(id: string, sessionId: string, ask: Permission, shown: { summary: string; detail: string; planText?: string; diffFrom?: number }, yes?: Option, more?: Option): ApprovalRequest {
   return {
     id,
     sessionId,
@@ -488,7 +500,7 @@ function card(id: string, sessionId: string, ask: Permission, shown: { summary: 
     summary: shown.summary,
     detail: clipped(shown.detail),
     ...(shown.planText ? { planText: shown.planText } : {}),
-    ...(shown.diffLines ? { diffLines: true as const } : {}),
+    ...(shown.diffFrom !== undefined ? { diffFrom: shown.diffFrom } : {}),
     suggestions: more ? [{ label: more.name, update: { acpOptionId: more.optionId } }] : [],
     answerInTerminal: false,
     viaStream: true,

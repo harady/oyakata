@@ -81,18 +81,40 @@ function edit(path: string, lines: DiffLine[], whole?: boolean): FileEdit {
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
-/** ACP can send two whole files. Keep a little context so an edit near the end survives the display limit. */
-export function acpEdit({ path, oldText, newText }: { path: string; oldText?: string; newText: string }): FileEdit {
-  const a = splitLines(oldText ?? '')
-  const b = splitLines(newText)
+/** Unchanged lines kept on each side of a change. */
+const AROUND = 3
+
+/** The lines from the first that changed to the last, with a few around them. */
+function changedPart(a: string[], b: string[]): DiffLine[] {
   const shared = Math.min(a.length, b.length)
   let start = 0
   while (start < shared && a[start] === b[start]) start++
   let tail = 0
   while (tail < shared - start && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++
-  const from = Math.max(0, start - 3)
-  const skip = Math.max(0, tail - 3)
-  return edit(path, compareLines(a.slice(from, a.length - skip), b.slice(from, b.length - skip)), oldText === undefined)
+  const from = Math.max(0, start - AROUND)
+  const skip = Math.max(0, tail - AROUND)
+  return compareLines(a.slice(from, a.length - skip), b.slice(from, b.length - skip))
+}
+
+/** ACP can send two whole files. Keep a little context so an edit near the end survives the display limit. */
+export function acpEdit({ path, oldText, newText }: { path: string; oldText?: string; newText: string }): FileEdit {
+  return edit(path, changedPart(splitLines(oldText ?? ''), splitLines(newText)), oldText === undefined)
+}
+
+/**
+ * The same change as text, for a card that asks to allow it: each line after its mark, and "…" for
+ * unchanged lines left out between two changes. Where only line breaks differ, they are what is shown.
+ */
+export function acpChangeText({ oldText, newText }: { oldText?: string; newText: string }): string {
+  let lines = changedPart(splitLines(oldText ?? ''), splitLines(newText))
+  if (oldText !== newText && lines.every((line) => line.kind === 'ctx')) lines = changedPart(oldText?.split('\n') ?? [], newText.split('\n'))
+  const near = (at: number) => lines.slice(Math.max(0, at - AROUND), at + AROUND + 1).some((line) => line.kind !== 'ctx')
+  const marks = { add: '+ ', del: '- ', ctx: '  ', gap: '' }
+  const anyChange = lines.some((line) => line.kind !== 'ctx')
+  return lines.flatMap((line, i) => {
+    if (!anyChange || near(i)) return [marks[line.kind] + line.text]
+    return near(i - 1) ? ['…'] : []
+  }).join('\n')
 }
 
 /** The edits a Claude Code call makes (Edit, MultiEdit, Write, NotebookEdit); empty for any other call. */

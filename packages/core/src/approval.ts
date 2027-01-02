@@ -59,8 +59,8 @@ export interface ApprovalRequest {
   yesLabel?: string
   /** The plan an agent asks to go ahead with, as Markdown, answered with the card's own buttons (an ACP `switch_mode`). */
   planText?: string
-  /** `detail` is lines taken out and put in, shown as a diff. */
-  diffLines?: true
+  /** The line of `detail` (from 0) at which lines taken out and put in begin, shown as a diff to its end. */
+  diffFrom?: number
   /** A Bash or PowerShell command the agent asks to run outside its sandbox. */
   outsideSandbox?: true
   /** The folder a command runs in; the app keeps it only where that is not the session's folder (see settled in the desktop app's approvals.ts). */

@@ -22,13 +22,33 @@ function wholeEmoji(): RegExp | null {
   return emoji
 }
 
+/** A plan, as `shownWords`: its lines may end as Windows ends them. */
+export const shownPlan = (text: string): string => shownWords(text.replace(/\r\n/g, '\n'))
+
 /**
  * `shownText` for words written to be read: an emoji stays whole with the letters that join it, and
  * a wide or unbreakable space stays a space.
  */
 export function shownWords(text: string): string {
+  return aroundEmoji(text, (letter) => (letter === '\u3000' || letter === '\u00a0' ? letter : shownText(letter)))
+}
+
+function aroundEmoji(text: string, code?: (letter: string) => string): string {
   const whole = wholeEmoji()
   if (!whole) return shownText(text)
   // Split at whole emoji, which land at the odd places.
-  return text.split(whole).map((part, i) => (i % 2 ? part : shownText(part, (letter) => (letter === '\u3000' || letter === '\u00a0' ? letter : shownText(letter))))).join('')
+  return text.split(whole).map((part, i) => (i % 2 ? part : shownText(part, code))).join('')
+}
+
+/** Tools, and kinds of an ACP agent's calls, that are about words and files: a wide space in those is a space. */
+const ABOUT_WORDS = new Set(['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Agent', 'Task', 'Skill', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit',
+  'read', 'edit', 'delete', 'move', 'search', 'fetch'])
+
+/**
+ * What a permission card says of a request: every letter that cannot be seen as its code, but for
+ * those of a whole emoji. In a command, and for a tool not known to be about words, so is a wide or
+ * unbreakable space.
+ */
+export function shownAsked(tool: string, text: string): string {
+  return ABOUT_WORDS.has(tool) ? shownWords(text) : aroundEmoji(text)
 }
