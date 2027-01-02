@@ -35,6 +35,22 @@ test('session announcements batch changes once, even with notifications off, and
   assert.deepEqual(batches, [[finished, question], [finished]])
 })
 
+test('a phone is told which note says a turn is over, and not that a question does', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const told: [string, boolean][] = []
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => 'en',
+    notify: () => {}, sound: () => {}, push: (note) => told.push([note.sessionId, note.done === true]),
+  })
+  noteState({ sessions: [{ id: 'asks', vendor: 'claude', cwd: '/code/web' }, { id: 'ends', vendor: 'claude', cwd: '/code/api' }], settings: {} })
+  noteStatus('asks', 'working', 'needs-approval')
+  notePrompt('ends', 'composer')
+  noteStatus('ends', 'waiting', 'working')
+  noteStatus('ends', 'working', 'waiting')
+  mock.timers.tick(1000)
+  assert.deepEqual(told, [['asks', false], ['ends', true]])
+})
+
 test('a muted project is not notified of, in a worktree of it too', () => {
   const told: string[] = []
   startAttention({

@@ -797,6 +797,7 @@ try {
     const opened = await browserOpens(note.body).catch((e) => ({ error: String(e) }))
     check('the browser opens it, and it says which session', opened.session === build.id && /Build/.test(opened.title ?? ''), JSON.stringify(opened))
     check('the push includes the waiting session in the badge', opened.badge === 1, String(opened.badge))
+    check('and one that asks something does not say a turn is over', opened.done === undefined, JSON.stringify(opened))
   }
 
   // A subscription its push service says is gone is forgotten.

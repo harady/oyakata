@@ -9,6 +9,7 @@ import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen,
 import { pause, tryNow } from './linkWatch'
 import { tellComputerList } from './pageList'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
+import { showChatAtEnd } from '../chatViewState'
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
@@ -322,7 +323,11 @@ function App() {
     }
     fromAddress()
     window.addEventListener('hashchange', fromAddress)
-    const stop = onNoteTapped(setNoted, (n) => setNoted(notedItem(n)))
+    const stop = onNoteTapped((id, done) => {
+      // Its turn is over: the chat shows what came, not where it was being read.
+      if (done) showChatAtEnd(id)
+      setNoted(id)
+    }, (n) => setNoted(notedItem(n)))
     return () => {
       window.removeEventListener('hashchange', fromAddress)
       stop()

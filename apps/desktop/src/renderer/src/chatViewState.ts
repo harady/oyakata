@@ -12,6 +12,14 @@ import { openRows } from './chatOpenRows'
  */
 export const chatViews = new Map<string, { atEnd: boolean; from: number | null; index: number; top: number; key?: string }>()
 
+export const CHAT_TO_END = 'oyakata-chat-to-end'
+
+/** Shows a session's chat at its end: one on screen goes there, and one opened later starts there. */
+export function showChatAtEnd(sessionId: string): void {
+  chatViews.delete(sessionId)
+  window.dispatchEvent(new CustomEvent(CHAT_TO_END, { detail: sessionId }))
+}
+
 /**
  * Where each chat was being read, and which rows were opened or closed, for a page that is folded
  * (the window closed to its icon a while): the main process keeps it, and gives it to the page that

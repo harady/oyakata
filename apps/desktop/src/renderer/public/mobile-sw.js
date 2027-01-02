@@ -120,7 +120,7 @@ self.addEventListener('push', (event) => {
         // One note a session (or an item's question): a newer one takes its place.
         tag: session ? `session:${session}` : item !== null ? `item:${item}` : 'oyakata',
         renotify: true,
-        data: { session, item, shownAt: Date.now() },
+        data: { session, item, done: note.done === true, shownAt: Date.now() },
       })
     })(),
   )
@@ -132,6 +132,7 @@ self.addEventListener('notificationclick', (event) => {
   const session = data.session
   // An item's question is answered in "Your turn", whatever chat the page shows.
   const item = !session && typeof data.item === 'number' ? data.item : null
+  const done = data.done === true
   const hash = session ? `#session=${encodeURIComponent(session)}` : item !== null ? `#item=${item}` : ''
   event.waitUntil(
     (async () => {
@@ -140,7 +141,7 @@ self.addEventListener('notificationclick', (event) => {
       if (page) {
         // The page is open: brought in front, and told which session (it keeps its connection).
         await page.focus()
-        page.postMessage(item !== null ? { kind: 'open-item', item } : { kind: 'open-session', session })
+        page.postMessage(item !== null ? { kind: 'open-item', item } : { kind: 'open-session', session, done })
         return
       }
       await self.clients.openWindow(`/${hash}`)

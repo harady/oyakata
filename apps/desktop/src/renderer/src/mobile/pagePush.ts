@@ -165,12 +165,12 @@ export function tidyItemNotes(items: readonly number[], heardAt: number, again =
   })()
 }
 
-/** A tapped note asks to open a session (see mobile-sw.js): `open` is called with its id. */
-export function onNoteTapped(open: (sessionId: string) => void, openItem: (n: number) => void): () => void {
+/** A tapped note asks to open a session (see mobile-sw.js): `open` is called with its id, and whether the note said its turn is over. */
+export function onNoteTapped(open: (sessionId: string, done: boolean) => void, openItem: (n: number) => void): () => void {
   if (!supported()) return () => {}
   const listen = (e: MessageEvent) => {
-    const m = e.data as { kind?: unknown; session?: unknown; item?: unknown } | null
-    if (m?.kind === 'open-session' && typeof m.session === 'string' && m.session) open(m.session)
+    const m = e.data as { kind?: unknown; session?: unknown; item?: unknown; done?: unknown } | null
+    if (m?.kind === 'open-session' && typeof m.session === 'string' && m.session) open(m.session, m.done === true)
     if (m?.kind === 'open-item' && typeof m.item === 'number') openItem(m.item)
   }
   navigator.serviceWorker.addEventListener('message', listen)
