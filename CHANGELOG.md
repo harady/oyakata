@@ -26,6 +26,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - When a card closes on its own, what you type next waits until you click the message box or a conversation, and keys pressed in one pane stay with that pane’s conversation.
 - A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
 - With one chat open in two windows, a message queued in one of them goes as the turn ends when that window is closed, not later when the other window opens another session.
+- That holds too while a third window is changing one of its own queued messages: the closed window’s messages go once the change is done. In a chat with Codex, closing a window while a queued message is open for editing there, with nothing changed, no longer keeps the queue waiting.
 - Closing or reloading a window while you change a queued message, in a chat with Claude Code or Codex, no longer sends it as it was; what you had written comes back to the message box in another window.
 - The app starts faster when no change to a queued message was left unsaved.
 
