@@ -233,7 +233,7 @@ export function Composer(props: {
   }
   /** The words quoted by the reply being written, or ''. */
   const reply = useSyncExternalStore(subscribeQueueing, () => draftReply(session.id))
-  const setReply = (excerpt: string) => saveDraftReply(session.id, excerpt, text)
+  const setReply = (excerpt: string) => saveDraftReply(session.id, excerpt)
   const itemReply = isItemReply(session.id, reply)
   // The chip leaves out the paths of pictures; the agent is given the quote as it is.
   const replyShown = quoteShown(reply, usePictureLines())
