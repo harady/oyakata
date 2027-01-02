@@ -145,7 +145,8 @@ import {
   renameSession,
   allowsSkippingPermissions,
   applyChosenNames,
-  resizeSplit,
+  placeSplitBorder,
+  evenSplit,
   setActiveWorkbench,
   wakeWorkbench,
   withBotWorkbench,
@@ -1564,7 +1565,8 @@ export function App() {
       setFocusedPaneId(target)
       setTimeout(() => terminals.focusSession(id), 0)
     },
-    onResize: (splitId: string, index: number, delta: number, other: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta, other)),
+    onPlaceBorder: (splitId: string, index: number, other: number, from: readonly number[], moved: number, least: number) => changeLayout((l) => placeSplitBorder(l, splitId, index, other, from, moved, least)),
+    onEvenSplit: (splitId: string) => changeLayout((l) => evenSplit(l, splitId)),
     onCollapse: (paneId: string, collapsed: boolean) => changeLayout((l) => setPaneCollapsed(l, paneId, collapsed)),
     maximized: maximizedPane,
     onMaximize: (paneId: string | null) => {
