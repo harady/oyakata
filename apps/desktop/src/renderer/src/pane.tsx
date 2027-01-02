@@ -101,6 +101,9 @@ import { Divider } from './chrome'
 import { DRAG_TYPE, type ContinueIn, type DragSource, type NewTabSearch, type PaneMenuTarget } from './appTypes'
 import { PaneActionsMenu, TabMenu } from './menus'
 
+/** How narrow (or low) dragging a border leaves a pane at the least, with room still for its tabs' header. */
+const LEAST_PANE_PX = 120
+
 type PaneProps = {
   commandPreviewsFor: (sessionId: string, paneId: string) => ReactNode
   workbenchId: string
@@ -184,7 +187,10 @@ type PaneProps = {
   maximized: string | null
   /** Makes a pane fill the workbench, or (null) shows them all again. */
   onMaximize: (paneId: string | null) => void
-  onResize: (splitId: string, index: number, delta: number, other: number) => void
+  /** Places a border `moved` from where it was grabbed, when the split's sizes were `from`; no pane smaller than `least`. */
+  onPlaceBorder: (splitId: string, index: number, other: number, from: readonly number[], moved: number, least: number) => void
+  /** Gives the children of one split the same size. */
+  onEvenSplit: (splitId: string) => void
   onStartFresh: (session: Session) => void
   /** Goes on, in the same tab, in a copy of a conversation another program has open. */
   onContinueInCopy: (session: Session) => void
@@ -393,7 +399,11 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
             {i > 0 && !props.maximized && (above >= 0 ? (
               <Divider
                 direction={node.direction}
-                onResize={(delta) => props.onResize(node.id, above, delta * open, i)}
+                onGrab={() => {
+                  const from = node.sizes
+                  return (movedPx, totalPx) => props.onPlaceBorder(node.id, above, i, from, (movedPx / totalPx) * open, (LEAST_PANE_PX / totalPx) * open)
+                }}
+                onEven={() => props.onEvenSplit(node.id)}
               />
             ) : <div className="divider" />)}
             <LayoutView node={child} {...rest} collapsible={node.direction === 'column' && collapsed.some((is, j) => j !== i && !is)} />
