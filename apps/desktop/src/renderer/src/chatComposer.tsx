@@ -162,10 +162,10 @@ function onLastLine(box: HTMLTextAreaElement): boolean {
   return last
 }
 
-/** The message box. Enter sends, Shift+Enter starts a new line. */
 /** What the conversation had as a message went, and its place among what the app notes (see SentMessage). */
 export type SentNote = { before: readonly string[]; order: number }
 
+/** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
   agentMissing?: boolean
   /** The pane says that the conversation has no record and starts a new one: Restart would not help. */
