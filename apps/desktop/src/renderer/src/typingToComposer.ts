@@ -60,6 +60,9 @@ const CLOSED_BY_PRESS_MS = 2000
 /** Keys that write or edit text: pressing them in a place does not close it. */
 const EDITS = new Set(['v', 'x', 'z', 'y', 'a', 'Backspace', 'Delete', 'Insert'])
 
+/** Held for a shortcut: not one by themselves. */
+const MODIFIERS = new Set(['Control', 'Meta', 'Alt', 'Shift', 'AltGraph', 'OS'])
+
 /** Where the keyboard was last: the element, the place around it, and when it went away (0 while it is there). */
 let had: { el: Element; place: Element; gone: number } | null = null
 /** The person's last press (a click, Enter, Esc, a shortcut): the place it was in, and when. */
@@ -124,7 +127,7 @@ function onPress(e: Event): void {
   if (!e.isTrusted || !(e.target instanceof Element)) return
   if (e instanceof KeyboardEvent) {
     if (e.isComposing || e.repeat) return
-    const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !EDITS.has(e.key.length === 1 ? e.key.toLowerCase() : e.key)
+    const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !MODIFIERS.has(e.key) && !EDITS.has(e.key.length === 1 ? e.key.toLowerCase() : e.key)
     const inText = !!e.target.closest(TEXT)
     // Tab or a shortcut is the person moving the keyboard themselves: from there, keys go on as usual.
     if (e.key === 'Tab' || shortcut) waitsForPress = false
