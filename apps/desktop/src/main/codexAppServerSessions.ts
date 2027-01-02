@@ -1316,7 +1316,12 @@ export function codexTurnDiff(sessionId: string): CodexTurnDiff | null {
   return { turnId, status: 'ready', diff: turn.diff }
 }
 
-export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): boolean {
+/** Says the queue anew, as it stands, for the pages to look at it again. */
+export function reportCodexFollowUps(sessionId: string): void {
+  sessions.get(sessionId)?.reportFollowUps()
+}
+
+export function editCodexFollowUp(sessionId: string, edit: Exclude<CodexFollowUpEdit, { kind: 'release-left' }>): boolean {
   const s = sessions.get(sessionId)
   // One can be taken out before the conversation is open, as a page does with one left half changed when the app closed.
   if (!s || (!s.threadId && edit.kind !== 'delete')) return false

@@ -46,6 +46,11 @@ export function keepQueuedEdit(sessionId: string, edit: QueuedEdit | null, codex
   saveJson(KEY, kept)
 }
 
+/** Whether words of a Codex follow-up of this session are kept still. */
+export function keepsCodexEdit(sessionId: string): boolean {
+  return !!readKept()[sessionId]?.codex
+}
+
 /**
  * The change a page now gone left to one of these messages, which are the queue as this page gets it: with the
  * message it is of. Forgotten either way. `live`: the pages there are (see livePages).
