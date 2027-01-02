@@ -167,6 +167,19 @@ try {
   await box.fill('')
   await box.press('ArrowUp')
   assert.equal(await box.inputValue(), 'Typed by hand')
+  // On and on through what was sent before, and back down to the empty box.
+  await box.press('ArrowUp')
+  const older = await box.inputValue()
+  assert.ok(older && older !== 'Typed by hand', 'Up again brings the one before')
+  await box.press('ArrowDown')
+  assert.equal(await box.inputValue(), 'Typed by hand')
+  await box.press('ArrowDown')
+  assert.equal(await box.inputValue(), '')
+  // Words being typed are not written over, and in several lines the arrows move the caret.
+  await box.fill('first line\nsecond line')
+  await box.press('ArrowUp')
+  await box.press('ArrowUp')
+  assert.equal(await box.inputValue(), 'first line\nsecond line')
   await box.fill('')
   // A reply to it quotes the words on the screen.
   const pictured = list.locator('.chat-user', { hasText: 'Peel the banana' })

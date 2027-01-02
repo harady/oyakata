@@ -71,6 +71,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - With Claude Code, Codex, Antigravity or Grok Build, type `/plan` followed by your request in a local desktop chat started without a terminal. Oyakata waits for plan mode before sending the request. If the switch fails, the message stays in the box. A custom Claude Code command named `plan` takes precedence.
 - In a Codex chat started without a terminal, `/new` starts another conversation in the same session, and `/init` has Codex write an `AGENTS.md`. The conversation you leave stays in **History**.
+- Press Up in the empty message box to bring back what you sent before, one message at a time; Down comes forward again. Words you are typing are left as they are.
 - Type `/` for commands and skills (in Codex, `$` for skills alone), `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to), or `#` to pick a pull request or issue of the repository (on the computer; its address and title go in). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
 - On the desktop, choose `/export` to [save a conversation as Markdown](chat.md#save-a-conversation).
 - When a message holds what looks like an API key, a line above the box says so and **Remove** takes it out, on the computer and the phone; you can still send it ([which keys it knows](chat.md#send-a-message)).
@@ -261,6 +262,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - [Memory Saver](settings.md#browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.
 - Switch workbenches without losing what you typed in a page, a video partway through, a download or a tab an agent uses: those pages stay loaded. The others load again when you come back.
 - Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
+- A mouse's back and forward buttons over a web page go back and forward in that page; elsewhere they move between the conversations you visited.
 - Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it differs from the [default zoom](settings.md#browser) (click it to go back). Pages of one site shown side by side zoom together.
 - Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.
 - In [Settings](settings.md#browser), clear recent local pages by time range or choose **All time** to clear cookies, cache or site data across browser profiles.

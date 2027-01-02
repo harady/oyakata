@@ -217,6 +217,7 @@ import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, noteBotWork, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
+import { typeIntoComposer } from './typingToComposer'
 import { paneOfKeyboard, panesAsSplit, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
 import { isPaneMove } from '../../shared/api/browser'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -856,6 +857,8 @@ export function App() {
   const openFolderRef = useRef<(folder: string, callerId: string) => CliReply>(() => ({ ok: false, message: 'oyakata: the app is still loading' }))
   useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef, setArchiveUndo)
   const { claudeNamesRef } = useAgentNames(state, update)
+
+  useEffect(() => typeIntoComposer(), [])
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
   // comes after the chat's own uses of Esc (closing a picker), which mark the key as taken, and
