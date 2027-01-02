@@ -114,7 +114,7 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[]; connection?: { host: string; address: string; command?: string }; cwd?: string; /** See plainYes.ts. */ plain: ReturnType<typeof plainMark> }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffFrom?: number; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[]; connection?: { host: string; address: string; command?: string }; cwd?: string; /** See plainYes.ts. */ plain: ReturnType<typeof plainMark> }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** A tool of an MCP server to allow. `forSession`: Codex takes a yes for the rest of the session too. */
   | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean; plain: ReturnType<typeof plainMark> }
@@ -447,8 +447,12 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
     const reason = str(p.reason)
     const root = str(p.grantRoot)
     const preview = method === 'item/fileChange/requestApproval' ? edits?.read(method, p) : undefined
-    const detail = [root ? `Write access to ${root}` : undefined, reason, preview?.detail].filter(Boolean).join('\n') || 'Apply the changes it made'
-    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: preview?.summary || root || 'File changes', detail: clip(detail, preview?.omitted),
+    const before = [root ? `Write access to ${root}` : undefined, reason].filter(Boolean).join('\n')
+    const all = [before, preview?.detail].filter(Boolean).join('\n') || 'Apply the changes it made'
+    const detail = clip(all, preview?.omitted)
+    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: preview?.summary || root || 'File changes', detail,
+      // What is said of a cut comes before it all.
+      ...(preview ? { diffFrom: (before ? before.split('\n').length : 0) + (detail === all ? 0 : 1) } : {}),
       ...(root && preview ? { grantRoot: root } : {}),
       ...(preview?.moreFiles ? { moreFiles: preview.moreFiles } : {}),
       ...(!preview ? { diffUnavailable: true as const } : {}),
@@ -681,7 +685,7 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
   }
   const suggestions = choicesFor(ask).map((choice) => commandSuggestion(choice, !!ask.connection))
-  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}),
+  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}), ...(ask.diffFrom !== undefined ? { diffFrom: ask.diffFrom } : {}),
     ...(ask.grantRoot ? { grantRoot: ask.grantRoot } : {}),
     ...(ask.moreFiles ? { moreFiles: ask.moreFiles } : {}),
     ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}),

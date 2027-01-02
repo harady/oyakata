@@ -62,9 +62,23 @@ test('only a card marked as said whole, and that holds all of it', () => {
   // Its wider choices stay beside Yes, which is for this time alone.
   assert.equal(onceAndWhole({ ...plain, suggestions: [{ label: 'Yes, and auto-accept edits', update: {} }] }), true)
   const not: Partial<ApprovalRequest>[] = [
-    { detail: 'x\n… (12 more characters)' }, { detail: '… (12 more characters)\n- old\n+ new' }, { detail: 'x\n…' },
+    { detail: 'x\n… (12 more characters)' }, { detail: '… (12 more characters)\n- old\n+ new' }, { detail: 'x\n…' }, { detail: '…\n  x\n+ y' },
     { grantRoot: 'C:/work' }, { moreFiles: 2 }, { diffUnavailable: true }, { answerInTerminal: true }, { questions: [] }, { plan: '' },
     { turnPermissions: { network: true, read: [], write: [] } }, { mcpAsk: {} as NonNullable<ApprovalRequest['mcpAsk']> },
   ]
   for (const one of not) assert.equal(onceAndWhole({ ...plain, ...one }), false, JSON.stringify(one))
+})
+
+test('a card with a letter shown as its code is answered with its buttons', () => {
+  const ask = (tool_name: string, tool_input: Record<string, unknown>) => parsePermissionRequest('a', 's', { tool_name, tool_input })!
+  const bash = (command: string) => onceAndWhole(ask('Bash', { command }))
+  for (const fine of ['npm test\n\techo "✓ ⚠️ 👨‍👩‍👧"', 'git commit -m "直しと é"']) assert.equal(bash(fine), true, fine)
+  for (const letter of ['\u202e', '\u2066', '\u200b', '\u200d', '\u00ad', '\ufe0f', '\u00a0', '\u3000', '\u2028', '\r', '\u001b', '\u{e0041}']) assert.equal(bash(`echo a${letter}b`), false, JSON.stringify(letter))
+  // A wide space is a space in what is written to a file.
+  const write = (content: string) => onceAndWhole(ask('Write', { file_path: '/w/a.md', content }))
+  assert.equal(write('　設定\u00a0ok'), true)
+  assert.equal(write('a\u202eb'), false)
+  assert.equal(onceAndWhole(ask('Bash', { command: 'npm test', description: 'Run\u200b tests' })), false)
+  assert.equal(onceAndWhole(ask('mcp__notes__add', { text: 'a\u202eb' })), false)
+  assert.equal(onceAndWhole({ ...ask('Bash', { command: 'npm test' }), subagent: 'Explore\u202e' }), false)
 })
