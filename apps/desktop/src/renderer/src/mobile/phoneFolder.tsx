@@ -3,11 +3,12 @@
 // phoneFiles.ts): secrets and links are not there, and a long file comes from its start. Each screen
 // lies over the chat, as the changes do, and the phone's "back" leaves one at a time.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react'
 import { mobileFilesPath, type MobileFile, type MobileFolder, type MobileSession } from '@oyakata/core'
 import { t } from '../i18n'
 import { readFromComputer } from './bridge'
 import { Over } from './phoneOver'
+import { goTo, placeOf, type Place } from './phonePlace'
 import './phoneChanges.css'
 
 const join = (trail: readonly string[], name?: string) => [...trail, ...(name ? [name] : [])].join('/')
@@ -38,6 +39,8 @@ export function PhoneFiles(props: { session: MobileSession }) {
   const [open, setOpen] = useState(false)
   const [trail, setTrail] = useState<string[]>([])
   const [file, setFile] = useState<string | null>(null)
+  // Where each folder gone into from was, for coming back to it.
+  const places = useRef(new Map<string, Place | null>())
 
   // The phone's "back" leaves the file, then each folder, then the list.
   useEffect(() => {
@@ -53,13 +56,14 @@ export function PhoneFiles(props: { session: MobileSession }) {
         history.pushState({ files: id }, '')
         setTrail([])
         setFile(null)
+        places.current.clear()
         setOpen(true)
       }}>
         <span>{machine ? t('Files on {machine}', { machine }) : t('Files')}</span>
         <span className="phone-changes-open" aria-hidden="true">›</span>
       </button>
       {open && (
-        <Folder sessionId={id} title={title} trail={trail} inert={file !== null} onFolder={(name) => {
+        <Folder sessionId={id} title={title} trail={trail} places={places} inert={file !== null} onFolder={(name) => {
           history.pushState({ files: id, folder: join(trail, name) }, '')
           setTrail([...trail, name])
         }} onFile={(name) => {
@@ -72,17 +76,25 @@ export function PhoneFiles(props: { session: MobileSession }) {
   )
 }
 
-function Folder(props: { sessionId: string; title: string; trail: readonly string[]; inert: boolean; onFolder: (name: string) => void; onFile: (name: string) => void }) {
+function Folder(props: { sessionId: string; title: string; trail: readonly string[]; places: MutableRefObject<Map<string, Place | null>>; inert: boolean; onFolder: (name: string) => void; onFile: (name: string) => void }) {
   const { sessionId, trail } = props
   const [again, setAgain] = useState(0)
   const path = join(trail)
   const { value: read, failed } = useRead<MobileFolder | 'apart' | null>(mobileFilesPath(sessionId, 'folder', path), (a) => (a.apart === true ? 'apart' : 'folder' in a ? (a.folder as MobileFolder | null) : undefined), again)
   const folder = read === 'apart' ? undefined : read
+  const list = useRef<HTMLDivElement>(null)
+  // Come back to: once it is read again, it is where it was.
+  useLayoutEffect(() => {
+    const place = folder && props.places.current.get(path)
+    if (!place || !list.current) return
+    goTo(list.current, place)
+    props.places.current.delete(path)
+  }, [path, folder, props.places])
   return (
     <Over title={trail.at(-1) ?? t('Files')} detail={path || props.title} inert={props.inert} right={
       <button type="button" className="phone-new" onClick={() => setAgain((n) => n + 1)}>{t('Refresh')}</button>
     }>
-      <div className="phone-files">
+      <div className="phone-files" ref={list}>
         {failed && <p className="phone-note" role="status">{t('The folder could not be read from the computer.')}</p>}
         {read === 'apart' && <p className="phone-note" role="status">{t('That machine is not connected.')}</p>}
         {read === undefined && !failed && <p className="phone-note" role="status">{t('Loading…')}</p>}
@@ -91,8 +103,12 @@ function Folder(props: { sessionId: string; title: string; trail: readonly strin
         {folder && !!folder.entries.length && (
           <ul>
             {folder.entries.map((entry) => (
-              <li key={entry.name}>
-                <button type="button" className="phone-file" onClick={() => (entry.folder ? props.onFolder(entry.name) : props.onFile(entry.name))}>
+              <li key={entry.name} data-place={entry.name}>
+                <button type="button" className="phone-file" onClick={() => {
+                  if (!entry.folder) return props.onFile(entry.name)
+                  props.places.current.set(path, placeOf(list.current!))
+                  props.onFolder(entry.name)
+                }}>
                   <span className="phone-file-path"><span>{entry.name}</span></span>
                   {entry.folder && <span className="phone-changes-open" aria-hidden="true">›</span>}
                 </button>
