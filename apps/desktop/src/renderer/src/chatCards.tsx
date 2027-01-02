@@ -23,6 +23,7 @@ import * as approvals from './approvals'
 import { useEnterAllows, type BoxOfCard } from './approveWithEnter'
 import { keepOnPrompt, useCardDraft, useKeptOnPrompt } from './cardDrafts'
 import { FollowLatest } from './chatContexts'
+import { exactTime } from './chatFormat'
 import { MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { t } from './i18n'
@@ -697,9 +698,11 @@ function approvalShown(request: ApprovalRequest, label: string): { asks: string;
   </span>
   // The file by its path in the session's folder, where it is surely there; the whole path on hover.
   const detail = shown(oneLine && inFolder ? inFolder : approvalDetail(request))
+  const runs = [...(request.inBackground ? [t('Runs in the background')] : []), ...(request.timeoutMs ? [t('Timeout: {time}', { time: exactTime(request.timeoutMs) })] : [])]
   const body = <>
     {/* Apart from the frame, which holds what runs and nothing else. */}
     {request.reason && <div className="approval-summary approval-why">{t('Reason: {reason}', { reason: shownWords(request.reason) })}</div>}
+    {runs.length > 0 && <div className="approval-summary">{runs.join(' · ')}</div>}
     {plan && <div className="plan-text"><MessageText text={shownPlan(request.planText!)} /></div>}
     {detail && <pre className="approval-detail" title={oneLine && inFolder ? shown(request.summary) : undefined}>{detailLines(request, detail)}</pre>}
   </>

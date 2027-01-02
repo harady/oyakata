@@ -1,6 +1,7 @@
 // Keeping the page on the phone's home screen as an app. Chrome says when it can install it
 // (`beforeinstallprompt`), and is asked from a tap; an iPhone only adds it from Safari's Share menu.
 
+import { useSyncExternalStore } from 'react'
 import { loadItem, saveItem } from '../storage'
 import { INSTALL_DISMISSED_KEY } from './phoneKeeps'
 
@@ -32,7 +33,7 @@ window.addEventListener('appinstalled', () => {
   changed()
 })
 
-export function installWay(): InstallWay {
+function installWay(): InstallWay {
   if (installed || standalone()) return 'none'
   if (asked) return 'prompt'
   return /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'share' : 'none'
@@ -49,14 +50,18 @@ export async function installApp(): Promise<void> {
 }
 
 /** Whether the person has put the offer away. */
-export const installDismissed = () => loadItem(INSTALL_DISMISSED_KEY) === '1'
+const installDismissed = () => loadItem(INSTALL_DISMISSED_KEY) === '1'
 
 export function dismissInstall(): void {
   saveItem(INSTALL_DISMISSED_KEY, '1')
   changed()
 }
 
-export function onInstallChanged(listener: () => void): () => void {
+function onInstallChanged(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
+
+// Read again once listened for: the browser may say it between the first drawing and that.
+export const useInstallWay = () => useSyncExternalStore(onInstallChanged, installWay)
+export const useInstallDismissed = () => useSyncExternalStore(onInstallChanged, installDismissed)
