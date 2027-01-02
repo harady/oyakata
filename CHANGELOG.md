@@ -15,6 +15,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Fixed
 - On a phone, answering a permission prompt or a question when the computer cannot be reached no longer makes the card go, or show the answer as sent: the card stays and says so. Nothing is sent again by itself.
 - On the phone, the offer to install the page as an app shows also when the browser allows it at the very moment the offer is drawn.
+- Starting twice at once on the same branch makes one worktree; the other start is told that the branch is in use.
 
 ## [0.5.9] - 2027-01-03
 

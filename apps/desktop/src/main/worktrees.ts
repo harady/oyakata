@@ -922,6 +922,20 @@ async function createTogether(
   return { ...own, others: made, ...(olderBase ? { olderBase } : {}), ...(empty.length ? { emptySubmodules: empty } : {}) }
 }
 
+const adding = new Map<string, Promise<unknown>>()
+
+/**
+ * Runs what checks a branch out in a new worktree after any other that does so for the same branch of
+ * the same repository: git run twice at once can let both through. Other branches do not wait.
+ */
+function aloneOnBranch<T>(root: string, branch: string, run: () => Promise<T>): Promise<T> {
+  const key = `${folderKey(root)}\0${branch}`
+  const done = (adding.get(key) ?? Promise.resolve()).then(run)
+  const settled: Promise<unknown> = done.catch(() => {}).then(() => { if (adding.get(key) === settled) adding.delete(key) })
+  adding.set(key, settled)
+  return done
+}
+
 /**
  * `at`: where it goes, made side by side with others (see besidePlace), in place of where it would go
  * alone. Only createWorktrees says so, never the page.
@@ -1071,12 +1085,15 @@ export async function makeOnBranch(root: string, folder: string, chosen: { branc
   const path = join(dir, name)
   const error = await reserveWorktreeFolder(path)
   if (error !== null) return { ok: false, error }
-  // A remote's branch with no local one of its name: made, following the remote's.
-  const made = chosen.from
-    ? await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--track', '-b', chosen.branch, '--end-of-options', path, chosen.from], 120_000)
-    : await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--end-of-options', path, chosen.branch], 120_000)
+  const { made, from } = await aloneOnBranch(root, chosen.branch, async () => {
+    // A remote's branch with no local one of its name: made, following the remote's. One made while
+    // this waited its turn is worked on as it is.
+    const from = chosen.from && !(await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${chosen.branch}`], 10_000)).ok ? chosen.from : undefined
+    const add = from ? ['--track', '-b', chosen.branch, '--end-of-options', path, from] : ['--end-of-options', path, chosen.branch]
+    return { made: await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', ...add], 120_000), from }
+  })
   if (!made.ok) {
-    await discardNew(root, path, chosen.from && !/already exists/i.test(made.err) ? chosen.branch : null)
+    await discardNew(root, path, from && !/already exists/i.test(made.err) ? chosen.branch : null)
     if (/already (checked out|used by worktree)/i.test(made.err)) return { ok: false, error: `The branch ${chosen.branch} is checked out in another worktree.` }
     return { ok: false, error: made.err.trim() || 'git worktree add failed.' }
   }
@@ -1251,7 +1268,7 @@ export async function makeWorktreeAgain(root: string, path: string, branch: stri
   await forgetWorktree(root, path)
   const there = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${branch}`], 10_000)
   if (!there.ok) return { ok: false, error: `Its branch ${branch} is not there either.` }
-  const made = await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--end-of-options', path, branch], 120_000)
+  const made = await aloneOnBranch(root, branch, async () => git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--end-of-options', path, branch], 120_000))
   if (!made.ok) {
     if (/already (checked out|used by worktree)/i.test(made.err)) return { ok: false, error: `The branch ${branch} is checked out in another worktree.` }
     return { ok: false, error: made.err.trim() || 'git worktree add failed.' }
