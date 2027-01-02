@@ -598,8 +598,7 @@ export function Composer(props: {
     if (!followUpsRead) return
     // A window going that was changing one is waited for (see gonePagesOnceEditsLeft): the queue stays held meanwhile.
     void gonePagesOnceEditsLeft([session.id]).then(async ({ gone }) => {
-      const left = takeQueuedEdit(session.id, followUps, gone, true)
-      if (left) await leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+      for (let left; (left = takeQueuedEdit(session.id, followUps, gone, true)); ) await leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
       // A window gone while one was edited left the queue held: let go once no words are waiting to be taken up.
       if (!chatTerminal().remote && !keepsCodexEdit(session.id)) void window.oyakata.editCodexFollowUp(session.id, { kind: 'release-left' }).catch(() => {})
     })
