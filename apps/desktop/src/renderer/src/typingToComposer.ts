@@ -57,18 +57,31 @@ const PLACE = '.approval, .question-card, [role="dialog"], [role="alertdialog"]'
 /** How soon after the person pressed in it a place that goes away was closed by that press. */
 const CLOSED_BY_PRESS_MS = 2000
 
-/** Keys that write or edit text: pressing them in a place does not close it. */
-const EDITS = new Set(['v', 'x', 'z', 'y', 'a', 'Backspace', 'Delete', 'Insert'])
+/** A card that asks for words to keep: however it closes, the box waits, as no press there closes it for the keys after. */
+const NEVER_CLOSED_BY_PRESS = '.secret-card'
 
-/** Held for a shortcut: not one by themselves. */
-const MODIFIERS = new Set(['Control', 'Meta', 'Alt', 'Shift', 'AltGraph', 'OS'])
+/** Held for another key: not a key by themselves. */
+const MODIFIER_KEYS = new Set(['Control', 'Meta', 'Alt', 'Shift', 'AltGraph', 'OS'])
 
-/** Where the keyboard was last: the element, the place around it, and when it went away (0 while it is there). */
-let had: { el: Element; place: Element; gone: number } | null = null
-/** The person's last press (a click, Enter, Esc, a shortcut): the place it was in, and when. */
+/**
+ * Where the keyboard was last: the element, the place around it, and when it went away (0 while it is there).
+ * `from`: a card of those that came to it from there (a find bar opened in one), whose keys it may still have.
+ */
+let had: { el: Element; place: Element; gone: number; from?: Element } | null = null
+/** The person's last press that may close a card (a click on a button, Enter, Esc), if nothing was done after it: the place it was in, and when. */
 let lastPress: { place: Element; at: number } | null = null
-/** What had the keyboard went away by itself: nothing is taken to a box until the person presses somewhere, or moves the keyboard with a shortcut. */
+/**
+ * What had the keyboard went away by itself: nothing is taken to a box until the person presses somewhere, writes in
+ * a message box, or another conversation or pane is chosen (the one chosen as the wait began).
+ */
 let waitsForPress = false
+let chosenAsWaitBegan: { chat: Element | null; session: string | undefined } | null = null
+
+/** The conversation shown in the chosen pane. */
+function chosenNow(): { chat: Element | null; session: string | undefined } {
+  const chat = [...document.querySelectorAll<HTMLElement>('.pane.focused .chat[data-session-id]')].find(shown) ?? null
+  return { chat, session: chat?.dataset.sessionId }
+}
 
 const placeOf = (el: Element) => el.closest(PLACE) ?? el
 
@@ -91,22 +104,40 @@ const watchGone = new MutationObserver(() => {
  * what is gone, so it is not taken to a message box until they press somewhere themselves.
  */
 export function keysWaitForPress(): boolean {
-  if (waitsForPress) return true
+  return settle(false)
+}
+
+/** `moved`: the keyboard is just being put somewhere, not by the person's press (F6, say, which the page is not told of). */
+function settle(moved: boolean): boolean {
+  if (waitsForPress) {
+    const now = chosenNow()
+    if (now.chat === chosenAsWaitBegan?.chat && now.session === chosenAsWaitBegan?.session) return true
+    waitsForPress = false
+    return false
+  }
   const now = document.activeElement
-  if (!had || had.el.isConnected || (now && now !== document.body)) return false
+  if (!had || had.el.isConnected || (!moved && now && now !== document.body)) return false
   const press = lastPress
   const gone = had.gone || performance.now()
-  const byPress = !!press && press.place === had.place && press.at <= gone && gone - press.at < CLOSED_BY_PRESS_MS
+  const fromGone = !!had.from && !had.from.isConnected
+  const byPress = !had.place.matches(NEVER_CLOSED_BY_PRESS) && !fromGone && !!press && press.place === had.place && press.at <= gone && gone - press.at < CLOSED_BY_PRESS_MS
   had = null
-  if (!byPress) waitsForPress = true
+  if (!byPress) {
+    waitsForPress = true
+    chosenAsWaitBegan = chosenNow()
+  }
   return waitsForPress
 }
 
 function onFocusIn(e: FocusEvent): void {
+  // What went away before the keyboard came here is settled first: it may still be meant for what went.
+  settle(true)
   watchGone.disconnect()
+  const before = had
   had = null
   if (!(e.target instanceof Element) || !watched(e.target)) return
-  had = { el: e.target, place: placeOf(e.target), gone: 0 }
+  const from = before?.place.matches(NEVER_CLOSED_BY_PRESS) ? before.place : before?.from
+  had = { el: e.target, place: placeOf(e.target), gone: 0, ...(from && from !== placeOf(e.target) ? { from } : {}) }
   watchGone.observe(document.body, { childList: true, subtree: true })
 }
 
@@ -129,17 +160,27 @@ function onPress(e: Event): void {
     // Before the key moves the keyboard (Tab does): whether it was lost is settled where it was lost.
     keysWaitForPress()
     if (e.isComposing || e.repeat) return
-    const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !MODIFIERS.has(e.key) && !EDITS.has(e.key.length === 1 ? e.key.toLowerCase() : e.key)
+    // Undone or done again with the keyboard nowhere, an earlier edit of a box would take the keyboard there.
+    const command = window.oyakata.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+    if (waitsForPress && command && !e.altKey && /^[yz]$/i.test(e.key) && (!document.activeElement || document.activeElement === document.body)) e.preventDefault()
     const inText = !!e.target.closest(TEXT)
-    // A shortcut is the person moving the keyboard themselves. Tab is not: it may still be meant for
-    // the next field of what went away. A Tab into a message box itself writes there, as any box does.
-    // A key in a message box itself: the person writes there, as they mean to.
-    if (shortcut || e.target.closest('.composer-box textarea')) waitsForPress = false
-    if (!(e.key === 'Enter' || e.key === 'Escape' || shortcut || (e.key === ' ' && !inText))) return
+    // A key in a message box itself: the person writes there, as they mean to. No other key ends the wait, Tab or
+    // a shortcut neither: it may still be meant for what went away; one that chooses another conversation does.
+    if (e.target.closest('.composer-box textarea')) waitsForPress = false
+    // Only a key that answers or closes a card counts; any other one done after it, it no longer does.
+    // (In a field, Shift+Enter starts a line: it answers nothing.)
+    if (!((e.key === 'Enter' && !(inText && e.shiftKey)) || e.key === 'Escape' || (e.key === ' ' && !inText))) {
+      if (!MODIFIER_KEYS.has(e.key)) lastPress = null
+      return
+    }
   } else {
+    settle(false)
     waitsForPress = false
-    // A click in a field only puts the keyboard there: it closes nothing.
-    if (e.target.closest(TEXT)) return
+    // A click in a field only puts the keyboard there: it closes nothing, and what was pressed before no longer does.
+    if (e.target.closest(TEXT)) {
+      lastPress = null
+      return
+    }
   }
   lastPress = { place: placeOf(e.target), at: performance.now() }
 }

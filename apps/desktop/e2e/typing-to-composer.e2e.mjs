@@ -488,6 +488,63 @@ try {
     await nowhere()
   }
 
+  // However a card with a text box goes, and whatever was pressed in it before, the box waits until it is pressed.
+  const textCard = chatOf('s_two').locator('.secret-card')
+  const raiseTextCard = async () => {
+    void oyakata('secret', 'request', '--label=Token', '--reason=For a check')
+    await textCard.waitFor({ timeout: 20_000 })
+    await textCard.locator('input').first().click()
+    await page.keyboard.type('ab')
+  }
+  const closeTextCard = () => page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })
+  const afterTextCard = [
+    ['its show button was pressed', async () => { await textCard.getByRole('button', { name: 'Show' }).click(); await textCard.locator('input').first().click(); await closeTextCard() }],
+    ['Ctrl+← was pressed in its field', async () => { await page.keyboard.press('Control+ArrowLeft'); await closeTextCard() }],
+    ['Ctrl+← and a copy are pressed after it went', async () => {
+      await closeTextCard()
+      await until(async () => (await textCard.count()) === 0, 10_000)
+      await page.keyboard.press('Control+ArrowLeft')
+      await page.keyboard.press(command('Control+c'))
+    }],
+    ['it was declined with its button', () => textCard.getByRole('button', { name: 'Decline' }).click()],
+    ['it was saved with Enter', () => page.keyboard.press('Enter')],
+    ['the find bar was opened from its field and closed after it went', async () => {
+      await page.keyboard.press(command('Control+f'))
+      await closeTextCard()
+      await until(async () => (await textCard.count()) === 0, 10_000)
+      await page.keyboard.press('Escape')
+    }],
+    ['an undo is pressed after it went', async () => {
+      await closeTextCard()
+      await until(async () => (await textCard.count()) === 0, 10_000)
+      await page.keyboard.press(command('Control+z'))
+    }],
+    // (Enter there would open what it landed on.)
+    ['F6 is pressed after it went', async () => {
+      await closeTextCard()
+      await until(async () => (await textCard.count()) === 0, 10_000)
+      await page.keyboard.press('F6')
+    }, true],
+  ]
+  for (const [how, step, noEnter] of afterTextCard) {
+    await raiseTextCard()
+    await step()
+    await until(async () => (await textCard.count()) === 0, 10_000)
+    await wait(300)
+    await page.keyboard.type('REST')
+    if (process.env.CI) {
+      await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
+      await page.keyboard.press(command('Control+v'))
+    }
+    if (!noEnter) await page.keyboard.press('Enter')
+    await wait(500)
+    check(`when ${how}, the box waits until it is pressed`, (await two.inputValue()) === '' && (await one.inputValue()) === '' && !(await inBox(two)), `${await two.inputValue()} | ${await one.inputValue()} ${await focused()}`)
+    await two.click()
+    await two.fill('')
+    await one.fill('')
+    await nowhere()
+  }
+
   // Keys pressed in one pane go to its own conversation, not to the chosen pane's.
   await one.click()
   await page.keyboard.press(command('Control+f'))
