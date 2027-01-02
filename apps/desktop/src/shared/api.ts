@@ -371,6 +371,8 @@ export type CodexFollowUpEdit =
   | { kind: 'hold'; on: boolean }
   /** What a window now gone was editing has been taken up: the hold it left is let go. */
   | { kind: 'release-left' }
+  /** Whether the words of the one being edited differ from the message: a page that goes with none changed leaves nothing to take up. */
+  | { kind: 'changed'; on: boolean }
 
 /**
  * Where a session's status comes from: the vendor's hooks, an estimate from

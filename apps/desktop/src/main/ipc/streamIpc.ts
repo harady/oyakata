@@ -277,15 +277,20 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   // A window closed or loaded again while one is edited there does not say that the edit is over. The
   // queue stays held, as one let go now would send the message as it was: the next page that reads the
-  // queue takes up what was written (see queuedEdits.ts), and then lets it go ('release-left').
+  // queue takes up what was written (see queuedEdits.ts), and then lets it go ('release-left'). With no
+  // words changed there is nothing to take up, and it is let go at once.
   const followUpHolds = new Map<string, () => void>()
   const leftHolds = new Set<string>()
+  const changedEdits = new Map<string, WebContents>()
   const holdFollowUps = (page: WebContents, sessionId: string, on: boolean): boolean => {
     followUpHolds.get(sessionId)?.()
     leftHolds.delete(sessionId)
+    changedEdits.delete(sessionId)
     if (on) {
       const over = () => {
+        const changed = changedEdits.get(sessionId) === page
         stop()
+        if (!changed) return void editCodexFollowUp(sessionId, { kind: 'hold', on: false })
         leftHolds.add(sessionId)
         // Told anew, the pages read the queue again, once the page's lock has gone with it (see gonePagesOnceEditsLeft).
         // Not at once: the window of the page gone is still listed then, and is sent nothing.
@@ -305,6 +310,13 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.handle('codex:follow-up-edit', (event, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
     if ((edit as { kind?: unknown }).kind === 'release-left') return leftHolds.delete(sessionId) && editCodexFollowUp(sessionId, { kind: 'hold', on: false })
+    if ((edit as { kind?: unknown }).kind === 'changed') {
+      // Only for the hold of that page.
+      if (!followUpHolds.has(sessionId)) return false
+      if ((edit as { on?: unknown }).on === true) changedEdits.set(sessionId, event.sender)
+      else if (changedEdits.get(sessionId) === event.sender) changedEdits.delete(sessionId)
+      return true
+    }
     if ((edit as { kind?: unknown }).kind === 'hold') return holdFollowUps(event.sender, sessionId, (edit as { on?: unknown }).on === true)
     if (movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const { kind, text, attachments, id, by } = edit as Record<string, unknown>
