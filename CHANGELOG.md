@@ -12,6 +12,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - Coming back to **Changes** shows the list as it was while it is read again, with the diffs you had open and how far down you had read. Staging and discarding wait for the new read.
+- **Stage** and **Discard** on a file whose open diff has changed since it was shown now show the new diff and wait for you to look, instead of acting on what you had not seen.
 - In a narrow pane, find in a chat stays inside the pane: the count and the buttons go to a second line, so you can read what you type.
 - A message that the agent has is no longer sometimes left marked “Not delivered?”, which led to sending it twice.
 - Coming back to a file’s tab or to the list of files, you are where you were reading: the lines in view, a Markdown preview, and how far down the list you had gone.

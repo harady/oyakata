@@ -67,15 +67,21 @@ function usePublishState(folder: string, refresh: BranchChanges, turn: unknown, 
   }, [])
   const [state, setState] = useState<{ folder: string; state: ChangesPublishState | null; old?: true } | undefined>(
     () => lastStates.has(folder) ? { folder, state: lastStates.get(folder)!, old: true } : undefined)
-  const [pullRequest, setPullRequest] = useState<{ folder: string; branch: string; found?: PullRequest } | null>(() => lastPulls.get(folder) ?? null)
+  // What was told before is shown until GitHub answers; it is not opened from.
+  const [pullRequest, setPullRequest] = useState<{ folder: string; branch: string; found?: PullRequest; old?: true } | null>(() => {
+    const last = lastPulls.get(folder)
+    return last ? { ...last, old: true } : null
+  })
   useEffect(() => {
     let live = true
     readingChanges(folder, window.oyakata.changesPublishState(folder)).then(
       (current) => {
         if (current?.notOnGitHub) notOnGitHub.add(folder)
         else notOnGitHub.delete(folder)
+        // An answer overtaken by a later one is not the one to keep.
+        if (!live) return
         if (current) keepRecent(lastStates, folder, current, FOLDERS_KEPT)
-        if (live) setState({ folder, state: current })
+        setState({ folder, state: current })
       },
       () => { if (live) setState({ folder, state: null }) })
     return () => { live = false }
@@ -90,15 +96,17 @@ function usePublishState(folder: string, refresh: BranchChanges, turn: unknown, 
     if (!may || !branch) return
     let live = true
     // Only an answer from GitHub counts: when it cannot be asked, no pull request is offered.
+    const unanswered = () => { if (live) setPullRequest((was) => was?.old ? null : was) }
     window.oyakata.pullRequests([folder]).then((found) => {
-      if (!found[folder]) return
+      if (!found[folder]) return unanswered()
+      if (!live) return
       const answer = { folder, branch, found: found[folder]?.[branch] }
       keepRecent(lastPulls, folder, answer, FOLDERS_KEPT)
-      if (live) setPullRequest(answer)
-    }, () => {})
+      setPullRequest(answer)
+    }, unanswered)
     return () => { live = false }
   }, [folder, asks, may, branch, turn, again, looked])
-  return { state: current, old: state?.folder === folder && state.old === true, unanswered: state?.folder !== folder, pullRequest: known ? (pullRequest.found ? 'exists' as const : 'none' as const) : 'unknown' as const, found: known ? pullRequest.found : undefined }
+  return { state: current, old: state?.folder === folder && state.old === true, unanswered: state?.folder !== folder, pullRequest: known ? (pullRequest.found ? 'exists' as const : 'none' as const) : 'unknown' as const, found: known ? pullRequest.found : undefined, foundOld: known && !!pullRequest.old }
 }
 
 export function ChangesPublish({ folder, disabled, inOperation, onChanged, draftSessionId, refresh, turn, onAskAgent }: {
@@ -121,7 +129,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ branch: string; error: string; detail?: string; diverged?: boolean; mergeRevision?: string }>()
-  const { state, old, unanswered, pullRequest, found } = usePublishState(folder, refresh, turn, again)
+  const { state, old, unanswered, pullRequest, found, foundOld } = usePublishState(folder, refresh, turn, again)
   // Nothing is done to the repository from what was told before.
   const held = disabled || old
   // One just made is shown at once, before GitHub's list has it. A merged or closed one leaves room for another.
@@ -215,7 +223,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).filter((entry) => entry !== 'pr' || !notOnGitHub.has(folder))
         // A second button that opens the same window as the main one is left out.
         .filter((entry) => entry !== next || canMerge).map((entry) => (
-        <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={held || pulling}
+        <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={held || pulling || (entry === 'pr' && foundOld && !!openPull)}
           onClick={() => { if (entry === 'pr' && openPull) setViewed(openPull); else { setDone(undefined); setPullError(undefined); setAction(entry) } }}>
           {t(entry === 'pr' && openPull ? 'Open the pull request' : TEXT[entry].open)}</button>
       ))}
