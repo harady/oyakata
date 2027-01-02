@@ -45,13 +45,23 @@ export function noteDraftOpen(key: string): boolean {
   return noteDrafts.has(key)
 }
 
-/** The box of a new note on a line of a file's changes. */
-export const newNoteKey = (folder: string, group: string, file: string, line: number): string => JSON.stringify(['new', folder, group, file, line])
+/**
+ * The box of a new note on a line of a file's changes: of its number and its words, so that other words
+ * put there do not take it. One kept by an earlier version has the number alone, and stays that line's.
+ */
+export function newNoteKey(folder: string, group: string, file: string, line: number, text: string): string {
+  const numberOnly = JSON.stringify(['new', folder, group, file, line])
+  return noteDrafts.has(numberOnly) ? numberOnly : JSON.stringify(['new', folder, group, file, line, text])
+}
 
 /** The lines of a file's changes with a new note left unfinished. */
-export function unfinishedNoteLines(folder: string, group: string, file: string): number[] {
+export function unfinishedNoteLines(folder: string, group: string, file: string): { line: number; text?: string }[] {
   const start = JSON.stringify(['new', folder, group, file]).slice(0, -1) + ','
-  return noteDrafts.names().flatMap((name) => (name.startsWith(start) && noteDrafts.get(name)?.trim() ? [Number(name.slice(start.length, -1))] : []))
+  return noteDrafts.names().flatMap((name) => {
+    if (!name.startsWith(start) || !noteDrafts.get(name)?.trim()) return []
+    const [line, text] = JSON.parse(name).slice(4) as [number, string?]
+    return [{ line, text }]
+  })
 }
 
 /** `where`: said above the box. `insert`: a button that puts this in, on lines of its own, with the caret at the end of its second one. */

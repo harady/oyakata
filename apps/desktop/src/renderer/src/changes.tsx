@@ -1251,7 +1251,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     if (looked.current || !notes || !diff) return
     looked.current = true
     const lines = unfinishedNoteLines(props.folder, props.group, file.path)
-    const line = lines.length ? diff.lines.find((l) => l.newNo !== undefined && lines.includes(l.newNo)) : undefined
+    const line = lines.length ? diff.lines.find((l) => lines.some((n) => n.line === l.newNo && (n.text === undefined || n.text === l.text))) : undefined
     if (line) setWriting((now) => now ?? line)
   }, [diff, notes, props.folder, props.group, file.path])
   // The lines stay as they are while a note is written on one of them, and are read again after.
@@ -1305,7 +1305,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const rows = useMemo(() => baseLines && unchanged ? displayContext(baseLines, unchanged.gaps, revealed) : undefined, [baseLines, unchanged, revealed])
   const lines = rows?.lines ?? baseLines
   useEffect(() => {
-    const gone = writing !== null && !!lines && !lines.some((line) => line.newNo === writing.newNo)
+    const gone = writing !== null && !!lines && !lines.some((line) => line.newNo === writing.newNo && line.text === writing.text)
     if (gone) cameBack.current = true
     setLineGone(gone)
   }, [writing, lines])
@@ -1475,8 +1475,8 @@ function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing:
   }
   if (line.newNo === undefined) return null
   const here = props.notes.filter((n) => n.line === line.newNo)
-  // By its number: the diff read again brings the same line anew.
-  const open = props.writing !== null && props.writing.newNo === line.newNo
+  // By its number and words: the diff read again brings the same line anew, and another may take its number.
+  const open = props.writing !== null && props.writing.newNo === line.newNo && props.writing.text === line.text
   if (!here.length && !open) return null
   return (
     <span className="diff-notes" ref={box}>
@@ -1485,7 +1485,7 @@ function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing:
       ))}
       {open && (
         <NoteEditor
-          draftKey={newNoteKey(props.folder, props.group, props.file, line.newNo)}
+          draftKey={newNoteKey(props.folder, props.group, props.file, line.newNo, line.text)}
           left={props.left || undefined}
           saveLabel={t('Add note')}
           onSave={(body) => {
