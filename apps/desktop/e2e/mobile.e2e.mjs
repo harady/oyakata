@@ -637,11 +637,36 @@ try {
     await question.getByRole('button', { name: /Blue/ }).click()
     await question.getByText('Second colour?').waitFor()
     await question.getByRole('button', { name: /Red/ }).click()
-    check('keys lost part way leave the card shut, to be answered on the computer', await until(async () =>
-      (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Answer it on the computer.' &&
-      (await question.getByRole('button', { name: /Red/ }).isDisabled()) && (await question.getByRole('button', { name: 'Sent' }).count()) === 0, 20_000), await question.innerText())
+    // Left while the keys are on their way: the one lost meanwhile is still told on coming back.
+    const openAgain = async () => {
+      await phone.goBack().catch(() => {})
+      await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
+    }
+    // Picked, it goes on a moment later: left once the first key is on its way.
+    await until(async () => keys === 1)
+    await openAgain()
+    const leftAt = keys
+    check('the chat is left before the second key goes', leftAt === 1 && await until(async () => keys === 2, 20_000), `${leftAt}, then ${keys}`)
     await new Promise((r) => setTimeout(r, 4000))
     check('and no key follows the one that was lost', keys === 2, String(keys))
+    await phone.locator('.phone-session', { hasText: 'Build' }).click()
+    await question.waitFor()
+    check('keys lost part way leave the card shut, to be answered on the computer', (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Answer it on the computer.' &&
+      (await question.getByRole('button', { name: /Red|Blue/ }).first().isDisabled()) && (await question.getByRole('button', { name: 'Sent' }).count()) === 0, await question.innerText())
+    await phone.unroute('**/api/act')
+    await endQuestion()
+    check('that question is over too', await until(async () => (await question.count()) === 0))
+    // The first key of several taken, only its answer lost: typed again, each would land a step off.
+    await phoneBox.fill('ask me twice')
+    await phoneBox.press('Enter')
+    await question.waitFor({ timeout: 20_000 })
+    await phone.route('**/api/act', (route) => route.abort())
+    await question.getByRole('button', { name: /Blue/ }).click()
+    await question.getByText('Second colour?').waitFor()
+    await question.getByRole('button', { name: /Red/ }).click()
+    check('the answer to the first of several keys lost, the card is not pressed again', await until(async () =>
+      (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Answer it on the computer.' &&
+      (await question.getByRole('button', { name: /Red/ }).isDisabled())), await question.innerText())
     await phone.unroute('**/api/act')
     await endQuestion()
   }

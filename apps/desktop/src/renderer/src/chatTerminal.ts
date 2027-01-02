@@ -46,8 +46,10 @@ export interface ChatTerminal {
   statusOf(sessionId: string): SessionStatus
   /** Esc: stops the agent's turn. */
   sendEscape(sessionId: string): void | Promise<KeysSent>
-  /** Types keys into the terminal (answering a question or a plan); false when it could not. */
-  /** Where the keys go over the network (a phone), what became of them comes later. */
+  /**
+   * Types keys into the terminal (answering a question or a plan); false when it could not. Where the
+   * keys go over the network (a phone), what became of them comes later.
+   */
   typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean | Promise<KeysSent>
   /** The lines its screen shows now; none where the screen is not drawn here. */
   screenLines(sessionId: string, count?: number, options?: { currentScreen?: boolean }): string[]
