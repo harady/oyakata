@@ -154,6 +154,14 @@ const PUT_IN = ['content', 'contents', 'codecontent', 'filetext', 'text', 'new',
 const TAKEN_OUT = ['old', 'oldstring', 'oldstr', 'oldtext', 'targetcontent']
 const PATHS = ['path', 'filepath', 'file', 'filename', 'absolutepath', 'targetfile']
 const COMMANDS = ['command', 'commandline', 'cmd']
+/** What each kind of call is made of: a field of each of `one`, and nothing but those and `also`. */
+const ACP_FORMS: Record<string, { one: readonly (readonly string[])[]; also: readonly string[] }> = {
+  execute: { one: [COMMANDS], also: ['cwd', 'workdir', 'workingdirectory', 'description'] },
+  read: { one: [PATHS], also: ['offset', 'limit', 'line', 'startline', 'endline'] },
+  search: { one: [['pattern', 'query']], also: [...PATHS, 'directory', 'dirpath', 'glob', 'include'] },
+  fetch: { one: [['url']], also: ['prompt'] },
+  edit: { one: [PATHS, PUT_IN], also: TAKEN_OUT },
+}
 const plainName = (key: string) => key.toLowerCase().replaceAll('_', '')
 const named = (o: Record<string, unknown>, names: readonly string[]) => Object.keys(o).filter((key) => names.includes(plainName(key)) && !unset(o[key]))
 
@@ -214,9 +222,12 @@ export function acpAsksOneThing(p: Record<string, unknown>): boolean {
   const file = input[named(input, PATHS)[0] ?? '']
   if (!list(call.locations).every((place) => isRecord(place) && only(place, ['path', 'line']) && has(PATHS) && place.path === file)) return false
   const content = list(call.content)
-  if (call.kind === 'execute') return has(COMMANDS) && !content.length
-  if (call.kind === 'read' || call.kind === 'search' || call.kind === 'fetch') return textsOf(input).some((text) => text.trim()) && !content.length
-  if (call.kind !== 'edit' || !has(PATHS) || !has(PUT_IN)) return false
+  const kind = String(call.kind)
+  const form = Object.hasOwn(ACP_FORMS, kind) ? ACP_FORMS[kind]! : undefined
+  // Made of what its kind is made of: one that says to read and holds a command is none of these.
+  if (!form || !form.one.every((names) => has(names)) || named(input, PATHS).length > 1) return false
+  if (!Object.keys(input).every((key) => unset(input[key]) || [...form.one.flat(), ...form.also].includes(plainName(key)))) return false
+  if (kind !== 'edit') return !content.length
   // Something taken out is named as the other half of what is put in: "old_string" and "new_string".
   const taken = named(input, TAKEN_OUT).filter((key) => input[key] !== '')
   const halves = [plainName(taken[0] ?? ''), plainName(named(input, PUT_IN)[0]!)].join()

@@ -495,7 +495,8 @@ test('what a request gives both in its input and beside it is shown once', () =>
   assert.equal(both.plainYes, true)
   const swap = askEdit([{ ...fresh, oldText: 'a\nb', newText: 'a\nc' }], { path: '/w/a.ts', old: 'a\nb', new: 'a\nc', all: true })
   assert.equal(swap.detail, JSON.stringify({ path: '/w/a.ts', all: true }, null, 2) + '\n\n/w/a.ts\n  a\n- b\n+ c')
-  assert.equal(swap.plainYes, true)
+  // Each place it stands in, which is not on the list (see ACP_FORMS in plainYes.ts).
+  assert.equal(swap.plainYes, undefined)
   // With every line of it, also those that stay.
   const long = (line: string) => [...FILE.slice(0, 9), line, ...FILE.slice(10, 20), 'x', ...FILE.slice(21, 30)].join('\n')
   const stays = askEdit([{ ...fresh, oldText: long('a'), newText: long('b') }], { path: '/w/a.ts', old: long('a'), new: long('b') })
