@@ -320,6 +320,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - **Pull** only fast-forwards the branch. It stops if the incoming commits conflict with your uncommitted work.
 - If **Push** or **Pull** stops because origin has different commits, **Merge from origin** brings them into your clean checkout. A recognized local rewrite hides this option so the old commits stay out. Resolve conflicts in **Changes** or abort the merge there. Push when ready.
 - In a Claude Code or Codex session, **Generate with AI** suggests a commit message or pull request title and description for you to review. It follows the way the repository's latest commits are written, and its pull request template if it has one.
+- What you write for a commit or a pull request in Changes stays when its dialog is closed, and after a restart, for that checkout and branch, until it is made. **Generate with AI** asks before it replaces it.
 - If a Git hook blocks a commit or push, **Ask the agent to fix this** puts the output in your message box to review and send. If **Push** or **Pull** stops because both you and origin have new commits, the same button asks the agent to bring in origin's commits, without pushing.
 
 ### Pull requests
