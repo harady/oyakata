@@ -22,6 +22,8 @@ import {
   dropSession,
   dropSessionAtEdge,
   evenLayout,
+  evenSplit,
+  placeSplitBorder,
   fileTabId,
   fileTabPath,
   isFileTab,
@@ -124,6 +126,68 @@ test('resizing moves one border and keeps both neighbors above the minimum', () 
   const clamped = resizeSplit(g, g.id, 0, 5)
   assert.ok(Math.abs((clamped as SplitNode).sizes[1]! - MIN_FRACTION) < 1e-9)
   assert.ok(Math.abs((clamped as SplitNode).sizes.reduce((x, y) => x + y) - 1) < 1e-9)
+})
+
+test('a border placed from where it was grabbed stops at the least and follows the pointer back', () => {
+  const g = gridLayout(2, 1, ['a', 'b']) as SplitNode
+  const from = g.sizes
+  assert.deepEqual(sizes(placeSplitBorder(g, g.id, 0, 1, from, 0.2, 0.1)), [0.7, 0.3])
+  // Dragged far past the least, the right pane keeps it.
+  const far = placeSplitBorder(g, g.id, 0, 1, from, 5, 0.1)
+  assert.deepEqual(sizes(far), [0.9, 0.1])
+  // Back from there, the border is where the pointer is, not 4.5 behind it.
+  assert.deepEqual(sizes(placeSplitBorder(far, g.id, 0, 1, from, 0.1, 0.1)), [0.6, 0.4])
+  assert.deepEqual(sizes(placeSplitBorder(far, g.id, 0, 1, from, -5, 0.1)), [0.1, 0.9])
+})
+
+test('a border held while a pane joins or leaves its row leaves the new row as it is', () => {
+  const two = gridLayout(2, 1, ['a', 'b']) as SplitNode
+  const three = { ...(gridLayout(3, 1, ['a', 'b', 'c']) as SplitNode), id: two.id }
+  assert.equal(placeSplitBorder(three, two.id, 0, 1, two.sizes, 0.1, 0.1), three)
+  assert.equal(placeSplitBorder(two, two.id, 0, 1, three.sizes, 0.1, 0.1), two)
+})
+
+test('a border keeps nested panes above the least too', () => {
+  const pane = (s: string): LayoutNode => ({ kind: 'pane', id: `p_${s}`, sessionId: s })
+  const sp = (id: string, direction: 'row' | 'column', children: LayoutNode[], s: number[]): SplitNode => ({ kind: 'split', id, direction, children, sizes: s })
+  // row(col(row(a b) c) d): a and b lie side by side in the left half, so it needs room for two.
+  const inner = sp('inner', 'row', [pane('a'), pane('b')], [0.5, 0.5])
+  const layout = sp('outer', 'row', [sp('left', 'column', [inner, pane('c')], [0.5, 0.5]), pane('d')], [0.5, 0.5])
+  const placed = placeSplitBorder(layout, 'outer', 0, 1, layout.sizes, -5, 0.1) as SplitNode
+  assert.deepEqual(sizes(placed), [0.2, 0.8])
+  // An uneven inner split needs more, for its smaller pane: a quarter of the side has to be 0.1.
+  const uneven = sp('outer', 'row', [sp('inner', 'row', [pane('a'), pane('b')], [0.75, 0.25]), pane('d')], [0.5, 0.5])
+  assert.deepEqual(sizes(placeSplitBorder(uneven, 'outer', 0, 1, uneven.sizes, -5, 0.1)), [0.4, 0.6])
+})
+
+test('a border still moves when the panes have not room enough for the least', () => {
+  const g = gridLayout(4, 1, ['a', 'b', 'c', 'd']) as SplitNode
+  // Each pair is half the room, with a least of 0.4 a pane: the least shrinks to what there is.
+  const right = placeSplitBorder(g, g.id, 1, 2, g.sizes, 1, 0.4) as SplitNode
+  const left = placeSplitBorder(g, g.id, 1, 2, g.sizes, -1, 0.4) as SplitNode
+  assert.ok(right.sizes[1]! > 0.25 && left.sizes[1]! < 0.25, `${sizes(right)} / ${sizes(left)}`)
+  assert.ok(right.sizes[2]! >= 0.2 && left.sizes[1]! >= 0.2, `${sizes(right)} / ${sizes(left)}`)
+  assert.ok(Math.abs(right.sizes.reduce((x, y) => x + y) - 1) < 1e-9)
+})
+
+test('a pane saved smaller than the least can grow but does not shrink further', () => {
+  const g = { ...(gridLayout(2, 1, ['a', 'b']) as SplitNode), sizes: [0.04, 0.96] }
+  assert.deepEqual(placeSplitBorder(g, g.id, 0, 1, g.sizes, 0, 0.1), g)
+  assert.deepEqual(sizes(placeSplitBorder(g, g.id, 0, 1, g.sizes, -0.02, 0.1)), [0.04, 0.96])
+  assert.deepEqual(sizes(placeSplitBorder(g, g.id, 0, 1, g.sizes, 0.2, 0.1)), [0.24, 0.76])
+})
+
+test('evening one split leaves the others as they were', () => {
+  const pane = (s: string): LayoutNode => ({ kind: 'pane', id: `p_${s}`, sessionId: s })
+  const sp = (id: string, direction: 'row' | 'column', children: LayoutNode[], s: number[]): SplitNode => ({ kind: 'split', id, direction, children, sizes: s })
+  const inner = sp('inner', 'column', [pane('b'), pane('c')], [0.9, 0.1])
+  const layout = sp('outer', 'row', [pane('a'), inner, pane('d')], [0.6, 0.3, 0.1])
+  const outer = evenSplit(layout, 'outer') as SplitNode
+  assert.deepEqual(sizes(outer), [0.33, 0.33, 0.33])
+  assert.deepEqual(sizes(outer.children[1]!), [0.9, 0.1])
+  const down = evenSplit(layout, 'inner') as SplitNode
+  assert.deepEqual(sizes(down), [0.6, 0.3, 0.1])
+  assert.deepEqual(sizes(down.children[1]!), [0.5, 0.5])
 })
 
 /** Each pane's tabs, with the shown one in brackets: "[a] x | b". */

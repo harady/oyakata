@@ -15,6 +15,7 @@ import { moveFocusArea, trackAreaFocus } from './focusAreas'
 import { addsCursor } from './paneFocus'
 import { shellRunsFullScreen } from './terminalPool'
 import { WorktreeCleanup } from './worktreeCleanup'
+import { stepPageUnderPointer } from './browser'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
 
@@ -273,8 +274,10 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
       if (windowAction) window.oyakata.menuAction(windowAction)
       else run?.(key)
     }
-    const moveConversation = (step: -1 | 1) => {
+    const moveConversation = (step: -1 | 1, at: { x: number; y: number }) => {
       if (hasOverlay()) return
+      // Over a web page the buttons are the page's own, as in a browser.
+      if (stepPageUnderPointer(step, at)) return
       ref.current[step === -1 ? 'conversationBack' : 'conversationForward']?.()
     }
     const off = window.oyakata.onConversationHistoryMove(moveConversation)
@@ -282,7 +285,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
     const onAuxClick = (e: MouseEvent) => {
       if (e.button !== 3 && e.button !== 4) return
       e.preventDefault()
-      moveConversation(e.button === 3 ? -1 : 1)
+      moveConversation(e.button === 3 ? -1 : 1, { x: e.clientX, y: e.clientY })
     }
     if (window.oyakata.platform === 'darwin') window.addEventListener('auxclick', onAuxClick, true)
     window.addEventListener('keydown', onKey, true)

@@ -46,6 +46,7 @@ import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type RefusedFolder 
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
+import { giveKeysBack } from './typingToComposer'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
 import { BrowserAccessCard } from './browserAccessCard'
@@ -56,7 +57,7 @@ import { openFile } from './files'
 import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
-import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftEmptiedElsewhere, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, sentEdits, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, sentEdits, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { quoteShown } from '../../shared/chatFindText'
 import { usePictureLines } from './sentPictures'
 import { walkPrompts, type PromptWalk } from './promptHistory'
@@ -459,19 +460,6 @@ export function Composer(props: {
       offExit()
     }
   }, [codex, session.id])
-  // The same chat in another window, its box emptied: the words in this box are put back as the draft,
-  // unless they are the very words taken there (sent or cleared from that window).
-  const textNow = useRef(text)
-  textNow.current = text
-  useEffect(() => {
-    const other = (e: StorageEvent) => {
-      const taken = draftEmptiedElsewhere(e, session.id)
-      const mine = textNow.current
-      if (taken !== null && mine.trim() && mine !== taken && !draftText(session.id).trim()) saveDraftText(session.id, mine)
-    }
-    window.addEventListener('storage', other)
-    return () => window.removeEventListener('storage', other)
-  }, [session.id])
   // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
   useEffect(() => {
     const put = (e: Event) => {
@@ -1205,6 +1193,12 @@ export function Composer(props: {
     const now = document.activeElement
     if (!now || now === document.body) ref.current?.focus()
   }, [hasCard])
+
+  // A card that comes while the box was only given the keyboard by a click elsewhere takes it back.
+  const asking = !!(approval || secretRequest || browserAccess || scheduleAsk)
+  useEffect(() => {
+    if (asking) giveKeysBack(ref.current)
+  }, [asking])
 
   return (
     <div className="composer" onFocusCapture={(e) => { keyboardInCard.current = !!(e.target as HTMLElement).closest('.approval, .question-card') }}>

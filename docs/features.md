@@ -161,7 +161,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Arrange a workbench
 
 - Save a layout under a name and switch [workbenches](workbenches.md) in one click. Sessions keep running and can appear on several workbenches.
-- Drag a tab to a pane's edge to split the pane. Drag borders to resize panes or press Ctrl+Shift+B to make them equal.
+- Drag a tab to a pane's edge to split the pane. Drag borders to resize panes, double-click one to even the panes along it, or press Ctrl+Shift+B to make them all equal.
 - To move a pane, drag the space beside the **+** in its header. Drop in the middle of another pane to swap places, or at an edge to move it there; the middle says which before you let go. Dragging a tab still moves just that tab.
 - Collapse a stacked pane to its header or **Maximize** one pane to fill the workbench. Sessions in the other panes keep running.
 - Open a workbench in its own window, or drag a single tab out. Closing a detached tab's window puts the tab back where it was, in its own pane if it had one.
@@ -262,6 +262,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - [Memory Saver](settings.md#browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.
 - Switch workbenches without losing what you typed in a page, a video partway through, a download or a tab an agent uses: those pages stay loaded. The others load again when you come back.
 - Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
+- A mouse's back and forward buttons over a web page go back and forward in that page; elsewhere they move between the conversations you visited.
 - Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it differs from the [default zoom](settings.md#browser) (click it to go back). Pages of one site shown side by side zoom together.
 - Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.
 - In [Settings](settings.md#browser), clear recent local pages by time range or choose **All time** to clear cookies, cache or site data across browser profiles.

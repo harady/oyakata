@@ -188,6 +188,38 @@ try {
   ))
   await shot('browser-1-page.png')
 
+  // The mouse's back and forward buttons over the page are the page's own.
+  const mouseButton = async (direction) => {
+    if (process.platform === 'darwin') await win.locator('.web-bar').first().dispatchEvent('auxclick', { button: direction === 'backward' ? 3 : 4 })
+    // The window is out of sight, so the system's pointer is said to be over the page.
+    else await app.evaluate(({ BrowserWindow, screen }, { cmd, point }) => {
+      const window = BrowserWindow.getAllWindows()[0]
+      const content = window.getContentBounds()
+      const zoom = window.webContents.getZoomFactor()
+      const real = screen.getCursorScreenPoint
+      screen.getCursorScreenPoint = () => ({ x: content.x + point.x * zoom, y: content.y + point.y * zoom })
+      window.emit('app-command', { preventDefault() {} }, cmd)
+      screen.getCursorScreenPoint = real
+    }, { cmd: `browser-${direction}`, point: middle })
+  }
+  const at = async (url) => until(win, async () => (await address.inputValue()) === url)
+  await inPage(home, 'document.querySelector("#next").click()')
+  check('the page goes on to the second', await at(`${home}second`), await address.inputValue())
+  // On macOS a button pressed over the page itself is the page's alone: the bar's is checked there.
+  const over = process.platform === 'darwin' ? win.locator('.web-bar').first() : win.locator('.web-frame:not(.hidden)')
+  const box = await over.boundingBox()
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await mouseButton('backward')
+  check('the mouse’s back button over the page goes back in the page', await at(home), await address.inputValue())
+  await mouseButton('forward')
+  check('and forward goes forward', await at(`${home}second`), await address.inputValue())
+  await mouseButton('backward')
+  await at(home)
+  await mouseButton('backward')
+  await win.waitForTimeout(500)
+  check('with nowhere to go back to, nothing moves', (await address.isVisible()) && (await address.inputValue()) === home, await address.inputValue())
+  await inPage(home, 'globalThis.keptWhenReopened = 1')
+
   await win.getByRole('button', { name: 'Browser options' }).click()
   await win.getByRole('menuitem', { name: 'Find in page' }).click()
   const search = win.getByRole('textbox', { name: 'Find in page' })
