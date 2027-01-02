@@ -437,38 +437,63 @@ function allowChoices(ask: Permission): { yes?: Permission['options'][number]; m
   return once ? { yes: once, more: always[0] } : { yes: always[0], more: always[1] }
 }
 
-/** The changes a call holds, as lines taken out and put in, each file named when there are more. */
-function diffText(diffs: NonNullable<Permission['diffs']>): string {
+/** The changes a call holds, as lines taken out and put in, each file named unless the heading names the one there is. */
+function diffText(diffs: NonNullable<Permission['diffs']>, named: boolean): string {
   const lines = (text: string, mark: string) => text.split('\n').map((l) => `${mark} ${l}`).join('\n')
   return diffs.map((d) => [
-    ...(diffs.length > 1 ? [d.path] : []),
+    ...(named ? [d.path] : []),
     ...(d.oldText ? [lines(d.oldText, '-')] : []),
     lines(d.newText, '+'),
   ].join('\n')).join('\n\n')
 }
 
-/** The chat's approval for a permission request: Yes, the agent's "always" choice if it gives one, No. */
+/**
+ * The chat's approval for a permission request: Yes, the agent's "always" choice if it gives one, No.
+ * A plan or a diff is shown as one only where the request surely is one; whatever it holds that such a
+ * form does not show (its title, its texts, the rest of its input) stays in the frame below.
+ */
 export function acpApproval(id: string, sessionId: string, ask: Permission): ApprovalRequest {
   const { yes, more } = allowChoices(ask)
+  const texts = ask.texts ?? []
+  // A plan to go ahead with, only where its input says which: the rest of the input and texts that say otherwise stay below it.
+  const inputPlan = ask.toolKind === 'switch_mode' && isRecord(ask.rawInput) ? str(ask.rawInput.plan)?.trim() || undefined : undefined
+  if (inputPlan) {
+    const { plan: _, ...rest } = ask.rawInput as Record<string, unknown>
+    const changes = ask.diffs?.length ? [diffText(ask.diffs, true)] : []
+    const below = [...texts.filter((text) => text.trim() !== inputPlan), ...(Object.keys(rest).length ? [JSON.stringify(rest, null, 2)] : []), ...changes]
+    return card(id, sessionId, ask, { summary: ask.title, detail: below.join('\n\n'), planText: inputPlan, ...(changes.length ? { diffLines: true as const } : {}) }, yes, more)
+  }
   const input = ask.rawInput === undefined ? undefined : typeof ask.rawInput === 'string' ? ask.rawInput : JSON.stringify(ask.rawInput, null, 2)
-  // A plan to go ahead with: what its content says, else the plan its input gives.
-  const inputPlan = isRecord(ask.rawInput) ? str(ask.rawInput.plan) : undefined
-  const plan = ask.toolKind === 'switch_mode' ? (ask.texts?.join('\n\n') || inputPlan) : undefined
-  // Changes found only in its content, shown as a diff.
-  const diff = !plan && input === undefined && ask.diffs?.length ? diffText(ask.diffs) : undefined
-  const detail = plan ?? diff ?? input ?? ask.title
+  // Changes found only in its content, shown as a diff. Its heading names the file only for an edit whose title says no more than that.
+  const diffs = input === undefined ? ask.diffs ?? [] : []
+  if (diffs.length) {
+    const path = diffs[0]!.path
+    const onlyTheFile = diffs.length === 1 && ask.toolKind === 'edit' && [path, path.split(/[\\/]/).pop()].includes(ask.title.trim())
+    const detail = [...texts, diffText(diffs, !onlyTheFile)].join('\n\n')
+    return card(id, sessionId, ask, { summary: onlyTheFile ? path : ask.title, detail, diffLines: true }, yes, more)
+  }
+  // Its input is what the card shows; its texts and changes follow it.
+  const base = input ?? ask.title
+  const changes = ask.diffs?.length ? [diffText(ask.diffs, true)] : []
+  return card(id, sessionId, ask, { summary: ask.title, detail: [base, ...texts.filter((text) => text !== base), ...changes].join('\n\n'), ...(changes.length ? { diffLines: true as const } : {}) }, yes, more)
+}
+
+type Option = Permission['options'][number]
+
+function card(id: string, sessionId: string, ask: Permission, shown: { summary: string; detail: string; planText?: string; diffLines?: true }, yes?: Option, more?: Option): ApprovalRequest {
   return {
     id,
     sessionId,
     toolName: ask.toolKind ?? 'Tool',
-    summary: diff && ask.diffs?.length === 1 ? ask.diffs[0]!.path : ask.title,
-    detail: clipped(detail),
-    ...(plan ? { planText: plan } : {}),
-    ...(diff ? { diffLines: true as const } : {}),
+    summary: shown.summary,
+    detail: clipped(shown.detail),
+    ...(shown.planText ? { planText: shown.planText } : {}),
+    ...(shown.diffLines ? { diffLines: true as const } : {}),
     suggestions: more ? [{ label: more.name, update: { acpOptionId: more.optionId } }] : [],
     answerInTerminal: false,
     viaStream: true,
-    ...(ask.options.some((o) => o.kind === 'allow_once') || !yes ? {} : { yesLabel: yes.name }),
+    // With no permission for this one time alone, Yes is named by what it gives; a nameless one keeps Yes.
+    ...(ask.options.some((o) => o.kind === 'allow_once') || !yes?.name.trim() ? {} : { yesLabel: yes.name }),
     ...(ask.plainYes ? { plainYes: true as const } : {}),
   }
 }

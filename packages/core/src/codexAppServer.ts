@@ -465,7 +465,7 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
     }
     const choices = Array.isArray(p.availableDecisions) ? (p.availableDecisions.includes('acceptForSession') ? ['acceptForSession' as const] : []) : undefined
     return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: connection.host, detail: clip(str(p.reason) ?? ''), choices,
-      connection: { ...connection, ...(command.trim() ? { command: clip(command) } : {}) }, plain: {} }]
+      connection: { ...connection, ...(command.trim() ? { command: clip(command) } : {}) }, ...(str(p.cwd)?.trim() ? { cwd: str(p.cwd)!.trim() } : {}), plain: {} }]
   }
   // The heading says what is inside a shell's call where that is certain; the frame below, always all of it.
   const inside = Array.isArray(raw) || typeof raw === 'string' ? wrappedCommand(Array.isArray(raw) ? raw.map(String) : raw) : null

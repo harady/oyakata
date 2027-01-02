@@ -740,6 +740,8 @@ test('a connection to allow is asked by its host and reason, not by the command 
   if (first.kind !== 'approval') throw new Error('not an approval')
   const card = codexServerApproval('n', 's', first)
   assert.deepEqual(card.connection, { host: 'example.com', address: 'https://example.com', command: 'curl https://example.com' })
+  // The folder the command runs in goes with it, for the app to keep where it is not the session's.
+  assert.equal(card.runsIn, '/work/app')
   assert.equal(card.summary, 'example.com')
   assert.equal(card.detail, 'Fetch the docs')
   assert.deepEqual(card.suggestions.map((s) => s.label), ["Yes, and don't ask again this session for this host"])

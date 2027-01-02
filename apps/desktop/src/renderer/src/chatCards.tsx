@@ -552,10 +552,11 @@ function approvalSummary(request: ApprovalRequest): string {
 function approvalDetail(request: ApprovalRequest): string {
   // A connection: the command that asked for it first, as that is what runs, then where to and the agent's reason.
   const { connection } = request
-  if (connection) return [...(connection.command ? [connection.command] : []), connection.address, ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : [])].join('\n\n')
+  const folder = request.runsIn ? [t('In the folder {folder}', { folder: request.runsIn })] : []
+  if (connection) return [...folder, ...(connection.command ? [connection.command] : []), connection.address, ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : [])].join('\n\n')
   const permissions = request.turnPermissions
   // A command to run somewhere else than the conversation's folder says where, first.
-  if (request.runsIn) return [t('In the folder {folder}', { folder: request.runsIn }), requestDetail(request, t)].join('\n\n')
+  if (request.runsIn) return [...folder, requestDetail(request, t)].join('\n\n')
   if (!permissions) return requestDetail(request, t)
   return [
     [
@@ -585,6 +586,35 @@ function detailLines(request: ApprovalRequest, detail: string): ReactNode {
  * its own only once the chat lets the question go (see main/approvals.ts). `box`: the message box
  * under it, from which Enter answers Yes (see approveWithEnter.ts).
  */
+/** What a card's heading says and what its frame holds: the same on its own and in a list of requests. */
+function approvalShown(request: ApprovalRequest, label: string): { asks: string; heading: ReactNode; body: ReactNode } {
+  const { connection, outsideSandbox, inFolder } = request
+  const oneLine = request.detail === request.summary || !!connection
+  const tool = standIn(request.toolName, t)
+  const plan = request.planText !== undefined
+  // The bold tool name, or the host, sits inside the sentence, so the translated sentence is split at it.
+  const [wantsBefore, wantsAfter] = (connection ? t('{agent} wants to connect to {host}', { agent: label, host: '{tool}' })
+    : outsideSandbox ? t('{agent} wants to use {tool} outside the sandbox', { agent: label, tool: '{tool}' })
+    : t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' })).split('{tool}')
+  const asks = plan ? t('{agent} asks to go ahead with its plan', { agent: label })
+    : connection ? t('{agent} asks to connect to {host}', { agent: label, host: connection.host })
+    : outsideSandbox ? t('{agent} asks to use {tool} outside the sandbox', { agent: label, tool })
+    : t('{agent} asks to use {tool}', { agent: label, tool })
+  const heading = plan ? <span>{t('{agent} has a plan and asks to go ahead', { agent: label })}</span> : <span>
+    {wantsBefore}
+    <b>{connection ? connection.host : tool}</b>
+    {wantsAfter}
+    {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {approvalSummary(request)}</span>}
+  </span>
+  // The file by its path in the session's folder, where it is surely there; the whole path on hover.
+  const detail = oneLine && inFolder ? inFolder : approvalDetail(request)
+  const body = <>
+    {plan && <div className="plan-text"><MessageText text={request.planText!} /></div>}
+    {detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detailLines(request, detail)}</pre>}
+  </>
+  return { asks, heading, body }
+}
+
 export function ApprovalCard(props: { request: ApprovalRequest; label: string; box?: BoxOfCard; onShowTerminal?: () => void }) {
   const { request, label } = props
   const [busy, setBusy] = useState(false)
@@ -607,12 +637,8 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
   const card = useRef<HTMLDivElement>(null)
   const yes = useRef<HTMLButtonElement>(null)
   const byEnter = useEnterAllows(card, yes, request, busy, props.box, () => reply({ behavior: 'allow' }))
-  const oneLine = request.detail === request.summary || !!request.connection
   const permissions = request.turnPermissions
   const permissionTitle = t('{agent} requests additional permissions', { agent: label })
-  // The file by its path in the session's folder, where it is surely there; the whole path on hover.
-  const { inFolder } = request
-  const detail = oneLine && inFolder ? inFolder : approvalDetail(request)
   const group = [request, ...(request.followingApprovals ?? [])]
   if (reviewIds) {
     const reviewed = group.filter((item) => reviewIds.has(item.id))
@@ -632,9 +658,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
         <ol className="approval-review">
           {reviewed.map((item) => <li key={item.id}>
             <PromptSource name={item.subagent} />
-            <b>{standIn(item.toolName, t)}</b>
-            {item.toolName === 'Edit' && item.detail !== item.summary && <span className="approval-summary" title={item.file}> — {approvalSummary(item)}</span>}
-            <pre className="approval-detail">{detailLines(item, approvalDetail(item) || standIn(item.summary, t))}</pre>
+            {(() => { const shown = approvalShown(item, label); return <>{shown.heading}{shown.body}</> })()}
           </li>)}
         </ol>
         <div className="approval-actions">
@@ -644,17 +668,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
       </div>
     )
   }
-  // The bold tool name, or the host, sits inside the sentence, so the translated sentence is split at it.
-  const { connection, outsideSandbox } = request
-  const tool = standIn(request.toolName, t)
-  const [wantsBefore, wantsAfter] = (connection ? t('{agent} wants to connect to {host}', { agent: label, host: '{tool}' })
-    : outsideSandbox ? t('{agent} wants to use {tool} outside the sandbox', { agent: label, tool: '{tool}' })
-    : t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' })).split('{tool}')
-  const plan = request.planText !== undefined
-  const asks = plan ? t('{agent} asks to go ahead with its plan', { agent: label })
-    : connection ? t('{agent} asks to connect to {host}', { agent: label, host: connection.host })
-    : outsideSandbox ? t('{agent} asks to use {tool} outside the sandbox', { agent: label, tool })
-    : t('{agent} asks to use {tool}', { agent: label, tool })
+  const { asks, heading, body } = approvalShown(request, label)
   return (
     <div ref={card} className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : asks}>
       <PromptSource name={request.subagent} />
@@ -662,16 +676,9 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
         <span className="approval-mark" aria-hidden>
           !
         </span>
-        {permissions ? <b>{permissionTitle}</b> : plan ? <span>{t('{agent} has a plan and asks to go ahead', { agent: label })}</span> : <span>
-          {wantsBefore}
-          <b>{connection ? connection.host : tool}</b>
-          {wantsAfter}
-          {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {approvalSummary(request)}</span>}
-        </span>}
+        {permissions ? <b>{permissionTitle}</b> : heading}
       </div>
-      {request.planText !== undefined
-        ? <div className="plan-text"><MessageText text={request.planText} /></div>
-        : detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detailLines(request, detail)}</pre>}
+      {body}
       {reason !== null ? (
         <div className="approval-reason" onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return

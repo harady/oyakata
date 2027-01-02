@@ -116,14 +116,18 @@ function firstPending(sessionId: string): Pending | undefined {
   for (const p of pending.values()) if (p.request.sessionId === sessionId) return p
 }
 
+/** Questions, plans and a Yes that lasts beyond this one time require their own answers, never one for a list of requests. */
+const ownAnswer = (request: ApprovalRequest): boolean => !!(request.questions || request.mcpAsk || request.plan !== undefined || request.planText !== undefined
+  || request.yesLabel || request.answerInTerminal || !request.viaStream)
+
 function visibleRequest(sessionId: string): ApprovalRequest | undefined {
   const first = firstPending(sessionId)?.request
-  if (!first || first.questions || first.mcpAsk || first.plan !== undefined || first.answerInTerminal || !first.viaStream) return first
+  if (!first || ownAnswer(first)) return first
   const following: ApprovalRequest[] = []
   for (const { request } of pending.values()) {
     if (request === first || request.sessionId !== sessionId) continue
-    // Questions and plans require their own answers, even if more approvals follow them.
-    if (request.questions || request.mcpAsk || request.plan !== undefined || request.answerInTerminal || !request.viaStream) break
+    // Questions, plans and a lasting Yes require their own answers, even if more approvals follow them.
+    if (ownAnswer(request)) break
     following.push(request)
   }
   return following.length ? { ...first, followingApprovals: following } : first
