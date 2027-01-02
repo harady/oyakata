@@ -69,6 +69,8 @@ let had: { el: Element; place: Element; gone: number } | null = null
 let lastPress: { place: Element; at: number } | null = null
 /** What had the keyboard went away by itself: nothing is taken to a box until the person presses somewhere, or moves the keyboard with Tab or a shortcut. */
 let waitsForPress = false
+/** When what had the keyboard went away, for a wait that began so. */
+let waitFrom = 0
 
 const placeOf = (el: Element) => el.closest(PLACE) ?? el
 
@@ -98,7 +100,10 @@ export function keysWaitForPress(): boolean {
   const gone = had.gone || performance.now()
   const byPress = !!press && press.place === had.place && press.at <= gone && gone - press.at < CLOSED_BY_PRESS_MS
   had = null
-  if (!byPress) waitsForPress = true
+  if (!byPress) {
+    waitsForPress = true
+    waitFrom = gone
+  }
   return waitsForPress
 }
 
@@ -130,7 +135,11 @@ function onPress(e: Event): void {
     const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !MODIFIERS.has(e.key) && !EDITS.has(e.key.length === 1 ? e.key.toLowerCase() : e.key)
     const inText = !!e.target.closest(TEXT)
     // Tab or a shortcut is the person moving the keyboard themselves: from there, keys go on as usual.
-    if (e.key === 'Tab' || shortcut) waitsForPress = false
+    // Just after, a Tab may still be meant for the next field of what went away: only a later one counts.
+    if (e.key === 'Tab' || shortcut) {
+      keysWaitForPress()
+      if (shortcut || performance.now() - waitFrom >= CLOSED_BY_PRESS_MS) waitsForPress = false
+    }
     if (!(e.key === 'Enter' || e.key === 'Escape' || shortcut || (e.key === ' ' && !inText))) return
   } else {
     waitsForPress = false
