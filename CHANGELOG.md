@@ -10,6 +10,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - On the phone, the offer to install the page as an app shows also when the browser allows it at the very moment the offer is drawn.
+- **Ctrl+J** lists a session whose agent stopped in the middle of a turn, and that you have not looked at, among the finished ones instead of at the bottom.
 
 ## [0.5.9] - 2027-01-03
 

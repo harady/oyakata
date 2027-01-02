@@ -21,10 +21,14 @@ export interface JumpItem {
 /** How many recent sessions the palette shows at first and gives digit shortcuts. */
 export const RECENT_JUMPS = 6
 
-/** Lower comes first: what needs the user, then what is done, then what works, then the rest. */
-function urgency(status: SessionStatus): number {
+/**
+ * Lower comes first: what needs the user, then what is done, then what works, then the rest. One
+ * whose agent ended in the middle of a turn is news like a done one until the user has looked at it.
+ * One that the user or the app stopped is never marked so (see `endedMidway`).
+ */
+function urgency({ status, session }: Pick<JumpItem, 'status' | 'session'>): number {
   if (status === 'needs-approval') return 0
-  if (status === 'waiting' || status === 'quiet') return 1
+  if (status === 'waiting' || status === 'quiet' || (status === 'exited' && session.unread && session.endedMidway)) return 1
   if (status === 'working') return 2
   if (status === 'running') return 3
   return 4
@@ -73,8 +77,8 @@ export function jumpItems(
   const pullNumber = /^#([1-9]\d*)$/.exec(q)?.[1]
   if (!q) {
     return items
-      .filter((i) => i.session.id !== currentSessionId || urgency(i.status) <= 1)
-      .sort((a, b) => urgency(a.status) - urgency(b.status) || recent(a, b))
+      .filter((i) => i.session.id !== currentSessionId || urgency(i) <= 1)
+      .sort((a, b) => urgency(a) - urgency(b) || recent(a, b))
   }
   const matches = (text: string | undefined) => text?.normalize('NFC').toLowerCase().includes(q)
   const score = (i: JumpItem) => {

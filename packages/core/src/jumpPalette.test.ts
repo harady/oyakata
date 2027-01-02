@@ -94,3 +94,18 @@ test('a workbench is found by its name, also asleep or behind "Show more"; the o
   assert.deepEqual(found(''), [])
   assert.deepEqual(found('elsewhere'), [])
 })
+
+test('one whose agent ended in the middle of a turn ranks with the done ones until it is looked at', () => {
+  const ended = { unread: true, personReply: true, endedMidway: true } as const
+  const sessions = [
+    session('done', 'Done', 10),
+    session('busy', 'Working', 40),
+    session('cut', 'Cut off', 20, ended),
+    session('seen', 'Seen', 30),
+  ]
+  const now: Record<string, SessionStatus> = { done: 'waiting', busy: 'working', cut: 'exited', seen: 'exited' }
+  const order = (list: Session[]) => jumpItems({ ...state, sessions: list }, (id) => now[id]!, '', null).map((i) => i.session.id)
+  assert.deepEqual(order(sessions), ['cut', 'done', 'busy', 'seen'])
+  // Looked at: both marks are gone, and it is among the rest again.
+  assert.deepEqual(order(sessions.map((s) => s.id === 'cut' ? session('cut', 'Cut off', 20) : s)), ['done', 'busy', 'seen', 'cut'])
+})
