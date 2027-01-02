@@ -282,8 +282,14 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   // go only once no window holds it and nothing left is waiting to be taken up.
   const followUpHolds = new Map<string, Map<WebContents, { changed: boolean; stop: () => void }>>()
   const leftHolds = new Set<string>()
-  const letGoIfFree = (sessionId: string): boolean =>
-    followUpHolds.get(sessionId)?.size || leftHolds.has(sessionId) ? true : editCodexFollowUp(sessionId, { kind: 'hold', on: false })
+  const letGoIfFree = (sessionId: string): boolean => {
+    if (followUpHolds.get(sessionId)?.size) return true
+    if (!leftHolds.has(sessionId)) return editCodexFollowUp(sessionId, { kind: 'hold', on: false })
+    // The last edit here is over with words still left to take up: the pages read the queue again, as a cancel
+    // changes nothing in it, and one that finds no words of its own waiting lets it go ('release-left').
+    setTimeout(() => reportCodexFollowUps(sessionId), 100)
+    return true
+  }
   const holdFollowUps = (page: WebContents, sessionId: string, on: boolean): boolean => {
     const holders = followUpHolds.get(sessionId) ?? new Map<WebContents, { changed: boolean; stop: () => void }>()
     followUpHolds.set(sessionId, holders)

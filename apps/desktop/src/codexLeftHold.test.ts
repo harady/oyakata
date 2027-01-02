@@ -62,10 +62,13 @@ for (const [name, run] of twoWindows) test(`two windows editing the same queue, 
   run(a, new EventEmitter())
   await settle()
   assert.equal(asked.includes(LET_GO), false, JSON.stringify(asked))
-  // A saves its change: let go, unless words left by B wait to be taken up.
-  edit(a, { kind: 'hold', on: false })
+  // A saves or cancels its change: let go, unless words left by B wait to be taken up; the pages are then asked to
+  // read the queue again, to let it go once they have.
   const left = asked.includes('read again')
-  assert.equal(asked.at(-1) === LET_GO, !left, JSON.stringify(asked))
+  const before = asked.length
+  edit(a, { kind: 'hold', on: false })
+  await settle()
+  assert.deepEqual(asked.slice(before), left ? ['read again'] : [LET_GO])
   if (left) {
     edit(new EventEmitter(), { kind: 'release-left' })
     assert.equal(asked.at(-1), LET_GO)
