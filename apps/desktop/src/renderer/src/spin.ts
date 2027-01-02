@@ -1,9 +1,13 @@
 import { useCallback } from 'react'
 
-// Stepping a few small marks on shared clocks avoids making the browser draw each
-// animation frame. Only mounted, visible marks take part.
-const TURN_EVERY_MS = 500
-const TWINKLE_EVERY_MS = 240
+// Stepping a few small marks on one clock avoids making the browser draw each animation
+// frame. Only mounted, visible marks take part. What moves while an agent works (these marks,
+// and the seconds beside one) moves on the same beat: on a clock of its own, each has the window drawn
+// for it alone, and the drawing costs far more than the step.
+const BEAT_MS = 250
+/** In beats: a mark turns a quarter twice a second, and a star takes its next shape on each. */
+const TURN_BEATS = 2
+const SECOND_BEATS = 4
 const STAR = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢']
 export const STILL = '✳'
 
@@ -14,8 +18,10 @@ const twinkling = new Set<HTMLSpanElement>()
 const visible = { turn: turning, twinkle: twinkling }
 let seen: IntersectionObserver | null = null
 let motion: MediaQueryList | null = null
-let turnTimer: ReturnType<typeof setInterval> | null = null
-let twinkleTimer: ReturnType<typeof setInterval> | null = null
+/** What is told of each second, whether marks move or not. */
+const seconds = new Set<() => void>()
+let clock: ReturnType<typeof setInterval> | null = null
+let beats = 0
 let quarter = 0
 let frame = 0
 
@@ -41,17 +47,31 @@ function twinkle(): void {
   for (const mark of twinkling) show(mark, STAR[frame]!)
 }
 
-function updateClocks(): void {
-  const animate = !document.hidden && !motion?.matches
-  if (animate && turning.size) turnTimer ??= setInterval(turn, TURN_EVERY_MS)
-  else if (turnTimer !== null) {
-    clearInterval(turnTimer)
-    turnTimer = null
+function beat(): void {
+  beats = (beats + 1) % SECOND_BEATS
+  if (!motion?.matches) {
+    twinkle()
+    if (beats % TURN_BEATS === 0) turn()
   }
-  if (animate && twinkling.size) twinkleTimer ??= setInterval(twinkle, TWINKLE_EVERY_MS)
-  else if (twinkleTimer !== null) {
-    clearInterval(twinkleTimer)
-    twinkleTimer = null
+  if (beats === 0) for (const tick of seconds) tick()
+}
+
+function updateClock(): void {
+  const moving = !motion?.matches && turning.size + twinkling.size > 0
+  if (!document.hidden && (moving || seconds.size)) clock ??= setInterval(beat, BEAT_MS)
+  else if (clock !== null) {
+    clearInterval(clock)
+    clock = null
+  }
+}
+
+/** Calls `tick` each second while the window can be seen, as the marks move; stops with what it returns. */
+export function everySecond(tick: () => void): () => void {
+  seconds.add(tick)
+  updateClock()
+  return () => {
+    seconds.delete(tick)
+    updateClock()
   }
 }
 
@@ -65,7 +85,7 @@ export function useWorkingMark(kind: Mark, active = true) {
       marks.delete(mark)
       visible[kind].delete(mark)
       reset(mark, kind)
-      updateClocks()
+      updateClock()
     }
   }, [kind, active])
 }
@@ -81,11 +101,11 @@ export function startSpinning(): void {
       if (entry.isIntersecting) visible[kind].add(mark)
       else visible[kind].delete(mark)
     }
-    updateClocks()
+    updateClock()
   })
-  document.addEventListener('visibilitychange', updateClocks)
+  document.addEventListener('visibilitychange', updateClock)
   motion.addEventListener('change', (event) => {
     if (event.matches) for (const [mark, kind] of marks) reset(mark, kind)
-    updateClocks()
+    updateClock()
   })
 }

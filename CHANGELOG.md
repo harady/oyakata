@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A row you open at the end of a chat stays where you pressed it, unless a reply is being written.
 - In a chat, pressing Up again in the message box goes on to earlier messages you sent, and Down comes forward to the empty box.
 - A border between panes stays under the pointer: dragged past where it stops, it comes back with the pointer, and it stops before any pane, nested ones too, gets too narrow to use. Double-click a border to give the panes along it the same size.
+- While an agent works in a chat, the window is drawn less often, which takes less of the processor.
 
 ### Fixed
 - Coming back to **Changes** shows the list as it was while it is read again, with the diffs you had open and how far down you had read. Staging and discarding wait for the new read.
