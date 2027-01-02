@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A border between panes stays under the pointer: dragged past where it stops, it comes back with the pointer, and it stops before any pane, nested ones too, gets too narrow to use. Double-click a border to give the panes along it the same size.
 
 ### Fixed
+- A message that the agent has is no longer sometimes left marked “Not delivered?”, which led to sending it twice.
 - Coming back to a file’s tab or to the list of files, you are where you were reading: the lines in view, a Markdown preview, and how far down the list you had gone.
 - A New session page opened from a link, an item or a pull request always has its first message, also when a session changes at the same moment.
 - A mouse’s back and forward buttons over a web page now go back and forward in that page, instead of moving to another conversation.

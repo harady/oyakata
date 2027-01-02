@@ -48,7 +48,7 @@ test('a visible chat keeps a refused attachment and everything after it until re
       if (vendor === 'grok') throw new Error('Disconnected')
       return false
     })
-    const off = setReleaser(vendor, (m) => shown.push(m.text || m.attachments![0]!.path))
+    const off = setReleaser(vendor, (m) => () => void shown.push(m.text || m.attachments![0]!.path))
     holdMessage(vendor, 'first', vendor)
     holdMessage(vendor, '', vendor, [file])
     holdMessage(vendor, 'last', vendor)
@@ -68,6 +68,33 @@ test('a visible chat keeps a refused attachment and everything after it until re
     assert.equal(heldOf(vendor).length, 0)
     off()
   }
+})
+
+test('a visible chat notes what its conversation had before a kept message goes, and shows it once taken', async () => {
+  const happened: string[] = []
+  let refuse = false
+  setChatTerminal({
+    sendMessage: async (_id: string, text: string) => {
+      // The message is in the conversation before the agent says it took it.
+      happened.push('in the conversation: ' + text)
+      return !refuse
+    },
+    statusOf: () => 'working',
+  } as unknown as ChatTerminal)
+  const off = setReleaser('n', (m) => {
+    happened.push('noted before: ' + m.text)
+    return () => void happened.push('shown: ' + m.text)
+  })
+  holdMessage('n', 'first', 'claude')
+  await sendHeld('n')
+  assert.deepEqual(happened, ['noted before: first', 'in the conversation: first', 'shown: first'])
+  // One refused is not shown.
+  happened.length = 0
+  refuse = true
+  holdMessage('n', 'second', 'claude')
+  await sendHeld('n')
+  assert.deepEqual(happened, ['noted before: second', 'in the conversation: second'])
+  off()
 })
 
 test('nothing kept is handed over while the session moves to another folder', async () => {
