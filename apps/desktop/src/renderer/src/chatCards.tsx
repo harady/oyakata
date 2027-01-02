@@ -26,7 +26,7 @@ import { FollowLatest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { t } from './i18n'
-import { requestDetail, standIn } from './ownWords'
+import { requestDetail, requestSays } from './ownWords'
 import { shownAsked, shownPlan, shownWords } from '../../shared/shownText'
 
 /** The least and the most time between the steps of an answer typed into the agent's selector. */
@@ -626,7 +626,7 @@ function suggestionText(s: PermissionSuggestion): string {
 }
 
 function approvalSummary(request: ApprovalRequest): string {
-  const files = request.inFolder ?? standIn(request.summary, t)
+  const files = request.inFolder ?? requestSays(request, 'summary', t)
   return request.moreFiles ? t('{files} and {count} more', { files, count: request.moreFiles }) : files
 }
 
@@ -678,7 +678,7 @@ function approvalShown(request: ApprovalRequest, label: string): { asks: string;
   const oneLine = request.detail === request.summary || !!connection
   // A letter that cannot be seen shows as its code.
   const shown = (text: string) => shownAsked(request.toolName, text)
-  const tool = shown(standIn(request.toolName, t))
+  const tool = shown(requestSays(request, 'toolName', t))
   const host = connection && shown(connection.host)
   const plan = request.planText !== undefined
   // The bold tool name, or the host, sits inside the sentence, so the translated sentence is split at it.
@@ -698,6 +698,8 @@ function approvalShown(request: ApprovalRequest, label: string): { asks: string;
   // The file by its path in the session's folder, where it is surely there; the whole path on hover.
   const detail = shown(oneLine && inFolder ? inFolder : approvalDetail(request))
   const body = <>
+    {/* Apart from the frame, which holds what runs and nothing else. */}
+    {request.reason && <div className="approval-summary approval-why">{t('Reason: {reason}', { reason: shownWords(request.reason) })}</div>}
     {plan && <div className="plan-text"><MessageText text={shownPlan(request.planText!)} /></div>}
     {detail && <pre className="approval-detail" title={oneLine && inFolder ? shown(request.summary) : undefined}>{detailLines(request, detail)}</pre>}
   </>
