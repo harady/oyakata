@@ -80,6 +80,13 @@ try {
   check('a long row find opens at the end keeps the match on the screen', !!opened && opened.top >= 0 && opened.top < opened.view, JSON.stringify(opened))
   await input.press('Escape')
 
+  // A little above the end, which is still followed: a match that following keeps in view leaves it so.
+  await list.evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 30 })
+  await page.waitForTimeout(800)
+  await find('Done.')
+  check('a match that stays in view at the end leaves the end followed', !(await page.locator('.pane .chat-latest').isVisible()))
+  await input.press('Escape')
+
   // A match only partly below the view, with another further down: it starts at the first.
   const walrus = () => list.evaluate((el) => [...el.querySelectorAll('p')].filter((p) => p.textContent === 'The walrus.').map((p) => Math.round(p.getBoundingClientRect().top - el.getBoundingClientRect().bottom)))
   await list.hover()

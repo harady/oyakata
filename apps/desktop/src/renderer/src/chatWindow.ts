@@ -861,8 +861,8 @@ export function useChatWindow(props: {
         lastTop.current = list.scrollTop
         rememberView(noteReading(list))
         fitWindow(list)
-      } else if (stick.current && !replying) {
-        // Finding it may have opened its row, which the end followed would carry away.
+      } else if (stick.current && !replying && target.top - (list.scrollHeight - list.scrollTop - list.clientHeight) < view.top + bar) {
+        // Finding it may have opened its row: going on to the end would carry it off the screen.
         stayHere(list)
       }
     }
