@@ -716,7 +716,7 @@ try {
   const leftUnstaged = () => listedShown('Unstaged changes').waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false)
   check('the file shown from the CLI leaves the unstaged list once staged', await leftUnstaged(), await panel.innerText())
   filesGit('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'Shown', '--', 'shown.txt')
-  // Each list is read by itself, so for a moment the file can be in two of them: waited until none has it.
+  // A read under way as the commit is made can show the file in two lists until the next one: waited until none has it.
   check('and is nowhere once committed', await panel.locator('.changes-file', { hasText: 'shown.txt' }).first().waitFor({ state: 'detached', timeout: 20000 }).then(() => true, () => false), await panel.innerText())
   const opened = await fileCommand('open-changed', '--json')
   const changed = opened.ok ? JSON.parse(opened.message).files : []
