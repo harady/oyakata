@@ -1666,6 +1666,18 @@ try {
   check('the built-in browser opens the exact address from the chat', await soon(async () => await address.inputValue() === previewUrl))
   check('the chat stays open beside the browser', await chat.isVisible())
   await shot('chat-25d-web-link-beside.png')
+  await page.evaluate(() => {
+    const t0 = performance.now()
+    const name = (e) => e ? e.tagName + '.' + String(e.className).slice(0, 30) : 'none'
+    const say = (what) => console.log('SENDTRIAL t=' + Math.round(performance.now() - t0) + ' ' + what + ' active=' + name(document.activeElement))
+    for (const what of ['click', 'mousedown', 'input', 'focusin', 'focusout', 'blur']) window.addEventListener(what, (e) => say(what + ' ' + name(e.target)), true)
+    const focus = HTMLElement.prototype.focus
+    HTMLElement.prototype.focus = function (...args) {
+      if (this.tagName === 'TEXTAREA') say('focus() by ' + String(new Error().stack).split('\n').slice(2, 4).join(' | ').replace(/oyakata-app:[^ )]*\//g, ''))
+      return focus.apply(this, args)
+    }
+    new MutationObserver((list) => { for (const m of list) say('data-lent=' + m.target.dataset.lent) }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-lent'] })
+  })
   await browserPane.locator('.tab.on .tab-x').click({ timeout: 5000 })
   await guide.waitFor({ timeout: 5000 })
 
