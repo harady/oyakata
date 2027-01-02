@@ -1691,6 +1691,17 @@ try {
     }
   }).then((o) => console.log('LOOK', when, JSON.stringify(o)))
   page.on('console', (m) => { if (m.text().includes('SENDTRIAL')) console.log(m.text()) })
+  await page.evaluate(() => {
+    const stop = Event.prototype.preventDefault
+    Event.prototype.preventDefault = function () {
+      if (this instanceof KeyboardEvent && this.key === 'Enter') console.log('SENDTRIAL stopped by ' + String(new Error().stack).split('\n').slice(1, 4).join(' | ').replace(/file:[^ )]*\//g, '') + ' lent=' + this.target.dataset?.lent + ' spared=' + this.target.dataset?.spared)
+      return stop.call(this)
+    }
+  })
+  await page.evaluate(() => {
+    const box = document.querySelector('.chat textarea')
+    console.log('SENDTRIAL before fill lent=' + box?.dataset.lent + ' active=' + document.activeElement?.className)
+  })
   await page.evaluate(() => window.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return
     console.log('SENDTRIAL keydown on ' + e.target.tagName + ' prevented=' + e.defaultPrevented + ' cards=' + document.querySelectorAll('.approval').length)
@@ -1698,6 +1709,7 @@ try {
   }, true))
   await look('before')
   await box.fill(`Images: ${shotPng.replace(/\\/g, '/')} and ${hugePng.replace(/\\/g, '/')}`)
+  await page.evaluate(() => { const b = document.querySelector('.chat textarea'); console.log('SENDTRIAL at press lent=' + b?.dataset.lent + ' spared=' + b?.dataset.spared + ' len=' + b?.value.length) })
   await box.press('Enter')
   const imagesReply = chat.locator('.md', { hasText: 'Echo: Images' }).last()
   await look('sent')
