@@ -47,6 +47,7 @@ there.write(`${home}/.local/bin/fake-codex.mjs`, `import { appendFileSync, exist
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 const args = process.argv.slice(2)
 appendFileSync('started.log', JSON.stringify(args) + '\\n')
 if (!args.includes('app-server')) process.exit(2)
@@ -75,7 +76,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     } else if (m.method === 'thread/read') {
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: turn ? 'active' : m.params.threadId === threadId ? 'idle' : 'notLoaded' } } } })
     } else if (m.method === 'turn/start') {
-      turn = 'turn-' + process.pid + '-' + ++n
+      turn = 'turn-' + randomUUID() + '-' + ++n
       const said = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       // Told to, it runs the \`oyakata\` command there as Codex runs a command: by a shell, a login one too.
       if (said === 'run oyakata') {
@@ -89,7 +90,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       line('event_msg', { type: 'task_started', turn_id: turn })
       line('response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text: said }] })
       const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
-      const item = 'msg_' + process.pid + '_' + n
+      const item = 'msg_' + randomUUID() + '_' + n
       out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: text } })
       line('response_item', { type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
       line('event_msg', { type: 'task_complete', turn_id: turn })

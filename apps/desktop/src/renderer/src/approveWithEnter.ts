@@ -21,7 +21,8 @@ export interface BoxOfCard {
 interface Card {
   el: HTMLElement
   yes: HTMLButtonElement | null
-  request: ApprovalRequest
+  /** See onceAndWhole: of its request, as it says it now. */
+  whole: boolean
   says: string
   box: BoxOfCard
   busy: boolean
@@ -65,7 +66,7 @@ function uncovered(el: Element, inset: number): boolean {
 const nothingSeen = (): Card['seen'] => ({ start: new WeakSet(), end: new WeakSet() })
 
 /** The card, and what scrolls in it. */
-const scrollers = (card: Card) => [card.el, ...card.el.querySelectorAll('.approval-detail')]
+const scrollers = (card: Card) => [card.el, ...card.el.querySelectorAll('.approval-detail, .approval-why')]
 
 function sceneOf(card: Card): Scene {
   const { el, yes } = card
@@ -86,7 +87,7 @@ function sceneOf(card: Card): Scene {
     : 'elsewhere' as const
   const fields = [...(chat?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('.composer textarea, .composer input:not([type="checkbox"], [type="radio"], [type="range"])') ?? [])]
   return {
-    onceAndWhole: onceAndWhole(card.request),
+    onceAndWhole: card.whole,
     offersYes: !!yes && !yes.disabled,
     answered: card.busy || card.taken,
     away: document.hidden || left,
@@ -258,7 +259,7 @@ export function useEnterAllows(el: RefObject<HTMLElement | null>, yes: RefObject
   const says = JSON.stringify(request)
   useEffect(() => {
     if (!watched || !el.current) return
-    const mine: Card = { el: el.current, yes: null, request, says: '', box: { empty: false, enterIsNewLine: true }, busy: true, taken: false, seen: nothingSeen(), steady: new Steady(), tell: setReady, allow: () => {} }
+    const mine: Card = { el: el.current, yes: null, whole: false, says: '', box: { empty: false, enterIsNewLine: true }, busy: true, taken: false, seen: nothingSeen(), steady: new Steady(), tell: setReady, allow: () => {} }
     card.current = mine
     if (!cards.size) watch()
     cards.add(mine)
@@ -284,8 +285,8 @@ export function useEnterAllows(el: RefObject<HTMLElement | null>, yes: RefObject
     mine.allow = allow
     if (same) return
     // Other words on the same card are read anew, from their start to their end.
-    if (mine.says !== says) mine.seen = nothingSeen()
-    Object.assign(mine, { el: el.current, yes: yes.current, request, says, busy, box })
+    if (mine.says !== says) Object.assign(mine, { seen: nothingSeen(), whole: onceAndWhole(request) })
+    Object.assign(mine, { el: el.current, yes: yes.current, says, busy, box })
     look()
   }
   return ready && !!box

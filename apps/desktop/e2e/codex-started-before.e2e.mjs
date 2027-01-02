@@ -66,6 +66,7 @@ for (const dir of ['work', 'codex-home']) mkdirSync(join(data, dir))
 const standIn = `import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 const args = process.argv.slice(2)
 if (args.join(' ') === 'login status') { console.log('Logged in using ChatGPT'); process.exit(0) }
 if (args.join(' ') === 'debug models') { console.log(JSON.stringify({ models: [] })); process.exit(0) }
@@ -111,7 +112,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     else if (m.method === 'thread/backgroundTerminals/list') out({ id: m.id, result: { data: who === 's_run' ? [{ itemId: 'item-1', processId: '7', command: 'npm run dev' }] : [], nextCursor: null } })
     else if (m.method === 'turn/start') {
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
-      const id = 'turn-' + process.pid + '-' + ++n
+      const id = 'turn-' + randomUUID() + '-' + ++n
       out({ id: m.id, result: { turn: { id, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id, status: 'inProgress' } } })
       record('event_msg', { type: 'task_started', turn_id: id })

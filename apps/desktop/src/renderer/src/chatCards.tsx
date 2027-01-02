@@ -26,7 +26,8 @@ import { FollowLatest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { t } from './i18n'
-import { requestDetail, standIn } from './ownWords'
+import { requestDetail, requestSays } from './ownWords'
+import { shownAsked, shownPlan, shownWords } from '../../shared/shownText'
 
 /** The least and the most time between the steps of an answer typed into the agent's selector. */
 const STEP_MIN_MS = 250
@@ -197,7 +198,8 @@ export function TaskPanel(props: { plan?: string; todos: readonly ChatTodo[]; la
 const PICK_SHOWN_MS = 200
 
 function PromptSource({ name }: { name?: string }) {
-  return name ? <div className="prompt-source" dir="auto" title={name}>{name}</div> : null
+  const shown = name && shownWords(name)
+  return shown ? <div className="prompt-source" dir="auto" title={shown}>{shown}</div> : null
 }
 
 export function QuestionCard(props: {
@@ -400,8 +402,9 @@ export function PlanCard(props: {
   streamApproval?: ApprovalRequest
   onShowTerminal?: () => void
 }) {
-  if (props.streamApproval) return <StreamPlanCard {...props} streamApproval={props.streamApproval} />
-  return <TerminalPlanCard {...props} />
+  const plan = shownPlan(props.plan)
+  if (props.streamApproval) return <StreamPlanCard {...props} plan={plan} streamApproval={props.streamApproval} />
+  return <TerminalPlanCard {...props} plan={plan} />
 }
 
 /** A plan asked in the stream mode: the choices Claude Code's own prompt offers, answered from here. */
@@ -545,7 +548,7 @@ function suggestionText(s: PermissionSuggestion): string {
 }
 
 function approvalSummary(request: ApprovalRequest): string {
-  const files = request.inFolder ?? standIn(request.summary, t)
+  const files = request.inFolder ?? requestSays(request, 'summary', t)
   return request.moreFiles ? t('{files} and {count} more', { files, count: request.moreFiles }) : files
 }
 
@@ -570,12 +573,17 @@ function approvalDetail(request: ApprovalRequest): string {
 
 /**
  * The detail of an edit, its removed and added lines colored as in the chat's diffs. The text is
- * the same to the character, as it is what is read before allowing; every other detail stays plain.
+ * the same to the character, as it is what is read before allowing; every other detail, and what
+ * the agent says over the lines of an edit, stays plain.
  */
 function detailLines(request: ApprovalRequest, detail: string): ReactNode {
-  if ((request.toolName !== 'Edit' && !request.diffLines) || request.diffUnavailable) return detail
-  return detail.split('\n').flatMap((line, i) => {
-    const kind = line.startsWith('- ') ? 'del' : line.startsWith('+ ') ? 'add' : null
+  const from = request.diffFrom ?? (request.toolName === 'Edit' ? 0 : undefined)
+  if (from === undefined || request.diffUnavailable) return detail
+  const lines = detail.split('\n')
+  // The card may have put lines of its own over those of the request.
+  const first = from + lines.length - request.detail.split('\n').length
+  return lines.flatMap((line, i) => {
+    const kind = i < first ? null : line.startsWith('- ') ? 'del' : line.startsWith('+ ') ? 'add' : null
     return [i ? '\n' : '', kind ? <span key={i} className={`diff-line ${kind}`}>{line}</span> : line]
   })
 }
@@ -590,27 +598,32 @@ function detailLines(request: ApprovalRequest, detail: string): ReactNode {
 function approvalShown(request: ApprovalRequest, label: string): { asks: string; heading: ReactNode; body: ReactNode } {
   const { connection, outsideSandbox, inFolder } = request
   const oneLine = request.detail === request.summary || !!connection
-  const tool = standIn(request.toolName, t)
+  // A letter that cannot be seen shows as its code.
+  const shown = (text: string) => shownAsked(request.toolName, text)
+  const tool = shown(requestSays(request, 'toolName', t))
+  const host = connection && shown(connection.host)
   const plan = request.planText !== undefined
   // The bold tool name, or the host, sits inside the sentence, so the translated sentence is split at it.
   const [wantsBefore, wantsAfter] = (connection ? t('{agent} wants to connect to {host}', { agent: label, host: '{tool}' })
     : outsideSandbox ? t('{agent} wants to use {tool} outside the sandbox', { agent: label, tool: '{tool}' })
     : t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' })).split('{tool}')
   const asks = plan ? t('{agent} asks to go ahead with its plan', { agent: label })
-    : connection ? t('{agent} asks to connect to {host}', { agent: label, host: connection.host })
+    : connection ? t('{agent} asks to connect to {host}', { agent: label, host: host! })
     : outsideSandbox ? t('{agent} asks to use {tool} outside the sandbox', { agent: label, tool })
     : t('{agent} asks to use {tool}', { agent: label, tool })
   const heading = plan ? <span>{t('{agent} has a plan and asks to go ahead', { agent: label })}</span> : <span>
     {wantsBefore}
-    <b>{connection ? connection.host : tool}</b>
+    <b>{host ?? tool}</b>
     {wantsAfter}
-    {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {approvalSummary(request)}</span>}
+    {request.summary && !oneLine && <span className="approval-summary" title={inFolder && shown(request.summary)}> — {shown(approvalSummary(request))}</span>}
   </span>
   // The file by its path in the session's folder, where it is surely there; the whole path on hover.
-  const detail = oneLine && inFolder ? inFolder : approvalDetail(request)
+  const detail = shown(oneLine && inFolder ? inFolder : approvalDetail(request))
   const body = <>
-    {plan && <div className="plan-text"><MessageText text={request.planText!} /></div>}
-    {detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detailLines(request, detail)}</pre>}
+    {/* Apart from the frame, which holds what runs and nothing else. */}
+    {request.reason && <div className="approval-summary approval-why">{t('Reason: {reason}', { reason: shownWords(request.reason) })}</div>}
+    {plan && <div className="plan-text"><MessageText text={shownPlan(request.planText!)} /></div>}
+    {detail && <pre className="approval-detail" title={oneLine && inFolder ? shown(request.summary) : undefined}>{detailLines(request, detail)}</pre>}
   </>
   return { asks, heading, body }
 }
@@ -697,7 +710,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
         </div>
       ) : <div className="approval-actions">
         <button ref={yes} className={`primary${props.box && !permissions ? ' approval-yes' : ''}`} disabled={busy} aria-keyshortcuts={byEnter ? 'Enter' : undefined} onClick={() => reply({ behavior: 'allow' })}>
-          {permissions ? t('Allow for this turn') : request.yesLabel ?? t('Yes')}
+          {permissions ? t('Allow for this turn') : request.yesLabel ? shownWords(request.yesLabel) : t('Yes')}
           {byEnter && <kbd aria-hidden>↵</kbd>}
         </button>
         {request.suggestions.map((s, i) => {
@@ -705,7 +718,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
           return (
             <button key={i} className="mini" data-prefix={save || undefined} disabled={busy}
               onClick={() => reply(save ? { behavior: 'allow', suggestion: i, saveCodexRule: true } : { behavior: 'allow', suggestion: i })}>
-              {suggestionText(s)}
+              {shownAsked(request.toolName, suggestionText(s))}
             </button>
           )
         })}

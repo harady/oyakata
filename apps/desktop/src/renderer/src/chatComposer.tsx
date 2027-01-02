@@ -228,12 +228,11 @@ export function Composer(props: {
   const [text, setTextState] = useState(() => draftText(session.id))
   const setText = (value: string) => {
     setTextState(value)
-    // What the box had: the words of another window it showed are told to be written on, or emptied, here.
-    saveDraftText(session.id, value, text)
+    saveDraftText(session.id, value)
   }
   /** The words quoted by the reply being written, or ''. */
   const reply = useSyncExternalStore(subscribeQueueing, () => draftReply(session.id))
-  const setReply = (excerpt: string) => saveDraftReply(session.id, excerpt, text)
+  const setReply = (excerpt: string) => saveDraftReply(session.id, excerpt)
   const itemReply = isItemReply(session.id, reply)
   // The chip leaves out the paths of pictures; the agent is given the quote as it is.
   const replyShown = quoteShown(reply, usePictureLines())
@@ -585,9 +584,9 @@ export function Composer(props: {
     const m = followUps.find((one) => one.id === edit.id)
     if (m) {
       // Kept until it is out of the queue: as the app closes it is not, and the next page takes the change up.
-      keepQueuedEdit(session.id, { text: edit.text, was: m.text, files: m.attachments.map((a) => a.path) }, true, m.id)
+      keepQueuedEdit(session.id, { text: edit.text, was: m.text, files: m.attachments.map((a) => a.path) }, true)
       if (!(await editFollowUp({ kind: 'delete', id: m.id }))) return
-      keepQueuedEdit(session.id, null, true, m.id)
+      keepQueuedEdit(session.id, null, true)
     }
     addBeforeChatDraft(session.id, [edit.text])
     if (m?.attachments.length) props.onAddAttachments(m.attachments)
@@ -598,13 +597,8 @@ export function Composer(props: {
     if (!followUpsRead) return
     // A window going that was changing one is waited for (see gonePagesOnceEditsLeft): the queue stays held meanwhile.
     void gonePagesOnceEditsLeft([session.id]).then(async ({ gone }) => {
-      // All are taken at once: after the first delete the list is another one. Two windows may have changed the same
-      // follow-up: it leaves the queue once, with the words of both.
-      const lefts = new Map<(typeof followUps)[number], string[]>()
-      for (let left; (left = takeQueuedEdit(session.id, followUps, gone, true)); ) lefts.set(left.message, [...(lefts.get(left.message) ?? []), left.text])
-      const edits = [...lefts].map(([m, texts]) => ({ id: m.id, text: [...new Set(texts)].join('\n\n'), was: m.text, files: m.attachments.map((a) => a.path) }))
-      for (const { id, ...edit } of edits) keepQueuedEdit(session.id, edit, true, id)
-      for (const edit of edits) await leftFollowUp(edit)
+      const left = takeQueuedEdit(session.id, followUps, gone, true)
+      if (left) await leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
       // A window gone while one was edited left the queue held: let go once no words are waiting to be taken up.
       if (!chatTerminal().remote && !keepsCodexEdit(session.id)) void window.oyakata.editCodexFollowUp(session.id, { kind: 'release-left' }).catch(() => {})
     })
@@ -662,13 +656,13 @@ export function Composer(props: {
       // Typed on after it while it was being queued: only that stays in the box.
       if (currentText !== text && currentText.startsWith(text) && !current.loading && current.files === attachments) {
         const rest = currentText.slice(text.length)
-        saveDraftText(session.id, rest, currentText)
+        saveDraftText(session.id, rest)
         window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
         return
       }
       if (currentText !== text || current.loading || current.files !== attachments) return
       // The draft that went into the queue may now be shown in a different composer.
-      saveDraftText(session.id, '', currentText)
+      saveDraftText(session.id, '')
       window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
     } catch {
       setFollowUpError(true)

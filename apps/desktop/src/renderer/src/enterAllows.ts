@@ -4,20 +4,33 @@
 // is judged by `plainPress`. Whatever is not known to be fine is not fine.
 
 import type { ApprovalRequest } from '@oyakata/core'
+import { shownAsked, shownWords } from '../../shared/shownText.ts'
 
 /** How long a card stays as it is, in view and with nothing else going on, before Enter answers it. */
 export const STEADY_MS = 500
 
 /** Said where a detail is not all there (see the DETAIL_LIMITs of core). */
-const CUT = /^… \(\d+ more characters\)$|\n…$/m
+const CUT = /^…(?: \(\d+ more characters\))?$/m
+
+/** A space that looks like the usual one and is not. */
+const LIKE_A_SPACE = /[^\S\n\t \u3000]/
+
+/** Whether the card's words stand on it as they were sent, no letter shown as its code. */
+const readsAsSent = (request: ApprovalRequest): boolean =>
+  [request.toolName, request.summary, request.detail].every((text) => shownAsked(request.toolName, text) === text && !LIKE_A_SPACE.test(text))
+    && [request.subagent ?? '', request.reason ?? ''].every((text) => shownWords(text) === text)
+
+/** All that a request answered by Enter may have. One with anything else on it asks for more, or is of a kind not looked at yet. */
+const KNOWN: ReadonlySet<string> = new Set<keyof ApprovalRequest>(['id', 'sessionId', 'subagent', 'toolName', 'summary', 'file', 'inFolder', 'detail', 'reason', 'diffFrom',
+  'suggestions', 'followingApprovals', 'plainYes', 'canExplainDenial', 'waitsForChat', 'viaStream', 'answerInTerminal'])
 
 /**
  * Whether "Yes" on this card allows this one thing, once, and the card says all of it. Anything wider,
  * and anything the card does not show whole, is answered with the pointer.
  */
 export function onceAndWhole(request: ApprovalRequest): boolean {
-  return request.plainYes === true && !request.turnPermissions && !request.questions && !request.mcpAsk && request.plan === undefined && !request.answerInTerminal
-    && !request.grantRoot && !request.moreFiles && !request.diffUnavailable && !CUT.test(request.detail)
+  return request.plainYes === true && !request.answerInTerminal && Object.entries(request).every(([key, value]) => value === undefined || KNOWN.has(key))
+    && !CUT.test(request.detail) && readsAsSent(request)
 }
 
 /** What the page shows around a card, as it is now. */
