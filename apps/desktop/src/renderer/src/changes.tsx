@@ -616,7 +616,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onSwitched={() => { refreshSwitched(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {/* It asks Git of the whole folder again with each list read: before the first, that would only hold the list up. */}
-        {all !== NONE && !all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
+        {/* With files in any list shown, its room is theirs too: lists shown as last read need not agree. */}
+        {all !== NONE && !all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0 || staged.length > 0 || unstaged.length > 0) && <ChangesPublish key={folder}
           folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} turn={props.busy} onAskAgent={props.onAskAgent} disabled={indexPending || stale} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
         {props.notes && <NotesBar notes={props.notes} />}
         {operation && <div className="changes-git-operation">
