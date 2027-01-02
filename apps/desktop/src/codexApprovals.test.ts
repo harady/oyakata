@@ -70,6 +70,10 @@ test('a command keeps the folder it runs in only where that is not the session\'
   assert.equal(ask('written otherwise', 'c:/Work/App/'), undefined)
   assert.equal(ask('elsewhere', 'C:\\work\\api'), 'C:\\work\\api')
   assert.equal(ask('inside', 'C:\\work\\app\\packages'), 'C:\\work\\app\\packages')
+  // At the top of a drive: a drive alone says no folder.
+  onApprovals({ request: () => {}, cleared: () => {}, folder: () => 'C:/' })
+  assert.equal(ask('the top', 'c:\\'), undefined)
+  assert.equal(ask('a drive alone', 'c:'), 'c:')
   onApprovals({ request: () => {}, cleared: () => {} })
   assert.equal(ask('folder not known', 'C:\\work\\app'), 'C:\\work\\app')
   releaseSession('where')

@@ -27,9 +27,10 @@ export interface PlainWhere {
 export const plainMark = (plain: boolean, where: PlainWhere = {}): { plainYes?: true; plainWhere?: PlainWhere } =>
   !plain || ('at' in where && !where.at) ? {} : where.at === undefined && where.reaches === undefined ? { plainYes: true } : { plainWhere: where }
 
-/** A path to compare: as Windows compares them where it is one of Windows'. */
+/** A path to compare: as Windows compares them where it is one of Windows'. Empty: a drive alone (`C:`), which says no folder. */
 function written(path: string): string {
   const plain = path.replace(/^\\\\\?\\(?=[a-z]:)/i, '')
+  if (/^[a-z]:$/i.test(plain)) return ''
   return /^(?:[a-z]:[\\/]|\\\\)/i.test(plain) ? plain.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : plain.replace(/\/+$/, '')
 }
 

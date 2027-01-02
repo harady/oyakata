@@ -87,6 +87,12 @@ test('a request of the hook in the session’s folder, with nothing around it th
   assert.equal(hook({ cwd: 'c:/App/' }), true)
   assert.equal(hook({ agent_id: 'b', agent_type: 'helper', turn_id: 't' }), true)
   for (const more of [{ cwd: 'C:\\app\\src' }, { cwd: 'C:\\' }, { cwd: 1 }, { cwd: undefined }, { cwd: null }, { cwd: '' }, { a_new_field: 'x' }]) assert.equal(hook(more), false, JSON.stringify(more))
+  // At the top of a drive: a drive alone says no folder.
+  for (const top of ['C:/', 'C:\\', 'c:\\']) {
+    for (const cwd of ['C:/', 'c:/', 'C:\\', 'c:\\']) assert.equal(hook({ cwd }, top), true, `${cwd} in ${top}`)
+    for (const cwd of ['C:', 'c:', '\\\\?\\C:', 'D:/', 'C:.', 'C:app']) assert.equal(hook({ cwd }, top), false, `${cwd} in ${top}`)
+  }
+  for (const cwd of ['C:', 'c:', 'C:/']) assert.equal(hook({ cwd }, 'C:'), false, cwd)
   const [none] = [parsePermissionRequest('a', 's', { tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: '/app' })!]
   // Until it is settled, and where the folder is not known, it is not plain.
   assert.equal(none.plainYes, undefined)
@@ -130,6 +136,9 @@ test('a command of Codex, said whole', () => {
   const usual = { kind: 'command', command: 'npm test', cwd: '/work/app', reason: 'Check it', environmentId: 'local', commandActions: [], networkApprovalContext: null, availableDecisions: ['accept', 'cancel'] }
   assert.equal(command(usual), true)
   assert.equal(command({ command: 'npm test', cwd: '/work/app' }), true)
+  // At the top of a drive: a drive alone says no folder.
+  const inTop = (cwd: string) => plainHere(codexServerApproval('a', 's', parseCodexServerLine(JSON.stringify({ id: 1, method: 'item/commandExecution/requestApproval', params: { ...IDS, ...usual, cwd } }))[0] as CodexServerAsk), 'C:/').plainYes === true
+  assert.deepEqual(['C:/', 'c:\\', 'C:', 'c:'].map(inTop), [true, true, false, false])
   // The reason stands beside the command, and is no part of its frame.
   const card = (params: object) => codexServerApproval('a', 's', parseCodexServerLine(JSON.stringify({ id: 1, method: 'item/commandExecution/requestApproval', params: { ...IDS, ...params } }))[0] as CodexServerAsk)
   assert.deepEqual([card(usual).detail, card(usual).reason], ['npm test', 'Check it'])
