@@ -322,6 +322,22 @@ try {
   await startsAgain('the window back from being hidden', () => hide(false), async () => { await hide(true); await wait(200) })
   await startsAgain('the keyboard back from another window', () => page.evaluate(() => window.dispatchEvent(new Event('focus'))),
     async () => { await page.evaluate(() => window.dispatchEvent(new Event('blur'))); await wait(200) })
+  {
+    const inFront = (on) => page.evaluate((on) => {
+      if (on) delete document.hasFocus
+      else document.hasFocus = () => false
+      window.dispatchEvent(new Event(on ? 'focus' : 'blur'))
+    }, on)
+    await inFront(false)
+    const id = await raise()
+    await wait(STEADY + 400)
+    const shown = await mark.count()
+    await enter()
+    await wait(300)
+    check('a card that comes while the keyboard is in another window: no ↵, and Enter does not answer', shown === 0 && answersTo(id).length === 0, `${shown} ${JSON.stringify(answersTo(id))}`)
+    await inFront(true)
+    await thenWorks('a card that came while the keyboard was in another window', id)
+  }
   await startsAgain('a card that moved', async () => {
     await page.evaluate(() => {
       globalThis.moved = false

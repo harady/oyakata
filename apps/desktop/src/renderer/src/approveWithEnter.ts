@@ -34,7 +34,7 @@ interface Card {
   allow: () => void
 }
 
-/** The page changes often while other chats write: looked at once for all that changed meanwhile. */
+/** The page changes often while other chats write: looked at once for all that changed meanwhile, and not at all while the person is elsewhere. */
 const LOOK_AFTER_MS = 100
 
 const cards = new Set<Card>()
@@ -128,6 +128,8 @@ function look(): void {
 }
 
 function lookSoon(): void {
+  // Nothing counts then, and it is looked at anew as the person comes back.
+  if (left || document.hidden) return
   soonTimer ??= setTimeout(look, LOOK_AFTER_MS)
 }
 
@@ -182,11 +184,32 @@ function onFocusOut(): void {
   queueMicrotask(look)
 }
 
-const changes = new MutationObserver(lookSoon)
+/** Where agents and programs write, often and much: what comes there moves no card, as it scrolls in a place of its own. */
+const WRITTEN_TO = '.chat-list, .xterm'
+const STANDS_OVER = `${OPEN_OVER}, ${ASKS}, dialog, [role="alertdialog"]`
+
+const writtenTo = (at: EventTarget) => at instanceof Element && !!at.closest(WRITTEN_TO) && !at.closest(STANDS_OVER)
+
+/** Whether a change may be one of a card, or of what stands over it, and not only more words in a chat. */
+function matters({ target, addedNodes, removedNodes }: MutationRecord): boolean {
+  if (!writtenTo(target)) return true
+  return [...addedNodes, ...removedNodes].some((node) => node instanceof Element && (node.matches(STANDS_OVER) || !!node.querySelector(STANDS_OVER)))
+}
+
+const changes = new MutationObserver((records) => {
+  if (!soonTimer && records.some(matters)) lookSoon()
+})
 const sizes = new ResizeObserver(look)
 
+function onScroll(e: Event): void {
+  // A chat that follows its reply scrolls with every line.
+  if (e.target && !writtenTo(e.target)) lookSoon()
+}
+
 function watch(): void {
-  left = composing = held = false
+  // A card may come while the person is in another window.
+  left = !document.hasFocus()
+  composing = held = false
   document.addEventListener('keydown', onKeyDown, true)
   document.addEventListener('keyup', onKeyUp, true)
   document.addEventListener('compositionstart', onComposing, true)
@@ -195,7 +218,7 @@ function watch(): void {
   document.addEventListener('input', look, true)
   document.addEventListener('focusin', look, true)
   document.addEventListener('focusout', onFocusOut, true)
-  document.addEventListener('scroll', lookSoon, true)
+  document.addEventListener('scroll', onScroll, true)
   document.addEventListener('visibilitychange', look)
   window.addEventListener('blur', onLeave)
   window.addEventListener('focus', onBack)
@@ -216,7 +239,7 @@ function unwatch(): void {
   document.removeEventListener('input', look, true)
   document.removeEventListener('focusin', look, true)
   document.removeEventListener('focusout', onFocusOut, true)
-  document.removeEventListener('scroll', lookSoon, true)
+  document.removeEventListener('scroll', onScroll, true)
   document.removeEventListener('visibilitychange', look)
   window.removeEventListener('blur', onLeave)
   window.removeEventListener('focus', onBack)
