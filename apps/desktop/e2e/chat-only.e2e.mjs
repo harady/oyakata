@@ -68,7 +68,7 @@ const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
   `import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 // Its own sign-in, as run in a shell.
@@ -133,11 +133,13 @@ if (args.includes('--no-session-persistence')) {
     for (const l of kept) appendFileSync(file, JSON.stringify({ ...JSON.parse(l), sessionId: id }) + '\\n')
     last = at ?? null
   }
+  const run = randomUUID()
   const record = (o) => {
     const line = { sessionId: id, timestamp: new Date().toISOString(), ...o }
     if (o.uuid) {
-      // Each run of the stand-in names its own, as a resumed or copied conversation goes on.
-      line.uuid = uuidOf(process.pid.toString(36) + o.uuid)
+      // Each run of the stand-in names its own, as a resumed or copied conversation goes on (not by its
+      // process number, which the system gives again).
+      line.uuid = uuidOf(run + o.uuid)
       line.parentUuid = last
       last = line.uuid
     }
