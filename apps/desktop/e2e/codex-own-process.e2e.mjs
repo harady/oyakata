@@ -44,8 +44,10 @@ const app = await electron.launch({
 let args = []
 try {
   await (await app.firstWindow()).waitForSelector('.pane')
-  for (const end = Date.now() + 60_000; Date.now() < end && !existsSync(started); ) await new Promise((r) => setTimeout(r, 200))
-  if (existsSync(started)) args = JSON.parse(readFileSync(started, 'utf8').split('\n')[0])
+  // The app also starts an app-server of its own, for its questions: the terminal's start is the other one.
+  const terminal = () => (existsSync(started) ? readFileSync(started, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).find((a) => a[0] !== 'app-server') : undefined)
+  for (const end = Date.now() + 60_000; Date.now() < end && !terminal(); ) await new Promise((r) => setTimeout(r, 200))
+  args = terminal() ?? []
 } finally {
   await app.close()
 }
