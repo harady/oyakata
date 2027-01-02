@@ -1690,6 +1690,7 @@ try {
       queued: text('.chat [class*=queued]', 3), menu: text('[class*=menu]', 3), focus: document.activeElement?.className,
     }
   }).then((o) => console.log('LOOK', when, JSON.stringify(o)))
+  page.on('console', (m) => { if (m.text().includes('SENDTRIAL')) console.log(m.text()) })
   await look('before')
   await box.fill(`Images: ${shotPng.replace(/\\/g, '/')} and ${hugePng.replace(/\\/g, '/')}`)
   await box.press('Enter')

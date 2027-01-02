@@ -737,6 +737,7 @@ export function Composer(props: {
    */
   const send = async (anyway = false, into = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
+    console.log('SENDTRIAL send sending=' + !!sending.current + ' queueing=' + isDraftQueueing(session.id) + ' has=' + hasMessage + ' connecting=' + connecting + ' running=' + running + ' status=' + status + ' loading=' + props.attachmentsLoading)
     if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
     setMissingCommand(undefined)
@@ -796,7 +797,8 @@ export function Composer(props: {
         sending.current = false
       }
     }
-    if (!anyway && lookForSelector()) return false
+    if (!anyway && lookForSelector()) { console.log('SENDTRIAL selector'); return false }
+    console.log('SENDTRIAL past guards')
     if (props.attachmentsLoading) {
       // Pressed again, it is these words that go.
       wordsWaiting.current = text
@@ -1103,7 +1105,8 @@ export function Composer(props: {
     // A prompt brought back may open a list (a /command, an @name): the arrows stay with the walk
     // while the box holds it as it was brought.
     const walked = walk.current?.sessionId === session.id && e.currentTarget.value === walk.current.list[walk.current.at]
-    if (!walked && picker.onKeyDown(e)) return
+    if (e.key === 'Enter') console.log('SENDTRIAL enter walked=' + walked + ' composing=' + e.nativeEvent.isComposing + ' code=' + e.keyCode + ' repeat=' + e.repeat + ' value=' + e.currentTarget.value.length + ' text=' + text.length)
+    if (!walked && picker.onKeyDown(e)) { if (e.key === 'Enter') console.log('SENDTRIAL picker took it'); return }
     // Up on the first line takes the last queued message back, as in Claude Code.
     const queued = heldOf(session.id).at(-1)
     if (up && queued && !chatTerminal().remote && onFirstLine(e.currentTarget)) {
