@@ -61,7 +61,7 @@ import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText
 import { quoteShown } from '../../shared/chatFindText'
 import { usePictureLines } from './sentPictures'
 import { walkPrompts, type PromptWalk } from './promptHistory'
-import { keepQueuedEdit, keepsCodexEdit, gonePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits'
+import { keepQueuedEdit, keepsCodexEdit, gonePagesOnceEditsLeft, takeQueuedEdit, eachToItsOwn } from './queuedEdits'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
@@ -584,9 +584,9 @@ export function Composer(props: {
     const m = followUps.find((one) => one.id === edit.id)
     if (m) {
       // Kept until it is out of the queue: as the app closes it is not, and the next page takes the change up.
-      keepQueuedEdit(session.id, { text: edit.text, was: m.text, files: m.attachments.map((a) => a.path) }, true)
+      keepQueuedEdit(session.id, { text: edit.text, was: m.text, files: m.attachments.map((a) => a.path), id: m.id }, true, m.id)
       if (!(await editFollowUp({ kind: 'delete', id: m.id }))) return
-      keepQueuedEdit(session.id, null, true)
+      keepQueuedEdit(session.id, null, true, m.id)
     }
     addBeforeChatDraft(session.id, [edit.text])
     if (m?.attachments.length) props.onAddAttachments(m.attachments)
@@ -597,8 +597,14 @@ export function Composer(props: {
     if (!followUpsRead) return
     // A window going that was changing one is waited for (see gonePagesOnceEditsLeft): the queue stays held meanwhile.
     void gonePagesOnceEditsLeft([session.id]).then(async ({ gone }) => {
-      const left = takeQueuedEdit(session.id, followUps, gone, true)
-      if (left) await leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+      // All are taken at once: after the first delete the list is another one. Two windows may have changed the same
+      // follow-up: it leaves the queue once, with the words of both.
+      const lefts = new Map<(typeof followUps)[number], string[]>()
+      const pick = eachToItsOwn<(typeof followUps)[number]>()
+      for (let left; (left = takeQueuedEdit(session.id, followUps, gone, true, false, pick)); ) lefts.set(left.message, [...(lefts.get(left.message) ?? []), left.text])
+      const edits = [...lefts].map(([m, texts]) => ({ id: m.id, text: [...new Set(texts)].join('\n\n'), was: m.text, files: m.attachments.map((a) => a.path) }))
+      for (const edit of edits) keepQueuedEdit(session.id, edit, true, edit.id)
+      for (const edit of edits) await leftFollowUp(edit)
       // A window gone while one was edited left the queue held: let go once no words are waiting to be taken up.
       if (!chatTerminal().remote && !keepsCodexEdit(session.id)) void window.oyakata.editCodexFollowUp(session.id, { kind: 'release-left' }).catch(() => {})
     })

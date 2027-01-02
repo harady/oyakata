@@ -10,7 +10,7 @@ import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
-import { QUEUED_EDITS_KEY, gonePages, gonePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits.ts'
+import { QUEUED_EDITS_KEY, gonePages, gonePagesOnceEditsLeft, keptChanges, sessionsKept, takeQueuedEdit } from './queuedEdits.ts'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -232,28 +232,27 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
 /** The sessions this window looks after, and those of them whose queues were left as another window changed one. */
 let owned = new Set<string>()
 let listening = false
-const leftWhileChanged = new Set<string>()
+/** For each of those, the changes kept as it was last looked at; null: not looked at yet. */
+const leftWhileChanged = new Map<string, string | null>()
 
 /**
  * Another window's change is over (saved, canceled, put in its message box): a session left for it is looked at
  * again, as nothing else asks this window to; one still changed is left till its change is over. One whose window goes instead is asked again as that window goes.
  */
 function lookAgainOnceChanged(e: StorageEvent): void {
-  if (e.key === QUEUED_EDITS_KEY) lookAgainWhereOver(e.newValue)
+  if (e.key === QUEUED_EDITS_KEY) void lookAgainWhereOver()
 }
 
-/** What the changes kept are, as stored: a session whose change is still kept is not looked at again. */
-function lookAgainWhereOver(stored: string | null): void {
-  // Only those whose change is no longer kept: one typed on is still under way.
-  let kept: Record<string, unknown> = {}
-  try {
-    kept = (stored ? JSON.parse(stored) : {}) ?? {}
-  } catch {
-    kept = {}
-  }
-  const over = [...leftWhileChanged].filter((id) => !kept[id])
-  for (const id of over) leftWhileChanged.delete(id)
-  const ids = over.filter((id) => owned.has(id))
+/** A session whose change is kept by a page still there is not looked at again. */
+async function lookAgainWhereOver(): Promise<void> {
+  // Only where other changes are kept than before: one typed on is still under way.
+  const differs = [...leftWhileChanged].filter(([id, seen]) => keptChanges(id) !== seen).map(([id]) => id)
+  if (!differs.length) return
+  for (const id of differs) leftWhileChanged.set(id, keptChanges(id))
+  // One a window now gone left does not hold the session back: it is there to be taken up.
+  const still = sessionsKept(differs.some((id) => keptChanges(id)) ? await gonePages() : new Set())
+  // Removed as it is picked: another look under way may have taken it.
+  const ids = differs.filter((id) => !still.has(id) && leftWhileChanged.delete(id) && owned.has(id))
   if (!ids.length) return
   looking++
   void lookAtLeft(ids, false).finally(() => {
@@ -269,13 +268,13 @@ async function lookAtLeft(sessionIds: readonly string[], anew: boolean): Promise
   // is there still keeps the queue of that session, as the change is its own, for the next time this is asked.
   const { gone: gonePageIds, editing } = await gonePagesOnceEditsLeft(sessionIds)
   const ids = sessionIds.filter((id) => !editing.has(id))
-  for (const id of editing) leftWhileChanged.add(id)
+  for (const id of editing) leftWhileChanged.set(id, null)
   if (editing.size && !listening) {
     listening = true
     globalThis.addEventListener?.('storage', lookAgainOnceChanged)
   }
   // A change over just as the wait for it ran out: looked at again as if told.
-  if (editing.size) queueMicrotask(() => lookAgainWhereOver(globalThis.localStorage?.getItem(QUEUED_EDITS_KEY) ?? null))
+  if (editing.size) void lookAgainWhereOver()
   if (!ids.length && !anew) return
   const left = await keeper.take(ids, anew).catch(() => {
     took = false
@@ -288,12 +287,13 @@ async function lookAtLeft(sessionIds: readonly string[], anew: boolean): Promise
     if (first && !firsts.has(id)) takeFirst(id, first, pause, lacking(first).length > 0)
     const messages = all.filter((m) => !m.first)
     // One changed but not saved does not go as it was: it leaves the queue for the message box, as when its tab is left.
-    const edited = takeQueuedEdit(id, messages, gonePageIds, false, looking > 1)
-    if (!edited && looking > 1) unfound.add(id)
-    if (edited) {
-      messages.splice(messages.indexOf(edited.message), 1)
-      editTaker(id, edited.text, edited.message)
+    let edited = false
+    for (let one; (one = takeQueuedEdit(id, messages, gonePageIds, false, looking > 1)); ) {
+      edited = true
+      messages.splice(messages.indexOf(one.message), 1)
+      editTaker(id, one.text, one.message)
     }
+    if (looking > 1) unfound.add(id)
     if (!messages.length) {
       // What the app keeps beside this page still has it.
       if (edited) keepBeside(id)
@@ -457,7 +457,7 @@ export function keepWhileChanging(sessionId: string, open: () => OpenEdit | null
     then?.()
     releaseHeld(sessionId, chatTerminal().statusOf(sessionId))
     // A window is not told of its own storage: a session left for a change is looked at again as this one's is over.
-    if (leftWhileChanged.has(sessionId)) setTimeout(() => lookAgainWhereOver(globalThis.localStorage?.getItem(QUEUED_EDITS_KEY) ?? null), 0)
+    if (leftWhileChanged.has(sessionId)) setTimeout(() => void lookAgainWhereOver(), 0)
   }
 }
 

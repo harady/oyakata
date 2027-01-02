@@ -10,6 +10,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - On the phone, the offer to install the page as an app shows also when the browser allows it at the very moment the offer is drawn.
+- With one chat open in three windows or more, closing a window while you change a queued message there brings your words to another window’s message box, also when you changed a message of your own meanwhile.
 
 ## [0.5.9] - 2027-01-03
 
