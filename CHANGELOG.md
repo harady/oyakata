@@ -4,6 +4,10 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+- In Changes, a file not yet opened takes one line: point at it, or Tab to it, for **Stage** and **Discard…**. Opening it, or a touch screen, shows them as before.
+- A long diff in Changes is as tall as the panel.
+
 ## [0.5.9] - 2027-01-03
 
 ### Added
@@ -13,10 +17,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Changed
 - A permission card keeps commands and the text of files in the agent's own words, in every language of the app.
 - In a Codex chat with no terminal, the reason for a command stands above the command, outside its frame. A long one scrolls there, with the buttons in view.
-
-### Changed
-- In Changes, a file not yet opened takes one line: point at it, or Tab to it, for **Stage** and **Discard…**. Opening it, or a touch screen, shows them as before.
-- A long diff in Changes is as tall as the panel.
 
 ### Fixed
 - Messages queued behind a turn that failed, at a usage limit for instance, go when the next turn ends well.
