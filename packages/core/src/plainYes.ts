@@ -20,9 +20,12 @@ export interface PlainWhere {
   reaches?: string
 }
 
-/** The mark of a request, for the reader to put on it: with `where`, only once that is settled. */
+/**
+ * The mark of a request, for the reader to put on it: with `where`, only once that is settled. One
+ * that says where it runs (`at` is given) is plain only when it does: never with the place not known.
+ */
 export const plainMark = (plain: boolean, where: PlainWhere = {}): { plainYes?: true; plainWhere?: PlainWhere } =>
-  !plain ? {} : where.at === undefined && where.reaches === undefined ? { plainYes: true } : { plainWhere: where }
+  !plain || ('at' in where && !where.at) ? {} : where.at === undefined && where.reaches === undefined ? { plainYes: true } : { plainWhere: where }
 
 /** A path to compare: as Windows compares them where it is one of Windows'. */
 function written(path: string): string {
@@ -112,7 +115,7 @@ const HOOK_SAID = ['session_id', 'transcript_path', 'cwd', 'prompt_id', 'turn_id
 
 /** See plainMark. `body`: the hook's. */
 export const hookPlain = (body: Record<string, unknown>, card: CardSays) =>
-  plainMark(toolYesIsPlain(String(body.tool_name), body.tool_input, card) && only(body, HOOK_SAID) && (unset(body.cwd) || typeof body.cwd === 'string'), { at: str(body.cwd) })
+  plainMark(toolYesIsPlain(String(body.tool_name), body.tool_input, card) && only(body, HOOK_SAID), { at: str(body.cwd) })
 
 const STREAM_SAID = ['subtype', 'tool_name', 'input', 'tool_use_id', 'permission_suggestions', 'mcp_server', 'agent_id', 'display_name',
   'description', 'decision_reason', 'decision_reason_type', 'blocked_path', 'server_policy_ask_only']
@@ -139,7 +142,6 @@ export function codexYesIsPlain(method: string, p: Record<string, unknown>, card
     && !!str(p.command)?.trim() && card.detail === p.command
     && (unset(p.reason) ? card.reason === undefined : asOneLine(p.reason) && card.reason === p.reason)
     && (unset(p.kind) || p.kind === 'command')
-    && (unset(p.cwd) || typeof p.cwd === 'string')
     && (unset(p.environmentId) || p.environmentId === 'local')
     // The choices beside "accept" have buttons of their own.
     && only(p, ['threadId', 'turnId', 'itemId', 'startedAtMs', 'kind', 'environmentId', 'command', 'reason', 'cwd', 'commandActions', 'availableDecisions', 'proposedExecpolicyAmendment'])
