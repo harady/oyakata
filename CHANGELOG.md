@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+- A border between panes stays under the pointer: dragged past where it stops, it comes back with the pointer, and it stops before any pane, nested ones too, gets too narrow to use. Double-click a border to give the panes along it the same size.
+
 ## [0.5.7] - 2027-01-02
 
 ### Changed
