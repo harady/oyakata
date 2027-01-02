@@ -216,7 +216,7 @@ export function RightSidebar(props: {
   const all = several && s.tab === 'changes' && (props.allFolders === true || props.folders!.some((f) => f.path === folder && f.holds))
   const choices = props.folders?.filter((f) => s.tab !== 'changes' || !f.holds) ?? []
   const name = folder ? folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder : ''
-  // Where the list of files was being read, for each folder.
+  // Where the list of files was being read, for each folder (the changes keep their own place).
   const body = useRef<HTMLDivElement>(null)
   useKeptScroll(body, s.tab === 'files' && folder ? `files\0${folder}` : null)
   return (
