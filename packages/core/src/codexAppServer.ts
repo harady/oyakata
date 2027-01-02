@@ -113,7 +113,7 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[] }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[]; connection?: { host: string; address: string }; cwd?: string }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** A tool of an MCP server to allow. `forSession`: Codex takes a yes for the rest of the session too. */
   | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean }
@@ -453,6 +453,15 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
       ...(!preview ? { diffUnavailable: true as const } : {}),
       ...(preview?.file ? { file: preview.file } : {}) }]
   }
+  const connection = connectionOf(p.networkApprovalContext)
+  if (connection) {
+    // Only a connection is asked for: named by its host, with the reason, and not by the command that asked for it.
+    if (p.availableDecisions != null && (!Array.isArray(p.availableDecisions) || !p.availableDecisions.includes('accept'))) {
+      return [{ kind: 'unsupported-request', rpcId: id, method }]
+    }
+    const choices = Array.isArray(p.availableDecisions) ? (p.availableDecisions.includes('acceptForSession') ? ['acceptForSession' as const] : []) : undefined
+    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: connection.host, detail: clip(str(p.reason) ?? ''), choices, connection }]
+  }
   const raw = p.command
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
   // The heading says what is inside a shell's call where that is certain; the frame below, always all of it.
@@ -467,7 +476,29 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
     return [{ kind: 'unsupported-request', rpcId: id, method }]
   }
   const choices = Array.isArray(p.availableDecisions) ? commandChoices(p.availableDecisions, p.proposedExecpolicyAmendment) : undefined
-  return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: shown, detail, choices }]
+  const cwd = str(p.cwd)?.trim()
+  return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: shown, detail, choices, ...(cwd ? { cwd } : {}) }]
+}
+
+/**
+ * The host a connection is asked for and its kind, made into an address from those alone. A character
+ * that shows nothing is written as its code, and a host not all in ASCII is followed by the form it is
+ * reached by, so that a host is never read as another.
+ */
+function connectionOf(context: unknown): { host: string; address: string } | null {
+  if (!isRecord(context)) return null
+  const raw = str(context.host)?.trim()
+  if (!raw) return null
+  const seen = raw.replace(/[\p{Cc}\p{Cf}\p{Z}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`)
+  const ascii = /^[\x21-\x7e]*$/.test(seen) ? undefined : asciiHost(raw)
+  const host = ascii && ascii !== seen ? `${seen} (${ascii})` : seen
+  const scheme = ({ http: 'http', https: 'https', socks5Tcp: 'socks5-tcp', socks5Udp: 'socks5-udp' } as Record<string, string>)[str(context.protocol) ?? '']
+  return { host, address: scheme ? `${scheme}://${host}` : host }
+}
+
+/** The ASCII form a host is reached by, if it has one. */
+function asciiHost(host: string): string | undefined {
+  try { return new URL(`http://${host}`).host || undefined } catch { return undefined }
 }
 
 type CommandChoice = 'acceptForSession' | { acceptWithExecpolicyAmendment: { execpolicy_amendment: string[] } }
@@ -605,6 +636,7 @@ export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent 
 // --- Asked of the user, answered from the chat ---
 
 const ALLOW_FOR_SESSION: PermissionSuggestion = { label: "Yes, and don't ask again this session", update: { codexDecision: 'acceptForSession' } }
+const ALLOW_HOST_FOR_SESSION: PermissionSuggestion = { label: "Yes, and don't ask again this session for this host", update: { codexDecision: 'acceptForSession' } }
 
 export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'permissions' | 'mcp-approval' | 'mcp-ask' | 'question' }>
 
@@ -613,8 +645,8 @@ function choicesFor(ask: Extract<CodexServerAsk, { kind: 'approval' }>): Command
   return ask.choices ?? ['acceptForSession']
 }
 
-function commandSuggestion(choice: CommandChoice): PermissionSuggestion {
-  if (choice === 'acceptForSession') return ALLOW_FOR_SESSION
+function commandSuggestion(choice: CommandChoice, connection: boolean): PermissionSuggestion {
+  if (choice === 'acceptForSession') return connection ? ALLOW_HOST_FOR_SESSION : ALLOW_FOR_SESSION
   const args = choice.acceptWithExecpolicyAmendment.execpolicy_amendment
   const prefix = args.map((arg) => /[\s"'“”]/u.test(arg) ? JSON.stringify(arg) : arg).join(' ')
   const label = `Yes, and don't ask again for commands that start with “${prefix}” (saved in Codex settings across chats and folders)`
@@ -644,11 +676,12 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     }))
     return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
   }
-  const suggestions = choicesFor(ask).map(commandSuggestion)
+  const suggestions = choicesFor(ask).map((choice) => commandSuggestion(choice, !!ask.connection))
   return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}),
     ...(ask.grantRoot ? { grantRoot: ask.grantRoot } : {}),
     ...(ask.moreFiles ? { moreFiles: ask.moreFiles } : {}),
-    ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}), suggestions, answerInTerminal: false, viaStream: true }
+    ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}),
+    ...(ask.connection ? { connection: ask.connection } : {}), suggestions, answerInTerminal: false, viaStream: true }
 }
 
 /** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */

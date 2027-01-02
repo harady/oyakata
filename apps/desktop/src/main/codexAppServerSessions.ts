@@ -943,6 +943,8 @@ export function codexServerStarted(
             const approval = codexServerApproval(`codex-${randomBytes(8).toString('hex')}`, sessionId, ask)
             const name = ask.threadId && s.tasks.subagentName(ask.threadId)
             if (name) approval.subagent = name
+            // Where a command runs, when that is not the conversation's folder.
+            if (ask.kind === 'approval' && ask.cwd && source?.cwd && !sameFolder(ask.cwd, source.cwd)) approval.runsIn = ask.cwd
             if (approvalIds.has(ask.rpcId)) break
             approvalIds.set(ask.rpcId, approval.id)
             // It may come between two turns: the session then goes back to what it was once it is answered.

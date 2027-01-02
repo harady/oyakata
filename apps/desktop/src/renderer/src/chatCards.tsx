@@ -550,7 +550,11 @@ function approvalSummary(request: ApprovalRequest): string {
 }
 
 function approvalDetail(request: ApprovalRequest): string {
+  // A connection: where to, and the agent's reason.
+  if (request.connection) return [request.connection.address, ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : [])].join('\n\n')
   const permissions = request.turnPermissions
+  // A command to run somewhere else than the conversation's folder says where, first.
+  if (request.runsIn) return [t('In the folder {folder}', { folder: request.runsIn }), requestDetail(request, t)].join('\n')
   if (!permissions) return requestDetail(request, t)
   return [
     [
@@ -567,7 +571,7 @@ function approvalDetail(request: ApprovalRequest): string {
  * the same to the character, as it is what is read before allowing; every other detail stays plain.
  */
 function detailLines(request: ApprovalRequest, detail: string): ReactNode {
-  if (request.toolName !== 'Edit' || request.diffUnavailable) return detail
+  if ((request.toolName !== 'Edit' && !request.diffLines) || request.diffUnavailable) return detail
   return detail.split('\n').flatMap((line, i) => {
     const kind = line.startsWith('- ') ? 'del' : line.startsWith('+ ') ? 'add' : null
     return [i ? '\n' : '', kind ? <span key={i} className={`diff-line ${kind}`}>{line}</span> : line]
@@ -602,7 +606,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
   const card = useRef<HTMLDivElement>(null)
   const yes = useRef<HTMLButtonElement>(null)
   const byEnter = useEnterAllows(card, yes, request, busy, props.box, () => reply({ behavior: 'allow' }))
-  const oneLine = request.detail === request.summary
+  const oneLine = request.detail === request.summary || !!request.connection
   const permissions = request.turnPermissions
   const permissionTitle = t('{agent} requests additional permissions', { agent: label })
   // The file by its path in the session's folder, where it is surely there; the whole path on hover.
@@ -639,10 +643,17 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
       </div>
     )
   }
-  // The bold tool name sits inside the sentence, so the translated sentence is split at it.
-  const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
+  // The bold tool name, or the host, sits inside the sentence, so the translated sentence is split at it.
+  const { connection, outsideSandbox } = request
+  const tool = standIn(request.toolName, t)
+  const [wantsBefore, wantsAfter] = (connection ? t('{agent} wants to connect to {host}', { agent: label, host: '{tool}' })
+    : outsideSandbox ? t('{agent} wants to use {tool} outside the sandbox', { agent: label, tool: '{tool}' })
+    : t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' })).split('{tool}')
+  const asks = connection ? t('{agent} asks to connect to {host}', { agent: label, host: connection.host })
+    : outsideSandbox ? t('{agent} asks to use {tool} outside the sandbox', { agent: label, tool })
+    : t('{agent} asks to use {tool}', { agent: label, tool })
   return (
-    <div ref={card} className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: standIn(request.toolName, t) })}>
+    <div ref={card} className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : asks}>
       <PromptSource name={request.subagent} />
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
@@ -650,12 +661,14 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
         </span>
         {permissions ? <b>{permissionTitle}</b> : <span>
           {wantsBefore}
-          <b>{standIn(request.toolName, t)}</b>
+          <b>{connection ? connection.host : tool}</b>
           {wantsAfter}
           {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {approvalSummary(request)}</span>}
         </span>}
       </div>
-      {detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detailLines(request, detail)}</pre>}
+      {request.planText !== undefined
+        ? <div className="plan-text"><MessageText text={request.planText} /></div>
+        : detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detailLines(request, detail)}</pre>}
       {reason !== null ? (
         <div className="approval-reason" onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -674,7 +687,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
         </div>
       ) : <div className="approval-actions">
         <button ref={yes} className={`primary${props.box && !permissions ? ' approval-yes' : ''}`} disabled={busy} aria-keyshortcuts={byEnter ? 'Enter' : undefined} onClick={() => reply({ behavior: 'allow' })}>
-          {permissions ? t('Allow for this turn') : t('Yes')}
+          {permissions ? t('Allow for this turn') : request.yesLabel ?? t('Yes')}
           {byEnter && <kbd aria-hidden>↵</kbd>}
         </button>
         {request.suggestions.map((s, i) => {

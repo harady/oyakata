@@ -378,3 +378,69 @@ test('a listed page keeps the sessions with a folder, without child sessions', (
   assert.equal(acpListsSessions(openCode('2.6.7')), true)
   assert.equal(JSON.parse(acpListSessionsLine(2, 'more')).params.cursor, 'more')
 })
+
+test('a plan to go ahead with shows the plan, and Yes is never the same choice as the other button', () => {
+  const plan = (content: unknown[], rawInput: unknown, options = [
+    { optionId: 'auto', name: 'Yes, and use auto mode', kind: 'allow_always' },
+    { optionId: 'bypass', name: 'Yes, and bypass permissions', kind: 'allow_always' },
+    { optionId: 'edits', name: 'Yes, manually approve edits', kind: 'allow_once' },
+    { optionId: 'plan', name: 'No, keep planning', kind: 'reject_once' },
+  ]) => {
+    const ask = one(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'session/request_permission', params: { sessionId: 's-1',
+      toolCall: { toolCallId: 'p1', title: 'Ready to code?', kind: 'switch_mode', content, rawInput }, options } }))
+    if (ask.kind !== 'permission') throw new Error('not a permission')
+    return ask
+  }
+  const fromContent = plan([{ type: 'content', content: { type: 'text', text: '## Plan\n1. Do it' } }], { plan: 'other' })
+  const card = acpApproval('p', 's', fromContent)
+  assert.equal(card.planText, '## Plan\n1. Do it')
+  assert.equal(card.detail, '## Plan\n1. Do it')
+  assert.deepEqual(card.suggestions.map((s) => s.label), ['Yes, and use auto mode'])
+  assert.equal(card.yesLabel, undefined)
+  const pick = (ask: typeof fromContent, answer: Parameters<typeof acpApprovalAnswerLine>[1]) => JSON.parse(acpApprovalAnswerLine(ask, answer)).result.outcome.optionId
+  assert.equal(pick(fromContent, { behavior: 'allow' }), 'edits')
+  assert.equal(pick(fromContent, { behavior: 'allow', suggestion: 0 }), 'auto')
+  assert.equal(pick(fromContent, { behavior: 'deny' }), 'plan')
+  assert.equal(acpApproval('p', 's', plan([], { plan: 'From the input' })).planText, 'From the input')
+  // Only "always" choices: Yes is named by the first, the button is the next, and Yes lasts.
+  const always = plan([], { plan: 'x' }, [
+    { optionId: 'auto', name: 'Yes, and auto-accept edits', kind: 'allow_always' },
+    { optionId: 'bypass', name: 'Yes, and bypass permissions', kind: 'allow_always' },
+    { optionId: 'no', name: 'No', kind: 'reject_once' },
+  ])
+  const alwaysCard = acpApproval('p', 's', always)
+  assert.equal(alwaysCard.yesLabel, 'Yes, and auto-accept edits')
+  assert.equal(alwaysCard.yesLasts, true)
+  assert.deepEqual(alwaysCard.suggestions.map((s) => s.label), ['Yes, and bypass permissions'])
+  assert.equal(pick(always, { behavior: 'allow' }), 'auto')
+  assert.equal(pick(always, { behavior: 'allow', suggestion: 0 }), 'bypass')
+  const single = plan([], { plan: 'x' }, [{ optionId: 'auto', name: 'Yes', kind: 'allow_always' }, { optionId: 'no', name: 'No', kind: 'reject_always' }])
+  assert.deepEqual(acpApproval('p', 's', single).suggestions, [])
+  assert.equal(pick(single, { behavior: 'deny' }), 'no')
+  // Not a plan: no plan text, whatever its input holds.
+  const other = one(PERMISSION)
+  if (other.kind !== 'permission') throw new Error('not a permission')
+  assert.equal(acpApproval('a', 's', other).planText, undefined)
+})
+
+test('a change found only in its content shows as lines taken out and put in', () => {
+  const edit = (content: unknown[], rawInput?: unknown) => {
+    const ask = one(JSON.stringify({ jsonrpc: '2.0', id: 12, method: 'session/request_permission', params: { sessionId: 's-1',
+      toolCall: { toolCallId: 'e1', title: 'Edit a.ts', kind: 'edit', content, ...(rawInput !== undefined ? { rawInput } : {}) },
+      options: [{ optionId: 'y', name: 'Allow', kind: 'allow_once' }] } }))
+    if (ask.kind !== 'permission') throw new Error('not a permission')
+    return acpApproval('e', 's', ask)
+  }
+  const one1 = edit([{ type: 'diff', path: '/w/a.ts', oldText: 'let a = 1', newText: 'const a = 1\nexport { a }' }])
+  assert.equal(one1.summary, '/w/a.ts')
+  assert.equal(one1.detail, '- let a = 1\n+ const a = 1\n+ export { a }')
+  assert.equal(one1.diffLines, true)
+  const two = edit([{ type: 'diff', path: '/w/a.ts', newText: 'x' }, { type: 'diff', path: '/w/b.ts', oldText: 'y', newText: 'z' }])
+  assert.equal(two.summary, 'Edit a.ts')
+  assert.equal(two.detail, '/w/a.ts\n+ x\n\n/w/b.ts\n- y\n+ z')
+  // Its input, when it gives one, stays what the card shows.
+  const withInput = edit([{ type: 'diff', path: '/w/a.ts', newText: 'x' }], { path: '/w/a.ts' })
+  assert.equal(withInput.diffLines, undefined)
+  assert.ok(withInput.detail.includes('"path"'))
+  assert.ok(edit([{ type: 'diff', path: '/w/a.ts', newText: 'x'.repeat(5000) }]).detail.endsWith('(1002 more characters)'))
+})

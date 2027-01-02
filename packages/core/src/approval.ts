@@ -56,6 +56,18 @@ export interface ApprovalRequest {
   answerInTerminal: boolean
   /** The agent offers no permission for this one time alone: a yes is for the next times too. */
   yesLasts?: true
+  /** The agent's own name for what Yes gives, when that is more than this one time (see yesLasts). */
+  yesLabel?: string
+  /** The plan an agent asks to go ahead with, as Markdown, answered with the card's own buttons (an ACP `switch_mode`). */
+  planText?: string
+  /** `detail` is lines taken out and put in, shown as a diff. */
+  diffLines?: true
+  /** A Bash or PowerShell command the agent asks to run outside its sandbox. */
+  outsideSandbox?: true
+  /** The folder a command runs in, set only where it is not the conversation's folder. */
+  runsIn?: string
+  /** Only a connection is asked for: the host, and the address made of it and its kind alone. `detail` is then the agent's reason. */
+  connection?: { host: string; address: string }
   /** The agent accepts a message with a denial of this tool call. */
   canExplainDenial?: true
   /** The questions of an AskUserQuestion, which the chat can answer by keys in the terminal. */
@@ -97,6 +109,8 @@ export type ApprovalAnswer =
 
 /** Tools whose summary is the file they read or write. */
 const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'NotebookEdit'])
+/** Claude Code's shell tools, which may ask to run outside the sandbox. */
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell'])
 /** Tools whose prompt asks for more than a yes or no. */
 const TERMINAL_ONLY_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 const DETAIL_LIMIT = 4000
@@ -177,6 +191,7 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
   }
   const summary = toolSummary(body.tool_name, input)
   const file = input.file_path ?? input.notebook_path
+  const outsideSandbox = SHELL_TOOLS.has(body.tool_name) && input.dangerouslyDisableSandbox === true
   return {
     id,
     sessionId,
@@ -189,6 +204,7 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     ...(!answerInTerminal ? { canExplainDenial: true } : {}),
     ...(body.tool_name === 'AskUserQuestion' ? { questions: parseAskQuestions(input) } : {}),
     ...(body.tool_name === 'ExitPlanMode' && typeof input.plan === 'string' ? { plan: input.plan } : {}),
+    ...(outsideSandbox ? { outsideSandbox: true as const } : {}),
   }
 }
 
