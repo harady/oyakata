@@ -127,7 +127,20 @@
 /* In a narrow panel the buttons go below the name, which would be gone beside them. */
 .changes-file-heading { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
 .changes-file-row { display: flex; align-items: baseline; gap: 6px; flex: 1 1 min(170px, 100% - 26px); min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
+.changes-file-heading:hover, .changes-file-heading:has(:focus-visible), .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
+.changes-file-actions { display: contents; }
+/* A closed row is one line: its buttons lie over its end while it is pointed at or has the keys. Opening it, or
+   a screen with nothing to point with, shows them without either. */
+@media (hover: hover) {
+  .changes-file:not(.open) > .changes-file-heading { position: relative; flex-wrap: nowrap; }
+  .changes-file:not(.open) > .changes-file-heading > .changes-file-row { flex: 1 1 0; }
+  .changes-file:not(.open) > .changes-file-heading > .changes-file-actions { position: absolute; inset-block: 0; inset-inline-end: 0; display: flex; align-items: center; gap: 2px; padding-inline: 4px 6px; opacity: 0; pointer-events: none; }
+  /* Close together, so that the middle of the row stays free to press. */
+  .changes-file:not(.open) > .changes-file-heading > .changes-file-actions > button { margin-inline: 0; padding-inline: 5px; opacity: inherit; }
+  .changes-file:not(.open) > .changes-file-heading:is(:hover, :has(:focus-visible)) > .changes-file-actions { position: static; opacity: 1; pointer-events: auto; }
+  /* The counts make room, and a long name is shortened before the buttons. */
+  .changes-file:not(.open) > .changes-file-heading:is(:hover, :has(:focus-visible)) .changes-nums { display: none; }
+}
 .changes-viewed { flex-shrink: 0; margin: 0 0 0 10px; cursor: pointer; }
 .changes-file.viewed .changes-file-row { opacity: 0.6; }
 .changes-viewed-count { margin-left: 6px; }
@@ -171,5 +184,7 @@
 .changes-tag { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }
 .changes-nums { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .changes-file .diff-box { margin: 2px 6px 8px; }
+/* A long diff has the height of the panel, less the row and the bar above it. */
+.changes-view .changes-file .diff { max-height: max(320px, calc(var(--changes-height, 0px) - 90px)); }
 .changes-hunk-control { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 2px 0; }
 .changes-hunk-control .mini { color: var(--ink); }

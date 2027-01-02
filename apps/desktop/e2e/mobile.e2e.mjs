@@ -108,6 +108,10 @@ process.stdin.on('data', (d) => {
         const res = await post('PermissionRequest', { tool_name: 'Edit', tool_input: { file_path: 'list.md', old_string: '- milk\\n- eggs', new_string: '- oat milk, the long kind that does not fit on one line of a phone' } })
         const reply = res ? await res.text() : ''
         say('Decision for list.md: ' + ((reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined)?.behavior ?? 'none'))
+      } else if (text === 'watch the build') {
+        const res = await post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'npm run build -- --watch', description: 'Watch the build', timeout: 5400000, run_in_background: true } })
+        const reply = res ? await res.text() : ''
+        say('Decision for the build: ' + ((reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined)?.behavior ?? 'none'))
       } else if (write) {
         const child = { agent_id: 'notes-helper', agent_type: 'Notes helper' }
         const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' }, ...(write[1] === 'notes.txt' && { permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }] }), ...child })
@@ -577,6 +581,23 @@ try {
   }
   await card.getByRole('button', { name: 'No', exact: true }).click()
   check('the edit’s card goes once answered', await until(async () => (await card.count()) === 0))
+  await phoneBox.fill('watch the build')
+  await phoneBox.press('Enter')
+  await card.waitFor({ timeout: 20_000 })
+  {
+    const how = card.getByText('Runs in the background · Timeout: 1h 30m', { exact: true })
+    const [above, box, whole] = [await how.boundingBox(), await card.locator('.approval-detail').boundingBox(), await card.boundingBox()]
+    check('on the phone, a command’s card says over the command how it is to run', !!above && above.y + above.height <= box.y && above.x >= whole.x && above.x + above.width <= whole.x + whole.width, JSON.stringify([above, box, whole]))
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-4c-phone-approval-runs.png'), Buffer.from(png, 'base64'))
+  }
+  await card.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('that card goes once answered', await until(async () => (await card.count()) === 0))
   await phoneBox.fill('write review.txt')
   await phoneBox.press('Enter')
   const explainDenial = card.getByRole('button', { name: 'Decline with reason' })
@@ -613,15 +634,23 @@ try {
       })
       writeFileSync(join(shotsDir, 'mobile-notes-blocked.png'), Buffer.from(png, 'base64'))
     }
-    await notes.locator('.phone-offer-no').click()
-    check('closed, the offer is gone', (await notes.count()) === 0)
-    await phone.evaluate(() => { delete Notification.permission; delete Notification.requestPermission })
+    // The browser says it as early as it can matter: the offer has been drawn, and is about to listen for it.
     await phone.evaluate(() => {
       const e = new Event('beforeinstallprompt', { cancelable: true })
       e.prompt = async () => (window.installAsked = (window.installAsked ?? 0) + 1)
       e.userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(e)
+      const add = Set.prototype.add
+      Set.prototype.add = function (value) {
+        if (typeof value === 'function') {
+          Set.prototype.add = add
+          window.dispatchEvent(e)
+        }
+        return add.call(this, value)
+      }
     })
+    await notes.locator('.phone-offer-no').click()
+    check('closed, the offer is gone', (await notes.count()) === 0)
+    await phone.evaluate(() => { delete Notification.permission; delete Notification.requestPermission })
     const offer = phone.locator('.phone-install-offer')
     check('a browser that can install the page is offered it', await until(async () => (await offer.count()) === 1))
     await offer.locator('.phone-offer-yes').click()

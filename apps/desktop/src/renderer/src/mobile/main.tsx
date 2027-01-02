@@ -43,7 +43,7 @@ import { PhoneFiles } from './phoneFolder'
 import { PhoneHistory } from './phoneHistory'
 import { PhoneLimit } from './phoneLimit'
 import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions, type StartChosen } from './phoneStartOptions'
-import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
+import { dismissInstall, installApp, useInstallDismissed, useInstallWay } from './pageInstall'
 import '../styles.css'
 import './mobile.css'
 
@@ -621,10 +621,9 @@ function LinkLost(props: { failure?: LinkFailure; shown: boolean; linkShown: boo
 
 /** Offers to keep the page on the home screen as an app, until it is, or the offer is put away. */
 function InstallOffer() {
-  const [, setSeen] = useState(0)
-  useEffect(() => onInstallChanged(() => setSeen((n) => n + 1)), [])
-  const way = installWay()
-  if (way === 'none' || installDismissed()) return null
+  const way = useInstallWay()
+  const dismissed = useInstallDismissed()
+  if (way === 'none' || dismissed) return null
   return (
     <aside className="phone-offer phone-install-offer">
       <p>{way === 'share' ? t('To install Oyakata as an app, tap Share, then Add to Home Screen.') : t('Keep Oyakata on this phone as an app.')}</p>

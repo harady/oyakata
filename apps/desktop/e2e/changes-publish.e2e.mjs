@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { pressInRow } from './changeRow.mjs'
 import { command } from './commandKey.mjs'
 import { captureWindow } from './captureWindow.mjs'
 
@@ -119,7 +120,7 @@ try {
   await page.keyboard.press(command('Control+Shift+D'))
   const sidebar = page.getByRole('complementary', { name: 'Files, changes and history' })
   const stage = (file) => sidebar.getByRole('button', { name: 'Stage ' + file, exact: true })
-  await stage('picked.txt').click()
+  await pressInRow(stage('picked.txt'))
   await stage('picked.txt').waitFor({ state: 'detached' })
   writeFileSync(join(repo, 'picked.txt'), 'working after stage\n')
   const old = commits(repo)
@@ -849,7 +850,7 @@ try {
     !git(single, ['branch', '-r', '--contains', 'HEAD']) && narrow?.branch === 'new-topic' && !narrow.history)
 
   await page.locator('.pane .tab-title', { hasText: /^First checkout$/ }).click()
-  await stage('initial.txt').click()
+  await pressInRow(stage('initial.txt'))
   await stage('initial.txt').waitFor({ state: 'detached' })
   await commit.click()
   await message.fill('First commit')

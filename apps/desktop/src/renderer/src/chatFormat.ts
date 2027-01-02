@@ -21,6 +21,13 @@ export function elapsedText(seconds: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
+/** 10m, 1m 30s, 1h 30m, 1500ms: a length of time that was asked for, to the last digit. */
+export function exactTime(ms: number): string {
+  if (ms % 1000) return `${ms}ms`
+  const s = ms / 1000
+  return [[Math.floor(s / 3600), 'h'], [Math.floor(s / 60) % 60, 'm'], [s % 60, 's']].flatMap(([n, unit]) => (n ? [`${n}${unit}`] : [])).join(' ')
+}
+
 /** A path as short as it can be: from the session's folder when it is inside it. */
 export function shortPath(path: string, folder: string): string {
   const norm = (p: string) => p.replace(/\\/g, '/')
