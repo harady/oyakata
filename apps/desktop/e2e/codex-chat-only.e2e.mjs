@@ -124,7 +124,8 @@ const waitForSignal = async (file) => {
   while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
 }
 const reply = async (text, waitAfterOpening, plan = false) => {
-  const item = 'msg_' + process.pid + '_' + ++n
+  // A process number is given again, and the chat shows a record of one name once.
+  const item = 'msg_' + randomUUID()
   for (const [index, w] of text.split(/(?<= )/).entries()) {
     out({ method: plan ? 'item/plan/delta' : 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     // Keep the opening words on screen until the streaming check has seen them.
@@ -240,7 +241,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         continue
       }
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
-      record({ type: 'message', role: 'user', id: 'steer-' + process.pid + '-' + m.id, content: [{ type: 'input_text', text }] })
+      record({ type: 'message', role: 'user', id: 'steer-' + randomUUID() + '-' + m.id, content: [{ type: 'input_text', text }] })
       out({ id: m.id, result: { turnId: turn } })
       if (cutBySteer) {
         // Codex leaves the reply it was writing there, tells of no end of it, and answers the message.
