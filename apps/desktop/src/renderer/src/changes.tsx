@@ -1377,7 +1377,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
         notes={
           notes && {
             onAdd: (line) => { cameBack.current = false; setWriting(line) },
-            under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} left={cameBack.current}onDone={() => setWriting(null)} all={notes} folder={props.folder} group={props.group} file={file.path} />,
+            under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} left={cameBack.current} onDone={() => setWriting(null)} all={notes} folder={props.folder} group={props.group} file={file.path} />,
           }
         }
       />
