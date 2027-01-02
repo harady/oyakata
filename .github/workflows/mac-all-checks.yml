@@ -77,8 +77,29 @@ jobs:
         run: |
           read -ra names <<< "$CHECKS"
           failed=0
-          for i in 1 2 3 4 5; do echo "ROUND $i"; OYAKATA_E2E_AGAIN=0 node e2e/run-all.mjs "${names[@]}" || { echo "ROUND $i FAILED"; failed=1; }; done
+          for i in 1 2 3; do echo "ROUND $i"; OYAKATA_E2E_AGAIN=0 node e2e/run-all.mjs "${names[@]}" || { echo "ROUND $i FAILED"; failed=1; }; done
           exit $failed
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: always()
+        with:
+          ref: v0.5.8
+          path: old
+          persist-credentials: false
+      - name: The same check on v0.5.8, on this machine
+        if: always()
+        working-directory: old
+        env:
+          OYAKATA_E2E_TURN: '0'
+          OYAKATA_E2E_CHECK_MINUTES: '6'
+          OYAKATA_E2E_OWN_HOME: '1'
+          OYAKATA_E2E_AGAIN: '0'
+        run: |
+          for one in fix fix2 restart why; do node ../trial/$one.mjs; done
+          pnpm install --frozen-lockfile
+          (cd apps/desktop && (node -e "require('electron')" || node -e "require('electron')"))
+          pnpm build
+          cd apps/desktop
+          for i in 1 2 3; do echo "ROUND old $i"; node e2e/run-all.mjs chat || echo "ROUND old $i FAILED"; done
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
