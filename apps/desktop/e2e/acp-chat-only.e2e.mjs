@@ -381,7 +381,8 @@ try {
   check('a message sent after it is answered', await until(async () => (await list.innerText()).includes('Got it: after refusal.')))
   await idle(page)
   await page.waitForTimeout(9000)
-  check('and is not marked as not delivered', (await page.getByText('Not delivered?').count()) === 0 && (await page.locator('.chat-user', { hasText: 'after refusal' }).count()) === 1)
+  check('and is not marked as not delivered', (await page.getByText('Not delivered?').count()) === 0, JSON.stringify(await page.locator('.chat-sent-card').allInnerTexts()))
+  check('and it shows once', (await page.locator('.chat-user', { hasText: 'after refusal' }).count()) === 1, String(await page.locator('.chat-user', { hasText: 'after refusal' }).count()))
 
   const startLongTurn = async (label) => {
     const prompt = 'slow ' + label
@@ -511,7 +512,8 @@ try {
   const keyPromptSent = (text) => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === text))
   await box.evaluate((el, onMac) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, repeat: true, bubbles: true, cancelable: true })), mac)
   await page.waitForTimeout(500)
-  check('a repeated Ctrl+Enter interrupts nothing', sent().filter((m) => m.method === 'session/cancel').length === heldCancelsBefore && (await queuedCards.count()) === 2)
+  check('a repeated Ctrl+Enter interrupts nothing', sent().filter((m) => m.method === 'session/cancel').length === heldCancelsBefore, String(sent().filter((m) => m.method === 'session/cancel').length - heldCancelsBefore))
+  check('and both messages stay queued', (await queuedCards.count()) === 2, JSON.stringify(await queuedCards.allInnerTexts()))
   await box.focus()
   await box.press(command('Control+Enter'))
   check('Ctrl+Enter in an empty box interrupts and sends the first queued message', await until(() => sent().filter((m) => m.method === 'session/cancel').length > heldCancelsBefore && keyPromptSent('slow keyed first')))

@@ -72,7 +72,7 @@ globalThis.clearInterval = ((timer: never) => {
   if (!looks.delete(timer)) realClearInterval(timer)
 }) as typeof clearInterval
 
-const { keepState, noteGoOnTurn, noteWorking, cutOffNow, noteCutOffWithHost, waitsToGoOn, workingWriteOnItsWay } = await import('./main/appState.ts')
+const { keepState, noteGoOnTurn, noteWorking, cutOffNow, noteCutOffWithHost, saveState, waitsToGoOn, workingWriteOnItsWay } = await import('./main/appState.ts')
 const { notePrompt, startAttention } = await import('./main/attention.ts')
 const { turnToGoOn } = await import('./main/waitedForMachine.ts')
 const { codexServerEnded, codexServerStarted } = await import('./main/codexAppServerSessions.ts')
@@ -88,7 +88,8 @@ after(async () => {
   globalThis.setInterval = realSetInterval
   globalThis.clearInterval = realClearInterval
   await workingWriteOnItsWay()
-  // A write the app put off can still be landing in the folder.
+  // The state is written a moment after it changed: done now, or it would land in the folder as it goes.
+  await saveState()
   rmSync(dir, { recursive: true, force: true, maxRetries: 10 })
 })
 
