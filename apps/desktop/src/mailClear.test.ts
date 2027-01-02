@@ -62,17 +62,24 @@ async function started(t: TestContext, vendor = 'claude', file?: string, convers
       }
     }
   }
+  /** The time each message sent lets go on, also where a test does not wait for its answer. */
+  const going: Promise<void>[] = []
   const send = async (by: string, message: string, clear = false) => {
     const reply = mail.sessionsCommand(by, { kind: 'session-send', to: 'target', message, ...(clear ? { clear: true as const } : {}) })
     // The answer may wait on the files written meanwhile: time goes on until it is there.
     let answered = false
     void reply.finally(() => (answered = true))
-    await pass(8)
-    for (let more = 0; more < 8 && !answered; more++) await pass(1)
+    const time = (async () => {
+      await pass(8)
+      for (let more = 0; more < 8 && !answered; more++) await pass(1)
+    })()
+    going.push(time)
+    await time
     return reply
   }
-  /** Lets what is being written to disk finish, so that nothing of this test runs after it. */
+  /** Lets the time of every message sent and what is being written to disk finish, so that nothing of this test runs after it. */
   const written = async () => {
+    await Promise.all(going)
     for (let i = 0; i < 20; i++) await stat(dir)
   }
   const to = (id: string) => typed.filter((m) => m.to === id).map((m) => m.text)
