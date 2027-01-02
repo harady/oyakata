@@ -69,7 +69,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     appendFileSync(join(data, 'received.log'), JSON.stringify(text) + '\\n')
     record({ type: 'user', message: { role: 'user', content: text } })
     setTimeout(() => {
-      const mid = 'msg_' + process.pid + '_' + ++n
+      const mid = 'msg_' + randomUUID() + '_' + ++n
       record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text: 'Finished: ' + text }] } })
       out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Finished: ' + text }] } })
       out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
