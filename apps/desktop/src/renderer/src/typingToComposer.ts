@@ -37,14 +37,116 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 const shown = (el: Element) => el.getClientRects().length > 0 && el.checkVisibility({ visibilityProperty: true })
 const anyShown = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].some(shown)
 
-/** The message box of the conversation in the chosen pane, when it can be written in. */
-function boxInUse(): { chat: HTMLElement; box: HTMLTextAreaElement } | null {
+/**
+ * The message box of the conversation in a pane, when it can be written in: in `pane`, or else in
+ * the chosen one.
+ */
+function boxInUse(pane?: Element): { chat: HTMLElement; box: HTMLTextAreaElement } | null {
   if (anyShown(document, OPEN_OVER)) return null
-  for (const chat of document.querySelectorAll<HTMLElement>('.pane.focused .chat[data-session-id]')) {
+  const chats = pane ? pane.querySelectorAll<HTMLElement>('.chat[data-session-id]') : document.querySelectorAll<HTMLElement>('.pane.focused .chat[data-session-id]')
+  for (const chat of chats) {
     const box = chat.querySelector<HTMLTextAreaElement>('.composer-box textarea')
     if (box && !box.disabled && shown(box)) return { chat, box }
   }
   return null
+}
+
+/** Around what had the keyboard: the card it was in, or itself. */
+const PLACE = '.approval, .question-card, [role="dialog"], [role="alertdialog"]'
+
+/** How soon after the person pressed in it a place that goes away was closed by that press. */
+const CLOSED_BY_PRESS_MS = 2000
+
+/** Keys that write or edit text: pressing them in a place does not close it. */
+const EDITS = new Set(['v', 'x', 'z', 'y', 'a', 'Backspace', 'Delete', 'Insert'])
+
+/** Held for a shortcut: not one by themselves. */
+const MODIFIERS = new Set(['Control', 'Meta', 'Alt', 'Shift', 'AltGraph', 'OS'])
+
+/** Where the keyboard was last: the element, the place around it, and when it went away (0 while it is there). */
+let had: { el: Element; place: Element; gone: number } | null = null
+/** The person's last press (a click, Enter, Esc, a shortcut): the place it was in, and when. */
+let lastPress: { place: Element; at: number } | null = null
+/** What had the keyboard went away by itself: nothing is taken to a box until the person presses somewhere, or moves the keyboard with Tab or a shortcut. */
+let waitsForPress = false
+/** When what had the keyboard went away, for a wait that began so. */
+let waitFrom = 0
+
+const placeOf = (el: Element) => el.closest(PLACE) ?? el
+
+/** Where text is typed. */
+const TEXT = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+
+/** What is watched while it has the keyboard: a card, or a field other than a message box. */
+const watched = (el: Element) => !!el.closest(PLACE) || (el.matches(TEXT) && !el.closest('.composer-box'))
+
+const watchGone = new MutationObserver(() => {
+  if (had && !had.gone && !had.el.isConnected) {
+    had.gone = performance.now()
+    watchGone.disconnect()
+  }
+})
+
+/**
+ * The keyboard is nowhere because what had it went away, not by the person's press in it (a card
+ * that closed, a field taken away, also while the app was left): what they go on typing was meant for
+ * what is gone, so it is not taken to a message box until they press somewhere themselves.
+ */
+export function keysWaitForPress(): boolean {
+  if (waitsForPress) return true
+  const now = document.activeElement
+  if (!had || had.el.isConnected || (now && now !== document.body)) return false
+  const press = lastPress
+  const gone = had.gone || performance.now()
+  const byPress = !!press && press.place === had.place && press.at <= gone && gone - press.at < CLOSED_BY_PRESS_MS
+  had = null
+  if (!byPress) {
+    waitsForPress = true
+    waitFrom = gone
+  }
+  return waitsForPress
+}
+
+function onFocusIn(e: FocusEvent): void {
+  watchGone.disconnect()
+  had = null
+  if (!(e.target instanceof Element) || !watched(e.target)) return
+  had = { el: e.target, place: placeOf(e.target), gone: 0 }
+  watchGone.observe(document.body, { childList: true, subtree: true })
+}
+
+function onFocusOut(e: FocusEvent): void {
+  const el = e.target
+  if (!(el instanceof Element)) return
+  // Once the keyboard has moved: left for nowhere while still there (a click on nothing) is not lost.
+  // The app left keeps it where it was, and what goes away meanwhile is still lost when it comes back.
+  setTimeout(() => {
+    if (had?.el === el && el.isConnected && document.activeElement !== el) {
+      had = null
+      watchGone.disconnect()
+    }
+  }, 0)
+}
+
+function onPress(e: Event): void {
+  if (!e.isTrusted || !(e.target instanceof Element)) return
+  if (e instanceof KeyboardEvent) {
+    if (e.isComposing || e.repeat) return
+    const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !MODIFIERS.has(e.key) && !EDITS.has(e.key.length === 1 ? e.key.toLowerCase() : e.key)
+    const inText = !!e.target.closest(TEXT)
+    // Tab or a shortcut is the person moving the keyboard themselves: from there, keys go on as usual.
+    // Just after, a Tab may still be meant for the next field of what went away: only a later one counts.
+    if (e.key === 'Tab' || shortcut) {
+      keysWaitForPress()
+      if (shortcut || performance.now() - waitFrom >= CLOSED_BY_PRESS_MS) waitsForPress = false
+    }
+    if (!(e.key === 'Enter' || e.key === 'Escape' || shortcut || (e.key === ' ' && !inText))) return
+  } else {
+    waitsForPress = false
+    // A click in a field only puts the keyboard there: it closes nothing.
+    if (e.target.closest(TEXT)) return
+  }
+  lastPress = { place: placeOf(e.target), at: performance.now() }
 }
 
 /** A card asks: a box that only has the keyboard on loan gives it back, to where it was. */
@@ -131,7 +233,10 @@ function takeToBox(e: KeyboardEvent): void {
   const deletes = plain && !e.altKey && !e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')
   if (!paste && !writes && !deletes) return
   if (e.target instanceof Element && e.target.closest(KEEPS_KEYS)) return
-  const found = boxInUse()
+  if (keysWaitForPress()) return
+  // Pressed in a pane, a key is for its conversation only, also while another pane is the chosen one.
+  const pane = e.target instanceof Element ? e.target.closest('.pane') ?? undefined : undefined
+  const found = boxInUse(pane)
   if (!found || anyShown(found.chat, ASKING)) return
   // A delete only moves the keyboard: nothing is taken from a draft the person was not writing in.
   if (deletes) {
@@ -183,7 +288,16 @@ export function typeIntoComposer(): () => void {
   window.addEventListener('keydown', takeToBox)
   window.addEventListener('mousedown', onMouseDown, true)
   window.addEventListener('click', onClick, true)
+  window.addEventListener('focusin', onFocusIn, true)
+  window.addEventListener('focusout', onFocusOut, true)
+  window.addEventListener('pointerdown', onPress, true)
+  window.addEventListener('keydown', onPress, true)
   return () => {
+    window.removeEventListener('focusin', onFocusIn, true)
+    window.removeEventListener('focusout', onFocusOut, true)
+    window.removeEventListener('pointerdown', onPress, true)
+    window.removeEventListener('keydown', onPress, true)
+    watchGone.disconnect()
     window.removeEventListener('keydown', whileLent, true)
     window.removeEventListener('keydown', takeToBox)
     window.removeEventListener('mousedown', onMouseDown, true)
