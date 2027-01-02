@@ -369,6 +369,8 @@ export type CodexFollowUpEdit =
   | { kind: 'delete' | 'send'; id: number }
   /** While one is being edited (`on`), the end of a turn sends none of them. */
   | { kind: 'hold'; on: boolean }
+  /** What a window now gone was editing has been taken up: the hold it left is let go. */
+  | { kind: 'release-left' }
 
 /**
  * Where a session's status comes from: the vendor's hooks, an estimate from
