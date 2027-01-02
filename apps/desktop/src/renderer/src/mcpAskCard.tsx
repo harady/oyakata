@@ -16,6 +16,7 @@ export function McpAskCard(props: { request: ApprovalRequest; ask: McpAsk }) {
   const [values, setValues] = useCardDraft<McpValues>(request.id, 'values', Object.fromEntries(ask.fields.flatMap((f) => (f.initial === undefined ? [] : [[f.key, f.initial]]))))
   const [sent, setSent] = useState(false)
   const [failed, setFailed] = useState(false)
+  const unreached = approvals.useUnreached(request.id)
   // What is wrong is said once it was tried to send, not while it is still being filled in.
   const [tried, setTried] = useState(false)
   const followLatest = useContext(FollowLatest)
@@ -57,7 +58,7 @@ export function McpAskCard(props: { request: ApprovalRequest; ask: McpAsk }) {
       {ask.fields.map((f) => (
         <Field key={f.key} field={f} value={valueOf(f)} disabled={sent} problem={tried ? mcpFieldProblem(f, valueOf(f)) : undefined} onChange={(value) => set(f.key, value)} onEnter={give} />
       ))}
-      {failed && <div className="composer-note ask">{t('The answer could not be sent.')}</div>}
+      {failed && <div className="composer-note ask">{unreached ? t('Could not reach the computer. Try again once it is connected.') : t('The answer could not be sent.')}</div>}
       <div className="approval-actions">
         {ask.url ? (
           // On the computer it opens in the browser its links open in, on a phone in the phone's.

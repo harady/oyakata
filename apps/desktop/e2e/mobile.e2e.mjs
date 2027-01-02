@@ -104,7 +104,14 @@ process.stdin.on('data', (d) => {
       await post('UserPromptSubmit', { prompt: text })
       line({ type: 'user', message: { role: 'user', content: text } })
       const write = /^write (\\S+)$/.exec(text)
-      if (text === 'change a list') {
+      if (text === 'ask me') {
+        await post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }] }] } })
+        say('Asked which colour')
+      } else if (text === 'ask me twice') {
+        const options = [{ label: 'Red' }, { label: 'Blue' }]
+        await post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'First colour?', header: 'First', options }, { question: 'Second colour?', header: 'Second', options }] } })
+        say('Asked two colours')
+      } else if (text === 'change a list') {
         const res = await post('PermissionRequest', { tool_name: 'Edit', tool_input: { file_path: 'list.md', old_string: '- milk\\n- eggs', new_string: '- oat milk, the long kind that does not fit on one line of a phone' } })
         const reply = res ? await res.text() : ''
         say('Decision for list.md: ' + ((reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined)?.behavior ?? 'none'))
@@ -558,6 +565,21 @@ try {
     })
     writeFileSync(join(shotsDir, 'mobile-4-phone-approval.png'), Buffer.from(png, 'base64'))
   }
+  // The computer out of reach as Yes is pressed: nobody can say it was answered, so the card stays.
+  await phone.route('**/api/answer', (route) => route.abort())
+  await card.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('an answer that did not get to the computer is said on the card, which stays', await until(async () =>
+    (await card.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Try again once it is connected.' && (await card.getByRole('button', { name: 'Yes', exact: true }).isEnabled())), await phone.locator('.phone-chat').innerText().then((t) => t.slice(-200)))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-4a-phone-approval-unreached.png'), Buffer.from(png, 'base64'))
+  }
+  await phone.unroute('**/api/answer')
   await card.getByRole('button', { name: 'Yes', exact: true }).click()
   check('answered on the phone, it reaches the agent', await until(async () => (await chat.innerText()).includes('Decision for notes.txt: allow'), 20_000), (await chat.innerText()).slice(-200))
   check('and the prompt goes', await until(async () => (await card.count()) === 0))
@@ -598,6 +620,77 @@ try {
   }
   await card.getByRole('button', { name: 'Yes', exact: true }).click()
   check('that card goes once answered', await until(async () => (await card.count()) === 0))
+  {
+    // A question the agent asks in its terminal is answered with keys, which may not get there either.
+    await phoneBox.fill('ask me')
+    await phoneBox.press('Enter')
+    const question = phone.locator('.phone-chat .question-card')
+    await question.waitFor({ timeout: 20_000 })
+    await phone.route('**/api/act', (route) => route.abort())
+    await question.getByRole('button', { name: /Blue/ }).click()
+    check('keys that did not get to the computer are not shown as sent', await until(async () =>
+      (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. The answer may have arrived: look at the chat before answering again.' &&
+      (await question.getByRole('button', { name: /Blue/ }).isEnabled()) && (await question.getByRole('button', { name: 'Sent' }).count()) === 0), await question.innerText())
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-4c-phone-question-unreached.png'), Buffer.from(png, 'base64'))
+    await phone.unroute('**/api/act')
+    // Over with it: the stand-in has no selector for keys to answer, so the hook is answered.
+    const endQuestion = () => phone.evaluate(async () => {
+      const headers = { authorization: `Bearer ${localStorage.getItem('oyakata-phone-token')}` }
+      const reader = (await fetch('/api/events', { headers })).body.getReader()
+      const first = new TextDecoder().decode((await reader.read()).value)
+      await reader.cancel()
+      for (const { id } of JSON.parse(first.split('\n')[0]).approvals ?? []) await fetch('/api/answer', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id, answer: { behavior: 'deny' } }) })
+    })
+    await endQuestion()
+    check('and that question is over', await until(async () => (await question.count()) === 0))
+    // Lost part way: the first key is taken (said so here, so the stand-in never gets it), the next is lost.
+    await phoneBox.fill('ask me twice')
+    await phoneBox.press('Enter')
+    await question.waitFor({ timeout: 20_000 })
+    let keys = 0
+    await phone.route('**/api/act', (route) => (++keys === 1 ? route.fulfill({ json: { ok: true } }) : route.abort()))
+    await question.getByRole('button', { name: /Blue/ }).click()
+    await question.getByText('Second colour?').waitFor()
+    await question.getByRole('button', { name: /Red/ }).click()
+    // Left while the keys are on their way: the one lost meanwhile is still told on coming back.
+    const openAgain = async () => {
+      await phone.goBack().catch(() => {})
+      await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
+    }
+    // Picked, it goes on a moment later: left once the first key is on its way.
+    await until(async () => keys === 1)
+    await openAgain()
+    const leftAt = keys
+    check('the chat is left before the second key goes', leftAt === 1 && await until(async () => keys === 2, 20_000), `${leftAt}, then ${keys}`)
+    await new Promise((r) => setTimeout(r, 4000))
+    check('and no key follows the one that was lost', keys === 2, String(keys))
+    await phone.locator('.phone-session', { hasText: 'Build' }).click()
+    await question.waitFor()
+    check('keys lost part way leave the card shut, to be answered on the computer', (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Answer it on the computer.' &&
+      (await question.getByRole('button', { name: /Red|Blue/ }).first().isDisabled()) && (await question.getByRole('button', { name: 'Sent' }).count()) === 0, await question.innerText())
+    await phone.unroute('**/api/act')
+    await endQuestion()
+    check('that question is over too', await until(async () => (await question.count()) === 0))
+    // The first key of several taken, only its answer lost: typed again, each would land a step off.
+    await phoneBox.fill('ask me twice')
+    await phoneBox.press('Enter')
+    await question.waitFor({ timeout: 20_000 })
+    await phone.route('**/api/act', (route) => route.abort())
+    await question.getByRole('button', { name: /Blue/ }).click()
+    await question.getByText('Second colour?').waitFor()
+    await question.getByRole('button', { name: /Red/ }).click()
+    check('the answer to the first of several keys lost, the card is not pressed again', await until(async () =>
+      (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Answer it on the computer.' &&
+      (await question.getByRole('button', { name: /Red/ }).isDisabled())), await question.innerText())
+    await phone.unroute('**/api/act')
+    await endQuestion()
+  }
   await phoneBox.fill('write review.txt')
   await phoneBox.press('Enter')
   const explainDenial = card.getByRole('button', { name: 'Decline with reason' })
