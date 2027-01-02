@@ -2,8 +2,8 @@
 // is read from its end (chat-from-the-end.e2e.mjs), and find on the page alone saw only that end;
 // here the chat worker looks through the rest of the file and says which messages the words are in.
 // A Codex conversation of about 24 MB is opened, with a word in nine questions spread through it:
-// a few in the end the chat reads, the rest before. Find counts all nine, and starts at the first of
-// those read. Stepping back to one not read, the chat reads the part of the file around it and
+// a few in the end the chat reads, the rest before. Find counts all nine, and starts at the last of
+// them, the nearest above the end being read. Stepping back to one not read, the chat reads the part of the file around it and
 // shows it there; scrolled down from such a part, what comes after it is read below; and the button
 // to the latest goes back to the end, which is followed again. The main thread's own work is
 // watched throughout.
@@ -116,7 +116,7 @@ try {
   console.log(`opened ${Math.round(size / 1024 / 1024)} MB: read from question ${firstRead} on, ${read.length} of the ${withWord.length} questions with the word in it`)
   assert.ok(read.length >= 1 && read.length < withWord.length, 'some questions with the word are not read')
 
-  // Find: all nine counted, the first of those read chosen (the chat does not go elsewhere).
+  // Find: all nine counted, the nearest above chosen: none is on the screen or below it.
   await watch()
   await chat.getByRole('textbox').press(command('Control+f'))
   const finder = chat.getByRole('textbox', { name: 'Find in chat' })
@@ -127,15 +127,18 @@ try {
       && document.querySelector('.pane .chat .ts-count')?.textContent === n, [question, n], { timeout: 30_000 })
   const looked = Date.now()
   await finder.fill(WORD)
-  const firstChosen = withWord.length - read.length + 1
-  await shows(`Question ${read[0]} about`, `${firstChosen} / ${withWord.length}`)
+  await shows(`Question ${withWord.at(-1)} about`, `${withWord.length} / ${withWord.length}`)
   console.log(`found all ${withWord.length} in ${Date.now() - looked} ms; chose ${await count.innerText()}`)
   await shot('chat-find-unloaded-1-counted.png')
 
   // Back to one not read: the part around it is read, and it is there, its words marked.
   const before = withWord.length - read.length - 1
+  for (let k = withWord.length - 2; k > before; k--) {
+    await finder.press('Shift+Enter')
+    await shows(`Question ${withWord[k]} about`, `${k + 1} / ${withWord.length}`)
+  }
   await finder.press('Shift+Enter')
-  await shows(`Question ${withWord[before]} about`, `${firstChosen - 1} / ${withWord.length}`)
+  await shows(`Question ${withWord[before]} about`, `${before + 1} / ${withWord.length}`)
   assert.ok(await page.evaluate((w) => Array.from(CSS.highlights.get('chat-find') ?? []).some((r) => r.toString() === w), WORD), 'its words are marked')
   const inView = await list.evaluate((el) => {
     const m = el.querySelector('[data-chat-find-current]')?.getBoundingClientRect()

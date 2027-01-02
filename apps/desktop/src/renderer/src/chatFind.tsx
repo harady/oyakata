@@ -77,6 +77,20 @@ let asks = 0
 
 /** The selected occurrence in the rendered message, which can span Markdown elements. */
 export function rangeOfChatMatch(root: HTMLElement, match: ChatFindMatch): Range | null {
+  return rangesIn(root, match.query)[match.occurrence] ?? null
+}
+
+/** The messages and replies drawn in `root`, itself one or not: what find looks in. */
+const MESSAGES = '.md[data-quotable], .chat-user, .chat-mail-row'
+
+/** Every occurrence in the messages drawn in `root`, in the order they are read. */
+export function rangesOfQuery(root: HTMLElement, query: string): Range[] {
+  const found = root.matches(MESSAGES) ? [root] : Array.from(root.querySelectorAll<HTMLElement>(MESSAGES))
+  // A reply inside a message is looked in once.
+  return found.filter((el) => !el.parentElement?.closest(MESSAGES)).flatMap((el) => rangesIn(el, query))
+}
+
+function rangesIn(root: HTMLElement, query: string): Range[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const parts: { node: Text; offset: number }[] = []
   let text = ''
@@ -88,17 +102,24 @@ export function rangeOfChatMatch(root: HTMLElement, match: ChatFindMatch): Range
     parts.push({ node, offset: text.length })
     text += node.data
   }
-  const hit = Array.from(text.matchAll(findPattern(match.query)))[match.occurrence]
-  if (!hit) return null
-  const start = hit.index
-  const end = start + hit[0].length
-  const first = parts.find(({ node, offset }) => offset + node.length > start)
-  const last = parts.find(({ node, offset }) => offset + node.length >= end)
-  if (!first || !last) return null
-  const range = new Range()
-  range.setStart(first.node, start - first.offset)
-  range.setEnd(last.node, end - last.offset)
-  return range
+  const ranges: Range[] = []
+  // The hits come in order, as the parts do: each is looked for from where the last one was.
+  let at = 0
+  for (const hit of text.matchAll(findPattern(query))) {
+    const start = hit.index
+    const end = start + hit[0].length
+    while (at < parts.length && parts[at]!.offset + parts[at]!.node.length <= start) at++
+    let to = at
+    while (to < parts.length && parts[to]!.offset + parts[to]!.node.length < end) to++
+    const first = parts[at]
+    const last = parts[to]
+    if (!first || !last) break
+    const range = new Range()
+    range.setStart(first.node, start - first.offset)
+    range.setEnd(last.node, end - last.offset)
+    ranges.push(range)
+  }
+  return ranges
 }
 
 export function ChatFind(props: {
@@ -109,6 +130,8 @@ export function ChatFind(props: {
   onClose: () => void
   /** The parts of a long conversation not read, looked in too. */
   outside?: ChatFindOutside
+  /** Which of the matches to start at, by what is on the screen. */
+  startAt: (matches: readonly ChatFindMatch[]) => number
 }) {
   const { onMatch, onClose, outside } = props
   const [query, setQuery] = useState(props.initial?.query ?? '')
@@ -177,18 +200,17 @@ export function ChatFind(props: {
     return [...earlier, ...read, ...later]
   }, [props.blocks, query, pictures, outside, found, before, after])
 
-  // The match chosen; at first the first one read (else the nearest not read before it, else the
-  // first): the chat does not go elsewhere as the parts not read are looked in.
+  // The match chosen; at first the one on the screen (see startAt), which is read once it is laid
+  // out. Kept from then on: the chat does not go elsewhere as the parts not read are looked in.
   let selected = chosen.key === null ? -1 : matches.findIndex((m) => keyOf(m) === chosen.key)
-  if (selected < 0 && chosen.key === null) {
-    const firstRead = matches.findIndex((m) => m.blockIndex >= 0)
-    selected = firstRead >= 0 ? firstRead : Math.max(0, matches.findLastIndex((m) => m.at !== undefined && m.at < before))
-  }
-  if (selected < 0) selected = Math.min(chosen.index, matches.length - 1)
+  if (selected < 0 && chosen.key !== null) selected = Math.min(chosen.index, matches.length - 1)
   const picked = matches[selected] ?? null
+  const { startAt } = props
   useLayoutEffect(() => {
-    if (picked && chosen.key === null) setChosen({ key: keyOf(picked), index: selected })
-  }, [picked, chosen.key, selected])
+    if (chosen.key !== null || !matches.length) return
+    const index = startAt(matches)
+    setChosen({ key: keyOf(matches[index]!), index })
+  }, [matches, chosen.key, startAt])
   // The same match, while it stays where it is and nothing new is asked.
   const active = useMemo(() => picked && { ...picked, ask }, [picked?.itemId, picked?.occurrence, picked?.blockIndex, picked?.at, picked?.query, ask])
   useLayoutEffect(() => onMatch(active), [active, onMatch])
