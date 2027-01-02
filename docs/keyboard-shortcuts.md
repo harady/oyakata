@@ -98,8 +98,7 @@ On macOS, going back is **Control+-** and replace is **Option+Command+F** and th
 | Shift+Enter | New line |
 | Ctrl+Enter or Cmd+Enter | Use the other send action while working (queue, steer, or interrupt and send). With **Send messages with** on, Ctrl+Enter sends and Enter starts a new line, and Ctrl+Alt+Enter is the other send action. In an empty box, it sends the first queued message now while the agent works (or interrupts and sends if it takes one turn at a time) |
 | Ctrl+Shift+Enter or Cmd+Shift+Enter | Send all the queued messages now while the agent works, or interrupt and send if it takes one turn at a time |
-| Up | On the first line, take the last queued message back; in an empty box with none queued, bring back the previous prompt, and again for the ones before it |
-| Down | On the last line of a prompt brought back with Up, go forward to the next one |
+| Up | On the first line, take the last queued message back; in an empty box with none queued, bring back the previous prompt, and again for the ones before it. Down on the last line of one brought back goes forward to the next |
 | Esc | Stop the agent |
 | / | Open the list of commands and skills |
 | @ | Mention a file in the folder |
