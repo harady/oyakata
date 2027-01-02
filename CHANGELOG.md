@@ -19,6 +19,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A commit made while Changes is being read no longer leaves a file listed as both staged and committed until the next read: the list is read once more at once.
 - In Changes, a diff goes on being read anew when the line you were writing a note on is gone from it. The words are kept, and the box is back when the line is.
 - With one chat open in several windows, messages queued in a window that is closed go also when the window that takes them up is changing one of its own queued messages: once that change is over.
+- On the phone, the offer to install the page as an app shows also when the browser allows it at the very moment the offer is drawn.
 
 ## [0.5.8] - 2027-01-02
 

@@ -613,15 +613,23 @@ try {
       })
       writeFileSync(join(shotsDir, 'mobile-notes-blocked.png'), Buffer.from(png, 'base64'))
     }
-    await notes.locator('.phone-offer-no').click()
-    check('closed, the offer is gone', (await notes.count()) === 0)
-    await phone.evaluate(() => { delete Notification.permission; delete Notification.requestPermission })
+    // The browser says it as early as it can matter: the offer has been drawn, and is about to listen for it.
     await phone.evaluate(() => {
       const e = new Event('beforeinstallprompt', { cancelable: true })
       e.prompt = async () => (window.installAsked = (window.installAsked ?? 0) + 1)
       e.userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(e)
+      const add = Set.prototype.add
+      Set.prototype.add = function (value) {
+        if (typeof value === 'function') {
+          Set.prototype.add = add
+          window.dispatchEvent(e)
+        }
+        return add.call(this, value)
+      }
     })
+    await notes.locator('.phone-offer-no').click()
+    check('closed, the offer is gone', (await notes.count()) === 0)
+    await phone.evaluate(() => { delete Notification.permission; delete Notification.requestPermission })
     const offer = phone.locator('.phone-install-offer')
     check('a browser that can install the page is offered it', await until(async () => (await offer.count()) === 1))
     await offer.locator('.phone-offer-yes').click()
