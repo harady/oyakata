@@ -7,6 +7,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Added
 - **Enter** in an empty message box answers **Yes** to the chat's permission card, for this one time. The button shows ↵ while it does.
 - A permission card says more of what is asked: the host and reason when only a connection is asked for, a command that runs outside the sandbox, a folder other than the session's, a plan to go ahead with, and changes shown as lines taken out and put in, with a few lines around them. A letter that cannot be seen shows as its code, such as `<U+200B>`.
+- The commit message, and a pull request's title and description, that you write in Changes stay when the dialog is closed and after a restart, for each checkout and branch, until the commit or the pull request is made. **Generate with AI** asks before it replaces what you wrote.
 
 ### Fixed
 - In Changes, a note being written is no longer put on other text that takes the same line number. The words are kept for their own line.

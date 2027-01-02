@@ -138,14 +138,28 @@ try {
   const claudeRun = askedFor().find((r) => r.args.includes('-p'))
   check("a session's own account is asked for its draft", claudeRun?.home === second, claudeRun?.home)
   check('Claude Code is asked with no tools', !!claudeRun && claudeRun.args.includes('--tools'), JSON.stringify(claudeRun?.args))
+  // The words of the last draft were still in the box, kept while the dialog was closed: written over only once the person says so.
+  const asks = () => page.evaluate(() => globalThis.oyakataTestDialogs ?? [])
+  check('a draft over words in the box asks first', (await asks()).some((q) => q.startsWith('Replace the message you wrote')), JSON.stringify(await asks()))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Replace the message you wrote' })
+  const beforeNo = askedFor().length
+  await sidebar.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
+  await dialog.getByText('notes.txt', { exact: true }).waitFor()
+  await message.fill('My own words')
+  await dialog.getByRole('button', { name: 'Generate with AI' }).click()
+  await page.waitForTimeout(1000)
+  check('and said no to, the words stay and no agent is asked', await message.inputValue() === 'My own words' && askedFor().length === beforeNo)
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
 
   const refusedFor = async (why) => {
     const before = askedFor().length
     await sidebar.locator('[data-publish-next="commit"], [data-publish-action="commit"]').click()
     await dialog.getByText('notes.txt', { exact: true }).waitFor()
+    const typed = await message.inputValue()
     await dialog.getByRole('button', { name: 'Generate with AI' }).click()
     const said = await dialog.getByRole('alert').first().innerText({ timeout: 15_000 }).catch(() => '')
-    check(`${why}, it says so and no other account is asked`, said.includes('Claude Code is not signed in.') && !(await message.inputValue()) &&
+    check(`${why}, it says so, the words in the box stay and no other account is asked`, said.includes('Claude Code is not signed in.') && await message.inputValue() === typed &&
       askedFor().slice(before).every((r) => r.home === second), `${said} ${JSON.stringify(askedFor().slice(before).map((r) => r.home))}`)
     await dialog.getByRole('button', { name: 'Cancel' }).click()
   }
