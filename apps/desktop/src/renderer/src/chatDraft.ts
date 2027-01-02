@@ -103,7 +103,34 @@ export function quoteItemQuestion(sessionId: string, excerpt: string, attached: 
   saveDraftReply(sessionId, excerpt)
 }
 
+// What this window wrote in a session's draft, for as long as the page lasts. The storage holds one draft a
+// session for every window, the last written; another window emptying or sending its own must not take this
+// window's from its box when the box is shown again. Only what is written here is kept, never what was read.
+const writtenHere = new Map<string, string>()
+let watchingOthers = false
+
+/**
+ * Another window emptied or sent the very words this window wrote (it had read them from the storage): they are
+ * gone for this window too. Words of its own it emptied leave this window's alone.
+ */
+function otherWindowChanged(e: StorageEvent): void {
+  if (e.key !== DRAFTS_KEY && e.key !== null) return
+  const read = (value: string | null): Record<string, unknown> => {
+    try {
+      const parsed = value ? JSON.parse(value) : {}
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+  const was = read(e.oldValue)
+  const now = read(e.newValue)
+  for (const [id, own] of writtenHere) if (was[id] === own && typeof now[id] !== 'string') writtenHere.delete(id)
+}
+
 export function draftText(sessionId: string): string {
+  const own = writtenHere.get(sessionId)
+  if (own !== undefined) return own
   const text = readDrafts()[sessionId]
   return typeof text === 'string' ? text : ''
 }
@@ -162,6 +189,7 @@ export function forgetChatDrafts(): void {
   unsavedReplies.clear()
   unsavedEdits.clear()
   draftCarets.clear()
+  writtenHere.clear()
 }
 
 /** A change to a session's saved draft, reflected in the composer that's showing it. */
@@ -232,6 +260,12 @@ export function insertChatReference(sessionId: string, reference: string): void 
 
 export function saveDraftText(sessionId: string, text: string): void {
   if (!text.trim()) draftCarets.delete(sessionId)
+  if (text.trim()) writtenHere.set(sessionId, text)
+  else writtenHere.delete(sessionId)
+  if (!watchingOthers && text.trim()) {
+    watchingOthers = true
+    globalThis.addEventListener?.('storage', otherWindowChanged)
+  }
   const drafts = readDrafts()
   if (text.trim()) drafts[sessionId] = text
   else delete drafts[sessionId]

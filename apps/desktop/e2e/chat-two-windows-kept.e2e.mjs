@@ -195,6 +195,18 @@ try {
   check('the start of a message sent from the other window does not come back', await until(async () => (await t.box.inputValue()) === '', 3_000) && !(await drafts()).includes('please look'), JSON.stringify({ box: await t.box.inputValue(), drafts: await drafts() }))
   await box2.fill('')
 
+  // Each window writes its own words; the second empties its box: the first keeps its words, also after another tab.
+  await t.box.pressSequentially('first words')
+  await sleep(400)
+  await box2.pressSequentially('second words')
+  await sleep(400)
+  await box2.fill('')
+  await sleep(800)
+  await open(t.page, 'Other')
+  await open(t.page, 'Docs')
+  check('words one window wrote stay there when the other empties its own', await until(async () => (await t.box.inputValue()) === 'first words', 3_000), await t.box.inputValue())
+  await t.box.fill('')
+
   // Queued in the second window, which does not look after the terminal, and that window closed: the message goes
   // as the turn ends, once, not when the first window next takes up another terminal.
   await t.box.fill('work a while')
