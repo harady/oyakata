@@ -417,11 +417,14 @@ export function noteWorking(sessionId: string, working: boolean): void {
   else if (wait.sawWorking) wait.ended = true
 }
 
+/** Whether a session in this status takes what waited for its turn to end. */
+export const takesHeld = (status: SessionStatus): boolean => status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running'
+
 /** Both the chat and the window watching a hidden tab may see the turn end. */
 export function releaseHeld(sessionId: string, status: SessionStatus): void {
   if (paused.has(sessionId) || !heldOf(sessionId).length) return
   if (changing.has(sessionId) && (byHandUntil.get(sessionId) ?? 0) <= Date.now()) return
-  if (status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running') void sendHeld(sessionId)
+  if (takesHeld(status)) void sendHeld(sessionId)
 }
 
 /** Sessions one of whose kept messages is being changed: the turn's end hands none over until that is done. */

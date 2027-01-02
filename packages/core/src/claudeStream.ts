@@ -19,7 +19,7 @@
 
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
 import { browserToolAsk, type BrowserCommand } from './browserCommand.ts'
-import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
+import { denialMessage, parsePermissionRequest, toolCardSays, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import { TURN_GOES_ON, type AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import { toolSummary, type ChatItem, type ChatText } from './chat.ts'
@@ -332,7 +332,7 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   }
   const suggestions = Array.isArray(r.permission_suggestions) ? r.permission_suggestions : []
   const browser = browserToolAsk(r)
-  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions, plain: streamPlain(r, toolSummary(toolName, input)), ...(browser ? { browser } : {}) }]
+  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions, plain: streamPlain(r, toolCardSays(toolName, input)), ...(browser ? { browser } : {}) }]
 }
 
 export type LiveMcpState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'unknown'

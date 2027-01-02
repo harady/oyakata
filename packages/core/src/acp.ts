@@ -16,7 +16,7 @@
 
 import type { ApprovalAnswer, ApprovalRequest } from './approval.ts'
 import { acpChangeText } from './fileChanges.ts'
-import { acpFieldsOf, acpInputSays, acpYesIsPlain } from './plainYes.ts'
+import { acpAsksOneThing, acpCardIsPlain, acpFieldsOf, acpInputSays } from './plainYes.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
 type RpcId = number | string
@@ -62,14 +62,16 @@ export type AcpEvent =
       sessionId: string
       toolCallId: string
       title: string
+      /** It came with no title: `title` is the app's own. */
+      untitled?: true
       toolKind?: string
       rawInput?: unknown
       /** What its content says, and the changes it holds. */
       texts?: string[]
       diffs?: { path: string; oldText?: string; newText: string }[]
       options: { optionId: string; name: string; kind: string }[]
-      /** See plainYes.ts. */
-      plainYes?: true
+      /** See acpAsksOneThing. */
+      oneThing?: true
     }
   /** A request the app does not answer, declined at once so the agent never waits. */
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string; params: unknown }
@@ -135,12 +137,13 @@ function permissionRequest(id: RpcId, p: Record<string, unknown>): AcpEvent | nu
     sessionId,
     toolCallId,
     title: str(call.title) ?? 'A tool',
+    ...(str(call.title) === undefined ? { untitled: true as const } : {}),
     ...(kind ? { toolKind: kind } : {}),
     ...(call.rawInput !== undefined ? { rawInput: call.rawInput } : {}),
     ...(texts.length ? { texts } : {}),
     ...(diffs.length ? { diffs } : {}),
     options,
-    ...(acpYesIsPlain(p) ? { plainYes: true as const } : {}),
+    ...(acpAsksOneThing(p) ? { oneThing: true as const } : {}),
   }
 }
 
@@ -474,11 +477,14 @@ function fieldsShown(ask: Permission, d: Change): string[] {
   return (acpFieldsOf(input, d) ?? []).filter((key) => String(input[key]).trim())
 }
 
-/** An edit's input without the texts that the changes under it show as lines; undefined when that was all. */
+/**
+ * An edit's input without the texts that the changes under it show as lines; undefined when that was
+ * all. Where nothing is taken out, the field that says what is put in stays, with "…" for its text.
+ */
 function inputBeside(ask: Permission, changes: readonly Change[]): unknown {
-  const shown = changes.flatMap((d) => fieldsShown(ask, d))
-  if (!shown.length || !isRecord(ask.rawInput)) return shown.length ? undefined : ask.rawInput
-  const rest = Object.entries(ask.rawInput).filter(([key]) => !shown.includes(key))
+  const shown = new Map(changes.flatMap((d) => fieldsShown(ask, d).map((key) => [key, d.oldText ? undefined : '…'] as const)))
+  if (!shown.size || !isRecord(ask.rawInput)) return shown.size ? undefined : ask.rawInput
+  const rest = Object.entries(ask.rawInput).flatMap(([key, value]) => (!shown.has(key) ? [[key, value]] : shown.get(key) ? [[key, shown.get(key)]] : []))
   return rest.length ? Object.fromEntries(rest) : undefined
 }
 
@@ -516,12 +522,15 @@ export function acpApproval(id: string, sessionId: string, ask: Permission): App
 type Option = Permission['options'][number]
 
 function card(id: string, sessionId: string, ask: Permission, shown: { summary: string; detail: string; planText?: string; diffFrom?: number }, yes?: Option, more?: Option): ApprovalRequest {
+  const detail = clipped(shown.detail)
+  const own = [...(ask.toolKind ? [] : ['toolName' as const]), ...(!ask.untitled || shown.summary !== ask.title ? [] : ['summary' as const, ...(detail === ask.title ? ['detail' as const] : [])])]
   return {
     id,
     sessionId,
     toolName: ask.toolKind ?? 'Tool',
     summary: shown.summary,
-    detail: clipped(shown.detail),
+    detail,
+    ...(own.length ? { appWords: own } : {}),
     ...(shown.planText ? { planText: shown.planText } : {}),
     ...(shown.diffFrom !== undefined ? { diffFrom: shown.diffFrom } : {}),
     suggestions: more ? [{ label: more.name, update: { acpOptionId: more.optionId } }] : [],
@@ -529,7 +538,7 @@ function card(id: string, sessionId: string, ask: Permission, shown: { summary: 
     viaStream: true,
     // With no permission for this one time alone, Yes is named by what it gives; a nameless one keeps Yes.
     ...(ask.options.some((o) => o.kind === 'allow_once') || !yes?.name.trim() ? {} : { yesLabel: yes.name }),
-    ...(ask.plainYes ? { plainYes: true as const } : {}),
+    ...(ask.oneThing && yes?.kind === 'allow_once' && acpCardIsPlain(ask.title, ask.rawInput, ask.diffs?.[0], { summary: shown.summary, detail }) ? { plainYes: true as const } : {}),
   }
 }
 

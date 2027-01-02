@@ -628,6 +628,7 @@ try {
     ['a request that reaches out of the folder', 'Bash', { command: 'touch ../made.txt' }, { blocked_path: join(userData, 'made.txt') }],
     ['a request with a field the card does not know', 'Bash', { command: 'npm run more', description: 'A step', a_new_field: 'x' }],
     ['a tool the card does not know', 'ANewTool', { text: 'Do it' }],
+    ['a command that goes on behind', 'Bash', { command: 'npm run more', description: 'A step', run_in_background: true }],
   ]) {
     await clear()
     const id = send('s_two', tool, input, more)

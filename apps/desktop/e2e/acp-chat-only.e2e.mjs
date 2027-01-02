@@ -375,6 +375,7 @@ try {
   await box.press('Enter')
   await allow.waitFor()
   check('a new file shows once, as its lines', (await frame.innerText()).split('line 70 of the new file').length === 2 && (await frame.locator('.diff-line.add').count()) === 70, await frame.innerText())
+  check('under the name of its field', (await frame.innerText()).includes('"content": "…"'), await frame.innerText())
   await frame.evaluate((el) => { el.scrollTop = el.scrollHeight })
   await box.focus()
   check('and Enter allows it once read to its end', await allow.locator('.approval-yes kbd').waitFor({ timeout: 10000 }).then(() => true, () => false))
