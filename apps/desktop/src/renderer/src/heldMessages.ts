@@ -10,7 +10,7 @@ import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
-import { QUEUED_EDITS_KEY, gonePages, gonePagesOnceEditsLeft, sessionOfKept, takeQueuedEdit } from './queuedEdits.ts'
+import { QUEUED_EDITS_KEY, gonePages, gonePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits.ts'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -251,8 +251,7 @@ function lookAgainWhereOver(stored: string | null): void {
   } catch {
     kept = {}
   }
-  const still = new Set(Object.keys(kept).map(sessionOfKept))
-  const over = [...leftWhileChanged].filter((id) => !still.has(id))
+  const over = [...leftWhileChanged].filter((id) => !kept[id])
   for (const id of over) leftWhileChanged.delete(id)
   const ids = over.filter((id) => owned.has(id))
   if (!ids.length) return
@@ -289,13 +288,12 @@ async function lookAtLeft(sessionIds: readonly string[], anew: boolean): Promise
     if (first && !firsts.has(id)) takeFirst(id, first, pause, lacking(first).length > 0)
     const messages = all.filter((m) => !m.first)
     // One changed but not saved does not go as it was: it leaves the queue for the message box, as when its tab is left.
-    let edited = false
-    for (let one; (one = takeQueuedEdit(id, messages, gonePageIds, false, looking > 1)); ) {
-      edited = true
-      messages.splice(messages.indexOf(one.message), 1)
-      editTaker(id, one.text, one.message)
+    const edited = takeQueuedEdit(id, messages, gonePageIds, false, looking > 1)
+    if (!edited && looking > 1) unfound.add(id)
+    if (edited) {
+      messages.splice(messages.indexOf(edited.message), 1)
+      editTaker(id, edited.text, edited.message)
     }
-    if (looking > 1) unfound.add(id)
     if (!messages.length) {
       // What the app keeps beside this page still has it.
       if (edited) keepBeside(id)
@@ -419,11 +417,14 @@ export function noteWorking(sessionId: string, working: boolean): void {
   else if (wait.sawWorking) wait.ended = true
 }
 
+/** Whether a session in this status takes what waited for its turn to end. */
+export const takesHeld = (status: SessionStatus): boolean => status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running'
+
 /** Both the chat and the window watching a hidden tab may see the turn end. */
 export function releaseHeld(sessionId: string, status: SessionStatus): void {
   if (paused.has(sessionId) || !heldOf(sessionId).length) return
   if (changing.has(sessionId) && (byHandUntil.get(sessionId) ?? 0) <= Date.now()) return
-  if (status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running') void sendHeld(sessionId)
+  if (takesHeld(status)) void sendHeld(sessionId)
 }
 
 /** Sessions one of whose kept messages is being changed: the turn's end hands none over until that is done. */

@@ -250,6 +250,9 @@ test('file approval shows the matching change from this thread, turn and item on
   assert.equal(card.file, change.path)
   assert.equal(card.detail, '- gray\n+ teal')
   assert.equal(ask({ reason: 'Change color', grantRoot: '/work' }).detail, 'Write access to /work\nChange color\n' + card.detail)
+  // The change begins under what is said of it.
+  assert.equal(card.diffFrom, 0)
+  assert.equal(ask({ reason: 'Why:\n- it is dull', grantRoot: '/work' }).diffFrom, 3)
   read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: change.diff + '@@ -9 +9 @@\n-blue\n+green\n' }] })
   assert.equal(ask().detail, '@@ -1 +1 @@\n- gray\n+ teal\n@@ -9 +9 @@\n- blue\n+ green')
   read('item/fileChange/patchUpdated', { ...ids, changes: [
@@ -268,6 +271,7 @@ test('file approval shows the matching change from this thread, turn and item on
   assert.equal(ask().file, undefined)
   read('item/started', { ...ids, item: { ...item, changes: [{ ...change, diff: 'x'.repeat(10000) }] } })
   assert.equal(ask({ reason: 'Save' }).detail, '… (6005 more characters)\nSave\n' + 'x'.repeat(3995))
+  assert.equal(ask({ reason: 'Save' }).diffFrom, 2)
   read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: 'x'.repeat(10000) }, { ...change, path: 'other.js' }] })
   assert.equal(ask().summary, '/work/colors.js, other.js')
   assert.match(ask({ grantRoot: '/work' }).detail, /^… \(\d+ more characters\)\nWrite access to \/work\n/)
@@ -299,14 +303,16 @@ test('a sandbox retry keeps the command item but has its own request and decisio
   const ask = retry(['accept', 'cancel'])
   const card = codexServerApproval('retry', 's_1', ask)
   assert.equal(ask.itemId, 'exec-1')
-  assert.ok(card.detail.includes(reason))
+  // Beside the command, whose frame holds the command alone.
+  assert.equal(card.reason, reason)
+  assert.equal(card.detail, command.params.command)
   assert.deepEqual(card.suggestions, [])
   const answer = (behavior: ApprovalAnswer | null) => JSON.parse(codexServerAnswerLine(ask, behavior))
   assert.deepEqual(answer({ behavior: 'allow' }), { id: 7, result: { decision: 'accept' } })
   for (const refused of [{ behavior: 'deny' }, { behavior: 'allow', suggestion: 0 }, null] as const) {
     assert.deepEqual(answer(refused), { id: 7, result: { decision: 'decline' } })
   }
-  assert.ok(retry(['accept', 'cancel'], 'echo ' + 'x'.repeat(5000)).detail.startsWith(reason))
+  assert.equal(codexServerApproval('long', 's_1', retry(['accept', 'cancel'], 'echo ' + 'x'.repeat(5000))).reason, reason)
   const network = retry(['accept', 'acceptForSession', 'decline', 'cancel'])
   assert.equal(codexServerApproval('network', 's_1', network).suggestions.length, 1)
   assert.equal(JSON.parse(codexServerAnswerLine(network, { behavior: 'allow', suggestion: 0 })).result.decision, 'acceptForSession')

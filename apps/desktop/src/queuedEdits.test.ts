@@ -87,32 +87,5 @@ test('of two messages with the same words, the one with the same files is taken'
 
 test('a page keeps its lock while it is there', async () => {
   keepQueuedEdit('s_a', { text: 'rewritten', was: 'queued' })
-  assert.deepEqual(locked.map((l) => l.name), ['oyakata.page.' + (Object.values(JSON.parse(stored.get(KEY)!))[0] as { page: string }).page])
-})
-
-test('windows changing messages of one queue each keep their own, and each is taken up', async () => {
-  stored.clear()
-  // Another window's, then this page opens a change of its own and cancels it.
-  stored.set(KEY, JSON.stringify({ 's_a\nthird': { text: 'third rewritten', was: 'third', page: 'third' }, s_a: { text: 'first rewritten', was: 'first', page: 'gone' } }))
-  keepQueuedEdit('s_a', { text: 'mine', was: 'second' })
-  keepQueuedEdit('s_a', null)
-  const gone = new Set(['gone', 'third'])
-  const messages = [{ text: 'first' }, { text: 'second' }, { text: 'third' }]
-  const taken: string[] = []
-  for (let one; (one = takeQueuedEdit('s_a', messages, gone)); ) {
-    messages.splice(messages.indexOf(one.message), 1)
-    taken.push(one.text)
-  }
-  assert.deepEqual(taken, ['third rewritten', 'first rewritten'])
-  assert.deepEqual(messages, [{ text: 'second' }])
-  stored.clear()
-})
-
-test('words being taken up are kept beside the change this page has under way', () => {
-  stored.clear()
-  keepQueuedEdit('s_a', { text: 'mine', was: 'second' }, true)
-  keepQueuedEdit('s_a', { text: 'theirs', was: 'first' }, true, 'q_1')
-  keepQueuedEdit('s_a', null, true, 'q_1')
-  assert.deepEqual(Object.values(JSON.parse(stored.get(KEY)!) as Record<string, { text: string }>).map((e) => e.text), ['mine'])
-  stored.clear()
+  assert.deepEqual(locked.map((l) => l.name), ['oyakata.page.' + JSON.parse(stored.get(KEY)!).s_a.page])
 })

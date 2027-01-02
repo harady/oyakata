@@ -10,6 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
 import { command } from './commandKey.mjs'
 import { sizeFirstWindow } from './windowSize.mjs'
 
@@ -17,6 +18,8 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
 const claudeConfig = join(userData, 'claude-config')
+const shotsDir = resolve(appDir, '../../.scratch/e2e')
+mkdirSync(shotsDir, { recursive: true })
 const project = join(userData, 'projects', 'frontend')
 mkdirSync(project, { recursive: true })
 mkdirSync(claudeConfig, { recursive: true })
@@ -150,6 +153,8 @@ try {
   const marked = () => until(async () => (await mark.count()) === 1, 5000)
   /** A card on screen, the keyboard in the empty box. */
   const raise = async (words) => {
+    // The line of a message not read yet goes by itself, which moves the card, and the count starts again.
+    await until(async () => (await chatOf('s_two').locator('.chat-sent-card').count()) === 0, 3000)
     await two.fill('')
     await two.focus()
     const id = run('s_two', words)
@@ -520,6 +525,21 @@ try {
     await gone(id)
   }
   {
+    const sent = ' && echo a\u202eb\u200bc\u00a0d'
+    const id = await raise(sent)
+    const says = await card.locator('.approval-detail').innerText()
+    await captureWindow(app, join(shotsDir, 'approve-codes.png'))
+    check('a letter that cannot be seen shows as its code', says.endsWith('echo a<U+202E>b<U+200B>c<U+00A0>d'), JSON.stringify(says))
+    await wait(STEADY + 400)
+    await enter()
+    await wait(300)
+    check('with such a code on the card there is no ↵, and Enter does not answer', (await mark.count()) === 0 && answersTo(id).length === 0)
+    await card.getByRole('button', { name: 'Yes', exact: true }).click()
+    check('its button does, and the command goes back as it was sent', await until(() => allowedOnce(id) && answersTo(id)[0].answer.updatedInput.command.endsWith(sent)), JSON.stringify(answersTo(id)))
+    await until(async () => (await card.count()) === 0)
+    await clear()
+  }
+  {
     const id = await raise()
     const other = run('s_one')
     await shows(other, chatOf('s_one').locator('.approval'))
@@ -608,6 +628,7 @@ try {
     ['a request that reaches out of the folder', 'Bash', { command: 'touch ../made.txt' }, { blocked_path: join(userData, 'made.txt') }],
     ['a request with a field the card does not know', 'Bash', { command: 'npm run more', description: 'A step', a_new_field: 'x' }],
     ['a tool the card does not know', 'ANewTool', { text: 'Do it' }],
+    ['a command that goes on behind', 'Bash', { command: 'npm run more', description: 'A step', run_in_background: true }],
   ]) {
     await clear()
     const id = send('s_two', tool, input, more)
