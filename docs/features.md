@@ -105,7 +105,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Answer a prompt
 
-- Answer permission requests in the chat. Claude Code also shows questions and plans for you to approve.
+- Answer permission requests in the chat, for **Yes** also with **Enter** from the empty message box. Claude Code also shows questions and plans for you to approve.
 - Approve a plan in a Claude Code chat with no terminal and it goes on in the mode it ran in before planning, when that was **Auto** or **Bypass permissions**. Its card says which.
 - When an [MCP server](settings.md) asks you something in a Codex chat, or a Claude Code chat with no terminal, its card names the server and takes your answer, or shows the address of the page it wants opened. You can also decline, or close the card without an answer.
 - When Codex asks to edit files, the card shows which files and the diff.

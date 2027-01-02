@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- **Enter** in an empty message box answers **Yes** to the chat's permission card, for this one time. The button shows ↵ while it does.
+
 ### Changed
 - Find in a chat starts from the match you can see, and marks the other matches faintly.
 - A row you open at the end of a chat stays where you pressed it, unless a reply is being written.

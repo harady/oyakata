@@ -420,6 +420,7 @@ export function acpApproval(id: string, sessionId: string, ask: Permission): App
     suggestions: always ? [{ label: always.name, update: { acpOptionId: always.optionId } }] : [],
     answerInTerminal: false,
     viaStream: true,
+    ...(ask.options.some((o) => o.kind === 'allow_once') ? {} : { yesLasts: true as const }),
   }
 }
 

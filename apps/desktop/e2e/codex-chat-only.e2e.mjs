@@ -938,7 +938,11 @@ try {
     await box.press('Enter')
     await allow.waitFor()
     check('an ordinary command offers only Yes and No', (await allow.getByRole('button').allInnerTexts()).join('|') === 'Yes|No')
-    await allow.getByRole('button', { name: button, exact: true }).click()
+    // Yes with Enter in the empty message box, once the card shows that it would.
+    if (button === 'Yes') {
+      await allow.locator('.approval-yes kbd').waitFor()
+      await box.press('Enter')
+    } else await allow.getByRole('button', { name: button, exact: true }).click()
     check('an ordinary command receives ' + decision, await until(async () =>
       (await page.locator('.chat-list').innerText()).includes('Command decision: ' + decision + '.')))
     await settled(page)
@@ -1211,6 +1215,10 @@ try {
         ['Network access', 'Read access to ' + join(work, 'reference'), 'Write access to ' + join(work, 'output'),
           'Reason: Read the reference and save the result'].every((line) => detail.includes(line)), detail)
       await captureWindow(app, join(shotsDir, 'codex-additional-permissions.png'))
+      await page.waitForTimeout(900)
+      await box.press('Enter')
+      await page.waitForTimeout(300)
+      check('access for the whole turn is not allowed by Enter', !permissionReply(message) && (await permissionCard.locator('kbd').count()) === 0)
     }
     await permissionCard.getByRole('button', { name: choice, exact: true }).click()
     check(`${choice} sends only the selected grant for this turn`, await until(() =>

@@ -1242,7 +1242,8 @@ export function Composer(props: {
           onShowTerminal={props.onShowTerminal}
         />
       ) : approval && !approval.answerInTerminal ? (
-        <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
+        <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal}
+          box={chatTerminal().remote ? undefined : { empty: !text && !attachments.length && !props.attachmentsLoading && !reply && !queueing && !planWait.current, enterIsNewLine: modifierSends }} />
       ) : trustFolder ? (
         <div className="composer-note folder-trust"><FolderTrustWait folder={trustFolder} /></div>
       ) : (

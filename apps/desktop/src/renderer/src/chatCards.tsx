@@ -20,6 +20,7 @@ import {
   type PermissionSuggestion,
 } from '@oyakata/core'
 import * as approvals from './approvals'
+import { useEnterAllows, type BoxOfCard } from './approveWithEnter'
 import { useCardDraft } from './cardDrafts'
 import { FollowLatest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
@@ -576,9 +577,10 @@ function detailLines(request: ApprovalRequest, detail: string): ReactNode {
 /**
  * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
  * the same prompt in its terminal, and whichever is answered first counts; Codex shows
- * its own only once the chat lets the question go (see main/approvals.ts).
+ * its own only once the chat lets the question go (see main/approvals.ts). `box`: the message box
+ * under it, from which Enter answers Yes (see approveWithEnter.ts).
  */
-export function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal?: () => void }) {
+export function ApprovalCard(props: { request: ApprovalRequest; label: string; box?: BoxOfCard; onShowTerminal?: () => void }) {
   const { request, label } = props
   const [busy, setBusy] = useState(false)
   const [reviewIds, setReviewIds] = useState<Set<string> | null>(null)
@@ -597,6 +599,9 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
     setBusy(true)
     void approvals.answer(request, a).finally(() => setBusy(false))
   }
+  const card = useRef<HTMLDivElement>(null)
+  const yes = useRef<HTMLButtonElement>(null)
+  const byEnter = useEnterAllows(card, yes, request, busy, props.box, () => reply({ behavior: 'allow' }))
   const oneLine = request.detail === request.summary
   const permissions = request.turnPermissions
   const permissionTitle = t('{agent} requests additional permissions', { agent: label })
@@ -617,7 +622,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
       }
     }
     return (
-      <div className="approval" role="alertdialog" aria-label={t('Review pending requests')}>
+      <div ref={card} className="approval" role="alertdialog" aria-label={t('Review pending requests')}>
         <b>{t('Review pending requests')}</b>
         <ol className="approval-review">
           {reviewed.map((item) => <li key={item.id}>
@@ -637,7 +642,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
   // The bold tool name sits inside the sentence, so the translated sentence is split at it.
   const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
   return (
-    <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: standIn(request.toolName, t) })}>
+    <div ref={card} className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: standIn(request.toolName, t) })}>
       <PromptSource name={request.subagent} />
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
@@ -668,8 +673,9 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           </div>
         </div>
       ) : <div className="approval-actions">
-        <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
+        <button ref={yes} className="primary approval-yes" disabled={busy} aria-keyshortcuts={byEnter ? 'Enter' : undefined} onClick={() => reply({ behavior: 'allow' })}>
           {permissions ? t('Allow for this turn') : t('Yes')}
+          {byEnter && <kbd aria-hidden>↵</kbd>}
         </button>
         {request.suggestions.map((s, i) => {
           const save = typeof s.update.codexPrefix === 'string'

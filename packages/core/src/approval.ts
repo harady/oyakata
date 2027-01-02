@@ -54,6 +54,8 @@ export interface ApprovalRequest {
   suggestions: PermissionSuggestion[]
   /** Tools whose prompt is more than a yes or no (a question, a plan), answered in the terminal. */
   answerInTerminal: boolean
+  /** The agent offers no permission for this one time alone: a yes is for the next times too. */
+  yesLasts?: true
   /** The agent accepts a message with a denial of this tool call. */
   canExplainDenial?: true
   /** The questions of an AskUserQuestion, which the chat can answer by keys in the terminal. */

@@ -16,7 +16,7 @@ const KEEPS_KEYS = [
 ].join(',')
 
 /** While one of these is open, the keys are its own. */
-const OPEN_OVER = '.options-menu, .tab-menu, .picker, .plus-menu, .app-menu-pop, .palette-overlay, .modal-backdrop, .image-viewer-backdrop, [role="menu"], [role="dialog"], [aria-modal="true"]'
+export const OPEN_OVER = '.options-menu, .tab-menu, .picker, .plus-menu, .app-menu-pop, .palette-overlay, .modal-backdrop, .image-viewer-backdrop, [role="menu"], [role="dialog"], [aria-modal="true"]'
 
 /** What a click is for itself. */
 const PRESSED = 'a, button, summary, input, textarea, select, label, img, video, audio, [role="button"], [contenteditable]'
@@ -34,8 +34,8 @@ const TAKES_UP = new Set(['ArrowUp', 'ArrowDown', 'ArrowRight', 'Tab'])
 
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
-const shown = (el: Element) => el.getClientRects().length > 0 && el.checkVisibility({ visibilityProperty: true })
-const anyShown = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].some(shown)
+export const shown = (el: Element) => el.getClientRects().length > 0 && el.checkVisibility({ visibilityProperty: true })
+export const anyShown = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].some(shown)
 
 /**
  * The message box of the conversation in a pane, when it can be written in: in `pane`, or else in

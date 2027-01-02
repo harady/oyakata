@@ -95,6 +95,7 @@ On macOS, going back is **Control+-** and replace is **Option+Command+F** and th
 | Ctrl+Shift+E | Choose the effort |
 | Ctrl+Shift+M | Choose the permission mode (on a Markdown file: toggle its preview) |
 | Enter | Send |
+| Enter | In an empty box, answer **Yes** to the chat's permission card, while its **Yes** shows ↵ |
 | Shift+Enter | New line |
 | Ctrl+Enter or Cmd+Enter | Use the other send action while working (queue, steer, or interrupt and send). With **Send messages with** on, Ctrl+Enter sends and Enter starts a new line, and Ctrl+Alt+Enter is the other send action. In an empty box, it sends the first queued message now while the agent works (or interrupts and sends if it takes one turn at a time) |
 | Ctrl+Shift+Enter or Cmd+Shift+Enter | Send all the queued messages now while the agent works, or interrupt and send if it takes one turn at a time |
