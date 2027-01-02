@@ -4,12 +4,18 @@
 // is judged by `plainPress`. Whatever is not known to be fine is not fine.
 
 import type { ApprovalRequest } from '@oyakata/core'
+import { shownAsked, shownWords } from '../../shared/shownText.ts'
 
 /** How long a card stays as it is, in view and with nothing else going on, before Enter answers it. */
 export const STEADY_MS = 500
 
 /** Said where a detail is not all there (see the DETAIL_LIMITs of core). */
-const CUT = /^… \(\d+ more characters\)$|\n…$/m
+const CUT = /^…(?: \(\d+ more characters\))?$/m
+
+/** Whether the card's words stand on it as they were sent, no letter shown as its code. */
+const readsAsSent = (request: ApprovalRequest): boolean =>
+  [request.toolName, request.summary, request.detail].every((text) => shownAsked(request.toolName, text) === text)
+    && shownWords(request.subagent ?? '') === (request.subagent ?? '')
 
 /**
  * Whether "Yes" on this card allows this one thing, once, and the card says all of it. Anything wider,
@@ -17,7 +23,7 @@ const CUT = /^… \(\d+ more characters\)$|\n…$/m
  */
 export function onceAndWhole(request: ApprovalRequest): boolean {
   return request.plainYes === true && !request.turnPermissions && !request.questions && !request.mcpAsk && request.plan === undefined && !request.answerInTerminal
-    && !request.grantRoot && !request.moreFiles && !request.diffUnavailable && !CUT.test(request.detail)
+    && !request.grantRoot && !request.moreFiles && !request.diffUnavailable && !CUT.test(request.detail) && readsAsSent(request)
 }
 
 /** What the page shows around a card, as it is now. */

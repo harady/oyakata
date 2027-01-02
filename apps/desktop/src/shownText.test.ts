@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { shownText, shownWords } from './shared/shownText.ts'
+import { shownAsked, shownPlan, shownText, shownWords } from './shared/shownText.ts'
 
 test('letters that cannot be seen are shown as their codes', () => {
   for (const [letter, code] of [['\u200b', '200B'], ['\u202e', '202E'], ['\u2066', '2066'], ['\u200f', '200F'], ['\u061c', '061C'], ['\u00a0', '00A0'], ['\u3000', '3000'],
@@ -19,4 +19,13 @@ test('words to be read keep their emoji and wide spaces whole, and show other un
   assert.equal(shownWords('a\u202eb\u200bc\u2066'), 'a<U+202E>b<U+200B>c<U+2066>')
   // The letters that join emoji, where they join none.
   assert.equal(shownWords('a\u200db\ufe0f'), 'a<U+200D>b<U+FE0F>')
+})
+
+test('a request shows each letter that cannot be seen as its code, but for those of a whole emoji', () => {
+  for (const tool of ['Bash', 'Shell', 'execute', 'a_new_tool']) {
+    assert.equal(shownAsked(tool, 'echo "⚠️ 直し"\n\techo ok'), 'echo "⚠️ 直し"\n\techo ok')
+    assert.equal(shownAsked(tool, 'a\u202eb\u3000c\u00a0d\re'), 'a<U+202E>b<U+3000>c<U+00A0>d<U+000D>e')
+  }
+  assert.equal(shownPlan('1. 設定\r\n2. a\u200bb'), '1. 設定\n2. a<U+200B>b')
+  for (const tool of ['Write', 'edit']) assert.equal(shownAsked(tool, 'a\u202eb\u3000c\u00a0d\re'), 'a<U+202E>b\u3000c\u00a0d<U+000D>e')
 })

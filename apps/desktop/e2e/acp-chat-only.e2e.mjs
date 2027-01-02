@@ -138,6 +138,16 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         update({ sessionUpdate: 'tool_call', toolCallId, status: 'pending', kind: 'execute', title })
         asked.set(id, m.id)
         out({ id, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId, kind: 'execute', title, rawInput: { CommandLine: title } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (text === 'change a line' || text === 'write a file') {
+        const id = text === 'change a line' ? 52 : 53
+        const before = Array.from({ length: 200 }, (_, n) => 'line ' + (n + 1) + ' of a file that is long').join('\\n')
+        const fresh = Array.from({ length: 70 }, (_, n) => 'line ' + (n + 1) + ' of the new file').join('\\n')
+        const title = id === 52 ? 'Edit long.txt' : 'Write new.txt'
+        update({ sessionUpdate: 'tool_call', toolCallId: 'call_' + id, status: 'pending', kind: 'edit', title })
+        asked.set(id, m.id)
+        out({ id, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'call_' + id, kind: 'edit', title, ...(id === 52
+          ? { content: [{ type: 'content', content: { type: 'text', text: 'Why:\\n- the line is wrong' } }, { type: 'diff', path: 'long.txt', oldText: before, newText: before.replace('line 120 of a file', 'the line of a file') }] }
+          : { rawInput: { path: 'new.txt', content: fresh }, content: [{ type: 'diff', path: 'new.txt', newText: fresh }] }) }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
       } else if (openCode && text === 'Update the shop title') {
         update({ sessionUpdate: 'tool_call', toolCallId: 'title', status: 'in_progress', kind: 'edit', title: 'Edit shop.txt' })
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'title', status: 'completed', content: [
@@ -347,6 +357,31 @@ try {
     const log = await list.innerText()
     return log.includes('Ran it: deny.') && log.includes('Got it: after declining a tool.')
   }))
+  await idle(page)
+
+  // A change given as the whole file before and after, and a new file that is also in the input.
+  const frame = allow.locator('.approval-detail')
+  await box.fill('change a line')
+  await box.press('Enter')
+  await allow.waitFor()
+  check('a change in a long file shows its own lines, and those around them', await until(async () => (await frame.innerText()).includes('+ the line of a file that is long')) &&
+    JSON.stringify(await frame.locator('.diff-line').allInnerTexts()) === JSON.stringify(['- line 120 of a file that is long', '+ the line of a file that is long']) &&
+    (await frame.innerText()).split('\n').length === 14, await frame.innerText().catch(() => 'none'))
+  await captureWindow(app, join(shotsDir, 'acp-change.png'))
+  await allow.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('and is allowed', await until(() => sent().some((m) => m.id === 52 && m.result?.outcome?.optionId === 'allow')))
+  await idle(page)
+  await box.fill('write a file')
+  await box.press('Enter')
+  await allow.waitFor()
+  check('a new file shows once, as its lines', (await frame.innerText()).split('line 70 of the new file').length === 2 && (await frame.locator('.diff-line.add').count()) === 70, await frame.innerText())
+  await frame.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await box.focus()
+  check('and Enter allows it once read to its end', await allow.locator('.approval-yes kbd').waitFor({ timeout: 10000 }).then(() => true, () => false))
+  await captureWindow(app, join(shotsDir, 'acp-new-file.png'))
+  await box.press('Enter')
+  check('which answers it', await until(() => sent().some((m) => m.id === 53 && m.result?.outcome?.optionId === 'allow')))
+  if (await allow.count()) await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   await idle(page)
 
   // The images a tool gave show in the chat: the one it read from the app's own copy, the one it made from the file it was saved to.
