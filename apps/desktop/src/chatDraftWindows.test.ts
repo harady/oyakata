@@ -72,3 +72,55 @@ test('words typed in the other window\'s empty box, or in another chat, leave th
   await told()
   assert.equal(shown(0, 'f'), 'mine')
 })
+
+/** A page opened anew (a window reloaded), with only what is stored. */
+let pagesOpened = 0
+const newPage = async () => (await import(`./renderer/src/chatDraft.ts?page=${pagesOpened++}`)) as Drafts
+
+test('words queued in one window while off the chat leave in the storage what the other wrote since', async () => {
+  type(0, 'h', 'queue this')
+  // The second window's box was empty: words typed anew there, and kept there as the window is reloaded.
+  windows[1]!.saveDraftText('h', 'mine only', '')
+  await told()
+  // The first window's words are taken into the queue with its chat off the page: what it wrote is let go.
+  windows[0]!.saveDraftText('h', '', shown(0, 'h'))
+  await told()
+  assert.equal((await newPage()).draftText('h'), 'mine only')
+  assert.equal(shown(1, 'h'), 'mine only')
+})
+
+test('the words of each window go with the quote that window chose, and are stored with it', async () => {
+  type(0, 'i', 'keep it')
+  windows[1]!.saveDraftReply('i', 'remove file B?')
+  windows[1]!.saveDraftText('i', 'no', '')
+  await told()
+  assert.deepEqual([shown(0, 'i'), windows[0]!.draftReply('i')], ['keep it', ''])
+  assert.deepEqual([shown(1, 'i'), windows[1]!.draftReply('i')], ['no', 'remove file B?'])
+  const reloaded = await newPage()
+  assert.deepEqual([reloaded.draftText('i'), reloaded.draftReply('i')], ['no', 'remove file B?'])
+  // Written on in the first window, its words take the storage with no quote.
+  type(0, 'i', '!')
+  const again = await newPage()
+  assert.deepEqual([again.draftText('i'), again.draftReply('i')], ['keep it!', ''])
+  // The second window's quote taken away there, and its words sent: the first window's stay stored as they are.
+  windows[1]!.saveDraftReply('i', '')
+  change(1, 'i', '')
+  await told()
+  const last = await newPage()
+  assert.deepEqual([last.draftText('i'), last.draftReply('i'), windows[0]!.draftReply('i')], ['keep it!', '', ''])
+})
+
+test('a window written on from the other\'s words goes on under their quote', async () => {
+  windows[0]!.saveDraftReply('j', 'which file?')
+  type(0, 'j', 'the first')
+  type(1, 'j', ' one')
+  await told()
+  assert.deepEqual([shown(1, 'j'), windows[1]!.draftReply('j')], ['the first one', 'which file?'])
+  assert.deepEqual([shown(0, 'j'), windows[0]!.draftReply('j')], ['the first one', 'which file?'])
+  // Sent there with its quote: nothing is left of either.
+  change(1, 'j', '')
+  windows[1]!.saveDraftReply('j', '')
+  await told()
+  const reloaded = await newPage()
+  assert.deepEqual([shown(0, 'j'), windows[0]!.draftReply('j'), reloaded.draftText('j'), reloaded.draftReply('j')], ['', '', '', ''])
+})
