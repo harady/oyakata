@@ -32,6 +32,7 @@ writeFileSync(join(conversations, conversation + '.jsonl'), JSON.stringify({ typ
 // Claude Code: each message has a tool of the server "deploy" ask something; it replies with the answer it got.
 const claude = join(userData, 'claude.mjs')
 writeFileSync(claude, `import { appendFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 const args = process.argv.slice(2)
 if (args.includes('--version')) console.log('2.1.358 (Claude Code)')
 else if (args[0] === 'auth') console.log('{"loggedIn": true}')
@@ -58,14 +59,14 @@ else if (args.includes('stream-json')) {
   let n = 0
   const inTurn = new Set()
   const ask = (what) => {
-    const rid = 'ask' + process.pid + '-' + ++n
+    const rid = 'ask' + randomUUID() + '-' + ++n
     // Asked twice in the turn: said once.
     if (what === 'new') out({ type: 'control_request', request_id: rid + '-first', request: { subtype: 'ask_in_a_new_way' } })
     out({ type: 'control_request', request_id: rid, request: what === 'new' ? { subtype: 'ask_in_a_new_way' } : { subtype: 'elicitation', mcp_server_name: 'deploy', ...ASKS[what] } })
     return rid
   }
   const say = (text) => {
-    keep({ type: 'assistant', uuid: 'a' + process.pid + ++n, message: { id: 'msg_' + process.pid + n, role: 'assistant', content: [{ type: 'text', text }] } })
+    keep({ type: 'assistant', uuid: 'a' + randomUUID() + ++n, message: { id: 'msg_' + randomUUID() + n, role: 'assistant', content: [{ type: 'text', text }] } })
   }
   process.stdin.setEncoding('utf8').on('data', (d) => {
     rest += d
@@ -80,7 +81,7 @@ else if (args.includes('stream-json')) {
       }
       if (m.type !== 'user') continue
       const text = m.message.content.map((c) => c.text ?? '').join('')
-      keep({ type: 'user', uuid: 'u' + process.pid + ++n, message: { role: 'user', content: text } })
+      keep({ type: 'user', uuid: 'u' + randomUUID() + ++n, message: { role: 'user', content: text } })
       out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
       const what = text.split(' ')[0]
       if (what === 'later') {

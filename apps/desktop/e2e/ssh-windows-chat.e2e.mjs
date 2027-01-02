@@ -56,6 +56,7 @@ writeFileSync(join(bin, 'cli.js'), `const { appendFileSync, existsSync, mkdirSyn
 const { execFileSync } = require('node:child_process')
 const { getPriority, homedir } = require('node:os')
 const { join } = require('node:path')
+const { randomUUID } = require('node:crypto')
 const args = process.argv.slice(2)
 // The priority a chat's program was started at, and that of what it starts.
 if (args.includes('--settings')) appendFileSync('priority.log', getPriority() + ' ' + execFileSync(process.execPath, ['-p', 'os.getPriority()'], { encoding: 'utf8' }).trim() + '\\n')
@@ -84,7 +85,7 @@ if (args.includes('--resume') && !existsSync(file)) {
 let n = 0
 let last = null
 const record = (o) => {
-  const uuid = process.pid.toString(16).padStart(8, '0') + '-0000-4000-8000-' + String(++n).padStart(12, '0')
+  const uuid = randomUUID().slice(0, 8) + '-0000-4000-8000-' + String(++n).padStart(12, '0')
   appendFileSync(file, JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
   last = uuid
 }
@@ -144,7 +145,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     hook('UserPromptSubmit')
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
 ${CHANGES_FILE}    const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USERNAME ?? '-')
-    const mid = 'msg_' + n
+    const mid = 'msg_' + randomUUID()
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
     record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
