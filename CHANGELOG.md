@@ -10,6 +10,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - A message that went from the queue by itself, or that you sent, is no longer marked "Not delivered?" when the agent has it, and putting it back in the box no longer sends it twice.
+- Coming back to a file’s tab or to the list of files, you are where you were reading: the lines in view, a Markdown preview, and how far down the list you had gone.
 - A New session page opened from a link, an item or a pull request always has its first message, also when a session changes at the same moment.
 - A mouse’s back and forward buttons over a web page now go back and forward in that page, instead of moving to another conversation.
 - What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.

@@ -421,7 +421,7 @@ export function ChatView(props: {
   // What the CI of this session's pull request has just come to, until the conversation moves on.
   const ciResult = useCiResult(session.id, session.vendorSessionId ?? '', loaded && after === null ? items : undefined)
   const allowed = !!streaming.allowed
-  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow, topRow, goToMessage } = useChatWindow({
+  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, onOpenRow, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow, topRow, goToMessage } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
@@ -600,6 +600,7 @@ export function ChatView(props: {
         aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={onScroll}
         onMouseDown={onMouseDown}
+        onClickCapture={(e) => onOpenRow(e, showWorking || streamingText.length > 0)}
       >
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to. One sent
