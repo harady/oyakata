@@ -626,10 +626,17 @@ try {
     await phoneBox.press('Enter')
     const question = phone.locator('.phone-chat .question-card')
     await question.waitFor({ timeout: 20_000 })
-    await phone.route('**/api/act', (route) => route.abort())
+    // Each key goes with an ID of its own: sent again, the computer types it only if it had not come.
+    const keysSent = []
+    const keysGo = (ok) => phone.route('**/api/act', (route) => {
+      keysSent.push(route.request().postDataJSON())
+      return ok ? route.fulfill({ json: { ok: true } }) : route.abort()
+    })
+    await keysGo(false)
     await question.getByRole('button', { name: /Blue/ }).click()
-    check('keys that did not get to the computer are not shown as sent', await until(async () =>
-      (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. The answer may have arrived: look at the chat before answering again.' &&
+    const tryAgain = 'Could not reach the computer. Try again once it is connected.'
+    check('keys that did not get to the computer are not shown as sent, and can be given again', await until(async () =>
+      (await question.locator('.composer-note').allInnerTexts()).join() === tryAgain &&
       (await question.getByRole('button', { name: /Blue/ }).isEnabled()) && (await question.getByRole('button', { name: 'Sent' }).count()) === 0), await question.innerText())
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
@@ -638,6 +645,11 @@ try {
       return (await w.webContents.capturePage()).toPNG().toString('base64')
     })
     writeFileSync(join(shotsDir, 'mobile-4c-phone-question-unreached.png'), Buffer.from(png, 'base64'))
+    await phone.unroute('**/api/act')
+    await keysGo(true)
+    await question.getByRole('button', { name: /Blue/ }).click()
+    check('given again, the key goes with the ID it had', await until(async () => keysSent.length === 2) &&
+      /^[a-f0-9]{32}$/.test(keysSent[0].id) && keysSent[1].id === keysSent[0].id && JSON.stringify(keysSent[1].act) === JSON.stringify(keysSent[0].act), JSON.stringify(keysSent))
     await phone.unroute('**/api/act')
     // Over with it: the stand-in has no selector for keys to answer, so the hook is answered.
     const endQuestion = () => phone.evaluate(async () => {
@@ -654,7 +666,11 @@ try {
     await phoneBox.press('Enter')
     await question.waitFor({ timeout: 20_000 })
     let keys = 0
-    await phone.route('**/api/act', (route) => (++keys === 1 ? route.fulfill({ json: { ok: true } }) : route.abort()))
+    keysSent.length = 0
+    await phone.route('**/api/act', (route) => {
+      keysSent.push(route.request().postDataJSON())
+      return ++keys === 1 ? route.fulfill({ json: { ok: true } }) : route.abort()
+    })
     await question.getByRole('button', { name: /Blue/ }).click()
     await question.getByText('Second colour?').waitFor()
     await question.getByRole('button', { name: /Red/ }).click()
@@ -672,23 +688,64 @@ try {
     check('and no key follows the one that was lost', keys === 2, String(keys))
     await phone.locator('.phone-session', { hasText: 'Build' }).click()
     await question.waitFor()
-    check('keys lost part way leave the card shut, to be answered on the computer', (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Answer it on the computer.' &&
-      (await question.getByRole('button', { name: /Red|Blue/ }).first().isDisabled()) && (await question.getByRole('button', { name: 'Sent' }).count()) === 0, await question.innerText())
+    check('keys lost part way leave the card open, to be given again', (await question.locator('.composer-note').allInnerTexts()).join() === tryAgain &&
+      (await question.getByRole('button', { name: /Red/ }).isEnabled()) && (await question.getByRole('button', { name: 'Sent' }).count()) === 0, await question.innerText())
+    await phone.unroute('**/api/act')
+    // The same answer again: it goes on from the key that was lost, with the IDs it had.
+    const before = keysSent.splice(0)
+    await keysGo(true)
+    await question.getByText('Second colour?').waitFor()
+    await question.getByRole('button', { name: /Red/ }).click()
+    check('given again, it goes on from the key that was lost, with its ID', await until(async () => keysSent.length === 2, 20_000) &&
+      keysSent[0].id === before[1].id && JSON.stringify(keysSent[0].act) === JSON.stringify(before[1].act) && !before.some((b) => b.id === keysSent[1].id), JSON.stringify({ before, keysSent }))
+    await new Promise((r) => setTimeout(r, 4000))
+    check('and the key taken before is not sent again', keysSent.length === 2, String(keysSent.length))
     await phone.unroute('**/api/act')
     await endQuestion()
     check('that question is over too', await until(async () => (await question.count()) === 0))
-    // The first key of several taken, only its answer lost: typed again, each would land a step off.
+    // The first key of several lost, and another answer given: only once the computer says that key never came.
     await phoneBox.fill('ask me twice')
     await phoneBox.press('Enter')
     await question.waitFor({ timeout: 20_000 })
-    await phone.route('**/api/act', (route) => route.abort())
+    keysSent.length = 0
+    await keysGo(false)
     await question.getByRole('button', { name: /Blue/ }).click()
     await question.getByText('Second colour?').waitFor()
     await question.getByRole('button', { name: /Red/ }).click()
-    check('the answer to the first of several keys lost, the card is not pressed again', await until(async () =>
+    check('the first of several keys lost, the card can be given again', await until(async () =>
+      (await question.locator('.composer-note').allInnerTexts()).join() === tryAgain &&
+      (await question.getByRole('button', { name: /Blue/ }).isEnabled())), await question.innerText())
+    await phone.unroute('**/api/act')
+    const first = keysSent.splice(0)
+    const asked = []
+    await phone.route('**/api/message-settle', (route) => {
+      asked.push(route.request().postDataJSON())
+      return route.fulfill({ json: { outcome: 'not' } })
+    })
+    await keysGo(true)
+    await question.getByRole('button', { name: /Blue/ }).click()
+    check('another answer asks first what became of the key lost, then goes with new IDs', await until(async () => keysSent.length === 3, 20_000) &&
+      asked.length === 1 && asked[0].id === first[0].id && keysSent.every((k) => !first.some((f) => f.id === k.id)) && first.length === 1 && keysSent[1].act.steps[0].raw === '2',
+      JSON.stringify({ first, asked, keysSent }))
+    await phone.unroute('**/api/message-settle')
+    await phone.unroute('**/api/act')
+    await endQuestion()
+    // The computer cannot say whether that first key came: of several, the card is not pressed again.
+    await phoneBox.fill('ask me twice')
+    await phoneBox.press('Enter')
+    await question.waitFor({ timeout: 20_000 })
+    await keysGo(false)
+    await question.getByRole('button', { name: /Blue/ }).click()
+    await question.getByText('Second colour?').waitFor()
+    await question.getByRole('button', { name: /Red/ }).click()
+    await until(async () => (await question.locator('.composer-note').allInnerTexts()).join() === tryAgain)
+    await phone.unroute('**/api/act')
+    await phone.route('**/api/message-settle', (route) => route.fulfill({ json: { outcome: 'unsure' } }))
+    await question.getByRole('button', { name: /Blue/ }).click()
+    check('not known whether the first of several keys came, the card stays shut', await until(async () =>
       (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Answer it on the computer.' &&
       (await question.getByRole('button', { name: /Red/ }).isDisabled())), await question.innerText())
-    await phone.unroute('**/api/act')
+    await phone.unroute('**/api/message-settle')
     await endQuestion()
   }
   await phoneBox.fill('write review.txt')

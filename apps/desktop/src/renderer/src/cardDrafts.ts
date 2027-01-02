@@ -25,6 +25,9 @@ export function keepOnPrompt(promptId: string, part: string, value: unknown): vo
   listeners.tell()
 }
 
+/** What keepOnPrompt last kept, read now. */
+export const keptOnPrompt = <T>(promptId: string, part: string): T | undefined => drafts.get(promptId)?.get(part) as T | undefined
+
 /** What keepOnPrompt last kept. */
 export function useKeptOnPrompt<T>(promptId: string, part: string): T | undefined {
   return useSyncExternalStore(listeners.subscribe, () => drafts.get(promptId)?.get(part) as T | undefined)

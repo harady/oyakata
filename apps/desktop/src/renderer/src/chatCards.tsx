@@ -21,12 +21,13 @@ import {
 } from '@oyakata/core'
 import * as approvals from './approvals'
 import { useEnterAllows, type BoxOfCard } from './approveWithEnter'
-import { keepOnPrompt, useCardDraft, useKeptOnPrompt } from './cardDrafts'
+import { keepOnPrompt, keptOnPrompt, useCardDraft, useKeptOnPrompt } from './cardDrafts'
 import { FollowLatest } from './chatContexts'
 import { exactTime } from './chatFormat'
 import { MessageText } from './chatMarkdown'
-import { chatTerminal } from './chatTerminal'
+import { chatTerminal, phoneCan } from './chatTerminal'
 import { t } from './i18n'
+import { nextTry, type KeysTried } from './keysOnce'
 import { requestDetail, requestSays } from './ownWords'
 import { shownAsked, shownPlan, shownWords } from '../../shared/shownText'
 
@@ -40,34 +41,70 @@ const STEP_MAX_MS = 3000
  * set beat, a busy computer could have the selector get the next key before it was ready for it
  * (a choice and the words after it as one). False when the session's terminal is not running.
  */
-function typeStepByStep(sessionId: string, steps: readonly KeyStep[], tell: (keys: Keys | undefined) => void): boolean {
+function typeStepByStep(sessionId: string, promptId: string, steps: readonly KeyStep[], tell: (keys: Keys | undefined) => void): boolean {
+  const term = chatTerminal()
+  if (!steps.length) return false
+  const settle = term.settleKeys && phoneCan('keys-once') ? term.settleKeys : undefined
+  if (!settle) return typeSteps(sessionId, promptId, steps, tell, 0)
+  const tried = keptOnPrompt<KeysTried>(promptId, KEYS_TRIED)
+  const plan = nextTry(tried, steps, Date.now())
+  if (plan === 'moved') tell('partly')
+  else if (plan !== 'ask') return typeSteps(sessionId, promptId, steps, tell, plan.from, plan)
+  else if (tried) {
+    // Another answer than the one whose first key was lost: only once the computer says that key never came.
+    tell('sending')
+    void settle(sessionId, tried.ids[0]!, Date.now() - tried.at).then((how) => {
+      if (how === 'sent') return tell('partly')
+      if (how === 'unreached') return tell('again')
+      keepOnPrompt(promptId, KEYS_TRIED, undefined)
+      // Not known whether the first key came: of several, the selector may be a step on.
+      if (how === 'unsure') return tell(tried.ids.length > 1 ? 'partly' : 'unsure')
+      const fresh = nextTry(undefined, steps, Date.now())
+      if (fresh !== 'moved' && fresh !== 'ask') typeSteps(sessionId, promptId, steps, tell, 0, fresh)
+    })
+  }
+  return true
+}
+
+/** Where a card keeps the answer it sent step by step with IDs, until all of it got there. */
+const KEYS_TRIED = 'keysTried'
+
+/** Types the steps from `from` on; `once`: with the IDs the computer takes each by once. */
+function typeSteps(sessionId: string, promptId: string, steps: readonly KeyStep[], tell: (keys: Keys | undefined) => void, from: number, once?: { ids: string[]; at: number }): boolean {
   const term = chatTerminal()
   let screen = term.screenLines(sessionId).join('\n')
   let since = Date.now()
   // Keys sent over the network: the next waits for the one before, and none follows one that was lost.
   let onTheWay = false
   let stopped = false
+  const kept = (taken: number) => once && keepOnPrompt(promptId, KEYS_TRIED, taken < steps.length ? { steps: JSON.stringify(steps), ids: once.ids, taken, at: once.at } satisfies KeysTried : undefined)
+  kept(from)
   const type = (i: number): boolean => {
-    const typed = term.typeKeys(sessionId, [steps[i]!])
+    const typed = term.typeKeys(sessionId, [steps[i]!], once?.ids[i])
     if (typeof typed === 'boolean') return typed
     onTheWay = true
-    if (i === 0) tell('sending')
+    if (i === from) tell('sending')
     void typed.then((how) => {
       onTheWay = false
       since = Date.now()
       if (how === 'sent') {
+        kept(i + 1)
         if (i === steps.length - 1) tell(undefined)
         return
       }
       stopped = true
+      // With IDs, a key sent again is typed only if it had not come: the same answer goes on from it.
+      if (once && how === 'unreached') return tell('again')
+      // A first key turned down was not typed; its ID would be turned down again.
+      if (once && i === 0 && how === 'not') kept(steps.length)
       // Once one may have been taken, the selector may be a step on from where the card thinks it
       // is: typed again from the first, each key would land one step off.
-      tell(i > 0 || (how === 'unreached' && steps.length > 1) ? 'partly' : how === 'unreached' ? 'unsure' : 'refused')
+      tell(i > 0 || how === 'unsure' || (how === 'unreached' && steps.length > 1) ? 'partly' : how === 'unreached' ? 'unsure' : 'refused')
     })
     return true
   }
-  if (!steps.length || !type(0)) return false
-  let next = 1
+  if (!type(from)) return false
+  let next = from + 1
   const look = () => {
     if (stopped || next >= steps.length) return
     if (onTheWay) return void setTimeout(look, 50)
@@ -85,8 +122,11 @@ function typeStepByStep(sessionId: string, steps: readonly KeyStep[], tell: (key
   return true
 }
 
-/** What became of keys that did not all get to the computer: maybe none, only some, or none taken. */
-type Lost = 'unsure' | 'partly' | 'refused'
+/**
+ * What became of keys that did not all get to the computer: maybe none, only some, none taken, or not
+ * known yet of keys the computer takes once (the same answer given again goes on from where it stopped).
+ */
+type Lost = 'unsure' | 'partly' | 'refused' | 'again'
 type Keys = 'sending' | Lost
 
 /**
@@ -102,7 +142,8 @@ function useKeys(promptId: string): { shut: boolean; lost: Lost | undefined; tel
 function LostNote({ why }: { why: Lost }) {
   return (
     <div className="composer-note ask" role="status">
-      {why === 'refused' ? t('The answer could not be sent. Answer it in the terminal.')
+      {why === 'again' ? t('Could not reach the computer. Try again once it is connected.')
+        : why === 'refused' ? t('The answer could not be sent. Answer it in the terminal.')
         : why === 'partly' ? t('Could not reach the computer. Answer it on the computer.')
         : t('Could not reach the computer. The answer may have arrived: look at the chat before answering again.')}
     </div>
@@ -277,7 +318,7 @@ export function QuestionCard(props: {
   /** Keys that did not get there: the card takes another try, unless the selector may have moved. */
   const tell = (next: Keys | undefined) => {
     keys.tell(next)
-    if (next === 'unsure' || next === 'refused') setSent(false)
+    if (next === 'unsure' || next === 'refused' || next === 'again') setSent(false)
   }
   const choose = (qi: number, oi: number) =>
     setSelections((now) =>
@@ -302,7 +343,7 @@ export function QuestionCard(props: {
       return
     }
     keys.tell(undefined)
-    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, chosen), tell)) setSent(true)
+    if (typeStepByStep(props.sessionId, props.promptId, askAnswerKeys(questions, chosen), tell)) setSent(true)
     else setFailed(true)
   }
   // One question at a time, with the way to the others at its top.
@@ -561,9 +602,9 @@ function TerminalPlanCard(props: { sessionId: string; promptId: string; plan: st
     keys.tell(undefined)
     const tell = (next: Keys | undefined) => {
       keys.tell(next)
-      if (next === 'unsure' || next === 'refused') setSent(false)
+      if (next === 'unsure' || next === 'refused' || next === 'again') setSent(false)
     }
-    if (typeStepByStep(props.sessionId, steps, tell)) setSent(true)
+    if (typeStepByStep(props.sessionId, props.promptId, steps, tell)) setSent(true)
   }
   return (
     <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>

@@ -7,8 +7,8 @@ import type { CodexSideReply, SideExchange } from '../../shared/api'
 import type { PendingAttachment } from './attachments'
 import type { WaitingMessages } from './mobile/waitingMessages'
 
-/** What became of keys sent over the network: taken, turned down, or nobody can say. */
-export type KeysSent = 'sent' | 'not' | 'unreached'
+/** What became of keys sent over the network: taken, turned down, not known to the computer either, or nobody can say. */
+export type KeysSent = 'sent' | 'not' | 'unsure' | 'unreached'
 
 export interface ChatTerminal {
   /**
@@ -48,9 +48,15 @@ export interface ChatTerminal {
   sendEscape(sessionId: string): void | Promise<KeysSent>
   /**
    * Types keys into the terminal (answering a question or a plan); false when it could not. Where the
-   * keys go over the network (a phone), what became of them comes later.
+   * keys go over the network (a phone), what became of them comes later. `id`: the step's own, on a
+   * phone whose computer takes each once (see keys-once).
    */
-  typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean | Promise<KeysSent>
+  typeKeys(sessionId: string, steps: readonly KeyStep[], id?: string): boolean | Promise<KeysSent>
+  /**
+   * The phone's page only: what became of keys sent with `id` `ago` ms ago, which are not taken after this
+   * if they had not come; 'unreached' when the computer could not be asked.
+   */
+  settleKeys?(sessionId: string, id: string, ago: number): Promise<KeysSent>
   /** The lines its screen shows now; none where the screen is not drawn here. */
   screenLines(sessionId: string, count?: number, options?: { currentScreen?: boolean }): string[]
   /** Answers the same model switch picker if it is still on the live screen. */
