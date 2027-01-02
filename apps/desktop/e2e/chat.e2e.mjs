@@ -1670,8 +1670,47 @@ try {
   check('the built-in browser opens the exact address from the chat', await soon(async () => await address.inputValue() === previewUrl))
   check('the chat stays open beside the browser', await chat.isVisible())
   await shot('chat-25d-web-link-beside.png')
-  await browserPane.locator('.tab.on .tab-x').click({ timeout: 5000 })
-  await guide.waitFor({ timeout: 5000 })
+  // As a person would: close the tab, press the box, type, Enter. Also without pressing the box.
+  const cdp = await page.context().newCDPSession(page)
+  let tried = 0
+  let unsent = 0
+  const again = async () => {
+    await guide.click({ button: 'right' })
+    await pathMenu.getByText('Open in Oyakata', { exact: true }).click()
+    await address.waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(500)
+  }
+  let first = true
+  for (const rate of [1, 4, 10]) {
+    for (const how of ['press', 'no press']) {
+      for (const delay of [0, 25, 50, 75, 100, 150, 200, 300]) {
+        if (!first) await again()
+        first = false
+        await box.fill('')
+        await guide.click({ trial: true }).catch(() => {})
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate })
+        await browserPane.locator('.tab.on .tab-x').click({ timeout: 10_000 })
+        if (delay) await page.waitForTimeout(delay)
+        if (how === 'press') await box.click({ timeout: 10_000 })
+        else await page.waitForTimeout(100)
+        const words = 'hand ' + ++tried
+        await page.keyboard.type(words)
+        const held = await box.inputValue()
+        const lent = await page.evaluate(() => document.querySelector('.chat textarea')?.dataset.lent ?? 'no')
+        await page.keyboard.press('Enter')
+        const sent = await soon(async () => (await box.inputValue()) === '', 5000)
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+        const typed = held === words
+        if (typed && !sent) unsent++
+        console.log('HAND rate=' + rate + ' ' + how + ' delay=' + delay + ' typed=' + typed + ' lentBeforeEnter=' + lent + ' sent=' + sent + (typed ? '' : ' box=' + JSON.stringify(held.slice(0, 40))))
+        await browserPane.waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {})
+        await page.waitForTimeout(700)
+      }
+    }
+  }
+  console.log('HAND RESULT tried=' + tried + ' typedButNotSent=' + unsent)
+  await app.close()
+  process.exit(0)
 
   // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
   // One too large to show opens in the program the system picks, as any other file.
