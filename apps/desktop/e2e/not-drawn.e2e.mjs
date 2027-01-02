@@ -114,6 +114,7 @@ try {
       w.emit = (name, ...args) => name === 'ready-to-show' && globalThis.oyakataTestNoneDrawn ? false : emit.call(w, name, ...args)
     })
   })
+  const old = page
   await loadWithoutFrames('once')
   const tried = await until(() => app.evaluate(() => globalThis.oyakataTestTried > 0))
   await sleep(5000)
@@ -122,7 +123,12 @@ try {
   check('a window that is not drawn is made anew', await until(async () => { const all = await windows(); return all.length === 1 && all[0].id !== first.id }), JSON.stringify(await windows()))
   const [second] = await windows()
   check('it shows the workbench of the one before', await until(async () => (await windows())[0].title === first.title) && first.title.startsWith('Two'), JSON.stringify([first, ...(await windows())]))
-  await until(() => (page = app.windows().find((w) => !w.isClosed()) ?? page) && app.windows().length === 1)
+  // The driver may hear of the new window's page after the app has it: not the old one's page.
+  await until(() => {
+    const anew = app.windows().find((w) => w !== old && !w.isClosed())
+    if (anew) page = anew
+    return !!anew
+  })
   await box().waitFor({ timeout: 30_000 })
   check('with the message half written', await until(async () => await box().inputValue() === 'What I was writing'), await box().inputValue())
   await until(async () => /\S/.test(await screen()))
