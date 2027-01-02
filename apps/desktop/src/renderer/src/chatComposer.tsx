@@ -46,7 +46,7 @@ import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type RefusedFolder 
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
-import { giveKeysBack } from './typingToComposer'
+import { giveKeysBack, keysWaitForPress } from './typingToComposer'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
 import { BrowserAccessCard } from './browserAccessCard'
@@ -1195,14 +1195,15 @@ export function Composer(props: {
   }
   const firstQueued = props.sent.find((m) => !m.lost)
   // Answering a card with the keyboard (Enter on Yes) removes the button that had the keyboard, and
-  // the keyboard is then nowhere. It goes to the message box, unless it was put somewhere else.
+  // the keyboard is then nowhere. It goes to the message box, unless it was put somewhere else, or the
+  // card went by itself (answered elsewhere, or no longer asked): then the box waits to be pressed.
   const keyboardInCard = useRef(false)
   const hasCard = !!approval
   useEffect(() => {
     if (hasCard || !keyboardInCard.current) return
     keyboardInCard.current = false
     const now = document.activeElement
-    if (!now || now === document.body) ref.current?.focus()
+    if ((!now || now === document.body) && !keysWaitForPress()) ref.current?.focus()
   }, [hasCard])
 
   // A card that comes while the box was only given the keyboard by a click elsewhere takes it back.

@@ -217,7 +217,7 @@ import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, noteBotWork, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
-import { typeIntoComposer } from './typingToComposer'
+import { keysWaitForPress, typeIntoComposer } from './typingToComposer'
 import { paneOfKeyboard, panesAsSplit, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
 import { isPaneMove } from '../../shared/api/browser'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -1046,7 +1046,7 @@ export function App() {
   const keyboardToFocusedPane = () =>
     setTimeout(() => {
       const now = document.activeElement
-      if (now && now !== document.body) return
+      if ((now && now !== document.body) || keysWaitForPress()) return
       const boxes = document.querySelectorAll<HTMLTextAreaElement>('.pane.focused .chat .composer-box textarea')
       for (const box of boxes) {
         if (!box.disabled && box.getClientRects().length > 0) return box.focus()

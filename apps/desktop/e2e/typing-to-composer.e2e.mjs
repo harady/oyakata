@@ -411,6 +411,73 @@ try {
     await wait(500)
   }
 
+  // A card answered with the keyboard still leaves it to the box.
+  await say(two, 'permission please')
+  const asked = chatOf('s_two').locator('.approval')
+  await asked.waitFor({ timeout: 20_000 })
+  await asked.getByRole('button', { name: 'No', exact: true }).first().focus()
+  await page.keyboard.press('Enter')
+  await until(async () => (await asked.count()) === 0, 10_000)
+  check('a card answered with the keyboard gives the box the keyboard', await until(() => inBox(two), 3000), await focused())
+  await page.keyboard.type('next')
+  check('and what is typed next is there', (await two.inputValue()) === 'next', await two.inputValue())
+  await two.fill('')
+  await nowhere()
+
+  // A card that closes while the keyboard is in it, not by a press there: the box waits to be pressed.
+  // The last, as the stand-in's turn stays open once its question is declined.
+  const closings = [
+    ['secret', '.secret-card', 'input', false, () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
+      () => page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })],
+    ['secret', '.secret-card', 'input', true, () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
+      () => page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })],
+    ['question', '.question-card', 'textarea.question-other', false, () => say(two, 'question please'),
+      () => page.evaluate(async () => { for (const r of await window.oyakata.pendingApprovals()) await window.oyakata.answerApproval(r.id, { behavior: 'deny' }) })],
+  ]
+  for (const [what, selector, field, left, raise, closeElsewhere] of closings) {
+    const how = `${what} card${left ? ', while the app is left' : ''}`
+    await raise()
+    const card = chatOf('s_two').locator(selector)
+    await card.waitFor({ timeout: 20_000 })
+    await card.locator(field).first().click()
+    await page.keyboard.type('ab')
+    await wait(2500)
+    // Leaving the app keeps the keyboard where it was, and it is told it lost it.
+    if (left) await page.evaluate(() => document.activeElement?.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
+    await closeElsewhere()
+    await until(async () => (await card.count()) === 0, 10_000)
+    if (left) await page.evaluate(() => window.dispatchEvent(new FocusEvent('focus')))
+    await wait(300)
+    await page.keyboard.type('REST')
+    if (process.env.CI) {
+      await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
+      await page.keyboard.press('Control+v')
+    }
+    await page.keyboard.press('Enter')
+    await wait(500)
+    check(`after a ${how} closes by itself, the box waits until it is pressed`, (await two.inputValue()) === '' && !(await inBox(two)), `${await two.inputValue()} ${await focused()}`)
+    await two.click()
+    await page.keyboard.type('mine')
+    check(`and once pressed, it takes what is typed (${how})`, (await two.inputValue()) === 'mine', await two.inputValue())
+    await two.fill('')
+    await nowhere()
+  }
+
+  // Keys pressed in one pane go to its own conversation, not to the chosen pane's.
+  await one.click()
+  await page.keyboard.press('Control+f')
+  const finder = chatOf('s_one').locator('.terminal-search input')
+  await finder.waitFor({ timeout: 5000 })
+  await finder.fill('Reply')
+  await two.click()
+  await finder.click()
+  await page.keyboard.press('Tab')
+  const onFindButton = await page.evaluate(() => !!document.activeElement?.closest('.terminal-search') && document.activeElement?.tagName === 'BUTTON')
+  await page.keyboard.type('k')
+  check('a key pressed in one pane’s find bar does not go to another pane’s box', onFindButton && (await two.inputValue()) === '', `${onFindButton} ${await two.inputValue()} ${await focused()}`)
+  await page.keyboard.press('Escape')
+  await one.fill('')
+
   // A second window: its own box takes what is typed in it.
   const opened = app.waitForEvent('window')
   await page.evaluate(() => void window.oyakata.openWindow('wb_two'))
