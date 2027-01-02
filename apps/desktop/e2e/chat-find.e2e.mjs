@@ -84,6 +84,7 @@ try {
   // Every match on the page is marked, faintly but for the one gone to.
   await finder.fill('Following')
   await page.waitForFunction(() => (CSS.highlights.get('chat-find-all')?.size ?? 0) > 3, null, { timeout: 5_000 })
+  assert.ok(await atEnd() < 2, 'nor for a word found all down the screen, under the find bar too')
   await finder.fill('計画 [plan]')
   assert.ok(await found(newMatch), 'and back to the one on the screen')
   await finder.press('Shift+F3')

@@ -32,6 +32,8 @@ function selectedIn(el: HTMLElement): boolean {
 }
 /** Scrolled up this close to the top of what is read of a long conversation, what came before is read. */
 const EARLIER_AT_PX = 300
+/** The top of the list find's bar covers: a match under it is not one on the screen. */
+const FIND_BAR_PX = 44
 /**
  * Scrolled into a part of a long conversation not read, the part under the view is read this long
  * after, and again as the view goes on: waiting for the scrolling to rest left it blank for as
@@ -718,7 +720,7 @@ export function useChatWindow(props: {
       for (let k = 0; k < ranges.length; k++) {
         const at = ranges[k]!.getBoundingClientRect()
         // One in a closed row takes no room.
-        if (at.height && at.top >= view.top && at.bottom <= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
+        if (at.height && at.top >= view.top + FIND_BAR_PX && at.bottom <= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
         if (at.height && at.top >= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
       }
     }
@@ -804,10 +806,10 @@ export function useChatWindow(props: {
       const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
       const view = list.getBoundingClientRect()
       // One already on the screen, clear of the find bar, is marked where it is.
-      if (target.top < view.top + 44 || target.bottom > view.bottom) {
+      if (target.top < view.top + FIND_BAR_PX || target.bottom > view.bottom) {
         stick.current = false
         setAtEnd(false)
-        list.scrollTop += target.top - view.top - 44
+        list.scrollTop += target.top - view.top - FIND_BAR_PX
         lastTop.current = list.scrollTop
         rememberView(noteReading(list))
         fitWindow(list)
