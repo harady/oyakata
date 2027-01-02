@@ -16,8 +16,8 @@ const CUT = /^… \(\d+ more characters\)$|\n…$/m
  * and anything the card does not show whole, is answered with the pointer.
  */
 export function onceAndWhole(request: ApprovalRequest): boolean {
-  return !request.turnPermissions && !request.questions && !request.mcpAsk && request.plan === undefined && !request.answerInTerminal
-    && !request.yesLasts && !request.grantRoot && !request.moreFiles && !request.diffUnavailable && !CUT.test(request.detail)
+  return request.plainYes === true && !request.turnPermissions && !request.questions && !request.mcpAsk && request.plan === undefined && !request.answerInTerminal
+    && !request.grantRoot && !request.moreFiles && !request.diffUnavailable && !CUT.test(request.detail)
 }
 
 /** What the page shows around a card, as it is now. */

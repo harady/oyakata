@@ -1,7 +1,7 @@
 // When Enter answers "Yes" to a permission card: each condition alone, and the count that starts again.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { acpApproval, codexServerApproval, parsePermissionRequest, type ApprovalRequest } from '@oyakata/core'
+import { parsePermissionRequest, type ApprovalRequest } from '@oyakata/core'
 import { mayAllow, onceAndWhole, plainPress, Steady, STEADY_MS, type Scene } from './renderer/src/enterAllows.ts'
 
 const fine: Scene = {
@@ -54,30 +54,17 @@ test('everything has to be fine for a while without a break, on the same card in
   assert.equal(steady.left(9600), null)
 })
 
-test('a card whose Yes allows one thing once, and says all of it', () => {
-  const claude = (tool_name: string, tool_input: unknown, permission_suggestions?: unknown) => parsePermissionRequest('a', 's', { tool_name, tool_input, permission_suggestions })!
-  assert.equal(onceAndWhole(claude('Bash', { command: 'npm test' })), true)
+// Which requests carry the mark is tested with their readers, in plainYes.test.ts of core.
+test('only a card marked as said whole, and that holds all of it', () => {
+  const plain = parsePermissionRequest('a', 's', { tool_name: 'Bash', tool_input: { command: 'npm test' } })!
+  assert.equal(onceAndWhole(plain), true)
+  assert.equal(onceAndWhole({ ...plain, plainYes: undefined }), false)
   // Its wider choices stay beside Yes, which is for this time alone.
-  assert.equal(onceAndWhole(claude('Bash', { command: 'npm test' }, [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }])), true)
-  assert.equal(onceAndWhole(claude('ExitPlanMode', { plan: 'Do it' })), false)
-  assert.equal(onceAndWhole(claude('AskUserQuestion', { questions: [] })), false)
-  // More than the card holds: what is left out was not read.
-  assert.equal(onceAndWhole(claude('Bash', { command: 'x'.repeat(4001) })), false)
-
-  const acp = (kinds: string[], rawInput: unknown = { command: 'ls' }) => acpApproval('a', 's', {
-    kind: 'permission', rpcId: 1, title: 'Run ls', rawInput, options: kinds.map((kind) => ({ kind, optionId: kind, name: kind })),
-  } as unknown as Parameters<typeof acpApproval>[2])
-  assert.equal(onceAndWhole(acp(['allow_once', 'allow_always', 'reject_once'])), true)
-  assert.equal(onceAndWhole(acp(['allow_always', 'reject_once'])), false)
-  assert.equal(onceAndWhole(acp(['allow_once'], 'x'.repeat(4001))), false)
-
-  const codex = (more: object) => codexServerApproval('a', 's', { kind: 'approval', rpcId: 1, method: 'item/commandExecution/requestApproval', toolName: 'Shell', summary: 'ls', detail: 'ls', ...more } as unknown as Parameters<typeof codexServerApproval>[2])
-  assert.equal(onceAndWhole(codex({})), true)
-  for (const more of [{ grantRoot: 'C:/work' }, { moreFiles: 2 }, { diffUnavailable: true }, { detail: '… (12 more characters)\n- old\n+ new' }]) {
-    assert.equal(onceAndWhole(codex(more)), false, JSON.stringify(more))
-  }
-  const permissions = codexServerApproval('a', 's', { kind: 'permissions', rpcId: 1, reason: 'why', preview: { network: true, read: [], write: [] }, permissions: {} } as unknown as Parameters<typeof codexServerApproval>[2])
-  assert.equal(onceAndWhole(permissions), false)
-  const asked: ApprovalRequest = { ...codex({}), mcpAsk: {} as NonNullable<ApprovalRequest['mcpAsk']> }
-  assert.equal(onceAndWhole(asked), false)
+  assert.equal(onceAndWhole({ ...plain, suggestions: [{ label: 'Yes, and auto-accept edits', update: {} }] }), true)
+  const not: Partial<ApprovalRequest>[] = [
+    { detail: 'x\n… (12 more characters)' }, { detail: '… (12 more characters)\n- old\n+ new' }, { detail: 'x\n…' },
+    { grantRoot: 'C:/work' }, { moreFiles: 2 }, { diffUnavailable: true }, { answerInTerminal: true }, { questions: [] }, { plan: '' },
+    { turnPermissions: { network: true, read: [], write: [] } }, { mcpAsk: {} as NonNullable<ApprovalRequest['mcpAsk']> },
+  ]
+  for (const one of not) assert.equal(onceAndWhole({ ...plain, ...one }), false, JSON.stringify(one))
 })

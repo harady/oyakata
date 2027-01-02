@@ -595,6 +595,22 @@ try {
     takeBack('s_two', id)
     await until(async () => (await asks.count()) === 0)
   }
+  for (const [what, tool, input] of [
+    ['a request with a field the card does not know', 'Bash', { command: 'npm run more', description: 'A step', a_new_field: 'x' }],
+    ['a tool the card does not know', 'ANewTool', { text: 'Do it' }],
+  ]) {
+    await clear()
+    const id = send('s_two', tool, input)
+    await card.waitFor()
+    await wait(STEADY + 400)
+    const shown = await mark.count()
+    await enter()
+    await wait(300)
+    check(`${what} is not answered by Enter`, shown === 0 && answersTo(id).length === 0, `${shown} ${JSON.stringify(answersTo(id))}`)
+    await card.getByRole('button', { name: 'Yes', exact: true }).click()
+    check(`${what} is answered by its button`, await until(() => allowedOnce(id)))
+    await until(async () => (await card.count()) === 0)
+  }
   {
     // The answer held on its way: a second press, and a press after the pointer's, send no other.
     await app.evaluate(({ ipcMain }) => {
