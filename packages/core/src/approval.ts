@@ -65,8 +65,8 @@ export interface ApprovalRequest {
   outsideSandbox?: true
   /** The folder a command runs in; the app keeps it only where that is not the session's folder (see settled in the desktop app's approvals.ts). */
   runsIn?: string
-  /** Only a connection is asked for: the host, and the address made of it and its kind alone. `detail` is then the agent's reason. */
-  connection?: { host: string; address: string }
+  /** A connection is asked for: the host, the address made of it and its kind alone, and the command that asked for it. `detail` is then the agent's reason. */
+  connection?: { host: string; address: string; command?: string }
   /** Yes allows this one thing, this one time, and the card shows all of it: set only where that is certain (see plainYes.ts). */
   plainYes?: true
   /** In place of it where that hangs on the session's folder, until the app has settled it (see plainHere). */

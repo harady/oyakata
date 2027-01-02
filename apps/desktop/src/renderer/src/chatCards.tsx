@@ -550,8 +550,9 @@ function approvalSummary(request: ApprovalRequest): string {
 }
 
 function approvalDetail(request: ApprovalRequest): string {
-  // A connection: where to, and the agent's reason.
-  if (request.connection) return [request.connection.address, ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : [])].join('\n\n')
+  // A connection: the command that asked for it first, as that is what runs, then where to and the agent's reason.
+  const { connection } = request
+  if (connection) return [...(connection.command ? [connection.command] : []), connection.address, ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : [])].join('\n\n')
   const permissions = request.turnPermissions
   // A command to run somewhere else than the conversation's folder says where, first.
   if (request.runsIn) return [t('In the folder {folder}', { folder: request.runsIn }), requestDetail(request, t)].join('\n\n')

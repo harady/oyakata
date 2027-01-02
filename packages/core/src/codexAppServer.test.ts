@@ -739,7 +739,7 @@ test('a connection to allow is asked by its host and reason, not by the command 
   const first = ask({ host: ' example.com ', protocol: 'https' })
   if (first.kind !== 'approval') throw new Error('not an approval')
   const card = codexServerApproval('n', 's', first)
-  assert.deepEqual(card.connection, { host: 'example.com', address: 'https://example.com' })
+  assert.deepEqual(card.connection, { host: 'example.com', address: 'https://example.com', command: 'curl https://example.com' })
   assert.equal(card.summary, 'example.com')
   assert.equal(card.detail, 'Fetch the docs')
   assert.deepEqual(card.suggestions.map((s) => s.label), ["Yes, and don't ask again this session for this host"])

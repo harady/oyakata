@@ -114,7 +114,7 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[]; connection?: { host: string; address: string }; cwd?: string; /** See plainYes.ts. */ plain: ReturnType<typeof plainMark> }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[]; connection?: { host: string; address: string; command?: string }; cwd?: string; /** See plainYes.ts. */ plain: ReturnType<typeof plainMark> }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** A tool of an MCP server to allow. `forSession`: Codex takes a yes for the rest of the session too. */
   | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean; plain: ReturnType<typeof plainMark> }
@@ -455,17 +455,18 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
       ...(preview?.file ? { file: preview.file } : {}),
       plain: plainMark(codexYesIsPlain(method, p, !!preview && !preview.moreFiles)) }]
   }
+  const raw = p.command
+  const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
   const connection = connectionOf(p.networkApprovalContext)
   if (connection) {
-    // Only a connection is asked for: named by its host, with the reason, and not by the command that asked for it.
+    // A connection is asked for: named by its host, with the reason, and the command that asked for it last, as a yes may run it again.
     if (p.availableDecisions != null && (!Array.isArray(p.availableDecisions) || !p.availableDecisions.includes('accept'))) {
       return [{ kind: 'unsupported-request', rpcId: id, method }]
     }
     const choices = Array.isArray(p.availableDecisions) ? (p.availableDecisions.includes('acceptForSession') ? ['acceptForSession' as const] : []) : undefined
-    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: connection.host, detail: clip(str(p.reason) ?? ''), choices, connection, plain: {} }]
+    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: connection.host, detail: clip(str(p.reason) ?? ''), choices,
+      connection: { ...connection, ...(command.trim() ? { command: clip(command) } : {}) }, plain: {} }]
   }
-  const raw = p.command
-  const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
   // The heading says what is inside a shell's call where that is certain; the frame below, always all of it.
   const inside = Array.isArray(raw) || typeof raw === 'string' ? wrappedCommand(Array.isArray(raw) ? raw.map(String) : raw) : null
   const shown = command ? codexToolSummary('shell', JSON.stringify({ command: inside ?? command })).summary || command : 'A command'
