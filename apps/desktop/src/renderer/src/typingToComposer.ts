@@ -146,8 +146,9 @@ function onFocusOut(e: FocusEvent): void {
   if (!(el instanceof Element)) return
   // Once the keyboard has moved: left for nowhere while still there (a click on nothing) is not lost.
   // The app left keeps it where it was, and what goes away meanwhile is still lost when it comes back.
+  // A field switched off (its answer is on the way) loses the keyboard too, but the person has not left it.
   setTimeout(() => {
-    if (had?.el === el && el.isConnected && document.activeElement !== el) {
+    if (had?.el === el && el.isConnected && document.activeElement !== el && !(el.matches(TEXT) && el.matches(':disabled'))) {
       had = null
       watchGone.disconnect()
     }
