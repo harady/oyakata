@@ -167,6 +167,7 @@ writeFileSync(join(claudeFolder, conversation + '.jsonl'), [
   { type: 'assistant', uuid: 'a1', parentUuid: 'u1', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Done one.' }] } },
 ].map((o) => JSON.stringify({ sessionId: conversation, cwd: work, timestamp: new Date().toISOString(), ...o }) + '\n').join(''))
 writeFileSync(join(data, 'claude-stand-in.mjs'), `import { appendFileSync, readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 if (args[0] === 'auth' || args.includes('--version')) { console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.351 (Claude Code)'); process.exit(0) }
