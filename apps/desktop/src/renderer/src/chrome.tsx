@@ -73,8 +73,11 @@ export function SidebarResizer(props: { width: number; onChange: (width: number)
   )
 }
 
-/** The border before a split child. Dragging it moves the border; the change is a fraction of the split. */
-export function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number) => void }) {
+/**
+ * A border between panes. It is placed from where it was grabbed, so it stays under the pointer
+ * and follows it back from where it stopped; a double click gives the panes along it the same size.
+ */
+export function Divider(props: { direction: 'row' | 'column'; onGrab: () => (movedPx: number, totalPx: number) => void; onEven: () => void }) {
   const horizontal = props.direction === 'row'
   const start = (e: ReactMouseEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -83,13 +86,15 @@ export function Divider(props: { direction: 'row' | 'column'; onResize: (delta: 
     const rect = container.getBoundingClientRect()
     const total = horizontal ? rect.width : rect.height
     if (total <= 0) return
-    let last = horizontal ? e.clientX : e.clientY
+    const grabbed = horizontal ? e.clientX : e.clientY
+    let last = grabbed
+    const place = props.onGrab()
     document.body.classList.add(horizontal ? 'resizing-col' : 'resizing-row')
     terminals.holdTerminalSizes(true)
     const move = (ev: MouseEvent) => {
       const pos = horizontal ? ev.clientX : ev.clientY
       if (pos === last) return
-      props.onResize((pos - last) / total)
+      place(pos - grabbed, total)
       last = pos
     }
     const up = () => {
@@ -107,6 +112,7 @@ export function Divider(props: { direction: 'row' | 'column'; onResize: (delta: 
       role="separator"
       aria-orientation={horizontal ? 'vertical' : 'horizontal'}
       title={t('Drag to resize')}
+      onDoubleClick={props.onEven}
       onMouseDown={start}
     />
   )

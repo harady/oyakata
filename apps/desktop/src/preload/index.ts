@@ -198,7 +198,7 @@ const api: OyakataApi = {
   },
   showSessionInWindow: (workbenchId, sessionId, highlight, find) => ipcRenderer.send('window:show-session', workbenchId, sessionId, highlight, find),
   onConversationHistoryMove: (listener) => {
-    const handler = (_e: IpcRendererEvent, step: -1 | 1) => listener(step)
+    const handler = (_e: IpcRendererEvent, step: -1 | 1, at: { x: number; y: number }) => listener(step, at)
     ipcRenderer.on('window:conversation-history', handler)
     return () => ipcRenderer.removeListener('window:conversation-history', handler)
   },

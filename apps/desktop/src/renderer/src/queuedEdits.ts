@@ -48,14 +48,16 @@ export function keepQueuedEdit(sessionId: string, edit: QueuedEdit | null, codex
 
 /**
  * The change a page now gone left to one of these messages, which are the queue as this page gets it: with the
- * message it is of. Forgotten either way. `live`: the pages there are (see livePages).
+ * message it is of. Forgotten either way, unless `mayComeLater` and it is not among them. `live`: the pages there are
+ * (see livePages).
  */
-export function takeQueuedEdit<T extends { text: string; attachments?: readonly { path: string }[] }>(sessionId: string, messages: readonly T[], live: ReadonlySet<string>, codex = false): { text: string; message: T } | null {
+export function takeQueuedEdit<T extends { text: string; attachments?: readonly { path: string }[] }>(sessionId: string, messages: readonly T[], live: ReadonlySet<string>, codex = false, mayComeLater = false): { text: string; message: T } | null {
   const kept = readKept()
   const edit = kept[sessionId]
   if (!edit || edit.page === PAGE || live.has(edit.page) || !!edit.codex !== codex) return null
+  const message = messages.find((m) => m.text === edit.was && JSON.stringify(filesOf(m)) === JSON.stringify(edit.files ?? []))
+  if (!message && mayComeLater) return null
   delete kept[sessionId]
   saveJson(KEY, kept)
-  const message = messages.find((m) => m.text === edit.was && JSON.stringify(filesOf(m)) === JSON.stringify(edit.files ?? []))
   return message && typeof edit.text === 'string' ? { text: edit.text, message } : null
 }
