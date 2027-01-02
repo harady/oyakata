@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A border between panes stays under the pointer: dragged past where it stops, it comes back with the pointer, and it stops before any pane, nested ones too, gets too narrow to use. Double-click a border to give the panes along it the same size.
 
 ### Fixed
+- A message that went from the queue by itself, or that you sent, is no longer marked "Not delivered?" when the agent has it, and putting it back in the box no longer sends it twice.
 - A New session page opened from a link, an item or a pull request always has its first message, also when a session changes at the same moment.
 - A mouse’s back and forward buttons over a web page now go back and forward in that page, instead of moving to another conversation.
 - What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.
@@ -22,7 +23,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - In a chat, the card beside the marks at the right moves smoothly: the message it shows stays level with its mark by its first line, its edges follow a little at a time, the words slide a little as it goes to the next one, and it keeps its size while the wheel steps. Each mark stands for one message; the wheel still reaches those between. Nothing moves when the system asks for less motion.
 
 ### Fixed
-- A message that went from the queue by itself, or that you sent, is no longer marked "Not delivered?" when the agent has it, and putting it back in the box no longer sends it twice.
 - With one chat open in two windows, a message you queue in each is kept in both, over a restart too.
 - A message that waits for a large file to be read as you send or queue it goes with the words it had then; what you type on meanwhile stays in the box.
 - On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
