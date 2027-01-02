@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { projectKey, type PullRequest, type Session } from '@oyakata/core'
 import type { GitHead } from '../../shared/api'
 import { t } from './i18n'
+import { keepRecent } from './keptRecent'
 
 /** Explain an empty Git view only if the app cannot find Git itself. */
 export function useMissingGitHint(check: boolean): string | undefined {
@@ -33,6 +34,9 @@ export const SHOW_PULL_REQUEST_EVENT = 'oyakata:show-pull-request'
 export type ShowPullRequestAsk = { root: string; branch: string; pr: PullRequest }
 /** One was changed from that screen: the items' page reads again. */
 export const PULL_REQUEST_CHANGED_EVENT = 'oyakata:pull-request-changed'
+
+const lastHeads = new Map<string, GitHead | null>()
+const HEADS_KEPT = 12
 
 export function useGitHead(folder: string | undefined, busy: boolean) {
   const [current, setCurrent] = useState<{ folder: string; head: GitHead | null }>()
@@ -79,7 +83,9 @@ export function useGitHead(folder: string | undefined, busy: boolean) {
       document.removeEventListener('visibilitychange', back)
     }
   }, [folder, readHead])
-  const head = current?.folder === folder ? current?.head ?? null : null
+  // Until it is read anew, what it was when the folder was last shown: nothing below it then moves.
+  if (folder && current?.folder === folder) keepRecent(lastHeads, folder, current.head, HEADS_KEPT)
+  const head = current?.folder === folder ? current?.head ?? null : (folder ? lastHeads.get(folder) : null) ?? null
   return { head, readHead, missing: current?.folder === folder && current?.head === null }
 }
 

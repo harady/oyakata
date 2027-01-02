@@ -610,7 +610,9 @@ try {
     return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('untracked-after-stage[1].txt')
   }))
   const unstaged = group('Unstaged changes')
-  await unstaged.locator('.changes-file-row', { hasText: 'README.md' }).click()
+  // Opened before the panel was hidden, it is open again as it was: pressed only if not.
+  const readmeRow = unstaged.locator('.changes-file-row', { hasText: 'README.md' })
+  if (await readmeRow.getAttribute('aria-expanded') !== 'true') await readmeRow.click()
   check('the unstaged view compares the same file with the index and includes untracked files', await until(page, async () => {
     const text = await unstaged.innerText()
     return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage[1].txt')
