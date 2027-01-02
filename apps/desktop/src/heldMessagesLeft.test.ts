@@ -84,3 +84,22 @@ test('a change whose queue no look finds is let go once they are all over', asyn
   assert.equal(stored.get(KEY), '{}')
   assert.deepEqual(taken, [])
 })
+
+test('a change a closed window left is taken up once another window drops its own', async () => {
+  stored.clear()
+  taken.splice(0)
+  const page = 'oyakata.page.open'
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: { request: async () => {}, query: async () => ({ held: [{ name: page }] }) } } })
+  let told = (_e: { key: string }) => {}
+  globalThis.addEventListener = ((_type: string, on: typeof told) => void (told = on)) as never
+  const closed = { text: 'closed', was: 'check', files: ['A'], page: 'gone' }
+  stored.set(KEY, JSON.stringify({ 's_e\ngone': closed, 's_e\nopen': { text: 'open', was: 'check', files: ['B'], page: 'open' } }))
+  setQueueKeeper({ keep: () => {}, take: async (ids: string[]) => (ids.includes('s_e') ? queue('s_e') : {}) } as never)
+  await takeLeftQueues(['s_e'])
+  assert.deepEqual(taken, [])
+  // Canceled in the window still open, which is told to this one.
+  stored.set(KEY, JSON.stringify({ 's_e\ngone': closed }))
+  told({ key: KEY })
+  await new Promise((done) => setTimeout(done, 100))
+  assert.deepEqual(taken.splice(0), ['closed'])
+})
