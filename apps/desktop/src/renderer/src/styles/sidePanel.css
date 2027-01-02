@@ -134,7 +134,7 @@
 @media (hover: hover) {
   .changes-file:not(.open) > .changes-file-heading { position: relative; flex-wrap: nowrap; }
   .changes-file:not(.open) > .changes-file-heading > .changes-file-row { flex: 1 1 0; }
-  .changes-file:not(.open) > .changes-file-heading > .changes-file-actions { position: absolute; inset-block: 0; inset-inline-end: 0; display: flex; align-items: center; gap: 4px; padding-inline: 6px 8px; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--side); opacity: 0; pointer-events: none; }
+  .changes-file:not(.open) > .changes-file-heading > .changes-file-actions { position: absolute; inset-block: 0; inset-inline-end: 0; display: flex; align-items: center; gap: 2px; padding-inline: 4px 6px; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--side); opacity: 0; pointer-events: none; }
   /* Close together, so that the middle of the row stays free to press. */
   .changes-file:not(.open) > .changes-file-heading > .changes-file-actions > button { margin-inline: 0; padding-inline: 5px; opacity: inherit; }
   .changes-file:not(.open) > .changes-file-heading:is(:hover, :has(:focus-visible)) > .changes-file-actions { opacity: 1; pointer-events: auto; }

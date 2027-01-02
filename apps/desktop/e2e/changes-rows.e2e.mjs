@@ -99,9 +99,13 @@ try {
   // Where a press on the row lands by default: its middle, not under a button.
   const middle = await row('cart.js').locator('.changes-file-heading').evaluate((heading) => {
     const at = heading.querySelector('.changes-file-row').getBoundingClientRect()
-    return !!document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.closest('.changes-file-row')
+    return {
+      free: !!document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.closest('.changes-file-row'),
+      middle: Math.round(at.x + at.width / 2),
+      buttons: Math.round(heading.querySelector('.changes-file-actions').getBoundingClientRect().x),
+    }
   })
-  check('the middle of the row is still the row', middle)
+  check('the middle of the row is still the row', middle.free, JSON.stringify(middle))
   const over = await seen('cart.js')
   check('pointed at, its buttons show on the ground of the row, to its end', over.shows && over.height === idle.height && over.gap === 0 && over.ground !== idle.ground, JSON.stringify(over))
   await shot('changes-rows-hover.png')
