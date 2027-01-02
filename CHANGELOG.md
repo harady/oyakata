@@ -5,6 +5,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Added
+- The permission card of a command says its timeout, and that it runs in the background, when Claude Code asks for these. **Enter** answers such a card too.
 - The commit message, and a pull request's title and description, that you write in Changes stay when the dialog is closed and after a restart, for each checkout and branch, until the commit or the pull request is made. **Generate with AI** asks before it replaces what you wrote.
 
 ## [0.5.9] - 2027-01-03
