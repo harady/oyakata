@@ -554,7 +554,7 @@ function approvalDetail(request: ApprovalRequest): string {
   if (request.connection) return [request.connection.address, ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : [])].join('\n\n')
   const permissions = request.turnPermissions
   // A command to run somewhere else than the conversation's folder says where, first.
-  if (request.runsIn) return [t('In the folder {folder}', { folder: request.runsIn }), requestDetail(request, t)].join('\n')
+  if (request.runsIn) return [t('In the folder {folder}', { folder: request.runsIn }), requestDetail(request, t)].join('\n\n')
   if (!permissions) return requestDetail(request, t)
   return [
     [
@@ -649,7 +649,9 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
   const [wantsBefore, wantsAfter] = (connection ? t('{agent} wants to connect to {host}', { agent: label, host: '{tool}' })
     : outsideSandbox ? t('{agent} wants to use {tool} outside the sandbox', { agent: label, tool: '{tool}' })
     : t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' })).split('{tool}')
-  const asks = connection ? t('{agent} asks to connect to {host}', { agent: label, host: connection.host })
+  const plan = request.planText !== undefined
+  const asks = plan ? t('{agent} asks to go ahead with its plan', { agent: label })
+    : connection ? t('{agent} asks to connect to {host}', { agent: label, host: connection.host })
     : outsideSandbox ? t('{agent} asks to use {tool} outside the sandbox', { agent: label, tool })
     : t('{agent} asks to use {tool}', { agent: label, tool })
   return (
@@ -659,7 +661,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
         <span className="approval-mark" aria-hidden>
           !
         </span>
-        {permissions ? <b>{permissionTitle}</b> : <span>
+        {permissions ? <b>{permissionTitle}</b> : plan ? <span>{t('{agent} has a plan and asks to go ahead', { agent: label })}</span> : <span>
           {wantsBefore}
           <b>{connection ? connection.host : tool}</b>
           {wantsAfter}
