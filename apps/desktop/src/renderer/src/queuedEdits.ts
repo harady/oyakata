@@ -19,6 +19,26 @@ export async function livePages(): Promise<ReadonlySet<string>> {
   return new Set(held.flatMap((l) => (l.name?.startsWith(LOCK) ? [l.name.slice(LOCK.length)] : [])))
 }
 
+/** How long a page that changed a queued message is waited for to go, once its window is told gone. */
+export const LEFT_EDIT_WAIT_MS = 2000
+
+/**
+ * The pages there are, once each page changing a message queued for these sessions is gone, if it is going: a
+ * window closed holds its lock a moment after the app is told, and one taken up then would be the message as it
+ * was. Waited for `ms` at the most; `editing`: the sessions whose change is still of a page there then (a window
+ * still open, or one that hangs), left as they are.
+ */
+export async function livePagesOnceEditsLeft(sessionIds: readonly string[], ms = LEFT_EDIT_WAIT_MS): Promise<{ live: ReadonlySet<string>; editing: ReadonlySet<string> }> {
+  const until = Date.now() + ms
+  for (;;) {
+    const live = await livePages()
+    const kept = readKept()
+    const editing = new Set(sessionIds.filter((id) => kept[id] && kept[id]!.page !== PAGE && live.has(kept[id]!.page)))
+    if (!editing.size || Date.now() >= until) return { live, editing }
+    await new Promise((done) => setTimeout(done, 50))
+  }
+}
+
 export interface QueuedEdit {
   /** The words as they are now, and as they were queued. */
   text: string
@@ -46,16 +66,23 @@ export function keepQueuedEdit(sessionId: string, edit: QueuedEdit | null, codex
   saveJson(KEY, kept)
 }
 
+/** Whether words of a Codex follow-up of this session are kept still. */
+export function keepsCodexEdit(sessionId: string): boolean {
+  return !!readKept()[sessionId]?.codex
+}
+
 /**
  * The change a page now gone left to one of these messages, which are the queue as this page gets it: with the
- * message it is of. Forgotten either way. `live`: the pages there are (see livePages).
+ * message it is of. Forgotten either way, unless `mayComeLater` and it is not among them. `live`: the pages there are
+ * (see livePages).
  */
-export function takeQueuedEdit<T extends { text: string; attachments?: readonly { path: string }[] }>(sessionId: string, messages: readonly T[], live: ReadonlySet<string>, codex = false): { text: string; message: T } | null {
+export function takeQueuedEdit<T extends { text: string; attachments?: readonly { path: string }[] }>(sessionId: string, messages: readonly T[], live: ReadonlySet<string>, codex = false, mayComeLater = false): { text: string; message: T } | null {
   const kept = readKept()
   const edit = kept[sessionId]
   if (!edit || edit.page === PAGE || live.has(edit.page) || !!edit.codex !== codex) return null
+  const message = messages.find((m) => m.text === edit.was && JSON.stringify(filesOf(m)) === JSON.stringify(edit.files ?? []))
+  if (!message && mayComeLater) return null
   delete kept[sessionId]
   saveJson(KEY, kept)
-  const message = messages.find((m) => m.text === edit.was && JSON.stringify(filesOf(m)) === JSON.stringify(edit.files ?? []))
   return message && typeof edit.text === 'string' ? { text: edit.text, message } : null
 }

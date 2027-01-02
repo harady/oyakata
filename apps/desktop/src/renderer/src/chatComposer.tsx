@@ -46,6 +46,7 @@ import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type RefusedFolder 
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
+import { giveKeysBack } from './typingToComposer'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
 import { BrowserAccessCard } from './browserAccessCard'
@@ -59,7 +60,8 @@ import { McpAskCard } from './mcpAskCard'
 import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, sentEdits, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { quoteShown } from '../../shared/chatFindText'
 import { usePictureLines } from './sentPictures'
-import { keepQueuedEdit, livePages, takeQueuedEdit } from './queuedEdits'
+import { walkPrompts, type PromptWalk } from './promptHistory'
+import { keepQueuedEdit, keepsCodexEdit, livePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
@@ -146,6 +148,20 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
   return first
 }
 
+/** Whether the caret is on the last row shown of the box, where Down has nowhere to move it. */
+function onLastLine(box: HTMLTextAreaElement): boolean {
+  if (box.selectionStart !== box.selectionEnd || box.value.slice(box.selectionStart).includes('\n')) return false
+  const copy = box.cloneNode() as HTMLTextAreaElement
+  Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', overflow: 'hidden', width: `${box.clientWidth}px`, height: '0', minHeight: '0', fieldSizing: 'fixed' })
+  box.parentElement?.append(copy)
+  copy.value = box.value.slice(0, box.selectionStart)
+  const toCaret = copy.scrollHeight
+  copy.value = box.value
+  const last = copy.scrollHeight <= toCaret
+  copy.remove()
+  return last
+}
+
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
   agentMissing?: boolean
@@ -160,7 +176,8 @@ export function Composer(props: {
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
-  previousPrompt: () => string
+  /** What the person sent before, oldest first. */
+  sentPrompts: () => string[]
   onSent: (text: string, files: number, paths?: readonly string[], at?: number) => void
   /** Takes a message off the list of those not shown yet. */
   onDropSent: (id: number) => void
@@ -572,9 +589,12 @@ export function Composer(props: {
   useEffect(() => {
     // Used, or let go, with the first word of what the queue holds.
     if (!followUpsRead) return
-    void livePages().then((live) => {
+    // A window going that was changing one is waited for (see livePagesOnceEditsLeft): the queue stays held meanwhile.
+    void livePagesOnceEditsLeft([session.id]).then(async ({ live }) => {
       const left = takeQueuedEdit(session.id, followUps, live, true)
-      if (left) void leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+      if (left) await leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+      // A window gone while one was edited left the queue held: let go once no words are waiting to be taken up.
+      if (!chatTerminal().remote && !keepsCodexEdit(session.id)) void window.oyakata.editCodexFollowUp(session.id, { kind: 'release-left' }).catch(() => {})
     })
   }, [followUps, followUpsRead])
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
@@ -1061,6 +1081,7 @@ export function Composer(props: {
     }
     return false
   }
+  const walk = useRef<PromptWalk | null>(null)
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (planWait.current && e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault()
@@ -1068,9 +1089,13 @@ export function Composer(props: {
       return
     }
     if ((e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) && !BARE_MODIFIERS.has(e.key)) typedInBox(session.id)
-    if (picker.onKeyDown(e)) return
-    const up = (e.key === 'ArrowUp' || e.code === 'ArrowUp') && !e.nativeEvent.isComposing &&
-      !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+    const bare = !e.nativeEvent.isComposing && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+    const up = (e.key === 'ArrowUp' || e.code === 'ArrowUp') && bare
+    const down = (e.key === 'ArrowDown' || e.code === 'ArrowDown') && bare
+    // A prompt brought back may open a list (a /command, an @name): the arrows stay with the walk
+    // while the box holds it as it was brought.
+    const walked = walk.current?.sessionId === session.id && e.currentTarget.value === walk.current.list[walk.current.at]
+    if (!walked && picker.onKeyDown(e)) return
     // Up on the first line takes the last queued message back, as in Claude Code.
     const queued = heldOf(session.id).at(-1)
     if (up && queued && !chatTerminal().remote && onFirstLine(e.currentTarget)) {
@@ -1078,17 +1103,22 @@ export function Composer(props: {
       takeBackHeld(queued)
       return
     }
-    // Up in an empty box brings back the previous prompt. Looked at before the input method's keys
+    // Up in an empty box brings back the previous prompt, and on Up and Down walk through them from
+    // the first and last rows of what was brought back. Looked at before the input method's keys
     // are left to it: one that is on may hand Up over as its own key (229) with nothing being
     // composed, and an empty box holds nothing for it to move through.
-    if (up && !chatTerminal().remote && e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
-      const prompt = props.previousPrompt()
-      if (prompt) {
+    const empty = e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading
+    if (!chatTerminal().remote && ((up && (empty || (walked && onFirstLine(e.currentTarget)))) || (down && walked && onLastLine(e.currentTarget)))) {
+      const got = walkPrompts(walk.current, props.sentPrompts, session.id, e.currentTarget.value, up ? -1 : 1)
+      walk.current = got?.walk ?? null
+      if (got) {
         e.preventDefault()
-        setText(prompt)
+        setText(got.text)
       }
       return
     }
+    // Any other key with a list open is the list's.
+    if (walked && !up && !down && picker.onKeyDown(e)) return
     // Leave conversion keys with the input method, including Enter and the arrow keys.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') keepPasteInline.current = e.shiftKey
@@ -1166,6 +1196,12 @@ export function Composer(props: {
     const now = document.activeElement
     if (!now || now === document.body) ref.current?.focus()
   }, [hasCard])
+
+  // A card that comes while the box was only given the keyboard by a click elsewhere takes it back.
+  const asking = !!(approval || secretRequest || browserAccess || scheduleAsk)
+  useEffect(() => {
+    if (asking) giveKeysBack(ref.current)
+  }, [asking])
 
   return (
     <div className="composer" onFocusCapture={(e) => { keyboardInCard.current = !!(e.target as HTMLElement).closest('.approval, .question-card') }}>

@@ -8,7 +8,7 @@ import { agentHere } from '../agentHere'
 import { appState, noteGoOnTurn, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamLiveOutput, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexLiveOutput, codexOpenAgain, codexPlanMode, codexQueueForPage, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStartAgainFirst, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexLiveOutput, codexOpenAgain, codexPlanMode, codexQueueForPage, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStartAgainFirst, codexSetUpSandbox, codexReopenForSandbox, codexStopTask, codexTakeBackWaiting, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp, reportCodexFollowUps } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
@@ -275,14 +275,21 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     goalChanged(sessionId, clean)
     return changeCodexGoal(sessionId, clean)
   })
-  // A window closed or loaded again while one is edited there does not say that the edit is over.
+  // A window closed or loaded again while one is edited there does not say that the edit is over. The
+  // queue stays held, as one let go now would send the message as it was: the next page that reads the
+  // queue takes up what was written (see queuedEdits.ts), and then lets it go ('release-left').
   const followUpHolds = new Map<string, () => void>()
+  const leftHolds = new Set<string>()
   const holdFollowUps = (page: WebContents, sessionId: string, on: boolean): boolean => {
     followUpHolds.get(sessionId)?.()
+    leftHolds.delete(sessionId)
     if (on) {
       const over = () => {
         stop()
-        editCodexFollowUp(sessionId, { kind: 'hold', on: false })
+        leftHolds.add(sessionId)
+        // Told anew, the pages read the queue again, once the page's lock has gone with it (see livePagesOnceEditsLeft).
+        // Not at once: the window of the page gone is still listed then, and is sent nothing.
+        setTimeout(() => reportCodexFollowUps(sessionId), 100)
       }
       const stop = () => {
         followUpHolds.delete(sessionId)
@@ -297,6 +304,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   }
   ipcMain.handle('codex:follow-up-edit', (event, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
+    if ((edit as { kind?: unknown }).kind === 'release-left') return leftHolds.delete(sessionId) && editCodexFollowUp(sessionId, { kind: 'hold', on: false })
     if ((edit as { kind?: unknown }).kind === 'hold') return holdFollowUps(event.sender, sessionId, (edit as { on?: unknown }).on === true)
     if (movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const { kind, text, attachments, id, by } = edit as Record<string, unknown>

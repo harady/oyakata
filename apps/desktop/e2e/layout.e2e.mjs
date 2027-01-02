@@ -354,6 +354,35 @@ try {
   await page.keyboard.press(command('Control+Shift+B'))
   check('Ctrl+Shift+B makes them the same size', (await savedSizes((got) => got === even)) === even, JSON.stringify(sizesOf(saved())))
 
+  // A border dragged far past where it stops leaves the pane beyond it room, and follows the pointer back.
+  const paneWidth = async (title) => Math.round((await page.locator('.pane', { has: page.locator('.tab-title', { hasText: title }) }).boundingBox()).width)
+  const rowBorder = page.locator('.split-row .divider-row').first()
+  const [alphaWas, betaWas] = [await paneWidth('Shell alpha'), await paneWidth('Shell beta')]
+  const rb = await rowBorder.boundingBox()
+  const [bx, by] = [rb.x + rb.width / 2, rb.y + rb.height / 2]
+  const windowWidth = await page.evaluate(() => window.innerWidth)
+  await page.mouse.move(bx, by)
+  await page.mouse.down()
+  await page.mouse.move(windowWidth - 2, by, { steps: 10 })
+  await settle(page)
+  const betaLeast = await paneWidth('Shell beta')
+  await page.mouse.move(bx + 60, by, { steps: 10 })
+  await page.mouse.up()
+  await settle(page)
+  check('a border dragged far past its stop leaves the pane beyond it room', betaLeast >= 110 && betaLeast < betaWas - 100, `${betaWas} -> ${betaLeast} px`)
+  const alphaBack = await paneWidth('Shell alpha')
+  check('and, dragged back, it is under the pointer again', Math.abs(alphaBack - alphaWas - 60) < 15, `${alphaWas} -> ${alphaBack} px`)
+  // A double click on a border gives the panes along it the same size, and leaves the other splits as they are.
+  const cb = await page.locator('.divider-column').first().boundingBox()
+  await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2 + 80, { steps: 6 })
+  await page.mouse.up()
+  await settle(page)
+  await rowBorder.dblclick()
+  const rowEven = (got) => { const [column, row] = JSON.parse(got); return JSON.stringify(row) === '[0.5,0.5]' && JSON.stringify(column) !== '[0.5,0.5]' }
+  check('a double click on a border makes the panes along it the same size, and only those', rowEven(await savedSizes(rowEven)), JSON.stringify(sizesOf(saved())))
+
   // A tab dragged to the outer edge of the whole layout makes a pane across all of it; elsewhere nothing changes.
   const dragToEdge = async (title, edge) => {
     const row = page.locator('.session', { hasText: title })

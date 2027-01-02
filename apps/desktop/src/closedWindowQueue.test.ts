@@ -1,0 +1,95 @@
+// One chat in two windows, each with messages queued: the window that does not look after its terminal
+// closed or loaded again. The windows' pages, the main process's queue and its list of who draws what are
+// the real ones; only the windows and what they are sent are stand-ins.
+
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import type { SessionStatus } from '@oyakata/core'
+import { loadAsBuilt } from './mainImports.ts'
+import { hasQueuedMessages, keepQueued, startQueuedMessages, takeQueuedWithFiles } from './main/queuedMessages.ts'
+
+type Page = typeof import('./renderer/src/heldMessages.ts')
+type Window = { pageId: number; owns: string[]; win: { isDestroyed: () => boolean; webContents: { send: (channel: string, ids: string[]) => void } } }
+const windows = ((globalThis as { standInWindows?: Map<number, Window> }).standInWindows = new Map<number, Window>())
+loadAsBuilt({
+  electron: 'export const BrowserWindow = {}, powerMonitor = {}',
+  './approvals': 'export function setChatsShown() {}',
+  './attention': 'export function seen() {}',
+  './away': 'export const AWAY_SECONDS = 20, isAway = () => false',
+  './mainContext': 'export const appWindows = globalThis.standInWindows, hiddenWindow = true, openWindows = () => [...appWindows.values()], terminalSizes = new Map(), terminalWindows = new Map(), viewers = new Map()',
+})
+const { addViewer, dropViewer, ownerOf } = await import('./main/viewers.ts')
+
+const folder = mkdtempSync(join(tmpdir(), 'oyakata-closed-window-'))
+after(() => rmSync(folder, { recursive: true, force: true }))
+startQueuedMessages(join(folder, 'queued-messages.json'), (id) => !windows.has(id))
+const sent: string[] = []
+let status: SessionStatus = 'working'
+/** What the pages do as they are told which terminals they look after, done before the test goes on. */
+const told: Promise<void>[] = []
+const settled = async () => {
+  while (told.length) await told.shift()
+  await new Promise((done) => setImmediate(done))
+}
+
+/** A window's page, just loaded, drawing the chat's terminal: told what it looks after, as the app tells it. */
+async function openWindow(pageId: number): Promise<Page> {
+  const page = (await import(`./renderer/src/heldMessages.ts?page=${Math.random()}`)) as Page
+  const { setChatTerminal } = await import('./renderer/src/chatTerminal.ts')
+  setChatTerminal({ statusOf: () => status, sendMessage: async (_s: string, text: string) => (sent.push(text), true) } as never)
+  page.setQueueKeeper({ keep: (s, messages, pause) => keepQueued(s, pageId, messages, pause), take: (ids, anew) => takeQueuedWithFiles(ids, pageId, anew) })
+  windows.set(pageId, { pageId, owns: [], win: { isDestroyed: () => false, webContents: { send: (channel, ids) => void (channel === 'pty:owns' && told.push(page.takeLeftQueues(ids))) } } })
+  await page.takeLeftQueues([])
+  addViewer('a', pageId, false)
+  await settled()
+  return page
+}
+
+test('a window closed with a message queued, not looking after the terminal, leaves it to the one that does, sent once as the turn ends', async () => {
+  sent.length = 0
+  status = 'working'
+  const first = await openWindow(1)
+  const second = await openWindow(2)
+  assert.equal(ownerOf('a'), 1)
+  second.holdMessage('a', 'later', 'claude')
+  windows.delete(2)
+  dropViewer(2, true)
+  await settled()
+  assert.deepEqual(first.heldOf('a').map((m) => m.text), ['later'])
+  status = 'waiting'
+  first.noteWorking('a', false)
+  first.releaseHeld('a', 'waiting')
+  await settled()
+  assert.deepEqual(sent, ['later'])
+  assert.equal(hasQueuedMessages('a'), false)
+  // Another terminal taken up later sends nothing again.
+  addViewer('b', 1, false)
+  await settled()
+  assert.deepEqual(sent, ['later'])
+  windows.delete(1)
+  dropViewer(1, true)
+  await settled()
+})
+
+test('a window loaded again keeps what it queued, and the one looking after the terminal takes none of it', async () => {
+  sent.length = 0
+  status = 'working'
+  const first = await openWindow(3)
+  const second = await openWindow(4)
+  second.holdMessage('a', 'mine', 'claude')
+  // Loading again, the page draws nothing until it is back; its window stays.
+  dropViewer(4)
+  await settled()
+  assert.deepEqual(first.heldOf('a'), [])
+  const again = await openWindow(4)
+  assert.deepEqual(again.heldOf('a').map((m) => m.text), ['mine'])
+  assert.deepEqual(first.heldOf('a'), [])
+  for (const id of [3, 4]) {
+    windows.delete(id)
+    dropViewer(id, true)
+  }
+  await settled()
+})
