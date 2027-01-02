@@ -59,7 +59,7 @@ import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
 import { latestTurnPrompt, promptAtRest } from './workingTurnStart'
 import { WorkingRow } from './chatWorking'
-import { Composer, RUNNING } from './chatComposer'
+import { Composer, RUNNING, type SentNote } from './chatComposer'
 import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener, ClearedLine } from './chatMessage'
@@ -479,23 +479,25 @@ export function ChatView(props: {
     ...(session.vendorSessionId && (session.vendor === 'claude' || session.vendor === 'codex') ? { conversation: session.vendorSessionId } : {}),
     ...(at !== undefined && !chatTerminal().remote && isHere(session.cwd) ? { typedAt: at } : {}),
   })
-  const onSent = (text: string, files: number, paths?: readonly string[], at?: number) => {
+  // Noted before a message goes: what the conversation had then, and its place. Noted once the agent says it took
+  // it, the message itself may be in the conversation already, and would be taken for one there before.
+  const noteBeforeSend = (): SentNote => ({ before: latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id), order: nextNoted() })
+  const onSent = (text: string, files: number, paths?: readonly string[], at?: number, noted?: SentNote) => {
     // A freshly opened chat can accept its first prompt before it reports being at rest.
     if (!showWorking) previousPromptId.current = latestTurnPrompt(items)?.id
-    const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
+    const { before, order } = noted ?? noteBeforeSend()
     // A message of the person's own brings the view back to the latest, wherever they were reading.
     followLatest()
-    // Its place taken now, before any key goes to the agent: before what the agent then says of it.
-    const order = nextNoted()
     const id = nextSent.current++
     addSent({ id, text, files, ...sentInto(at), ...(paths?.length ? { paths } : {}), before, order })
   }
   const showReleased = (m: HeldMessage, at: number) => {
-    const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
-    const order = nextNoted()
-    const id = nextSent.current++
-    const paths = m.attachments?.map((a) => a.path)
-    addSent({ id, text: m.text, files: paths?.length ?? 0, ...sentInto(at), ...(paths?.length ? { paths } : {}), before, order })
+    const { before, order } = noteBeforeSend()
+    return () => {
+      const id = nextSent.current++
+      const paths = m.attachments?.map((a) => a.path)
+      addSent({ id, text: m.text, files: paths?.length ?? 0, ...sentInto(at), ...(paths?.length ? { paths } : {}), before, order })
+    }
   }
   // One that waited on the phone for its computer went: shown as sent, wherever the person is reading.
   useEffect(() => chatTerminal().waiting?.onWent(session.id, (text) => {
@@ -652,6 +654,7 @@ export function ChatView(props: {
         sent={waiting.filter((m) => !m.begun)}
         sentPrompts={sentPrompts}
         onSent={onSent}
+        noteBeforeSend={noteBeforeSend}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         held={held}
         onHold={(text, files) => holdMessage(session.id, text, session.vendor, files)}
