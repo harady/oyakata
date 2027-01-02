@@ -317,8 +317,8 @@
 .approval-review li + li { margin-top: 6px; }
 .approval-actions .primary { padding: 4px 16px; }
 /* ↵ while Enter would press it, in the room beside the word: the card keeps its size as it comes and goes. */
-.approval-yes { position: relative; }
-.approval-yes kbd { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); font: inherit; font-size: 11px; line-height: 1; opacity: .75; }
+.approval-actions .approval-yes { position: relative; padding: 4px 24px; }
+.approval-yes kbd { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); font: inherit; font-size: 13px; line-height: 1; }
 /* The field takes the room left in its row, and a row of its own where the words in it would be cut. */
 .secret-actions input { flex: 1 1 24em; min-width: 0; }
 /* A rule to remember can be long: its button wraps inside a narrow card. */

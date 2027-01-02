@@ -328,6 +328,7 @@ try {
   check('"Your turn" asks for it too, with no terminal to show', await until(async () => (await turnBox.getByRole('button', { name: 'Yes', exact: true }).count()) === 1) && (await turnBox.getByText('Show terminal').count()) === 0)
   await turnBox.getByRole('button', { name: 'Close', exact: true }).click()
   // With Enter in the empty message box, once the card shows that it would.
+  await box.focus()
   await allow.locator('.approval-yes kbd').waitFor()
   await box.press('Enter')
   check('allowing it with Enter answers with the agent’s own option', await until(() => sent().some((m) => m.id === 50 && m.result?.outcome?.optionId === 'allow')))

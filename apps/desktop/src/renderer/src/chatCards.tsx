@@ -673,7 +673,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
           </div>
         </div>
       ) : <div className="approval-actions">
-        <button ref={yes} className="primary approval-yes" disabled={busy} aria-keyshortcuts={byEnter ? 'Enter' : undefined} onClick={() => reply({ behavior: 'allow' })}>
+        <button ref={yes} className={`primary${props.box && !permissions ? ' approval-yes' : ''}`} disabled={busy} aria-keyshortcuts={byEnter ? 'Enter' : undefined} onClick={() => reply({ behavior: 'allow' })}>
           {permissions ? t('Allow for this turn') : t('Yes')}
           {byEnter && <kbd aria-hidden>↵</kbd>}
         </button>

@@ -290,11 +290,19 @@ try {
   await startsAgain('the window back from being hidden', () => hide(false), async () => { await hide(true); await wait(200) })
   await startsAgain('the keyboard back from another window', () => page.evaluate(() => window.dispatchEvent(new Event('focus'))),
     async () => { await page.evaluate(() => window.dispatchEvent(new Event('blur'))); await wait(200) })
-  await startsAgain('a card that moved', () => app.evaluate(({ BrowserWindow }) => {
-    const w = BrowserWindow.getAllWindows()[0]
-    const [width, height] = w.getContentSize()
-    w.setContentSize(width, height === 900 ? 820 : 900)
-  }))
+  await startsAgain('a card that moved', async () => {
+    await page.evaluate(() => {
+      globalThis.moved = false
+      window.addEventListener('resize', () => { globalThis.actedAt = Date.now(); globalThis.moved = true }, { once: true })
+    })
+    await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0]
+      const [width, height] = w.getContentSize()
+      w.setContentSize(width, height === 900 ? 820 : 900)
+    })
+    // (The page hears of it a moment later.)
+    await until(() => page.evaluate(() => globalThis.moved), 5000)
+  })
   await startsAgain('a card whose words changed', async () => {
     const [request] = (await page.evaluate(() => window.oyakata.pendingApprovals())).filter((r) => r.sessionId === 's_two')
     await page.evaluate(() => { globalThis.actedAt = Date.now() })
@@ -414,6 +422,18 @@ try {
     await until(async () => (await page.locator('.options-menu').count()) === 0)
     await clear()
   })
+  await refuses('a menu open away from the card', async () => {
+    await page.locator('.sidebar button.session[data-session-id="s_one"]').click({ button: 'right' })
+    await page.locator('.tab-menu').first().waitFor()
+    await two.evaluate((el) => el.focus())
+    if (!(await page.locator('.tab-menu').first().isVisible())) throw new Error('the menu closed')
+  }, async () => {
+    await page.keyboard.press('Escape')
+    await wait(100)
+    if (await page.locator('.tab-menu').count()) await page.mouse.click(700, 300)
+    await until(async () => (await page.locator('.tab-menu').count()) === 0)
+    await clear()
+  })
   await refuses('something over the card', () => card.evaluate((el) => {
     const r = el.getBoundingClientRect()
     const over = document.createElement('div')
@@ -455,9 +475,10 @@ try {
     await shows(other, chatOf('s_one').locator('.approval'))
     await nowhere()
     await wait(STEADY + 400)
+    const marks = await page.locator('.approval kbd').count()
     await enter()
     await wait(300)
-    check('with two cards on screen and the keyboard nowhere, Enter answers neither', !answersTo(id).length && !answersTo(other, 's_one').length)
+    check('with two cards on screen and the keyboard nowhere, no ↵, and Enter answers neither', marks === 0 && !answersTo(id).length && !answersTo(other, 's_one').length)
     await one.focus()
     const there = await until(async () => (await chatOf('s_one').locator('.approval-yes kbd').count()) === 1, 5000)
     await enter()
