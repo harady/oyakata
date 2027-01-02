@@ -887,7 +887,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** The answer a session's conversation ends with; empty when there is none to read. */
   lastAnswer(sessionId: string): Promise<string>
   /** Answers a permission prompt from the chat. False when it was already answered elsewhere. */
-  answerApproval(id: string, answer: ApprovalAnswer): Promise<boolean>
+  answerApproval(id: string, answer: ApprovalAnswer): Promise<boolean | 'unreached'>
   /** The prompt was declined in the terminal (Escape): stop holding it. */
   releaseApprovals(sessionId: string): void
   /** A permission prompt was answered from the page: the session's status goes on from it. */

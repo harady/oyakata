@@ -21,7 +21,7 @@ import {
 } from '@oyakata/core'
 import * as approvals from './approvals'
 import { useEnterAllows, type BoxOfCard } from './approveWithEnter'
-import { useCardDraft } from './cardDrafts'
+import { keepOnPrompt, useCardDraft, useKeptOnPrompt } from './cardDrafts'
 import { FollowLatest } from './chatContexts'
 import { exactTime } from './chatFormat'
 import { MessageText } from './chatMarkdown'
@@ -40,18 +40,41 @@ const STEP_MAX_MS = 3000
  * set beat, a busy computer could have the selector get the next key before it was ready for it
  * (a choice and the words after it as one). False when the session's terminal is not running.
  */
-function typeStepByStep(sessionId: string, steps: readonly KeyStep[]): boolean {
+function typeStepByStep(sessionId: string, steps: readonly KeyStep[], tell: (keys: Keys | undefined) => void): boolean {
   const term = chatTerminal()
   let screen = term.screenLines(sessionId).join('\n')
-  if (!steps.length || !term.typeKeys(sessionId, [steps[0]!])) return false
-  let next = 1
   let since = Date.now()
+  // Keys sent over the network: the next waits for the one before, and none follows one that was lost.
+  let onTheWay = false
+  let stopped = false
+  const type = (i: number): boolean => {
+    const typed = term.typeKeys(sessionId, [steps[i]!])
+    if (typeof typed === 'boolean') return typed
+    onTheWay = true
+    if (i === 0) tell('sending')
+    void typed.then((how) => {
+      onTheWay = false
+      since = Date.now()
+      if (how === 'sent') {
+        if (i === steps.length - 1) tell(undefined)
+        return
+      }
+      stopped = true
+      // Once one may have been taken, the selector may be a step on from where the card thinks it
+      // is: typed again from the first, each key would land one step off.
+      tell(i > 0 || (how === 'unreached' && steps.length > 1) ? 'partly' : how === 'unreached' ? 'unsure' : 'refused')
+    })
+    return true
+  }
+  if (!steps.length || !type(0)) return false
+  let next = 1
   const look = () => {
-    if (next >= steps.length) return
+    if (stopped || next >= steps.length) return
+    if (onTheWay) return void setTimeout(look, 50)
     const now = term.screenLines(sessionId).join('\n')
     const waited = Date.now() - since
     if ((now !== screen && waited >= STEP_MIN_MS) || waited >= STEP_MAX_MS) {
-      if (!term.typeKeys(sessionId, [steps[next]!])) return
+      if (!type(next)) return
       screen = now
       next++
       since = Date.now()
@@ -60,6 +83,35 @@ function typeStepByStep(sessionId: string, steps: readonly KeyStep[]): boolean {
   }
   setTimeout(look, 50)
   return true
+}
+
+/** What became of keys that did not all get to the computer: maybe none, only some, or none taken. */
+type Lost = 'unsure' | 'partly' | 'refused'
+type Keys = 'sending' | Lost
+
+/**
+ * What became of the keys a card sent over the network, kept with its prompt: shown again, the card
+ * says it still, and stays shut while keys are on their way or once the selector may have moved.
+ */
+function useKeys(promptId: string): { shut: boolean; lost: Lost | undefined; tell: (keys: Keys | undefined) => void } {
+  const keys = useKeptOnPrompt<Keys>(promptId, 'keys')
+  return { shut: keys === 'sending' || keys === 'partly', lost: keys === 'sending' ? undefined : keys, tell: (next) => keepOnPrompt(promptId, 'keys', next) }
+}
+
+/** What a card says of an answer that did not get to the computer. */
+function LostNote({ why }: { why: Lost }) {
+  return (
+    <div className="composer-note ask" role="status">
+      {why === 'refused' ? t('The answer could not be sent. Answer it in the terminal.')
+        : why === 'partly' ? t('Could not reach the computer. Answer it on the computer.')
+        : t('Could not reach the computer. The answer may have arrived: look at the chat before answering again.')}
+    </div>
+  )
+}
+
+/** What a card says when its answer did not get to the computer, which the person can then give again. */
+function UnreachedNote() {
+  return <div className="composer-note ask" role="status">{t('Could not reach the computer. Try again once it is connected.')}</div>
 }
 
 /** The minimum time between reads while terminal output keeps arriving. */
@@ -218,6 +270,15 @@ export function QuestionCard(props: {
   const [selections, setSelections] = useCardDraft<AskSelection[]>(props.promptId, 'selections', questions.map(() => ({ indices: [] })))
   const [sent, setSent] = useState(false)
   const [failed, setFailed] = useState(false)
+  const unreached = approvals.useUnreached(props.streamApproval?.id)
+  const keys = useKeys(props.promptId)
+  const { lost } = keys
+  const shut = sent || keys.shut
+  /** Keys that did not get there: the card takes another try, unless the selector may have moved. */
+  const tell = (next: Keys | undefined) => {
+    keys.tell(next)
+    if (next === 'unsure' || next === 'refused') setSent(false)
+  }
   const choose = (qi: number, oi: number) =>
     setSelections((now) =>
       now.map((sel, i) => {
@@ -240,7 +301,8 @@ export function QuestionCard(props: {
       })
       return
     }
-    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, chosen))) setSent(true)
+    keys.tell(undefined)
+    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, chosen), tell)) setSent(true)
     else setFailed(true)
   }
   // One question at a time, with the way to the others at its top.
@@ -280,7 +342,7 @@ export function QuestionCard(props: {
   const card = useRef<HTMLDivElement>(null)
   const numberKeys = useRef<(e: KeyboardEvent) => void>(() => {})
   numberKeys.current = (e) => {
-    if (sent || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || e.keyCode === 229) return
+    if (shut || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || e.keyCode === 229) return
     if (!/^[1-9]$/.test(e.key) || !card.current) return
     // A card out of sight (its pane is behind a maximized one) takes no key and does not count as one.
     const shown = (el: Element) => el.getClientRects().length > 0
@@ -311,7 +373,10 @@ export function QuestionCard(props: {
     followLatest()
     setSent(true)
     if (props.streamApproval) void approvals.answer(props.streamApproval, { behavior: 'deny' }).then((ok) => !ok && setSent(false))
-    else chatTerminal().sendEscape(props.sessionId)
+    else {
+      keys.tell(undefined)
+      void chatTerminal().sendEscape(props.sessionId)?.then((how) => how !== 'sent' && tell(how === 'unreached' ? 'unsure' : 'refused'))
+    }
   }
   const q = questions[index]!
   const qi = index
@@ -334,7 +399,7 @@ export function QuestionCard(props: {
             </button>
           </span>
         )}
-        <button className="question-dismiss" aria-label={t('Dismiss')} title={t('Dismiss')} disabled={sent} onClick={dismiss}>
+        <button className="question-dismiss" aria-label={t('Dismiss')} title={t('Dismiss')} disabled={shut} onClick={dismiss}>
           ×
         </button>
       </div>
@@ -343,7 +408,7 @@ export function QuestionCard(props: {
         {q.options.map((o, oi) => {
           const on = selections[qi]?.indices.includes(oi) ?? false
           return (
-            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} aria-keyshortcuts={oi < 9 ? String(oi + 1) : undefined} disabled={sent} onClick={() => pick(qi, oi)}>
+            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} aria-keyshortcuts={oi < 9 ? String(oi + 1) : undefined} disabled={shut} onClick={() => pick(qi, oi)}>
               <span className="question-badge" aria-hidden>
                 {on ? '✓' : oi + 1}
               </span>
@@ -362,7 +427,7 @@ export function QuestionCard(props: {
         rows={Math.min(6, (selections[qi]?.other ?? '').split('\n').length)}
         aria-label={t('Something else…')} placeholder={t('Something else…')}
         value={selections[qi]?.other ?? ''}
-        disabled={sent}
+        disabled={shut}
         onChange={(e) => setOther(qi, e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
@@ -370,11 +435,13 @@ export function QuestionCard(props: {
           if (answeredAt(selections, qi)) goOn(selections)
         }}
       />
-      {failed && <div className="composer-note ask">{props.streamApproval ? t('The answer could not be sent.') : t('The answer could not be sent. Answer it in the terminal.')}</div>}
+      {unreached ? <UnreachedNote />
+        : lost ? <LostNote why={lost} />
+        : failed && <div className="composer-note ask">{props.streamApproval ? t('The answer could not be sent.') : t('The answer could not be sent. Answer it in the terminal.')}</div>}
       <div className="approval-actions">
         {(needsButton || sent) && (
-          <button className="primary" disabled={sent || !answeredAt(selections, qi)} onClick={() => goOn(selections)}>
-            {sent ? t('Sent') : last ? t('Submit') : t('Next')}
+          <button className="primary" disabled={shut || !answeredAt(selections, qi)} onClick={() => goOn(selections)}>
+            {sent && !lost ? t('Sent') : last ? t('Submit') : t('Next')}
           </button>
         )}
         {props.onShowTerminal && (
@@ -414,6 +481,7 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
   const [words, setWords] = useCardDraft(props.streamApproval.id, 'words', '')
   const openedNow = useRef(false)
   const [sent, setSent] = useState(false)
+  const unreached = approvals.useUnreached(props.streamApproval.id)
   const followLatest = useContext(FollowLatest)
   const { planMode } = props.streamApproval
   const answer = (a: Extract<ApprovalAnswer, { behavior: 'plan' }>) => {
@@ -461,6 +529,7 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
           </button>
         </div>
       )}
+      {unreached && <UnreachedNote />}
     </div>
   )
 }
@@ -484,9 +553,17 @@ function TerminalPlanCard(props: { sessionId: string; promptId: string; plan: st
     return () => clearInterval(timer)
   }, [props.sessionId])
   const followLatest = useContext(FollowLatest)
+  const keys = useKeys(props.promptId)
+  const { lost } = keys
+  const shut = sent || keys.shut
   const press = (steps: KeyStep[]) => {
     followLatest()
-    if (typeStepByStep(props.sessionId, steps)) setSent(true)
+    keys.tell(undefined)
+    const tell = (next: Keys | undefined) => {
+      keys.tell(next)
+      if (next === 'unsure' || next === 'refused') setSent(false)
+    }
+    if (typeStepByStep(props.sessionId, steps, tell)) setSent(true)
   }
   return (
     <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>
@@ -504,10 +581,10 @@ function TerminalPlanCard(props: { sessionId: string; promptId: string; plan: st
         <div className="plan-feedback">
           <textarea value={words} rows={2} aria-label={t('What should change?')} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus={openedNow.current} />
           <div className="approval-actions">
-            <button className="primary" disabled={sent || !words.trim()} onClick={() => press([{ raw: String(feedback) }, { text: words.trim() }, { raw: '\r' }])}>
+            <button className="primary" disabled={shut || !words.trim()} onClick={() => press([{ raw: String(feedback) }, { text: words.trim() }, { raw: '\r' }])}>
               {t('Send')}
             </button>
-            <button className="mini" disabled={sent} onClick={() => setFeedback(null)}>
+            <button className="mini" disabled={shut} onClick={() => setFeedback(null)}>
               {t('Back')}
             </button>
           </div>
@@ -519,7 +596,7 @@ function TerminalPlanCard(props: { sessionId: string; promptId: string; plan: st
             <button
               key={c.number}
               className={c.number === 1 ? 'primary' : 'mini'}
-              disabled={sent}
+              disabled={shut}
               onClick={() => {
                 if (!isFeedbackChoice(c.label)) return press([{ raw: String(c.number) }])
                 openedNow.current = true
@@ -536,6 +613,7 @@ function TerminalPlanCard(props: { sessionId: string; promptId: string; plan: st
           )}
         </div>
       )}
+      {lost && <LostNote why={lost} />}
     </div>
   )
 }
@@ -645,6 +723,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
     requestAnimationFrame(() => explainButton.current?.focus())
   }
   const followLatest = useContext(FollowLatest)
+  const unreached = approvals.useUnreached(request.id)
   const reply = (a: Parameters<typeof approvals.answer>[1]) => {
     followLatest()
     setBusy(true)
@@ -662,7 +741,10 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
       followLatest()
       setBusy(true)
       try {
-        for (const item of reviewed) await approvals.answer(item, { behavior: 'allow' })
+        for (const item of reviewed) {
+          await approvals.answer(item, { behavior: 'allow' })
+          if (approvals.isUnreached(item.id)) break
+        }
       } finally {
         setBusy(false)
         setReviewIds(null)
@@ -695,6 +777,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; b
         {permissions ? <b>{permissionTitle}</b> : heading}
       </div>
       {body}
+      {unreached && <UnreachedNote />}
       {reason !== null ? (
         <div className="approval-reason" onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
