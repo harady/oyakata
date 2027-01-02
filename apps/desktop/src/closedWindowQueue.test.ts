@@ -56,7 +56,7 @@ test('a window closed with a message queued, not looking after the terminal, lea
   assert.equal(ownerOf('a'), 1)
   second.holdMessage('a', 'later', 'claude')
   windows.delete(2)
-  dropViewer(2)
+  dropViewer(2, true)
   await settled()
   assert.deepEqual(first.heldOf('a').map((m) => m.text), ['later'])
   status = 'waiting'
@@ -70,7 +70,7 @@ test('a window closed with a message queued, not looking after the terminal, lea
   await settled()
   assert.deepEqual(sent, ['later'])
   windows.delete(1)
-  dropViewer(1)
+  dropViewer(1, true)
   await settled()
 })
 
@@ -89,7 +89,7 @@ test('a window loaded again keeps what it queued, and the one looking after the 
   assert.deepEqual(first.heldOf('a'), [])
   for (const id of [3, 4]) {
     windows.delete(id)
-    dropViewer(id)
+    dropViewer(id, true)
   }
   await settled()
 })

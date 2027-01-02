@@ -287,8 +287,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       const over = () => {
         stop()
         leftHolds.add(sessionId)
-        // Once the page's lock has gone with it, and once more should that have taken longer.
-        for (const ms of [200, 2000]) setTimeout(() => reportCodexFollowUps(sessionId), ms)
+        // Told anew, the pages read the queue again, once the page's lock has gone with it (see livePagesOnceEditsLeft).
+        reportCodexFollowUps(sessionId)
       }
       const stop = () => {
         followUpHolds.delete(sessionId)

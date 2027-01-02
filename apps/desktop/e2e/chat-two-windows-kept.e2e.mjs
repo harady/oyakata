@@ -1,7 +1,8 @@
 // End-to-end check of one chat open in two windows: what is typed or queued in one is not lost to the other.
 // - Words emptied or sent in one window do not come back to the draft from the other window's box.
 // - A message queued in the window that does not look after the terminal, that window then closed, goes as the turn
-//   ends, once.
+//   ends, once. Being changed there as the window closed, it comes back to the other window's box with the words
+//   written, and the message as it was is not sent.
 // - Messages queued in both windows while the agent works are all kept, once each: in the file at once, and after a
 //   restart they are there or go to the agent, none twice.
 // Hidden like layout.e2e.mjs. No real agent is started: a Claude Code stand-in answers each message but "long work",
@@ -129,6 +130,7 @@ const open = async (page, title) => {
 const ONE = 'queued in the first window'
 const TWO = 'queued in the second window'
 const LATER = 'queued in a window closed'
+const ASKED = 'asked in a window closed'
 
 let t = await start()
 try {
@@ -206,13 +208,33 @@ try {
   check('a message queued in a window closed goes as the turn ends', await until(() => received().includes(LATER), 15_000), JSON.stringify({ received: received(), file: queuedInFile() }))
   await sleep(2000)
   check('and once', received().filter((r) => r === LATER).length === 1, JSON.stringify(received()))
-  const reopened = t.app.waitForEvent('window', { timeout: 15_000 })
-  await t.page.evaluate(() => void window.oyakata.openWindow('wb2'))
-  second = await reopened
-  chat2 = second.locator('.chat[data-session-id="s_docs"]')
-  box2 = chat2.locator('.composer-box textarea')
-  await box2.waitFor({ timeout: 15_000 })
-  await until(() => box2.isEnabled())
+  const reopen = async () => {
+    const reopened = t.app.waitForEvent('window', { timeout: 15_000 })
+    await t.page.evaluate(() => void window.oyakata.openWindow('wb2'))
+    second = await reopened
+    chat2 = second.locator('.chat[data-session-id="s_docs"]')
+    box2 = chat2.locator('.composer-box textarea')
+    await box2.waitFor({ timeout: 15_000 })
+    await until(() => box2.isEnabled())
+  }
+  await reopen()
+  // The same, the message being changed there as the window closed.
+  await sleep(700)
+  await t.box.fill('work a while')
+  await t.box.press('Enter')
+  await until(() => received().filter((r) => r === 'work a while').length === 2)
+  await sleep(500)
+  await box2.fill(ASKED)
+  await box2.press(command('Control+Enter'))
+  await chat2.locator('.queued-message-row', { hasText: ASKED }).getByRole('button', { name: 'Edit', exact: true }).click()
+  await second.getByRole('textbox', { name: 'Edit queued message' }).fill(ASKED + ', rewritten')
+  await sleep(500)
+  await second.close()
+  check('a message being changed in a window closed comes back to the other window\'s box as written', await until(async () => (await t.box.inputValue()).includes(ASKED + ', rewritten'), 10_000), await t.box.inputValue())
+  await sleep(5000)
+  check('and the message as it was is not sent', !received().includes(ASKED), JSON.stringify(received()))
+  await t.box.fill('')
+  await reopen()
 
   // Queued in both windows while the agent works.
   await t.box.fill('long work')

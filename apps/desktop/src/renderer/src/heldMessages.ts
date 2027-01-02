@@ -10,7 +10,7 @@ import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
-import { livePages, takeQueuedEdit } from './queuedEdits.ts'
+import { livePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits.ts'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -204,14 +204,18 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
   tookBefore = true
   if (!sessionIds.length && !anew) return
   let took = true
-  // Asked before the queues are taken: nothing is waited for between taking them and holding them.
-  const live = await livePages()
-  const left = await keeper.take([...sessionIds], anew).catch(() => {
+  // Asked before the queues are taken: nothing is waited for between taking them and holding them. A window
+  // going that was changing one of their messages is waited for, not to take the message as it was; one that
+  // is there still keeps the queue of that session, as the change is its own, for the next time this is asked.
+  const { live, editing } = await livePagesOnceEditsLeft(sessionIds)
+  const ids = sessionIds.filter((id) => !editing.has(id))
+  if (!ids.length && !anew) return
+  const left = await keeper.take(ids, anew).catch(() => {
     took = false
     return {} as Record<string, LeftQueue>
   })
   // A change left to a queue that is not there is let go now, not kept for a later message of the same words.
-  if (took) for (const id of sessionIds) if (!left[id]) takeQueuedEdit(id, [], live)
+  if (took) for (const id of ids) if (!left[id]) takeQueuedEdit(id, [], live)
   for (const [id, { messages: all, pause, missing: gone = [] }] of Object.entries(left)) {
     const lacking = (m: QueuedMessage) => (m.attachments ?? []).map((a) => a.path).filter((p) => gone.includes(p))
     const first = all.find((m) => m.first)

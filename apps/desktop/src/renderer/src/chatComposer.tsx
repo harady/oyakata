@@ -59,7 +59,7 @@ import { McpAskCard } from './mcpAskCard'
 import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, sentEdits, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { quoteShown } from '../../shared/chatFindText'
 import { usePictureLines } from './sentPictures'
-import { keepQueuedEdit, keepsCodexEdit, livePages, takeQueuedEdit } from './queuedEdits'
+import { keepQueuedEdit, keepsCodexEdit, livePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
@@ -572,7 +572,8 @@ export function Composer(props: {
   useEffect(() => {
     // Used, or let go, with the first word of what the queue holds.
     if (!followUpsRead) return
-    void livePages().then(async (live) => {
+    // A window going that was changing one is waited for (see livePagesOnceEditsLeft): the queue stays held meanwhile.
+    void livePagesOnceEditsLeft([session.id]).then(async ({ live }) => {
       const left = takeQueuedEdit(session.id, followUps, live, true)
       if (left) await leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
       // A window gone while one was edited left the queue held: let go once no words are waiting to be taken up.

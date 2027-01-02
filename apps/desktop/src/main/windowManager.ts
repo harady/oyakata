@@ -380,7 +380,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     tellWorkbenchesShown()
     // What it showed is shown no more: Codex's prompts for its chats go back to their terminals.
     chatsShownChanged()
-    dropViewer(me.pageId)
+    dropViewer(me.pageId, true)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
     acpUnwatchPage(String(me.pageId))
     // What a phone asked it to do and it did not take counts as not done; what it took and never

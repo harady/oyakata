@@ -358,7 +358,6 @@ try {
   await boxOf(one).fill('')
   // The turn ends while one is changed in a window that is then closed: the message as it was is not sent.
   rmSync(join(data, 'queued-messages.json'), { force: true })
-  await until(async () => (await queued(one)) === '' || true)
   for (const row of await one.locator('.codex-follow-ups').getByRole('button', { name: 'Delete', exact: true }).all()) await row.click().catch(() => {})
   writeFileSync(join(data, 'finish'), '')
   await idle(one)

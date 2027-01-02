@@ -23,14 +23,15 @@ export function drawnFromBefore(sessionId: string): void {
 }
 
 /**
- * A page went (reloaded, crashed, closed): it draws no terminal any more. The pages looking after the
- * sessions it drew are told so again, though they look after the same ones: what it queued for them is
- * theirs to take now (see takeLeftQueues), not left until they are told of another.
+ * A page went (reloaded, crashed, closed): it draws no terminal any more. Its window `closed`, the pages looking
+ * after the sessions it drew are told so again, though they look after the same ones: what it queued for them is
+ * theirs to take now (see takeLeftQueues), not left until they are told of another. A page loading again takes
+ * its own back itself.
  */
-export function dropViewer(pageId: number): void {
+export function dropViewer(pageId: number, closed = false): void {
   const drew: string[] = []
   for (const [sessionId, pages] of viewers) if (pages.delete(pageId)) drew.push(sessionId)
-  if (drew.length) tellOwners(drew)
+  if (drew.length) tellOwners(closed ? drew : [])
 }
 
 /** What a session's terminal printed: live, to the pages drawing it; again (lately), to those waiting for it. */
