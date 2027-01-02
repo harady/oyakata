@@ -1005,7 +1005,8 @@ try {
       look()
     })
     await sidebar.getByRole('tab', { name: /^Changes/ }).click()
-    await sidebar.locator('[data-publish-pull]').waitFor()
+    // Until the folder has been read again: what is shown before that holds the buttons off.
+    await sidebar.locator('[data-publish-pull]:not([disabled])').waitFor()
     await page.waitForTimeout(100)
     return page.evaluate(() => { cancelAnimationFrame(window.rowLook); return [...window.rowPlaces] })
   }
@@ -1016,6 +1017,11 @@ try {
   git(linked, ['update-ref', 'refs/remotes/origin/main', 'main'])
   const foretold = await firstRowPlaces()
   check('and at once, with room for the buttons, where the list tells which will come', foretold.length === 1)
+  // Gone while the list was out of sight: nothing is left held for a total that will not come.
+  rmSync(join(linked, 'new.txt'))
+  await firstRowPlaces()
+  await sidebar.locator('.changes-file-row', { hasText: 'new.txt' }).waitFor({ state: 'detached' })
+  check('no empty line is left for a total once there is nothing to count', await sidebar.locator('.changes-total[aria-hidden]').count() === 0)
 } finally {
   await app.close()
 }
