@@ -677,6 +677,33 @@ export function useChatWindow(props: {
     return seen.length ? above.length : above.length - 1
   }
 
+  /**
+   * A row about to be opened by this click, while following the end of a conversation at rest: the
+   * end is left, so that the row stays where it was pressed and what it opens to reads on below it.
+   * Where nothing came of it below the view, the end is followed again.
+   */
+  const onOpenRow = (e: MouseEvent<HTMLDivElement>, replying: boolean) => {
+    const el = e.currentTarget
+    if (replying || !stick.current || !(e.target instanceof Element)) return
+    const opens = e.target.closest('summary, .chat-plan-more')
+    // A button or link on the row does its own thing and leaves the row as it is.
+    const control = e.target.closest('a, button')
+    if (!opens || (control && control !== opens) || (opens.parentElement instanceof HTMLDetailsElement && opens.parentElement.open)) return
+    endGlide.stop()
+    stick.current = false
+    noteReading(el)
+    // Once it has opened and been laid out.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 2) {
+        stick.current = true
+        reading.current = []
+      } else {
+        setAtEnd(false)
+        rememberView(noteReading(el))
+      }
+    }))
+  }
+
   const readAtScroll = (el: HTMLElement) => {
     const first = blockElement(0)
     const last = blockElement(onPage.length - 1)
@@ -1007,5 +1034,5 @@ export function useChatWindow(props: {
     flushSync(() => setRange(windowAround(to.index)))
     keepViewNow.current()
   }
-  return { findStart, topRow, goToMessage, listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
+  return { findStart, onOpenRow, topRow, goToMessage, listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
 }

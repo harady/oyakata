@@ -1,6 +1,5 @@
 // End-to-end check of one chat open in two windows: what is typed or queued in one is not lost to the other.
-// - A draft written in the first window stays when the second window's box is typed in and emptied, and the first
-//   window's tab is left and come back to.
+// - Words emptied or sent in one window do not come back to the draft from the other window's box.
 // - Messages queued in both windows while the agent works are all kept, once each: in the file at once, and after a
 //   restart they are there or go to the agent, none twice.
 // Hidden like layout.e2e.mjs. No real agent is started: a Claude Code stand-in answers each message but "long work",
@@ -125,7 +124,6 @@ const open = async (page, title) => {
   await page.locator('.sidebar .session', { hasText: title }).click()
   await page.locator('.pane [role="tab"][aria-selected="true"]', { hasText: title }).waitFor()
 }
-const DRAFT = 'A long request written in the first window'
 const ONE = 'queued in the first window'
 const TWO = 'queued in the second window'
 
@@ -141,16 +139,56 @@ try {
   await box2.waitFor({ timeout: 15_000 })
   await until(() => box2.isEnabled())
 
-  // The draft: written in the first window, the second window's box typed in and emptied.
-  await t.box.pressSequentially(DRAFT)
+  const drafts = () => t.page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('oyakata.chatDrafts') ?? '{}')))
+  // Words written in the second window, emptied in the first, then other words typed there and emptied too:
+  // they do not come back to the draft.
+  await box2.pressSequentially('written there')
   await sleep(600)
-  await box2.pressSequentially('x')
-  await box2.press('Backspace')
+  await t.page.reload()
+  await t.box.waitFor({ timeout: 15_000 })
+  await until(async () => (await t.box.inputValue()) === 'written there', 10_000)
+  await t.box.fill('')
+  await sleep(400)
+  await t.box.pressSequentially('second')
+  await sleep(400)
+  await t.box.fill('')
+  await sleep(800)
+  check('words written in one window and emptied in the other do not come back', !(await drafts()).includes('written there'), JSON.stringify(await drafts()))
+  await box2.fill('')
+
+  // Words the second window only read from the draft: emptied in the first window, then other words typed there
+  // and emptied too, they do not come back to the draft.
+  await t.box.pressSequentially('sent once')
   await sleep(600)
+  await second.reload()
+  await box2.waitFor({ timeout: 15_000 })
+  await until(async () => (await box2.inputValue()) === 'sent once', 10_000)
+  await t.box.fill('')
+  await sleep(400)
+  await t.box.pressSequentially('second')
+  await sleep(400)
+  await t.box.fill('')
+  await sleep(800)
+  check('words another window only read do not come back once taken', !(await drafts()).includes('sent once'), JSON.stringify(await drafts()))
   await open(t.page, 'Other')
   await open(t.page, 'Docs')
-  check('a draft stays when the same chat\'s box in another window is emptied', await until(async () => (await t.box.inputValue()) === DRAFT, 5_000), await t.box.inputValue())
-  await t.box.fill('')
+  check('and the first window\'s box stays empty', await until(async () => (await t.box.inputValue()) === '', 3_000), await t.box.inputValue())
+  await box2.fill('')
+  // Nor does the start of a message the second window read, once the first window typed on and sent it.
+  await t.box.pressSequentially('please look')
+  await sleep(600)
+  await second.reload()
+  await box2.waitFor({ timeout: 15_000 })
+  await until(async () => (await box2.inputValue()) === 'please look', 10_000)
+  await t.box.pressSequentially(' at the build')
+  await sleep(400)
+  await t.box.press('Enter')
+  await until(() => received().includes('please look at the build'))
+  await sleep(1000)
+  await open(t.page, 'Other')
+  await open(t.page, 'Docs')
+  check('the start of a message sent from the other window does not come back', await until(async () => (await t.box.inputValue()) === '', 3_000) && !(await drafts()).includes('please look'), JSON.stringify({ box: await t.box.inputValue(), drafts: await drafts() }))
+  await box2.fill('')
 
   // Queued in both windows while the agent works.
   await t.box.fill('long work')
@@ -177,15 +215,20 @@ check('and stays in the file as the app closes', queuedInFile().includes(ONE) &&
 t = await start()
 try {
   await t.chat.waitFor()
-  // Each either waits in the queue or has gone to the agent: none lost, none twice.
+  // Each either waits in the queue or has gone to the agent: none lost, none twice. Both windows open again, and
+  // the one drawn first takes up the whole queue, so a message may wait in either: count it across all of them.
   const place = async (text) => {
     const sent = received().filter((r) => r === text).length
-    const shown = (await t.chat.locator('.chat-sent', { hasText: text }).count()) > 0
-    return { sent, shown }
+    let shownIn = 0
+    for (const page of t.app.windows()) {
+      const chat = page.locator('.chat[data-session-id="s_docs"]')
+      if ((await chat.locator('.chat-sent', { hasText: text }).count().catch(() => 0)) > 0) shownIn++
+    }
+    return { sent, shownIn }
   }
   const kept = async () => {
     const [one, two] = [await place(ONE), await place(TWO)]
-    return [one, two].every((p) => p.sent === 1 || (p.sent === 0 && p.shown))
+    return [one, two].every((p) => p.sent === 1 || (p.sent === 0 && p.shownIn === 1))
   }
   check('after a restart, both are queued or given to the agent', await until(kept, 30_000), JSON.stringify({ one: await place(ONE), two: await place(TWO), received: received() }))
   await sleep(3000)

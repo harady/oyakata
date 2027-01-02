@@ -8,7 +8,7 @@ import type { VendorId } from '@oyakata/core'
 import type { PendingAttachment } from './attachments'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import type { WorktreeChoiceValue } from './newSession'
-import { loadJson, saveJson } from './storage'
+import { loadJson, saveJson } from './storage.ts'
 
 const TEXTS_KEY = 'oyakata.newSessionTexts'
 const SCRATCH_KEY = 'oyakata.newSessionScratch'
@@ -29,6 +29,17 @@ export interface KeptNewSession {
 
 const pages = new Map<string, KeptNewSession>()
 
+/** The pages open when those closed were last forgotten: undefined before the first time. */
+let wasOpen: ReadonlySet<string> | undefined
+/** The pages something was kept for before that first time. */
+const keptEarly = new Set<string>()
+
+/** Keeps `values` under `key`, one of them just given for the page `id`. */
+function savePages(key: string, id: string, values: Record<string, string>): void {
+  if (!wasOpen) keptEarly.add(id)
+  saveJson(key, values)
+}
+
 /** What is kept under `key` for each page, by its ID. */
 function readPages(key: string): Record<string, string> {
   const parsed = loadJson(key)
@@ -44,7 +55,7 @@ function readPage(key: string, id: string): string | undefined {
 export const newSessionText = (id: string): string | undefined => readPage(TEXTS_KEY, id)
 
 export function saveNewSessionText(id: string, text: string): void {
-  saveJson(TEXTS_KEY, { ...readPages(TEXTS_KEY), [id]: text })
+  savePages(TEXTS_KEY, id, { ...readPages(TEXTS_KEY), [id]: text })
 }
 
 /** A title picked from GitHub must not become a shell command, even after reopening the page. */
@@ -54,14 +65,14 @@ export function setNewSessionReference(id: string, present: boolean): void {
   const refs = readPages(REFERENCES_KEY)
   if (present) refs[id] = '1'
   else delete refs[id]
-  saveJson(REFERENCES_KEY, refs)
+  savePages(REFERENCES_KEY, id, refs)
 }
 
 /** The folder made for a page when no project was chosen. */
 export const newSessionScratch = (id: string): string | undefined => readPage(SCRATCH_KEY, id)
 
 export function saveNewSessionScratch(id: string, folder: string): void {
-  saveJson(SCRATCH_KEY, { ...readPages(SCRATCH_KEY), [id]: folder })
+  savePages(SCRATCH_KEY, id, { ...readPages(SCRATCH_KEY), [id]: folder })
 }
 
 /** The item a page was opened for (its number): the session is linked to it when it starts. */
@@ -73,7 +84,7 @@ export function newSessionItem(id: string): number | undefined {
 /** Null: it is no longer for an item. */
 export function saveNewSessionItem(id: string, n: number | null): void {
   const { [id]: _was, ...others } = readPages(ITEMS_KEY)
-  saveJson(ITEMS_KEY, n === null ? others : { ...others, [id]: String(n) })
+  savePages(ITEMS_KEY, id, n === null ? others : { ...others, [id]: String(n) })
 }
 
 /** The pull request a page was opened for, and the main folder of its repository. */
@@ -94,7 +105,7 @@ export function newSessionPullRequest(id: string): NewSessionPullRequest | undef
 }
 
 export function saveNewSessionPullRequest(id: string, { url, number, title, root }: NewSessionPullRequest): void {
-  saveJson(PULL_REQUESTS_KEY, { ...readPages(PULL_REQUESTS_KEY), [id]: JSON.stringify({ url, number, title, root }) })
+  savePages(PULL_REQUESTS_KEY, id, { ...readPages(PULL_REQUESTS_KEY), [id]: JSON.stringify({ url, number, title, root }) })
 }
 
 /** The link a page was opened from: its message is someone else's until the session starts, whatever was changed in it. */
@@ -108,7 +119,7 @@ export function newSessionLink(id: string): OpenedSessionLink | undefined {
 }
 
 export function saveNewSessionLink(id: string, link: OpenedSessionLink): void {
-  saveJson(LINKS_KEY, { ...readPages(LINKS_KEY), [id]: JSON.stringify(link) })
+  savePages(LINKS_KEY, id, { ...readPages(LINKS_KEY), [id]: JSON.stringify(link) })
 }
 
 export function keptNewSession(id: string): KeptNewSession | undefined {
@@ -119,12 +130,19 @@ export function keepNewSession(id: string, page: KeptNewSession): void {
   pages.set(id, page)
 }
 
-/** Forgets the pages started or closed: all but `open`. */
+/**
+ * Forgets the pages started or closed: those open the last time and not in `open`, and the first time
+ * all that an earlier run left. What a page opens with is kept a moment before the page is in the
+ * state, here or in another window, so one that was never open yet is not taken for a closed one.
+ */
 export function keepOnlyNewSessions(open: ReadonlySet<string>): void {
-  for (const id of pages.keys()) if (!open.has(id)) pages.delete(id)
+  const before = wasOpen
+  const closed = (id: string): boolean => !open.has(id) && (before ? before.has(id) : !keptEarly.has(id))
+  wasOpen = open
+  for (const id of pages.keys()) if (closed(id)) pages.delete(id)
   for (const key of [TEXTS_KEY, SCRATCH_KEY, ITEMS_KEY, PULL_REQUESTS_KEY, LINKS_KEY, REFERENCES_KEY]) {
     const all = Object.entries(readPages(key))
-    const kept = all.filter(([id]) => open.has(id))
+    const kept = all.filter(([id]) => !closed(id))
     if (kept.length < all.length) saveJson(key, Object.fromEntries(kept))
   }
 }

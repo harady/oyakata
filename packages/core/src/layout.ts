@@ -543,6 +543,74 @@ export function evenLayout(node: LayoutNode): LayoutNode {
   return { ...node, children, sizes: weights.map((w) => w / total) }
 }
 
+/**
+ * The same size for the children of one split only, as evenLayout gives them (by how many panes
+ * each lays side by side), and nothing inside them changed: what a double click on its border does.
+ */
+export function evenSplit(node: LayoutNode, splitId: string): LayoutNode {
+  if (node.kind === 'pane') return node
+  if (node.id !== splitId) return { ...node, children: node.children.map((c) => evenSplit(c, splitId)) }
+  const weights = node.children.map((c) => across(c, node.direction))
+  const total = weights.reduce((a, b) => a + b, 0)
+  return { ...node, sizes: weights.map((w) => w / total) }
+}
+
+/**
+ * How small a node can get in a direction before one of its panes gets smaller than `least`: a
+ * split along it needs room for its smallest share to keep `least`, one across it for its largest
+ * child. Panes collapsed to their header rows take no share.
+ */
+function leastExtent(node: LayoutNode, direction: 'row' | 'column', least: number): number {
+  if (node.kind === 'pane') return least
+  if (node.direction !== direction) return Math.max(...node.children.map((c) => leastExtent(c, direction, least)))
+  const open = node.children.map((c) => !(node.direction === 'column' && c.kind === 'pane' && c.collapsed))
+  const sum = node.sizes.reduce((s, size, i) => s + (open[i] ? size : 0), 0)
+  let needed = 0
+  node.children.forEach((c, i) => {
+    const share = open[i] && sum > 0 ? node.sizes[i]! / sum : 0
+    if (share > 0) needed = Math.max(needed, leastExtent(c, direction, least) / share)
+  })
+  return needed
+}
+
+/**
+ * Places the border after child `index` of a split `moved` from where it was grabbed, when the
+ * split's sizes were `from` (in the split's own units, as `least` is). The border follows the
+ * pointer back from a stop, as it is placed from the grab, not moved step by step. It stops before
+ * any pane on either side, nested ones too, gets smaller than `least`. When the two sides have not
+ * room enough for that, the least is what room there is, shared by the same rule, so the border
+ * still moves; and a side already smaller, as a layout saved in a narrower window, can grow but not
+ * shrink further. The other side of the border is child `other`: the next one, unless collapsed
+ * panes lie between.
+ */
+export function placeSplitBorder(node: LayoutNode, splitId: string, index: number, other: number, from: readonly number[], moved: number, least: number): LayoutNode {
+  if (node.kind === 'pane') return node
+  if (node.id !== splitId) return { ...node, children: node.children.map((c) => placeSplitBorder(c, splitId, index, other, from, moved, least)) }
+  const a = from[index]
+  const b = from[other]
+  const childA = node.children[index]
+  const childB = node.children[other]
+  if (a === undefined || b === undefined || !childA || !childB || !Number.isFinite(moved)) return node
+  // A pane added to the split or taken from it while the border is held: the sizes grabbed are of another row.
+  if (from.length !== node.sizes.length || node.sizes.some((size, i) => i !== index && i !== other && Math.abs(size - from[i]!) > 1e-9)) return node
+  const pair = a + b
+  let leastA = leastExtent(childA, node.direction, least)
+  let leastB = leastExtent(childB, node.direction, least)
+  const room = pair * (1 - 2 * MIN_FRACTION)
+  if (leastA + leastB > room) {
+    const scale = room / (leastA + leastB)
+    leastA *= scale
+    leastB *= scale
+  }
+  const lower = Math.min(leastA, a)
+  const upper = Math.max(pair - leastB, a)
+  const nextA = Math.min(Math.max(a + moved, lower), upper)
+  const sizes = [...node.sizes]
+  sizes[index] = nextA
+  sizes[other] = pair - nextA
+  return { ...node, sizes }
+}
+
 /** How many panes a node lays side by side in a direction: its widest run of them. */
 function across(node: LayoutNode, direction: 'row' | 'column'): number {
   if (node.kind === 'pane') return 1
