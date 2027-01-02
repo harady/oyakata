@@ -10,7 +10,7 @@ import { conversationFor, dropPart, readEarlier, readLater, readLatest, readPart
 import { EndGlide } from './chatEndGlide'
 import { drawPlace, type ChatPeekHandle, type PeekRow } from './chatPeek'
 import { HeldPlaces, lineAt } from './chatPlaces'
-import { chatViews } from './chatViewState'
+import { CHAT_TO_END, chatViews } from './chatViewState'
 import { logPageProblem } from './pageProblems'
 
 /**
@@ -200,6 +200,14 @@ export function useChatWindow(props: {
       lastTop.current = el.scrollTop
     }
   }
+  // Asked to show the end of this chat, as when a note that its turn is over is tapped.
+  const toEnd = useRef(followLatest)
+  toEnd.current = followLatest
+  useEffect(() => {
+    const asked = (e: Event) => { if ((e as CustomEvent).detail === session.id) toEnd.current() }
+    window.addEventListener(CHAT_TO_END, asked)
+    return () => window.removeEventListener(CHAT_TO_END, asked)
+  }, [session.id])
   // Older blocks came in before the first ones (readEarlier): the page moves down with the blocks
   // being read, so they stay on it, and in view (see keepView). Done as it is drawn: drawn first
   // with the page where it was, they would leave it, and the view would land on the older ones.

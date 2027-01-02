@@ -3,7 +3,7 @@
 // opened: the phone is sent a few hundred kilobytes of its end, shows nothing of it until that is
 // there, and then its latest turn, once. Scrolled up, what came before is added above while the
 // view stays on the turn it was on, also when the connection breaks as it is asked for. A command's
-// output is sent when its row is opened. The page and the computer's Oyakata can be of different
+// output is sent when its row is opened. A tapped note that its turn is over shows its end. The page and the computer's Oyakata can be of different
 // versions (a relay serves the page): the page opens the conversation from an app of before this,
 // and the app still gives a page of before this the whole.
 //
@@ -237,6 +237,36 @@ try {
     check('and the view stays where it was', now !== null && Math.abs(now - was.top) <= 2, `"${was.text.slice(0, 16)}" at ${was.top}, then ${now}`)
   }
   check('also when the connection broke as it was asked for', way.breaks === 0)
+
+  // Still up there. A tapped note reaches an open page by its service worker (see public/mobile-sw.js).
+  const tap = (done) => phone.evaluate((done) => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { kind: 'open-session', session: 's_long', done } })), done)
+  const gap = () => list.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))
+  const atEnd = () => until(async () => (await gap()) <= 1 && (await list.innerText()).includes(latest))
+  const readAbove = () => list.evaluate(async (el) => {
+    for (let step = 0; step < 5; step++) {
+      el.scrollTop -= el.clientHeight
+      el.dispatchEvent(new Event('scroll'))
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  })
+  await tap(false)
+  await phone.waitForTimeout(1000)
+  check('a tapped note that asks something leaves the chat where it was being read', (await gap()) > 500, String(await gap()))
+  await tap(true)
+  check('one that says the turn is over takes the open chat to its end', await atEnd(), String(await gap()))
+  await readAbove()
+  const back = async () => {
+    await phone.locator('.phone-chat .phone-back').click()
+    await until(async () => (await phone.locator('.phone-session').count()) === 1 && (await phone.locator('.phone-chat').count()) === 0)
+  }
+  await back()
+  await phone.locator('.phone-session', { hasText: 'Long' }).click()
+  await phone.waitForTimeout(1000)
+  check('opened from the list, it is where it was being read', (await gap()) > 500, String(await gap()))
+  await back()
+  await tap(true)
+  check('opened from a note that says the turn is over, it is at its end', await atEnd(), String(await gap().catch(() => 'not open')))
+  await back()
 
   // What the app gives a page of before this, which does not say it can ask for the rest.
   const token = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))

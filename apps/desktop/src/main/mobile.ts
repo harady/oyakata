@@ -1172,7 +1172,7 @@ function badgeCount(snapshot: MobileSnapshot): number {
  * service says is gone is forgotten. Nothing is waited for, and a phone that cannot be reached is
  * left alone.
  */
-export function mobilePush(note: { sessionId: string; title: string; body: string }): void {
+export function mobilePush(note: { sessionId: string; title: string; body: string; done?: true }): void {
   const to = devices.flatMap((d) => (d.push ?? []).map((subscription) => ({ device: d, subscription })))
   if (!to.length) return
   // With it, the sessions told of before that someone has looked at or answered since: their notes go.
@@ -1184,7 +1184,7 @@ export function mobilePush(note: { sessionId: string; title: string; body: strin
   noted.add(note.sessionId)
   for (const id of [...noted].slice(0, Math.max(0, noted.size - NOTED_KEPT))) noted.delete(id)
   const clearItems = itemNotesDone(snapshot)
-  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now(), badge: badgeCount(snapshot), ...(clear.length ? { clear } : {}), ...(clearItems.length ? { clearItems } : {}) })
+  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now(), badge: badgeCount(snapshot), ...(note.done ? { done: true } : {}), ...(clear.length ? { clear } : {}), ...(clearItems.length ? { clearItems } : {}) })
   pushToPhones(to, message, createHash('sha256').update(note.sessionId).digest('base64url').slice(0, 32))
 }
 

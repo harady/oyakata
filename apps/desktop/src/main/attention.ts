@@ -39,6 +39,8 @@ export interface AttentionNote {
   body: string
   /** An agent asks the person something and waits: worth a word in the window when the computer refuses to show it. */
   request?: true
+  /** A turn is over: opened from it, a phone shows the chat's end. */
+  done?: true
 }
 
 /** Statuses that count as activity, for "Last updated". */
@@ -462,7 +464,7 @@ function tellEndedMidway(): void {
   const note = heard.length === 1
     ? { sessionId: first.id, title: `${first.session.title} - ${ja ? `${agent} が途中で終了しました` : `${agent} stopped before finishing`}`, body: ja ? `${folder} で` : `In ${folder}` }
     : { sessionId: first.id, title: ja ? `${heard.length} 件のセッションが途中で終了しました` : `${heard.length} sessions stopped before finishing`, body: heard.map(({ session }) => session.title).join(ja ? '、' : ', ') }
-  hooks.push?.(note)
+  hooks.push?.({ ...note, done: true })
   if (delivery === 'sound') hooks.sound()
   else hooks.notify(note)
 }
@@ -548,7 +550,7 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, a
     ? { sessionId, title: `${session.title} - ${ja ? 'フォルダーの信頼を待っています' : 'Waiting for you to trust the folder'}`, body: folderToTrust(session) }
     : { sessionId, title: `${session.title} - ${what}`, body: ja ? `${folder} で` : `In ${folder}` }
   // The phones that asked are told too, whichever way the computer says it.
-  hooks.push?.(note)
+  hooks.push?.(reason === 'finished' ? { ...note, done: true } : note)
   if (delivery === 'sound') hooks.sound()
   else hooks.notify(reason === 'needs-you' ? { ...note, request: true } : note)
 }
