@@ -30,7 +30,9 @@ const storage = new EventTarget()
 Object.assign(globalThis, { addEventListener: storage.addEventListener.bind(storage) })
 /** The pages there, by the lock each holds while it changes a queued message. */
 const there = new Set<string>()
-Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: { request: async () => {}, query: async () => ({ held: [...there].map((page) => ({ name: 'oyakata.page.' + page })) }) } } })
+/** How often the pages asked which are there. */
+let asks = 0
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: { request: async () => {}, query: async () => (asks++, { held: [...there].map((page) => ({ name: 'oyakata.page.' + page })) }) } } })
 
 const folder = mkdtempSync(join(tmpdir(), 'oyakata-closed-window-'))
 after(() => rmSync(folder, { recursive: true, force: true }))
@@ -118,9 +120,17 @@ test('a window changing its own queued message as another closes gets the closed
   await settled()
   assert.equal(ownerOf('c'), 6)
   assert.deepEqual(second.heldOf('c'), [])
-  // The third window saves its change: the others are told its storage changed.
+  // The third window types on: nothing is looked at again for it.
+  const typed = JSON.stringify({ c: { text: 'changed more', was: 'from the third', files: [], page: 'third' } })
+  stored.set('oyakata.queuedEdits', typed)
+  const asked = asks
+  storage.dispatchEvent(Object.assign(new Event('storage'), { key: 'oyakata.queuedEdits', newValue: typed }))
+  await new Promise((done) => setTimeout(done, 200))
+  assert.equal(asks, asked)
+  assert.deepEqual(second.heldOf('c'), [])
+  // It saves its change: the others are told its storage changed.
   stored.delete('oyakata.queuedEdits')
-  storage.dispatchEvent(Object.assign(new Event('storage'), { key: 'oyakata.queuedEdits' }))
+  storage.dispatchEvent(Object.assign(new Event('storage'), { key: 'oyakata.queuedEdits', newValue: null }))
   for (let i = 0; i < 40 && !second.heldOf('c').length; i++) await new Promise((done) => setTimeout(done, 25))
   assert.deepEqual(second.heldOf('c').map((m) => m.text), ['from the first'])
   status = 'waiting'

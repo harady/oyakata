@@ -236,12 +236,24 @@ const leftWhileChanged = new Set<string>()
 
 /**
  * Another window's change is over (saved, canceled, put in its message box): a session left for it is looked at
- * again, as nothing else asks this window to. One whose window goes instead is asked again as that window goes.
+ * again, as nothing else asks this window to; one still changed is left till its change is over. One whose window goes instead is asked again as that window goes.
  */
 function lookAgainOnceChanged(e: StorageEvent): void {
-  if (e.key !== QUEUED_EDITS_KEY) return
-  const ids = [...leftWhileChanged].filter((id) => owned.has(id))
-  leftWhileChanged.clear()
+  if (e.key === QUEUED_EDITS_KEY) lookAgainWhereOver(e.newValue)
+}
+
+/** What the changes kept are, as stored: a session whose change is still kept is not looked at again. */
+function lookAgainWhereOver(stored: string | null): void {
+  // Only those whose change is no longer kept: one typed on is still under way.
+  let kept: Record<string, unknown> = {}
+  try {
+    kept = (stored ? JSON.parse(stored) : {}) ?? {}
+  } catch {
+    kept = {}
+  }
+  const over = [...leftWhileChanged].filter((id) => !kept[id])
+  for (const id of over) leftWhileChanged.delete(id)
+  const ids = over.filter((id) => owned.has(id))
   if (!ids.length) return
   looking++
   void lookAtLeft(ids, false).finally(() => {
@@ -262,6 +274,8 @@ async function lookAtLeft(sessionIds: readonly string[], anew: boolean): Promise
     listening = true
     globalThis.addEventListener?.('storage', lookAgainOnceChanged)
   }
+  // A change over just as the wait for it ran out: looked at again as if told.
+  if (editing.size) queueMicrotask(() => lookAgainWhereOver(globalThis.localStorage?.getItem(QUEUED_EDITS_KEY) ?? null))
   if (!ids.length && !anew) return
   const left = await keeper.take(ids, anew).catch(() => {
     took = false
