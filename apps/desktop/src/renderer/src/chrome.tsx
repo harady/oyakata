@@ -73,7 +73,6 @@ export function SidebarResizer(props: { width: number; onChange: (width: number)
   )
 }
 
-/** The border before a split child. Dragging it moves the border; the change is a fraction of the split. */
 /**
  * A border between panes. It is placed from where it was grabbed, so it stays under the pointer
  * and follows it back from where it stopped; a double click gives the panes along it the same size.

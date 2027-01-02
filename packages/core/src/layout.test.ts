@@ -140,6 +140,13 @@ test('a border placed from where it was grabbed stops at the least and follows t
   assert.deepEqual(sizes(placeSplitBorder(far, g.id, 0, 1, from, -5, 0.1)), [0.1, 0.9])
 })
 
+test('a border held while a pane joins or leaves its row leaves the new row as it is', () => {
+  const two = gridLayout(2, 1, ['a', 'b']) as SplitNode
+  const three = { ...(gridLayout(3, 1, ['a', 'b', 'c']) as SplitNode), id: two.id }
+  assert.equal(placeSplitBorder(three, two.id, 0, 1, two.sizes, 0.1, 0.1), three)
+  assert.equal(placeSplitBorder(two, two.id, 0, 1, three.sizes, 0.1, 0.1), two)
+})
+
 test('a border keeps nested panes above the least too', () => {
   const pane = (s: string): LayoutNode => ({ kind: 'pane', id: `p_${s}`, sessionId: s })
   const sp = (id: string, direction: 'row' | 'column', children: LayoutNode[], s: number[]): SplitNode => ({ kind: 'split', id, direction, children, sizes: s })

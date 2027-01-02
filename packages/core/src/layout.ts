@@ -591,6 +591,8 @@ export function placeSplitBorder(node: LayoutNode, splitId: string, index: numbe
   const childA = node.children[index]
   const childB = node.children[other]
   if (a === undefined || b === undefined || !childA || !childB || !Number.isFinite(moved)) return node
+  // A pane added to the split or taken from it while the border is held: the sizes grabbed are of another row.
+  if (from.length !== node.sizes.length || node.sizes.some((size, i) => i !== index && i !== other && Math.abs(size - from[i]!) > 1e-9)) return node
   const pair = a + b
   let leastA = leastExtent(childA, node.direction, least)
   let leastB = leastExtent(childB, node.direction, least)
