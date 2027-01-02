@@ -67,20 +67,25 @@ export function setDraftSending(sessionId: string, sending: boolean): void {
   queueingListeners.tell()
 }
 
-export function saveDraftReply(sessionId: string, excerpt: string): void {
+/** `shown`: the words the box shows; a quote chosen or taken off over another window's words goes on from them there. */
+export function saveDraftReply(sessionId: string, excerpt: string, shown?: string): void {
   const had = draftReply(sessionId)
+  if (shown?.trim() && excerpt !== had) changedElsewhere?.postMessage({ sessionId, from: shown } satisfies DraftChanged)
   const own = writtenHere.get(sessionId)
   unsavedReplies.delete(sessionId)
-  if (excerpt || own !== undefined) repliedHere.set(sessionId, excerpt)
+  // Without words of its own, the window shows the stored draft, and the quote stored with it.
+  if (own !== undefined) repliedHere.set(sessionId, excerpt)
   else repliedHere.delete(sessionId)
   const replies = readReplies()
   const stored = readDrafts()[sessionId]
+  const mine = own ?? (shown?.trim() ? shown : undefined)
   if (excerpt) {
     // With this window's own words, the two take the storage together, as the last written.
     if (own !== undefined) saveJson(DRAFTS_KEY, { ...readDrafts(), [sessionId]: own })
     replies[sessionId] = excerpt
-  } else if (own !== undefined ? stored === own : replies[sessionId] === had) {
-    // Taken away: from the storage only while it is this window's, not what another window wrote since.
+  } else if (mine !== undefined ? stored === mine : replies[sessionId] === had) {
+    // Taken away (or sent, the box emptied just before): from the storage only while it is with these words,
+    // not with those another window wrote since.
     delete replies[sessionId]
   } else return queueingListeners.tell()
   saveJson(REPLIES_KEY, replies)
@@ -288,11 +293,13 @@ export function saveDraftText(sessionId: string, text: string, from?: string): v
   } else {
     draftCarets.delete(sessionId)
     writtenHere.delete(sessionId)
-    if (!repliedHere.get(sessionId)) repliedHere.delete(sessionId)
+    repliedHere.delete(sessionId)
     // Emptied, sent or queued: out of the storage only while it holds these words, not those another window
-    // wrote since (this window may have been off the chat while they were queued).
+    // wrote since (this window may have been off the chat while they were queued). The quote stored with them
+    // stays until it is taken off too.
     if (drafts[sessionId] !== had) return
     delete drafts[sessionId]
+    return saveJson(DRAFTS_KEY, drafts)
   }
   // Storage can be full or unavailable; the draft then lasts only while the box is shown.
   saveJson(DRAFTS_KEY, drafts)

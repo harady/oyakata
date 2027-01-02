@@ -110,6 +110,43 @@ test('the words of each window go with the quote that window chose, and are stor
   assert.deepEqual([last.draftText('i'), last.draftReply('i'), windows[0]!.draftReply('i')], ['keep it!', '', ''])
 })
 
+test('a quote chosen or taken off in the other window over this window\'s words is shown here too', async () => {
+  type(0, 'k', 'half a thought')
+  windows[1]!.saveDraftReply('k', 'that one', shown(1, 'k'))
+  await told()
+  assert.deepEqual([shown(0, 'k'), windows[0]!.draftReply('k')], ['half a thought', 'that one'])
+  windows[1]!.saveDraftReply('k', '', shown(1, 'k'))
+  await told()
+  assert.deepEqual([shown(0, 'k'), windows[0]!.draftReply('k')], ['half a thought', ''])
+  // Chosen over an empty box there: this window's words keep no quote.
+  type(0, 'l', 'mine')
+  windows[1]!.saveDraftReply('l', 'not for mine', '')
+  await told()
+  assert.equal(windows[0]!.draftReply('l'), '')
+})
+
+test('a quote chosen in a window with no words of its own is the stored one, as its words are', async () => {
+  windows[0]!.saveDraftReply('m', 'remove file B?')
+  windows[1]!.saveDraftReply('m', '')
+  windows[1]!.saveDraftText('m', 'hi', '')
+  await told()
+  assert.deepEqual([shown(0, 'm'), windows[0]!.draftReply('m')], ['hi', ''])
+})
+
+test('words sent with their quote leave the other window\'s quote stored', async () => {
+  windows[0]!.saveDraftReply('n', 'mine')
+  type(0, 'n', 'keep it')
+  windows[1]!.saveDraftReply('n', 'theirs', '')
+  windows[1]!.saveDraftText('n', 'no', '')
+  await told()
+  // Sent as the box does: emptied, then its quote taken off, with the words it showed.
+  windows[0]!.saveDraftText('n', '', 'keep it')
+  windows[0]!.saveDraftReply('n', '', 'keep it')
+  await told()
+  const reloaded = await newPage()
+  assert.deepEqual([reloaded.draftText('n'), reloaded.draftReply('n'), windows[1]!.draftReply('n')], ['no', 'theirs', 'theirs'])
+})
+
 test('a window written on from the other\'s words goes on under their quote', async () => {
   windows[0]!.saveDraftReply('j', 'which file?')
   type(0, 'j', 'the first')
