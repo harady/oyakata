@@ -5,11 +5,15 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Changed
+- In a chat, pressing Up again in the message box goes on to earlier messages you sent, and Down comes forward to the empty box.
 - A border between panes stays under the pointer: dragged past where it stops, it comes back with the pointer, and it stops before any pane, nested ones too, gets too narrow to use. Double-click a border to give the panes along it the same size.
+- While an agent works in a chat, the window is drawn less often, which takes less of the processor.
 
 ### Fixed
+- A New session page opened from a link, an item or a pull request always has its first message, also when a session changes at the same moment.
 - A mouse’s back and forward buttons over a web page now go back and forward in that page, instead of moving to another conversation.
 - What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.
+- A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
 
 ## [0.5.7] - 2027-01-02
 

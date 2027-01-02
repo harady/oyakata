@@ -136,6 +136,27 @@ try {
   await open(link('A third one'))
   check('a page the person wrote on is not touched', await shows('A third one') && await until(async () => (await drafts()).length === 2, 5000), await seen())
 
+  // The sessions change (when one was last used, say) as a link arrives: the page draws both at once.
+  await page.evaluate(() => {
+    const post = MessagePort.prototype.postMessage
+    const held = []
+    globalThis.arrived = []
+    window.oyakata.onNotificationClick(() => globalThis.arrived.push('link'))
+    window.oyakata.onAttention(() => globalThis.arrived.push('sessions'))
+    MessagePort.prototype.postMessage = function (...args) { held.push(() => post.apply(this, args)) }
+    globalThis.drawNow = () => {
+      MessagePort.prototype.postMessage = post
+      for (const go of held) go()
+    }
+  })
+  await open(link('A fourth one'))
+  const arrived = (what) => until(() => page.evaluate((what) => globalThis.arrived.includes(what), what))
+  check('the link has arrived', await arrived('link'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('attention:changed', { unread: [], lastActive: {}, personAt: { s_1: 1 } }))
+  check('and the change of the sessions', await arrived('sessions'))
+  await page.evaluate(() => globalThis.drawNow())
+  check('a link that arrives as the sessions change shows its message', await shows('A fourth one') && await note().count() === 1, await seen())
+
   // What cannot be shown.
   const before = (await drafts()).length
   for (const [url, words] of [[link('/clear'), 'starts with / or !'], [link('x'.repeat(5001)), 'too long'], ['oyakata://new?repo=example/shop', 'no message'], ['oyakata://settings', 'cannot open this link']]) {
