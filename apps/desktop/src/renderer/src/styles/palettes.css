@@ -48,6 +48,10 @@
 
 /* Finding text in a terminal (Ctrl+F): a box over its top right corner, right under the tabs. */
 .terminal-search { position: absolute; right: 14px; margin-top: 6px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); }
+/* In a narrow pane the box keeps its room, and the count and buttons go to a second line. */
+.chat > .terminal-search { max-width: calc(100% - 28px); flex-wrap: wrap; justify-content: flex-end; }
+.chat > .terminal-search input { flex: 1 1 96px; min-width: 96px; }
+.chat-find-tools { display: flex; align-items: center; gap: 2px; }
 .terminal-search input { width: 180px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 12px; color: var(--ink); }
 .terminal-search .ts-count { min-width: 64px; text-align: right; padding: 0 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .terminal-search .mini.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }

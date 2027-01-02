@@ -741,7 +741,10 @@ export function useChatWindow(props: {
     if (!gone) {
       matchShown.current = ask
       const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
-      list.scrollTop += target.top - list.getBoundingClientRect().top - 44
+      // Clear of the find bar, which takes two lines in a narrow pane.
+      const top = list.getBoundingClientRect().top
+      const bar = list.parentElement?.querySelector(':scope > .terminal-search')?.getBoundingClientRect().bottom ?? top
+      list.scrollTop += target.top - top - Math.max(44, bar - top + 10)
       lastTop.current = list.scrollTop
       rememberView(noteReading(list))
       fitWindow(list)
