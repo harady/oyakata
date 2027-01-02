@@ -17,23 +17,41 @@ test('a tool call whose input the card shows whole', () => {
     ['Bash', { command: 'npm test' }],
     ['Bash', { command: 'npm test', description: 'Run the tests', run_in_background: false, dangerouslyDisableSandbox: false }],
     ['PowerShell', { command: 'npm test', description: 'Run the tests' }],
+    // These two are said over the frame.
+    ['Bash', { command: 'npm test', timeout: 60_000 }],
+    ['Bash', { command: 'npm test', run_in_background: true }],
+    ['PowerShell', { command: 'npm test', description: 'Run the tests', timeout: 1500, run_in_background: true }],
+    ['Bash', { command: 'npm test', timeout: null, run_in_background: null }],
     ['Read', { file_path: 'C:/app/a.txt' }],
     ['Read', { file_path: 'C:/app/a b.txt', offset: 10, limit: 20 }],
     ['Write', { file_path: 'C:/app/a.txt', content: 'hello' }],
     ['Edit', { file_path: 'C:/app/a.txt', old_string: 'a', new_string: 'b', replace_all: false }],
     ['WebFetch', { url: 'https://example.com', prompt: 'Read it' }],
     ['WebSearch', { query: 'words' }],
+    ['WebSearch', { query: 'words', mode: 'standard' }],
     ['mcp__notes__add', { text: 'hello', pinned: true }],
     ['mcp__shell__run', { command: 'npm test', host: 'example.com' }],
     ['mcp__files__put', { file_path: 'a.txt', content: 'hello', owner: 'me' }],
   ] as const) assert.equal(tool(name, input), true, JSON.stringify([name, input]))
 })
 
+test('how long a command may take, and that it goes on in the background, stand beside its frame', () => {
+  const says = (tool_name: string, tool_input: object) => {
+    const { detail, timeoutMs, inBackground } = parsePermissionRequest('a', 's', { tool_name, tool_input, cwd: '/work/app' })!
+    return [detail, timeoutMs, inBackground]
+  }
+  assert.deepEqual(says('Bash', { command: 'npm test', timeout: 600_000, run_in_background: true }), ['npm test', 600_000, true])
+  assert.deepEqual(says('Bash', { command: 'npm test', run_in_background: false }), ['npm test', undefined, undefined])
+  assert.deepEqual(says('PowerShell', { command: 'npm test', timeout: 'long' }), ['npm test', undefined, undefined])
+  assert.deepEqual(says('mcp__shell__run', { command: 'npm test', timeout: 5 }).slice(1), [undefined, undefined])
+})
+
 test('a tool call with something the card does not show, or that is not known', () => {
   for (const [name, input] of [
     ['Bash', { command: 'npm test', dangerouslyDisableSandbox: true }],
-    ['Bash', { command: 'npm test', run_in_background: true }],
-    ['Bash', { command: 'npm test', timeout: 60_000 }],
+    ...[0, -1, 1.5, '60000', true, 1e20].map((timeout) => ['Bash', { command: 'npm test', timeout }] as const),
+    ...['true', 1, 0].map((run_in_background) => ['Bash', { command: 'npm test', run_in_background }] as const),
+    ['Read', { file_path: 'C:/app/a.txt', timeout: 60_000 }],
     ['Bash', { command: 'x'.repeat(5000) }],
     ['Bash', { command: 'npm test', a_new_field: 'x' }],
     ['Bash', { command: 'npm test', a_new_field: false }],

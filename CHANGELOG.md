@@ -6,6 +6,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Added
 - **Enter** in an empty message box answers **Yes** to the chat's permission card, for this one time. The button shows ↵ while it does.
+- The permission card of a command says its timeout, and that it runs in the background, when Claude Code asks for these. **Enter** answers such a card too.
 - A permission card says more of what is asked: the host and reason when only a connection is asked for, a command that runs outside the sandbox, a folder other than the session's, a plan to go ahead with, and changes shown as lines taken out and put in, with a few lines around them. A letter that cannot be seen shows as its code, such as `<U+200B>`.
 
 ### Changed
