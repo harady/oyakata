@@ -50,7 +50,7 @@ export async function gonePagesOnceEditsLeft(sessionIds: readonly string[], ms =
   for (;;) {
     const gone = await gonePages()
     const kept = readKept()
-    const editing = new Set(sessionIds.filter((id) => keptFor(kept, id).some(([, edit]) => edit.page !== PAGE && !gone.has(edit.page))))
+    const editing = new Set(sessionIds.filter((id) => kept[id] && kept[id]!.page !== PAGE && !gone.has(kept[id]!.page)))
     if (!editing.size || Date.now() >= until) return { gone, editing }
     await new Promise((done) => setTimeout(done, 50))
   }
@@ -66,61 +66,42 @@ export interface QueuedEdit {
 
 const filesOf = (message: { attachments?: readonly { path: string }[] }): string[] => (message.attachments ?? []).map((a) => a.path)
 
-/**
- * One for each session and page: windows changing messages of the same queue each keep their own. A page also keeps,
- * apart from its own, the words it is taking up from one gone. `codex`: of a
- * Codex follow-up, whose queue the app keeps and hands the page by another way.
- */
+/** `codex`: of a Codex follow-up, whose queue the app keeps and hands the page by another way. */
 type Kept = Record<string, QueuedEdit & { page: string; codex?: true }>
-
-const keyOf = (sessionId: string, page: string, of?: string | number) => sessionId + '\n' + page + (of === undefined ? '' : '\n' + of)
-/** The session a stored change is of; one an earlier version kept is stored under the session alone. */
-export const sessionOfKept = (key: string): string => key.split('\n')[0]!
-const keptFor = (kept: Kept, sessionId: string) => Object.entries(kept).filter(([key]) => sessionOfKept(key) === sessionId)
 
 function readKept(): Kept {
   const raw = loadJson(KEY)
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Kept) : {}
 }
 
-/**
- * The change under way in a session's queue; null once there is none. `of`: the message whose words, left by another
- * window, are being taken up: they are kept beside the change this page has under way, not over it.
- */
-export function keepQueuedEdit(sessionId: string, edit: QueuedEdit | null, codex = false, of?: string | number): void {
+/** The change under way in a session's queue; null once there is none. */
+export function keepQueuedEdit(sessionId: string, edit: QueuedEdit | null, codex = false): void {
   // Before anything is written: another window never finds these words with no page holding them.
   holdPage()
   const kept = readKept()
-  const key = keyOf(sessionId, PAGE, of)
-  if (edit) kept[key] = { text: edit.text, was: edit.was, files: edit.files ?? [], page: PAGE, ...(codex ? { codex: true as const } : {}) }
-  else if (kept[key]) delete kept[key]
+  if (edit) kept[sessionId] = { text: edit.text, was: edit.was, files: edit.files ?? [], page: PAGE, ...(codex ? { codex: true as const } : {}) }
+  else if (kept[sessionId]?.page === PAGE) delete kept[sessionId]
   else return
   saveJson(KEY, kept)
 }
 
 /** Whether words of a Codex follow-up of this session are kept still. */
 export function keepsCodexEdit(sessionId: string): boolean {
-  return keptFor(readKept(), sessionId).some(([, edit]) => edit.codex)
+  return !!readKept()[sessionId]?.codex
 }
 
 /**
- * A change a page now gone left to one of these messages, which are the queue as this page gets it: with the
- * message it is of. Asked again for the next, as each of several windows may have left one. Forgotten either way, unless `mayComeLater` and it is not among them. `gone`: the pages that are
+ * The change a page now gone left to one of these messages, which are the queue as this page gets it: with the
+ * message it is of. Forgotten either way, unless `mayComeLater` and it is not among them. `gone`: the pages that are
  * there no longer (see gonePages).
  */
 export function takeQueuedEdit<T extends { text: string; attachments?: readonly { path: string }[] }>(sessionId: string, messages: readonly T[], gone: ReadonlySet<string>, codex = false, mayComeLater = false): { text: string; message: T } | null {
   const kept = readKept()
-  let forgot = false
-  for (const [key, edit] of keptFor(kept, sessionId)) {
-    if (!gone.has(edit.page) || !!edit.codex !== codex) continue
-    const message = messages.find((m) => m.text === edit.was && JSON.stringify(filesOf(m)) === JSON.stringify(edit.files ?? []))
-    if (!message && mayComeLater) continue
-    delete kept[key]
-    forgot = true
-    if (!message || typeof edit.text !== 'string') continue
-    saveJson(KEY, kept)
-    return { text: edit.text, message }
-  }
-  if (forgot) saveJson(KEY, kept)
-  return null
+  const edit = kept[sessionId]
+  if (!edit || !gone.has(edit.page) || !!edit.codex !== codex) return null
+  const message = messages.find((m) => m.text === edit.was && JSON.stringify(filesOf(m)) === JSON.stringify(edit.files ?? []))
+  if (!message && mayComeLater) return null
+  delete kept[sessionId]
+  saveJson(KEY, kept)
+  return message && typeof edit.text === 'string' ? { text: edit.text, message } : null
 }

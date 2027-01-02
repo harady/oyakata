@@ -250,6 +250,9 @@ test('file approval shows the matching change from this thread, turn and item on
   assert.equal(card.file, change.path)
   assert.equal(card.detail, '- gray\n+ teal')
   assert.equal(ask({ reason: 'Change color', grantRoot: '/work' }).detail, 'Write access to /work\nChange color\n' + card.detail)
+  // The change begins under what is said of it.
+  assert.equal(card.diffFrom, 0)
+  assert.equal(ask({ reason: 'Why:\n- it is dull', grantRoot: '/work' }).diffFrom, 3)
   read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: change.diff + '@@ -9 +9 @@\n-blue\n+green\n' }] })
   assert.equal(ask().detail, '@@ -1 +1 @@\n- gray\n+ teal\n@@ -9 +9 @@\n- blue\n+ green')
   read('item/fileChange/patchUpdated', { ...ids, changes: [
@@ -268,6 +271,7 @@ test('file approval shows the matching change from this thread, turn and item on
   assert.equal(ask().file, undefined)
   read('item/started', { ...ids, item: { ...item, changes: [{ ...change, diff: 'x'.repeat(10000) }] } })
   assert.equal(ask({ reason: 'Save' }).detail, '… (6005 more characters)\nSave\n' + 'x'.repeat(3995))
+  assert.equal(ask({ reason: 'Save' }).diffFrom, 2)
   read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: 'x'.repeat(10000) }, { ...change, path: 'other.js' }] })
   assert.equal(ask().summary, '/work/colors.js, other.js')
   assert.match(ask({ grantRoot: '/work' }).detail, /^… \(\d+ more characters\)\nWrite access to \/work\n/)

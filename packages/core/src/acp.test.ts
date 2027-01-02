@@ -442,12 +442,13 @@ test('a change found only in its content shows as lines taken out and put in, an
     const card = edit(title, 'edit', [diff])
     assert.equal(card.summary, '/w/a.ts')
     assert.equal(card.detail, '- let a = 1\n+ const a = 1\n+ export { a }')
-    assert.equal(card.diffLines, true)
+    assert.equal(card.diffFrom, 0)
   }
   // A title that says more, or a call that is not an edit, keeps it: the file goes in the frame.
   const run = edit('Run npm install, then edit', 'execute', [{ type: 'content', content: { type: 'text', text: 'Installs first' } }, diff])
   assert.equal(run.summary, 'Run npm install, then edit')
   assert.equal(run.detail, 'Installs first\n\n/w/a.ts\n- let a = 1\n+ const a = 1\n+ export { a }')
+  assert.equal(run.diffFrom, 2)
   assert.equal(edit('Edit a.ts to export it', 'edit', [diff]).summary, 'Edit a.ts to export it')
   const two = edit('Edit two files', 'edit', [{ type: 'diff', path: '/w/a.ts', newText: 'x' }, { type: 'diff', path: '/w/b.ts', oldText: 'y', newText: 'z' }])
   assert.equal(two.summary, 'Edit two files')
@@ -457,6 +458,115 @@ test('a change found only in its content shows as lines taken out and put in, an
   assert.equal(withInput.summary, 'a.ts')
   assert.ok(withInput.detail.startsWith('{') && withInput.detail.includes('"path"') && withInput.detail.endsWith('/w/a.ts\n+ x'))
   assert.ok(edit('a.ts', 'edit', [{ type: 'diff', path: '/w/a.ts', newText: 'x'.repeat(5000) }]).detail.endsWith('(1002 more characters)'))
+})
+
+const askEdit = (content: unknown[], rawInput?: unknown, kind = 'edit') =>
+  acpApproval('e', 's', permissionOf({ title: 'Edit a.ts to fix it', kind, content, ...(rawInput !== undefined ? { rawInput } : {}) }))
+const FILE = Array.from({ length: 200 }, (_, i) => `line ${i + 1} of a file, as long as such lines are`)
+const fileWith = (changed: Record<number, string>) => FILE.map((line, i) => changed[i + 1] ?? line).join('\n') + '\n'
+
+test('a file given whole before and after shows the lines that change, with a few around them', () => {
+  const change = (oldText: string | undefined, newText: string) => askEdit([{ type: 'diff', path: '/w/a.ts', oldText, newText }]).detail
+  const at = (...lines: number[]) => lines.map((n) => '  ' + FILE[n - 1])
+  assert.equal(change(fileWith({}), fileWith({ 120: 'now this' })), ['/w/a.ts', '…', ...at(117, 118, 119), '- ' + FILE[119], '+ now this', ...at(121, 122, 123), '…'].join('\n'))
+  assert.equal(change(fileWith({}).replaceAll('\n', '\r\n'), fileWith({ 200: 'the end' })), ['/w/a.ts', '…', ...at(197, 198, 199), '- ' + FILE[199], '+ the end'].join('\n'))
+  // Two changes far apart: what stays between them is left out, and said to be.
+  assert.equal(change(fileWith({}), fileWith({ 10: 'one', 150: 'two' })),
+    ['/w/a.ts', '…', ...at(7, 8, 9), '- ' + FILE[9], '+ one', ...at(11, 12, 13), '…', ...at(147, 148, 149), '- ' + FILE[149], '+ two', ...at(151, 152, 153), '…'].join('\n'))
+  // Only line breaks differ.
+  assert.equal(change('a\nb', 'a\nb\n'), '/w/a.ts\n  a\n  b\n+ ')
+  assert.equal(change('a\r\nb', 'a\nb'), '/w/a.ts\n- a\r\n+ a\n  b')
+  // A carriage return that ends no line.
+  assert.equal(change(undefined, 'a # b\rc\r\nd'), '/w/a.ts\n+ a # b\rc\n+ d')
+  // A new file, an empty one, and one emptied.
+  assert.equal(change(undefined, 'a\nb\n'), '/w/a.ts\n+ a\n+ b')
+  assert.equal(change(undefined, ''), '/w/a.ts\n+ ')
+  assert.equal(change('a\nb\n', ''), '/w/a.ts\n- a\n- b')
+})
+
+test('what a request gives both in its input and beside it is shown once', () => {
+  const text = FILE.slice(0, 60).join('\n')
+  const fresh = { type: 'diff', path: '/w/a.ts', newText: text }
+  const input = { path: '/w/a.ts', content: text }
+  // As lines, under the rest of the input.
+  const lines = text.split('\n').map((line) => '\n+ ' + line).join('')
+  const both = askEdit([fresh], input)
+  assert.equal(both.detail, JSON.stringify({ path: '/w/a.ts' }, null, 2) + '\n\n/w/a.ts' + lines)
+  assert.equal(both.plainYes, true)
+  const swap = askEdit([{ ...fresh, oldText: 'a\nb', newText: 'a\nc' }], { path: '/w/a.ts', old: 'a\nb', new: 'a\nc', all: true })
+  assert.equal(swap.detail, JSON.stringify({ path: '/w/a.ts', all: true }, null, 2) + '\n\n/w/a.ts\n  a\n- b\n+ c')
+  assert.equal(swap.plainYes, true)
+  // With every line of it, also those that stay.
+  const long = (line: string) => [...FILE.slice(0, 9), line, ...FILE.slice(10, 20), 'x', ...FILE.slice(21, 30)].join('\n')
+  const stays = askEdit([{ ...fresh, oldText: long('a'), newText: long('b') }], { path: '/w/a.ts', old: long('a'), new: long('b') })
+  assert.equal(stays.detail, JSON.stringify({ path: '/w/a.ts' }, null, 2) + '\n\n/w/a.ts\n' + long('a').split('\n').map((line) => (line === 'a' ? '- a\n+ b' : '  ' + line)).join('\n'))
+  assert.equal(stays.plainYes, true)
+  // In the input, where that is the one place that says all of it: deeper in it, and where line breaks change too.
+  for (const [change, given] of [
+    [{ oldText: 'a', newText: 'b' }, { path: '/w/a.ts', edits: [{ old: 'a', new: 'b' }] }],
+    [{ oldText: 'a\nb', newText: 'a\r\nc' }, { path: '/w/a.ts', old: 'a\nb', new: 'a\r\nc' }],
+    [{ newText: 'a\rb' }, { path: '/w/a.ts', content: 'a\rb' }],
+    [{ oldText: '# a\n', newText: '# b' }, { path: '/w/a.ts', old: '# a\n', new: '# b' }],
+  ]) {
+    const card = askEdit([{ ...fresh, ...change }], given)
+    assert.equal(card.detail, JSON.stringify(given, null, 2))
+    assert.equal(card.diffFrom, undefined)
+    assert.equal(card.plainYes, true)
+  }
+  const gone = { path: '/w/a.ts', old: '# a\n', new: '' }
+  assert.equal(askEdit([{ ...fresh, oldText: '# a\n', newText: '' }], gone).detail, JSON.stringify(gone, null, 2))
+  const words = { type: 'content', content: { type: 'text', text: 'npm test' } }
+  assert.equal(askEdit([words], { command: 'npm test' }, 'execute').detail, JSON.stringify({ command: 'npm test' }, null, 2))
+  // Said in part, or otherwise, the change is there; and for another file, or one emptied, too.
+  for (const other of [{ ...fresh, newText: 'x' }, { ...fresh, path: '/w/b.ts' }, { ...fresh, oldText: text, newText: '' }]) {
+    const card = askEdit([other], input)
+    assert.match(card.detail, /\n[+-] /, JSON.stringify(other).slice(0, 80))
+    assert.equal(card.plainYes, undefined)
+  }
+  assert.ok(askEdit([{ ...fresh, newText: 'x' }], input).detail.includes(JSON.stringify(text)))
+})
+
+test('only fields whose names say what the lines do are shown as them, and the rest stays as it is', () => {
+  const change = { type: 'diff', path: '/w/a.ts', oldText: 'one()', newText: 'two()' }
+  const both = (input: object, diff: object) => {
+    const card = askEdit([diff], { path: '/w/a.ts', ...input })
+    assert.ok(card.detail.startsWith(JSON.stringify({ path: '/w/a.ts', ...input }, null, 2) + '\n\n/w/a.ts\n'), card.detail)
+    assert.equal(card.plainYes, undefined)
+  }
+  // The input and the change say different things: both are there, whole.
+  both({ old_string: 'two()', new_string: 'one()' }, change)
+  both({ old_string: 'three()', new_string: 'two()' }, change)
+  both({ old_string: 'one()', new_string: 'two()' }, { ...change, oldText: undefined })
+  both({ content: 'two()', text: 'three()' }, { ...change, oldText: undefined })
+  both({ edits: [{ old: 'one()', new: 'x' }, { old: 'y', new: 'two()' }] }, change)
+  // A field of another name is not one of them.
+  both({ a_new_field: 'two()' }, { ...change, oldText: undefined })
+  const more = askEdit([{ ...change, oldText: undefined }], { path: '/w/a.ts', content: 'two()', a_new_field: 'two()' })
+  assert.equal(more.detail, JSON.stringify({ path: '/w/a.ts', a_new_field: 'two()' }, null, 2) + '\n\n/w/a.ts\n+ two()')
+  for (const [old, now] of [['oldText', 'newText'], ['TargetContent', 'ReplacementContent'], ['old_str', 'new_str']] as const) {
+    const card = askEdit([change], { path: '/w/a.ts', [old]: 'one()', [now]: 'two()' })
+    assert.equal(card.detail, JSON.stringify({ path: '/w/a.ts' }, null, 2) + '\n\n/w/a.ts\n- one()\n+ two()')
+    assert.equal(card.plainYes, true)
+  }
+})
+
+test('a file written over shows what changes in it, and the rest of the input', () => {
+  const before = fileWith({})
+  const after = fileWith({ 120: 'now this' })
+  const diff = { type: 'diff', path: '/w/a.ts', oldText: before, newText: after }
+  const card = askEdit([diff], { path: '/w/a.ts', content: after, mode: 'overwrite' })
+  assert.ok(card.detail.startsWith(JSON.stringify({ path: '/w/a.ts', mode: 'overwrite' }, null, 2) + '\n\n/w/a.ts\n…\n  '), card.detail)
+  assert.ok(card.detail.includes('\n+ now this\n'))
+  assert.equal(card.detail.split('\n')[card.diffFrom!], '/w/a.ts')
+  assert.equal(card.plainYes, undefined)
+  assert.equal(askEdit([diff], after).diffFrom, 0)
+  // A command stays as it is, whatever comes beside it.
+  assert.ok(askEdit([diff], { command: after }, 'execute').detail.startsWith(JSON.stringify({ command: after }, null, 2).slice(0, 3000)))
+})
+
+test('the agent’s own list over a change is not part of it', () => {
+  const card = askEdit([{ type: 'content', content: { type: 'text', text: 'Why:\n- it is slow\n- it is long' } }, { type: 'diff', path: '/w/a.ts', oldText: 'x', newText: 'y' }])
+  assert.deepEqual(card.detail.split('\n').slice(card.diffFrom), ['/w/a.ts', '- x', '+ y'])
 })
 
 test('whatever a permission request holds shows somewhere on its card', () => {
