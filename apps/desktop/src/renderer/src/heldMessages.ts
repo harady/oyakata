@@ -323,8 +323,12 @@ export function useHeld(sessionId: string): readonly HeldMessage[] {
   return useSyncExternalStore(listeners.subscribe, () => heldOf(sessionId))
 }
 
-/** The chat on the page shows only the messages the terminal accepted; `at`: when it was handed over. */
-type Releaser = (message: HeldMessage, at: number) => void
+/**
+ * The chat on the page shows only the messages the terminal accepted; `at`: when it was handed over. Told before
+ * it goes, the chat notes what the conversation had then (the message may be in it before the agent says it took
+ * it), and gives what shows it, for once it is taken.
+ */
+type Releaser = (message: HeldMessage, at: number) => () => void
 const releasers = new Map<string, Releaser>()
 
 /** Watches a session's messages as they go. The returned function stops watching. */
@@ -476,13 +480,14 @@ async function handOver(sessionId: string, kept: readonly HeldMessage[], batch: 
     let taken = false
     const at = Date.now()
     goes(m)
+    const show = releasers.get(sessionId)?.(m, at)
     try {
       taken = (await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])) !== false
     } catch {
       // The session ended before the message arrived.
     }
     if (taken) {
-      releasers.get(sessionId)?.(m, at)
+      show?.()
       continue
     }
     // Not taken (it moves, or has ended): kept, with those after it, for the next time it can be.

@@ -8,6 +8,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - In a chat, the card beside the marks at the right moves smoothly: the message it shows stays level with its mark by its first line, its edges follow a little at a time, the words slide a little as it goes to the next one, and it keeps its size while the wheel steps. Each mark stands for one message; the wheel still reaches those between. Nothing moves when the system asks for less motion.
 
 ### Fixed
+- A message that went from the queue by itself, or that you sent, is no longer marked "Not delivered?" when the agent has it, and putting it back in the box no longer sends it twice.
 - With one chat open in two windows, a message queued in one of them goes as the turn ends when that window is closed, not later when the other window opens another session.
 - With one chat open in two windows, a message you queue in each is kept in both, over a restart too.
 - Closing or reloading a window while you change a queued message, in a chat with Claude Code or Codex, no longer sends it as it was; what you had written comes back to the message box in another window.

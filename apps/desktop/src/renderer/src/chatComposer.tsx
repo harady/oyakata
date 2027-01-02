@@ -147,6 +147,9 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
 }
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
+/** What the conversation had as a message went, and its place among what the app notes (see SentMessage). */
+export type SentNote = { before: readonly string[]; order: number }
+
 export function Composer(props: {
   agentMissing?: boolean
   /** The pane says that the conversation has no record and starts a new one: Restart would not help. */
@@ -161,7 +164,9 @@ export function Composer(props: {
   status: SessionStatus
   sent: readonly SentMessage[]
   previousPrompt: () => string
-  onSent: (text: string, files: number, paths?: readonly string[], at?: number) => void
+  onSent: (text: string, files: number, paths?: readonly string[], at?: number, noted?: SentNote) => void
+  /** What the conversation has as a message goes, noted before it goes (see chat.tsx). */
+  noteBeforeSend: () => SentNote
   /** Takes a message off the list of those not shown yet. */
   onDropSent: (id: number) => void
   /** Messages kept back while the agent works (Claude Code cannot take one back once it has it). */
@@ -385,9 +390,10 @@ export function Composer(props: {
   // Claude Code takes its /goal as it takes a message, while it works too: it reads it once the turn
   // under way ends, before its goal would have it go on. Not kept back by the app, then.
   const sendGoalCommand = async (command: string): Promise<boolean> => {
+    const noted = props.noteBeforeSend()
     const ok = (await Promise.resolve(chatTerminal().sendMessage(session.id, command, session.vendor, [])).catch(() => false)) !== false
     setGoalError(ok ? undefined : 'Could not change the goal.')
-    if (ok) props.onSent(command, 0)
+    if (ok) props.onSent(command, 0, undefined, undefined, noted)
     return ok
   }
   const goalActions: GoalActions = codex
@@ -925,9 +931,11 @@ export function Composer(props: {
     let waits = false
     let paths: string[] = []
     const at = Date.now()
+    let noted: SentNote | undefined
     try {
       accepted = await sendWithAttachments(session.id, attachments, async (prepared) => {
         paths = prepared.map((a) => a.path)
+        noted = props.noteBeforeSend()
         const sent = await chatTerminal().sendMessage(session.id, outgoing, session.vendor, prepared)
         waits = sent === 'waits'
         return sent !== false
@@ -951,7 +959,7 @@ export function Composer(props: {
       dropPromptSuggestion(session.id)
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
-        props.onSent(outgoing.trim(), attachments.length, chatTerminal().remote ? undefined : paths, at)
+        props.onSent(outgoing.trim(), attachments.length, chatTerminal().remote ? undefined : paths, at, noted)
       }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
