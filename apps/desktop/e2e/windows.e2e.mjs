@@ -218,6 +218,11 @@ try {
   // The sidebar marks the workbench another window shows; choosing it goes there, not here.
   check('the sidebar marks the workbench another window shows', await until(async () => (await wbRow(first, 'Docs').locator('.wb-elsewhere').count()) === 1 && (await wbRow(second, 'Main').locator('.wb-elsewhere').count()) === 1))
   check('and only that one', (await first.locator('.workbench-list .wb-elsewhere').count()) === 1 && (await second.locator('.workbench-list .wb-elsewhere').count()) === 1)
+  // The blue line is on the row of the workbench each window shows, and on no other.
+  const lined = (page) => page.evaluate(() => [...document.querySelectorAll('.workbench-list li')]
+    .filter((li) => getComputedStyle(li, '::before').width === '3px')
+    .map((li) => li.querySelector('.wb-name')?.textContent).join(','))
+  check('each window has the blue line on its own workbench’s row alone', await until(async () => (await lined(first)) === 'Main' && (await lined(second)) === 'Docs'), `${await lined(first)} | ${await lined(second)}`)
   await shot(first, 'windows-3-marked.png')
   await wbRow(first, 'Docs').locator('.workbench').click()
   await first.waitForTimeout(600)

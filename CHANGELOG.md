@@ -11,6 +11,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - Find in a chat starts from the match you can see, and marks the other matches faintly.
 - A row you open at the end of a chat stays where you pressed it, unless a reply is being written.
 - In a chat, pressing Up again in the message box goes on to earlier messages you sent, and Down comes forward to the empty box.
+- In the left list, the workbench or bot this window shows has a blue line at the start of its row, on a slightly darker grey.
 - A border between panes stays under the pointer: dragged past where it stops, it comes back with the pointer, and it stops before any pane, nested ones too, gets too narrow to use. Double-click a border to give the panes along it the same size.
 - While an agent works in a chat, the window is drawn less often, which takes less of the processor.
 
@@ -25,9 +26,10 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A New session page opened from a link, an item or a pull request always has its first message, also when a session changes at the same moment.
 - A mouse’s back and forward buttons over a web page now go back and forward in that page, instead of moving to another conversation.
 - What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.
-- When a card closes on its own, what you type next waits until you click the message box or a conversation, and keys pressed in one pane stay with that pane’s conversation.
+- When a card closes on its own, or a card with a text box closes in any way, what you type next waits until you click the message box or choose a conversation, and keys pressed in one pane stay with that pane’s conversation.
 - A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
 - With one chat open in two windows, a message queued in one of them goes as the turn ends when that window is closed, not later when the other window opens another session.
+- That holds too while a third window is changing one of its own queued messages: the closed window’s messages go once the change is done. In a chat with Codex, closing a window while a queued message is open for editing there, with nothing changed, no longer keeps the queue waiting.
 - Closing or reloading a window while you change a queued message, in a chat with Claude Code or Codex, no longer sends it as it was; what you had written comes back to the message box in another window.
 - The app starts faster when no change to a queued message was left unsaved.
 
