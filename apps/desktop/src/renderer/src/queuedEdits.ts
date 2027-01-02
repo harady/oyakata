@@ -7,6 +7,8 @@
 import { loadJson, saveJson } from './storage.ts'
 
 const KEY = 'oyakata.queuedEdits'
+/** Where they are kept: another window is told of a change to it. */
+export const QUEUED_EDITS_KEY = KEY
 /** Tells what this page keeps from what one before it left: a change under way here is not taken up. */
 const PAGE = Math.random().toString(36).slice(2)
 /**

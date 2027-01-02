@@ -451,8 +451,11 @@ try {
     await until(async () => (await card.count()) === 0, 10_000)
     if (left) await page.evaluate(() => window.dispatchEvent(new FocusEvent('focus')))
     await wait(300)
-    // A Tab at once, as if for the next field, does not end the wait.
-    if (back === 'Tab') await page.keyboard.press('Tab')
+    // A Tab, as if for the next field, does not end the wait, also a while later.
+    if (back === 'Tab') {
+      await wait(2500)
+      await page.keyboard.press('Tab')
+    }
     await page.keyboard.type('REST')
     if (process.env.CI) {
       await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
@@ -462,13 +465,81 @@ try {
     if (back !== 'Tab') await page.keyboard.press('Enter')
     await wait(500)
     check(`after a ${how}, the box waits until it is pressed`, (await two.inputValue()) === '' && !(await inBox(two)), `${await two.inputValue()} ${await focused()}`)
-    // The person moves the keyboard: by a press, or with Tab (into the conversation it lands in).
+    // The person moves the keyboard: by a press, or with Tab into a message box itself.
     if (back === 'Tab') {
-      await wait(2000)
-      await page.keyboard.press('Tab')
+      for (let i = 0; i < 8 && !(await page.evaluate(() => !!document.activeElement?.matches('.composer-box textarea'))); i++) await page.keyboard.press('Tab')
     } else await two.click()
     await page.keyboard.type('mine')
-    check(`and once ${back === 'Tab' ? 'Tab moves the keyboard' : 'pressed'}, it takes what is typed (${what}${left ? ', app left' : ''})`, (await two.inputValue()) + (await one.inputValue()) === 'mine', `${await two.inputValue()} | ${await one.inputValue()} ${await focused()}`)
+    check(`and once ${back === 'Tab' ? 'Tab reaches a box' : 'pressed'}, it takes what is typed (${what}${left ? ', app left' : ''})`, (await two.inputValue()) + (await one.inputValue()) === 'mine', `${await two.inputValue()} | ${await one.inputValue()} ${await focused()}`)
+    // Written in the box reached with Tab, the keyboard is the box's again: a card answered with the keyboard gives it back.
+    if (back === 'Tab') {
+      await two.fill('')
+      await page.keyboard.type('permission please')
+      await page.keyboard.press('Enter')
+      const asks = chatOf('s_two').locator('.approval')
+      await asks.waitFor({ timeout: 20_000 })
+      await asks.getByRole('button', { name: 'No', exact: true }).first().focus()
+      await page.keyboard.press('Enter')
+      await until(async () => (await asks.count()) === 0, 10_000)
+      check('and after writing there, a card answered with the keyboard gives the box the keyboard', await until(() => inBox(two), 3000), await focused())
+    }
+    await two.fill('')
+    await one.fill('')
+    await nowhere()
+  }
+
+  // However a card with a text box goes, and whatever was pressed in it before, the box waits until it is pressed.
+  const textCard = chatOf('s_two').locator('.secret-card')
+  const raiseTextCard = async () => {
+    void oyakata('secret', 'request', '--label=Token', '--reason=For a check')
+    await textCard.waitFor({ timeout: 20_000 })
+    await textCard.locator('input').first().click()
+    await page.keyboard.type('ab')
+  }
+  const closeTextCard = () => page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })
+  const afterTextCard = [
+    ['its show button was pressed', async () => { await textCard.getByRole('button', { name: 'Show' }).click(); await textCard.locator('input').first().click(); await closeTextCard() }],
+    ['Ctrl+← was pressed in its field', async () => { await page.keyboard.press('Control+ArrowLeft'); await closeTextCard() }],
+    ['Ctrl+← and a copy are pressed after it went', async () => {
+      await closeTextCard()
+      await until(async () => (await textCard.count()) === 0, 10_000)
+      await page.keyboard.press('Control+ArrowLeft')
+      await page.keyboard.press(command('Control+c'))
+    }],
+    ['it was declined with its button', () => textCard.getByRole('button', { name: 'Decline' }).click()],
+    ['it was saved with Enter', () => page.keyboard.press('Enter')],
+    ['the find bar was opened from its field and closed after it went', async () => {
+      await page.keyboard.press(command('Control+f'))
+      await closeTextCard()
+      await until(async () => (await textCard.count()) === 0, 10_000)
+      await page.keyboard.press('Escape')
+    }],
+    ['an undo is pressed after it went', async () => {
+      await closeTextCard()
+      await until(async () => (await textCard.count()) === 0, 10_000)
+      await page.keyboard.press(command('Control+z'))
+    }],
+    // (Enter there would open what it landed on.)
+    ['F6 is pressed after it went', async () => {
+      await closeTextCard()
+      await until(async () => (await textCard.count()) === 0, 10_000)
+      await page.keyboard.press('F6')
+    }, true],
+  ]
+  for (const [how, step, noEnter] of afterTextCard) {
+    await raiseTextCard()
+    await step()
+    await until(async () => (await textCard.count()) === 0, 10_000)
+    await wait(300)
+    await page.keyboard.type('REST')
+    if (process.env.CI) {
+      await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
+      await page.keyboard.press(command('Control+v'))
+    }
+    if (!noEnter) await page.keyboard.press('Enter')
+    await wait(500)
+    check(`when ${how}, the box waits until it is pressed`, (await two.inputValue()) === '' && (await one.inputValue()) === '' && !(await inBox(two)), `${await two.inputValue()} | ${await one.inputValue()} ${await focused()}`)
+    await two.click()
     await two.fill('')
     await one.fill('')
     await nowhere()
@@ -503,6 +574,34 @@ try {
   await until(() => inBox(far), 3000)
   await second.keyboard.type('two')
   check('in a second window, its own box takes it', (await far.inputValue()) === 'two' && (await one.inputValue()) === '', `${await far.inputValue()} | ${await one.inputValue()}`)
+
+  // While the box waits, the panes change without the person (a click the page makes, as when the app itself does it),
+  // and the chat is drawn again: it is still the one chosen, and the box goes on waiting.
+  await raiseTextCard()
+  await closeTextCard()
+  await until(async () => (await textCard.count()) === 0, 10_000)
+  // A key first, so that the wait has begun before the panes change.
+  await page.keyboard.press('ArrowLeft')
+  await page.evaluate(() => { window.wasChat = document.querySelector('.chat[data-session-id="s_two"]') })
+  const closeTab = (pane) => page.evaluate((pane) => {
+    const tab = document.querySelector(`.pane[data-pane-id="${pane}"] .tab`)
+    const button = tab?.querySelector('button[aria-label^="Close"], .tab-close, .close')
+    if (button instanceof HTMLElement) button.click()
+    return !!button
+  }, pane)
+  // Down to one pane, the chat left is drawn again.
+  let closed = true
+  for (let i = 0; i < 8 && (await page.locator('.pane').count()) > 1; i++) {
+    closed = (await closeTab((await page.locator('.pane[data-pane-id="p3"]').count()) ? 'p3' : 'p1')) && closed
+    await wait(700)
+  }
+  await wait(500)
+  closed = closed && (await page.locator('.pane').count()) === 1
+  const drawnAgain = await page.evaluate(() => window.wasChat !== document.querySelector('.chat[data-session-id="s_two"]'))
+  await page.keyboard.type('REST')
+  await page.keyboard.press('Enter')
+  await wait(500)
+  check('when the panes change and the chat is drawn again, the box still waits', closed && drawnAgain && (await two.inputValue()) === '' && !(await inBox(two)), `${closed} ${drawnAgain} ${await two.inputValue()} ${await focused()}`)
 } finally {
   await closeApp(app)
 }

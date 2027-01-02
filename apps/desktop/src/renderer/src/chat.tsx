@@ -3,6 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
+import { keysWaitForPress } from './typingToComposer'
 import type { HistoryFind } from '../../shared/api'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { parseItemAnswerMessage, parseHandoff, parsePullRequestAsk, parseBotWake,
@@ -194,6 +195,9 @@ export function ChatView(props: {
   const chatRef = useRef<HTMLDivElement>(null)
   const [found, setFound] = useState<ChatFindMatch | null>(null)
   const searchMatch = props.searchRequest ? found : null
+  // Where the keyboard was as the find bar was asked for (before it takes the keyboard).
+  const findFrom = useRef<{ request: number | undefined; from: Element | null }>({ request: undefined, from: null })
+  if (findFrom.current.request !== props.searchRequest) findFrom.current = { request: props.searchRequest, from: document.activeElement }
   // The match the chat was last taken to (its message and which time in it).
   const matchShown = useRef<string | null>(null)
   // Find looks in the rest of a long conversation's file too, through the chat worker.
@@ -585,7 +589,10 @@ export function ChatView(props: {
           matchShown.current = null
           props.onCloseSearch?.()
           const box = chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')
-          if (box) focusOnceEnabled(box)
+          // Opened from what has gone since, or while the keys waited for a press, it gives the box nothing either.
+          const from = findFrom.current.from
+          const fromGone = !!from && from !== document.body && !from.isConnected && !from.closest('.composer-box')
+          if (box && !fromGone && !keysWaitForPress()) focusOnceEnabled(box)
         }} />
       ) : null}
       <ChatPeek ref={peekRef} end={listEnd} />

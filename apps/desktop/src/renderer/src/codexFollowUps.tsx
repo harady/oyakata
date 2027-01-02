@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CodexFollowUp, CodexFollowUpEdit } from '../../shared/api'
 import { t } from './i18n'
 import { keepQueuedEdit } from './queuedEdits'
@@ -34,14 +34,25 @@ export function CodexFollowUpList({ sessionId, entries, working, sendDisabled, o
   onEdit: (edit: CodexFollowUpEdit) => Promise<boolean>
   onLeft: (edit: OpenEdit) => void
 }) {
+  // Whether the one being edited is told changed, so that only a change of it is told.
+  const changed = useRef(false)
   if (!entries.length) return null
-  const hold = (on: boolean) => void window.oyakata.editCodexFollowUp(sessionId, { kind: 'hold', on }).catch(() => {})
+  const hold = (on: boolean) => {
+    changed.current = false
+    void window.oyakata.editCodexFollowUp(sessionId, { kind: 'hold', on }).catch(() => {})
+  }
   return (
     <ul className="codex-follow-ups" aria-label={t('Queued follow-ups')}>
       <QueuedMessageRows entries={entries} onEditing={() => {
         hold(true)
         return () => hold(false)
-      }} onTyped={(edit) => keepQueuedEdit(sessionId, edit, true)} onLeft={onLeft} onChange={onEdit} actions={({ id }) => (
+      }} onTyped={(edit) => {
+        keepQueuedEdit(sessionId, edit, true)
+        // Told too, for a window that goes while nothing is changed: its hold is let go then.
+        if (changed.current === !!edit) return
+        changed.current = !!edit
+        void window.oyakata.editCodexFollowUp(sessionId, { kind: 'changed', on: !!edit }).catch(() => {})
+      }} onLeft={onLeft} onChange={onEdit} actions={({ id }) => (
         <>
           <button className="mini" onClick={() => void onEdit({ kind: 'send', id })} disabled={sendDisabled}>{working ? t('Steer') : t('Send')}</button>
           <button className="mini" onClick={() => void onEdit({ kind: 'delete', id })}>{t('Delete')}</button>
