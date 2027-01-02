@@ -12,7 +12,7 @@ import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import { parseAskQuestions } from './agentPrompts.ts'
 import { toolSummary } from './chat.ts'
 import type { McpAnswer, McpAsk } from './mcpAsk.ts'
-import { toolYesIsPlain } from './plainYes.ts'
+import { hookPlain, type PlainWhere } from './plainYes.ts'
 
 /** One of Claude Code's own suggestions, such as "allow this command from now on". */
 export interface PermissionSuggestion {
@@ -57,6 +57,8 @@ export interface ApprovalRequest {
   answerInTerminal: boolean
   /** Yes allows this one thing, this one time, and the card shows all of it: set only where that is certain (see plainYes.ts). */
   plainYes?: true
+  /** In place of it where that hangs on the session's folder, until the app has settled it (see plainHere). */
+  plainWhere?: PlainWhere
   /** The agent accepts a message with a denial of this tool call. */
   canExplainDenial?: true
   /** The questions of an AskUserQuestion, which the chat can answer by keys in the terminal. */
@@ -187,7 +189,7 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     detail: detailOf(input),
     suggestions,
     answerInTerminal,
-    ...(toolYesIsPlain(body.tool_name, body.tool_input, summary) ? { plainYes: true } : {}),
+    ...hookPlain(body, summary),
     ...(!answerInTerminal ? { canExplainDenial: true } : {}),
     ...(body.tool_name === 'AskUserQuestion' ? { questions: parseAskQuestions(input) } : {}),
     ...(body.tool_name === 'ExitPlanMode' && typeof input.plan === 'string' ? { plan: input.plan } : {}),

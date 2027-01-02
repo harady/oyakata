@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { acpApproval, parseAcpLine } from './acp.ts'
 import { parsePermissionRequest } from './approval.ts'
+import { claudeStreamApproval, parseClaudeStreamLine } from './claudeStream.ts'
+import { plainHere } from './plainYes.ts'
 import { CodexEditPreviews, codexServerApproval, parseCodexServerLine, type CodexServerAsk } from './codexAppServer.ts'
 
 const tool = (tool_name: string, tool_input: unknown) => parsePermissionRequest('a', 's', { tool_name, tool_input })?.plainYes === true
@@ -45,10 +47,54 @@ test('a tool call with something the card does not show, or that is not known', 
   ] as const) assert.equal(tool(name, input), false, JSON.stringify([name, input]))
 })
 
+const FOLDER = 'C:\\app'
+/** As the hook sends it. */
+const hook = (more: object, folder: string | undefined = FOLDER) => plainHere(parsePermissionRequest('a', 's', {
+  session_id: 'x', transcript_path: 'C:/home/x.jsonl', cwd: 'C:\\app', prompt_id: 'p', permission_mode: 'default', effort: { level: 'medium' }, model: 'm', context_window: { context_window_size: 1 },
+  hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -r build' }, permission_suggestions: [], ...more,
+})!, folder).plainYes === true
+
+test('a request of the hook in the session’s folder, with nothing around it that is not known', () => {
+  assert.equal(hook({}), true)
+  assert.equal(hook({ cwd: 'c:/App/' }), true)
+  assert.equal(hook({ agent_id: 'b', agent_type: 'helper', turn_id: 't' }), true)
+  for (const more of [{ cwd: 'C:\\app\\src' }, { cwd: 'C:\\' }, { cwd: 1 }, { a_new_field: 'x' }]) assert.equal(hook(more), false, JSON.stringify(more))
+  const [none] = [parsePermissionRequest('a', 's', { tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: '/app' })!]
+  // Until it is settled, and where the folder is not known, it is not plain.
+  assert.equal(none.plainYes, undefined)
+  assert.equal(plainHere(none, undefined).plainYes, undefined)
+  assert.equal(plainHere(none, '/App').plainYes, undefined)
+  assert.equal(plainHere(none, '/app').plainYes, true)
+  assert.equal(plainHere(none, 'wsl://Ubuntu/app').plainYes, true)
+  assert.equal(plainHere(none, '/app').plainWhere, undefined)
+})
+
+/** As the stream sends it: the fields Claude Code 2.1.358 gives. */
+const stream = (more: object, tool_name = 'Bash', input: object = { command: 'npm test', description: 'Run the tests' }) => {
+  const [ask] = parseClaudeStreamLine(JSON.stringify({ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name, display_name: tool_name, input, permission_suggestions: [], tool_use_id: 't', ...more } }))
+  if (ask?.kind !== 'permission') throw new Error('not a request')
+  return plainHere(claudeStreamApproval('a', 's', ask)!, FOLDER).plainYes === true
+}
+
+test('a request of the stream, with no reason but that it needs a yes', () => {
+  const USUAL = { description: 'Run the tests', decision_reason: 'This command requires approval', decision_reason_type: 'other' }
+  assert.equal(stream(USUAL), true)
+  assert.equal(stream({ description: 'Run the tests', decision_reason_type: 'subcommandResults' }), true)
+  assert.equal(stream({ description: 'Run the tests', blocked_path: 'C:\\app\\made.txt' }), true)
+  assert.equal(stream({ description: 'src\\d.txt' }, 'Write', { file_path: 'C:\\app\\src\\d.txt', content: 'hello' }), true)
+  assert.equal(stream({ mcp_server: { name: 'notes', source: 'dynamic' }, server_policy_ask_only: false }, 'mcp__notes__add_note', { text: 'hello' }), true)
+  for (const more of [
+    { ...USUAL, decision_reason: 'Another reason' }, { ...USUAL, decision_reason_type: 'workingDir' }, { ...USUAL, decision_reason_type: undefined }, { decision_reason_type: 'aNewType' },
+    { blocked_path: 'C:\\other\\made.txt' }, { blocked_path: 'C:\\app\\..\\made.txt' }, { blocked_path: 'C:\\application\\made.txt' }, { blocked_path: ['a'] },
+    { description: 'Something else' }, { title: 'A question of its own' }, { server_policy_ask_only: true }, { auto_mode_unchecked: true }, { a_new_field: 'x' },
+  ]) assert.equal(stream(more), false, JSON.stringify(more))
+  assert.equal(stream({}, 'Bash', { command: 'npm test', dangerouslyDisableSandbox: true }), false)
+})
+
 const IDS = { threadId: 't-1', turnId: 'u-1', itemId: 'i-1', startedAtMs: 1 }
 const codex = (method: string, params: object, edits?: CodexEditPreviews) => {
   const [ask] = parseCodexServerLine(JSON.stringify({ id: 1, method, params: { ...IDS, ...params } }), edits)
-  return codexServerApproval('a', 's', ask as CodexServerAsk).plainYes === true
+  return plainHere(codexServerApproval('a', 's', ask as CodexServerAsk), '/work/app').plainYes === true
 }
 
 test('a command of Codex, said whole', () => {
@@ -61,6 +107,7 @@ test('a command of Codex, said whole', () => {
     { command: null }, { command: ' ' }, { command: ['npm', 'test'] },
     { networkApprovalContext: { host: 'example.com', protocol: 'https' } },
     { additionalPermissions: { network: { enabled: true } } },
+    { cwd: '/work/app/src' }, { cwd: '/work' }, { cwd: '/Work/app' }, { cwd: 1 },
     { kind: 'writeStdin' }, { kind: 'humanCommand' }, { kind: 'aNewKind' }, { environmentId: 'remote-1' }, { aNewField: 'x' },
   ]) assert.equal(command({ ...usual, ...more }), false, JSON.stringify(more))
   assert.equal(codex('execCommandApproval', { command: ['npm', 'test'] }), false)
@@ -104,11 +151,17 @@ test('a tool call of an ACP agent, said whole by its title and raw input', () =>
   }
   assert.equal(asks({}), true)
   assert.equal(asks({ kind: 'execute', title: 'Run it', rawInput: 'npm test' }), true)
+  assert.equal(asks({ rawInput: { path: 'src/a.txt', edits: [{ old: 'one', new: 'two' }] } }), true)
+  // What is read or deleted is said by its place alone, and what is moved by two.
+  assert.equal(asks({ kind: 'delete', title: 'Delete a.txt', rawInput: { path: 'src/a.txt' } }), true)
+  assert.equal(asks({ kind: 'move', title: 'Move a.txt', rawInput: { from: 'a.txt', to: 'b.txt' } }), true)
   // The same said again beside the raw input.
   assert.equal(asks({ locations: [{ path: 'src/a.txt' }], content: [{ type: 'diff', path: 'src/a.txt', oldText: 'one', newText: 'two' }, { type: 'content', content: { type: 'text', text: 'one' } }] }), true)
   for (const call of [
     { kind: 'switch_mode' }, { kind: 'other' }, { kind: 'a_new_kind' }, { kind: undefined },
     { rawInput: undefined }, { rawInput: null }, { rawInput: {} }, { rawInput: '' }, { rawInput: { path: '' } },
+    { rawInput: { path: 'src/a.txt' } }, { rawInput: 'src/a.txt' }, { rawInput: { path: 'src/a.txt', content: '' } }, { rawInput: { path: 'src/a.txt', note: 'x' } },
+    { kind: 'move', rawInput: { path: 'a.txt' } }, { kind: 'execute', rawInput: { cwd: '/work' } },
     { rawInput: undefined, content: [{ type: 'diff', path: 'src/a.txt', oldText: 'one', newText: 'two' }] },
     { content: [{ type: 'diff', path: 'src/a.txt', oldText: 'one', newText: 'three' }] },
     { content: [{ type: 'diff', path: 'src/a.txt', oldText: 'one', newText: 't' }] },

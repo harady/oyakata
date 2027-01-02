@@ -27,7 +27,7 @@ import { wrappedCommand } from './codexWrappedCommand.ts'
 import { codexOwnConfig, type CodexChosenPermission } from './codexFolderSettings.ts'
 import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
 export { CodexEditPreviews } from './codexEditPreview.ts'
-import { codexToolYesIsPlain, codexYesIsPlain } from './plainYes.ts'
+import { codexToolYesIsPlain, codexYesIsPlain, plainMark } from './plainYes.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 import { cleanStartingPoint } from './worktrees.ts'
 
@@ -114,10 +114,10 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[]; /** See plainYes.ts. */ plainYes?: true }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[]; /** See plainYes.ts. */ plain: ReturnType<typeof plainMark> }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** A tool of an MCP server to allow. `forSession`: Codex takes a yes for the rest of the session too. */
-  | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean; plainYes?: true }
+  | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean; plain: ReturnType<typeof plainMark> }
   /** An MCP server asks the person for values, or to open a page (see mcpAsk.ts). */
   | { kind: 'mcp-ask'; rpcId: RpcId; threadId?: string; ask: McpAsk }
   /** An MCP server asks for something the chat has no card for, or whether a tool may run (`permission`) in a way that cannot be read: let go of, never answered for the person. */
@@ -453,7 +453,7 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
       ...(preview?.moreFiles ? { moreFiles: preview.moreFiles } : {}),
       ...(!preview ? { diffUnavailable: true as const } : {}),
       ...(preview?.file ? { file: preview.file } : {}),
-      ...(codexYesIsPlain(method, p, !!preview && !preview.moreFiles) ? { plainYes: true as const } : {}) }]
+      plain: plainMark(codexYesIsPlain(method, p, !!preview && !preview.moreFiles)) }]
   }
   const raw = p.command
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
@@ -469,7 +469,7 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
     return [{ kind: 'unsupported-request', rpcId: id, method }]
   }
   const choices = Array.isArray(p.availableDecisions) ? commandChoices(p.availableDecisions, p.proposedExecpolicyAmendment) : undefined
-  return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: shown, detail, choices, ...(codexYesIsPlain(method, p) ? { plainYes: true as const } : {}) }]
+  return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: shown, detail, choices, plain: plainMark(codexYesIsPlain(method, p), { at: str(p.cwd) }) }]
 }
 
 type CommandChoice = 'acceptForSession' | { acceptWithExecpolicyAmendment: { execpolicy_amendment: string[] } }
@@ -591,7 +591,7 @@ function mcpAsked(id: RpcId, p: Record<string, unknown>): CodexServerEvent {
   const nothing = given == null || (isRecord(given) && !Object.keys(given).length)
   const persist = Array.isArray(meta.persist) ? meta.persist : [meta.persist]
   return { kind: 'mcp-approval', rpcId: id, threadId: str(p.threadId), server, tool, detail: nothing ? '' : clip(JSON.stringify(given, null, 2)), forSession: persist.includes('session'),
-    ...(codexToolYesIsPlain(p, meta) ? { plainYes: true as const } : {}) }
+    plain: plainMark(codexToolYesIsPlain(p, meta)) }
 }
 
 /** The status event a protocol event stands for, in the shape the hooks report (see claudeStream.ts). */
@@ -633,7 +633,7 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     // Named as its row in the chat is (see codexToolSummary).
     const toolName = `${ask.server} ${ask.tool}`
     const update = { type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName }] }
-    return { id, sessionId, toolName, summary: '', detail: ask.detail, suggestions: ask.forSession ? [{ label: suggestionLabel(update) ?? '', update }] : [], answerInTerminal: false, viaStream: true, ...(ask.plainYes ? { plainYes: true as const } : {}) }
+    return { id, sessionId, toolName, summary: '', detail: ask.detail, suggestions: ask.forSession ? [{ label: suggestionLabel(update) ?? '', update }] : [], answerInTerminal: false, viaStream: true, ...ask.plain }
   }
   if (ask.kind === 'mcp-ask') {
     return { id, sessionId, toolName: ask.ask.server, summary: ask.ask.message, detail: '', suggestions: [], answerInTerminal: false, viaStream: true, mcpAsk: ask.ask }
@@ -651,8 +651,7 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
   return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}),
     ...(ask.grantRoot ? { grantRoot: ask.grantRoot } : {}),
     ...(ask.moreFiles ? { moreFiles: ask.moreFiles } : {}),
-    ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}), suggestions, answerInTerminal: false, viaStream: true,
-    ...(ask.plainYes ? { plainYes: true as const } : {}) }
+    ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}), suggestions, answerInTerminal: false, viaStream: true, ...ask.plain }
 }
 
 /** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */

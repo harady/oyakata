@@ -1,10 +1,42 @@
 // Whether "Yes" to a permission request allows one thing, once, and the chat's card shows all of it
-// (see ApprovalRequest.plainYes). Each reader of requests asks here with what the agent sent.
+// (see ApprovalRequest.plainYes). Each reader of requests asks here with what the agent sent. What
+// hangs on the session's folder, which a reader does not know, it puts in `plainWhere`, and the app,
+// which does, settles it (plainHere).
 //
 // Only forms known to be shown whole are named. A tool, a kind or a field not named here makes a
 // request one that is answered with the card's buttons, until somebody has looked at it and added it.
 
+import { parsePlace } from './place.ts'
 import { isRecord, str } from './records.ts'
+
+/** What has to be so of the session's folder for a Yes to be plain. */
+export interface PlainWhere {
+  /** It runs there: has to be the session's folder, as the card names no other. */
+  at?: string
+  /** What it asks to reach: has to be in the session's folder. */
+  reaches?: string
+}
+
+/** The mark of a request, for the reader to put on it: with `where`, only once that is settled. */
+export const plainMark = (plain: boolean, where: PlainWhere = {}): { plainYes?: true; plainWhere?: PlainWhere } =>
+  !plain ? {} : where.at === undefined && where.reaches === undefined ? { plainYes: true } : { plainWhere: where }
+
+/** A path to compare: as Windows compares them where it is one of Windows'. */
+function written(path: string): string {
+  const plain = path.replace(/^\\\\\?\\(?=[a-z]:)/i, '')
+  return /^(?:[a-z]:[\\/]|\\\\)/i.test(plain) ? plain.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : plain.replace(/\/+$/, '')
+}
+
+/** The request with its mark settled. `folder`: the session's; not known, nothing is plain that hangs on it. */
+export function plainHere<R extends { plainYes?: true; plainWhere?: PlainWhere }>(request: R, folder: string | undefined): R {
+  const { plainWhere, ...settled } = request
+  if (!plainWhere) return request
+  const its = folder && written(parsePlace(folder)?.path ?? folder)
+  const same = (path: string) => !!its && written(path) === its
+  const inside = (path: string) => !!its && written(path).startsWith(its + '/') && !path.split(/[\\/]/).some((step) => step === '..' || step === '.')
+  const plain = (plainWhere.at === undefined || same(plainWhere.at)) && (plainWhere.reaches === undefined || same(plainWhere.reaches) || inside(plainWhere.reaches))
+  return { ...settled, ...(plain ? { plainYes: true as const } : {}) } as R
+}
 
 const unset = (value: unknown) => value === undefined || value === null
 
@@ -39,6 +71,33 @@ export function toolYesIsPlain(tool: string, input: unknown, summary: string): b
   return SHOWN_AS_INPUT.includes(tool) || tool.startsWith('mcp__')
 }
 
+/** What the hook of Claude Code, and of Codex in a terminal, says around a tool call. */
+const HOOK_SAID = ['session_id', 'transcript_path', 'cwd', 'prompt_id', 'turn_id', 'permission_mode', 'effort', 'model', 'context_window', 'hook_event_name',
+  'tool_name', 'tool_input', 'tool_use_id', 'permission_suggestions', 'mcp_server', 'agent_id', 'agent_type']
+
+/** See plainMark. `body`: the hook's; `summary`: see toolYesIsPlain. */
+export const hookPlain = (body: Record<string, unknown>, summary: string) =>
+  plainMark(toolYesIsPlain(String(body.tool_name), body.tool_input, summary) && only(body, HOOK_SAID) && (unset(body.cwd) || typeof body.cwd === 'string'), { at: str(body.cwd) })
+
+const STREAM_SAID = ['subtype', 'tool_name', 'input', 'tool_use_id', 'permission_suggestions', 'mcp_server', 'agent_id', 'display_name',
+  'description', 'decision_reason', 'decision_reason_type', 'blocked_path', 'server_policy_ask_only']
+
+/**
+ * The same for a request in Claude Code's stream. It says more, and has a reason where it would say
+ * more than that a command needs a yes (checked with Claude Code 2.1.358).
+ */
+export function streamPlain(r: Record<string, unknown>, summary: string): { plainYes?: true; plainWhere?: PlainWhere } {
+  const usual = unset(r.decision_reason)
+    ? unset(r.decision_reason_type) || r.decision_reason_type === 'subcommandResults'
+    : r.decision_reason === 'This command requires approval' && r.decision_reason_type === 'other'
+  const description = str(r.description)
+  const plain = toolYesIsPlain(String(r.tool_name), r.input, summary) && only(r, STREAM_SAID) && usual && !r.server_policy_ask_only
+    // It says again what is in the input: a command's own description, the end of a path, an address.
+    && (unset(r.description) || (!!description && textsOf(r.input).some((text) => text.endsWith(description))))
+    && (unset(r.blocked_path) || typeof r.blocked_path === 'string')
+  return plainMark(plain, { reaches: str(r.blocked_path) })
+}
+
 const CODEX_IDS = ['threadId', 'turnId', 'itemId', 'startedAtMs']
 
 /** A command, or a change of files, as Codex's app-server asks about it. `shown`: the change was there to show, with all its files. */
@@ -47,6 +106,7 @@ export function codexYesIsPlain(method: string, p: Record<string, unknown>, show
   return method === 'item/commandExecution/requestApproval'
     && !!str(p.command)?.trim()
     && (unset(p.kind) || p.kind === 'command')
+    && (unset(p.cwd) || typeof p.cwd === 'string')
     && (unset(p.environmentId) || p.environmentId === 'local')
     // The choices beside "accept" have buttons of their own.
     && only(p, [...CODEX_IDS, 'kind', 'environmentId', 'command', 'reason', 'approvalId', 'cwd', 'commandActions', 'availableDecisions', 'proposedExecpolicyAmendment'])
@@ -87,12 +147,27 @@ export function acpYesIsPlain(p: Record<string, unknown>): boolean {
   const said = textsOf(call.rawInput)
   const isSaid = (text: unknown) => typeof text === 'string' && (text === '' || said.includes(text))
   const isNamed = (path: unknown) => typeof path === 'string' && !!path && (said.includes(path) || !!str(call.title)?.includes(path))
-  if (!said.some((text) => text.trim())) return false
+  if (!saysWhat(call.kind, call.rawInput)) return false
   // What stands beside the raw input is not on the card: fine only where it says the same again.
   return list(call.locations).every((place) => isRecord(place) && isNamed(place.path))
     && list(call.content).every((part) => isRecord(part) && (
       part.type === 'content' ? isRecord(part.content) && part.content.type === 'text' && isSaid(part.content.text)
       : part.type === 'diff' && isNamed(part.path) && isSaid(part.newText) && (unset(part.oldText) || isSaid(part.oldText))))
+}
+
+/** What a path alone does not say: how a file is changed. Names are compared without case and "_". */
+const CHANGES = ['content', 'contents', 'codecontent', 'filetext', 'text', 'new', 'newstring', 'newstr', 'newtext', 'replacementcontent', 'replacementchunks', 'diff', 'patch', 'edit', 'edits', 'changes']
+const COMMANDS = ['command', 'commandline', 'cmd', 'script', 'code']
+
+/** Whether the raw input says what this kind of call is about. */
+function saysWhat(kind: unknown, raw: unknown): boolean {
+  const has = (names: readonly string[]) => isRecord(raw) && Object.entries(raw).some(([key, value]) =>
+    names.includes(key.toLowerCase().replaceAll('_', '')) && textsOf(value).some((text) => text.trim()))
+  if (kind === 'edit') return has(CHANGES) || (typeof raw === 'string' && raw.trim().includes('\n'))
+  if (kind === 'execute') return has(COMMANDS) || (typeof raw === 'string' && !!raw.trim())
+  const texts = textsOf(raw).filter((text) => text.trim())
+  // From where, and to where.
+  return kind === 'move' ? new Set(texts).size > 1 : texts.length > 0
 }
 
 /** What is given as a list. Anything else given is one thing nobody knows. */
