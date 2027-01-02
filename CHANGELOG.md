@@ -10,7 +10,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Fixed
 - With one chat open in two windows, a message queued in one of them goes as the turn ends when that window is closed, not later when the other window opens another session.
 - With one chat open in two windows, a message you queue in each is kept in both, over a restart too.
-- Closing or reloading a window while you change a queued Codex message no longer sends it as it was; what you had written is kept for you.
+- Closing or reloading a window while you change a queued message, in a chat with Claude Code or Codex, no longer sends it as it was; what you had written comes back to the message box in another window.
 - A message that waits for a large file to be read as you send or queue it goes with the words it had then; what you type on meanwhile stays in the box.
 - On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
 - A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
