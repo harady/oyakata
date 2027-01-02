@@ -5,7 +5,8 @@
 // Esc or a click outside closes it; the image can also be opened in the program the system
 // picks, or (an image of the chat) dragged by its handle to a message box, which names its path.
 // The keyboard stays inside while it is open (Tab goes round its buttons) and goes back to what
-// opened it when it closes.
+// opened it when it closes. Two fingers zoom it too. On the phone's page it is only to look at, and
+// the phone's "back" closes it, not the chat under it.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { ATTACH_EVENT, CHAT_IMAGE_TAKEN_EVENT, chatTakesFiles, dragChatImage } from './attachments'
@@ -27,7 +28,14 @@ interface View {
 const FIT = 0.92
 const MAX_ZOOM_OF_FIT = 8
 
-export function ImageViewer() {
+/** Whether the phone's "back" closes an image, and does not leave the chat under it. */
+let shownOnPhone = false
+export const phoneImageShown = (): boolean => shownOnPhone
+
+export function ImageViewer(props: { phone?: boolean }) {
+  const phone = !!props.phone
+  /** "Back" was asked for to close it, and has not happened yet: not asked twice. */
+  const goingBack = useRef(false)
   const [images, setImages] = useState<ShownImage[]>([])
   const [at, setAt] = useState(0)
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
@@ -120,9 +128,15 @@ export function ImageViewer() {
   )
 
   const close = useCallback(() => {
+    // The step the phone's history took as it opened is taken back, which closes it.
+    if (phone && history.state?.image) {
+      if (!goingBack.current) history.back()
+      goingBack.current = true
+      return
+    }
     setImages([])
     setLeaving(null)
-  }, [])
+  }, [phone])
 
   useEffect(() => {
     const onTaken = () => {
@@ -150,11 +164,26 @@ export function ImageViewer() {
       setNatural(null)
       setLeaving(null)
       setSlide(0)
+      if (phone && !history.state?.image) history.pushState({ ...history.state, image: true }, '')
     }
     window.addEventListener(SHOW_IMAGE_EVENT, onShow)
     return () => window.removeEventListener(SHOW_IMAGE_EVENT, onShow)
-  }, [])
+  }, [phone])
   const open = image !== undefined
+  useEffect(() => {
+    if (!open || !phone) return
+    shownOnPhone = true
+    const back = () => {
+      goingBack.current = false
+      setImages([])
+      setLeaving(null)
+    }
+    window.addEventListener('popstate', back)
+    return () => {
+      shownOnPhone = false
+      window.removeEventListener('popstate', back)
+    }
+  }, [open, phone])
   // The keyboard goes to the viewer when it opens and back to what opened it when it closes: only
   // opening and closing, not a change of the keys below, which are set up again as their things change.
   useEffect(() => {
@@ -235,7 +264,22 @@ export function ImageViewer() {
     if (natural) setView({ s: fitScale(), x: 0, y: 0 })
   }, [natural, fitScale, setView])
 
+  /** On the phone, a tap beside the image closes at its click: closed as the finger lifts, the click would open what is under it. */
+  const tappedBeside = useRef(false)
   const drag = useRef<{ id: number; x: number; y: number; startX: number; startY: number; moved: boolean; mark?: { x: number; y: number } } | null>(null)
+  /** The fingers on the image, and what two of them began from. */
+  const fingers = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ apart: number; s: number; x: number; y: number } | null>(null)
+  /** How far apart the two fingers are, and the point between them, in the body. */
+  const between = (body: HTMLElement) => {
+    const [a, b] = [...fingers.current.values()]
+    const rect = body.getBoundingClientRect()
+    return { apart: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)), x: (a!.x + b!.x) / 2 - rect.left, y: (a!.y + b!.y) / 2 - rect.top }
+  }
+  const lift = (id: number) => {
+    fingers.current.delete(id)
+    if (fingers.current.size < 2) pinch.current = null
+  }
   /** The number of the mark just made, whose note box takes the keyboard when it shows. */
   const freshMark = useRef<number | null>(null)
   /** A point of the screen as a point of the image, in the image's own pixels. */
@@ -288,13 +332,38 @@ export function ImageViewer() {
           title={t('Scroll to zoom, drag to move, double-click to fit or zoom')}
           onPointerDown={(e) => {
             if (e.button !== 0) return
+            tappedBeside.current = false
             e.currentTarget.setPointerCapture(e.pointerId)
+            // A first finger: none is left from a gesture that ended elsewhere.
+            if (e.isPrimary) fingers.current.clear()
+            fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+            // A second finger: from here on the two zoom, and neither moves, marks or closes.
+            if (fingers.current.size === 2) {
+              pinch.current = { ...between(e.currentTarget), s: viewRef.current.s }
+              drag.current = null
+              setDragging(false)
+              setDrawing(null)
+              return
+            }
+            if (fingers.current.size > 2) return
             // While marking, a press on the image makes a mark; elsewhere (and without marking) it moves the image.
             const start = marking && e.target instanceof HTMLImageElement && !e.target.classList.contains('image-viewer-leaving') ? toImage(e.clientX, e.clientY) : null
             drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, ...(start ? { mark: start } : {}) }
             setDragging(!start)
           }}
           onPointerMove={(e) => {
+            if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+            const p = pinch.current
+            if (p && fingers.current.size === 2) {
+              // The point between the fingers keeps to the same place of the image.
+              const now = between(e.currentTarget)
+              const v = viewRef.current
+              setView({ s: v.s, x: v.x + now.x - p.x, y: v.y + now.y - p.y })
+              zoomAt(p.s * (now.apart / p.apart), now.x, now.y)
+              p.x = now.x
+              p.y = now.y
+              return
+            }
             const d = drag.current
             if (!d || d.id !== e.pointerId) return
             if (d.mark) {
@@ -310,6 +379,7 @@ export function ImageViewer() {
             d.y = e.clientY
           }}
           onPointerUp={(e) => {
+            lift(e.pointerId)
             const d = drag.current
             if (d?.id === e.pointerId) drag.current = null
             setDragging(false)
@@ -324,9 +394,17 @@ export function ImageViewer() {
             }
             // A click on the dark around the image (not a drag) closes it, as the backdrop did. The
             // pointer is captured, so what is under it is looked up rather than taken from the event.
-            if (d?.id === e.pointerId && !d.moved && !marking && pressed.current && document.elementFromPoint(e.clientX, e.clientY)?.tagName !== 'IMG') close()
+            if (d?.id === e.pointerId && !d.moved && !marking && pressed.current && document.elementFromPoint(e.clientX, e.clientY)?.tagName !== 'IMG') {
+              if (phone) tappedBeside.current = true
+              else close()
+            }
           }}
-          onPointerCancel={() => {
+          onClick={() => {
+            if (tappedBeside.current) close()
+            tappedBeside.current = false
+          }}
+          onPointerCancel={(e) => {
+            lift(e.pointerId)
             drag.current = null
             setDragging(false)
           }}
@@ -359,6 +437,8 @@ export function ImageViewer() {
                 draggable={false}
                 style={natural ? { width: '100%', height: '100%' } : undefined}
                 onContextMenu={(e) => {
+                  // The phone's own menu for a picture is left to it.
+                  if (phone) return
                   // The file's own menu (copy it, copy its path, show it in its folder), with saving a copy added.
                   // One of a remote computer has no file here to offer.
                   if (chatTerminal().remote) return
@@ -445,7 +525,7 @@ export function ImageViewer() {
                 {natural.w} × {natural.h}
               </span>
             )}
-            {chatId && natural && (
+            {!phone && chatId && natural && (
               <button className={marking ? 'on' : ''} aria-pressed={marking} title={t('Annotate the image and send it to the chat')} onClick={() => setMarking(!marking)}>
                 {t('Annotate')}
               </button>
@@ -459,7 +539,7 @@ export function ImageViewer() {
             >
               {percent}%
             </button>
-            {image.inChat && !chatTerminal().remote && (
+            {!phone && image.inChat && !chatTerminal().remote && (
               <button
                 className="image-viewer-drag"
                 draggable
@@ -480,7 +560,7 @@ export function ImageViewer() {
             )}
             {/* A pasted image has no file of its own to open; one a tool gave has (the app keeps it). */}
             {/* Nor can a program here open a file of another machine. */}
-            {(image.inChat ? image.url.startsWith('oyakata-image:') : !farFile(image.path, image.cwd)) && (
+            {!phone && (image.inChat ? image.url.startsWith('oyakata-image:') : !farFile(image.path, image.cwd)) && (
               <button
                 onClick={() => {
                   void (image.inChat ? window.oyakata.openChatImage(image.url) : window.oyakata.openFile(image.path, image.cwd))

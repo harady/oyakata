@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- On the phone, a tap on a picture in a chat opens it large, as its button said it would: two fingers zoom it, and the phone’s back closes it.
+
 ## [0.5.9] - 2027-01-03
 
 ### Added
