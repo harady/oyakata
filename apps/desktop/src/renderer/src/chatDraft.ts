@@ -103,31 +103,7 @@ export function quoteItemQuestion(sessionId: string, excerpt: string, attached: 
   saveDraftReply(sessionId, excerpt)
 }
 
-// What this window wrote in a session's draft, for as long as the page lasts. The storage holds one draft a
-// session for every window, the last written; another window emptying or sending its own must not take this
-// window's from its box when the box is shown again. Only what is written here is kept, never what was read.
-const writtenHere = new Map<string, string>()
-
-/** A window changed a session's draft from the words its box had: `from` is what was in the box just before. */
-interface DraftChanged {
-  sessionId: string
-  from: string
-}
-
-// The windows tell one another which words they changed: those of another window, read from the storage and
-// then written on, emptied or sent there, are that window's since, and this window shows the storage again.
-// Words typed in an empty box leave every other window's own alone.
-const changedElsewhere = typeof BroadcastChannel === 'function' ? new BroadcastChannel('oyakata.chatDraftChanged') : null
-changedElsewhere?.addEventListener('message', (e: MessageEvent<DraftChanged>) => {
-  const { sessionId, from } = e.data ?? {}
-  if (typeof sessionId === 'string' && typeof from === 'string' && from.trim() && writtenHere.get(sessionId) === from) writtenHere.delete(sessionId)
-})
-// (Nothing of the page may wait for it to close.)
-;(changedElsewhere as { unref?: () => void } | null)?.unref?.()
-
 export function draftText(sessionId: string): string {
-  const own = writtenHere.get(sessionId)
-  if (own !== undefined) return own
   const text = readDrafts()[sessionId]
   return typeof text === 'string' ? text : ''
 }
@@ -186,7 +162,6 @@ export function forgetChatDrafts(): void {
   unsavedReplies.clear()
   unsavedEdits.clear()
   draftCarets.clear()
-  writtenHere.clear()
 }
 
 /** A change to a session's saved draft, reflected in the composer that's showing it. */
@@ -208,7 +183,7 @@ export interface ChatDraftUpdate {
 export function addToChatDraft(sessionId: string, text: string): void {
   const now = draftText(sessionId)
   const value = now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text
-  saveDraftText(sessionId, value, now)
+  saveDraftText(sessionId, value)
   if (value.trim()) draftCarets.set(sessionId, value.length)
   window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
 }
@@ -228,16 +203,15 @@ export function withoutMessage(draft: string, message: string): string | null {
 /** Puts messages that were never sent in front of a session's draft, a blank line between each, for the person to read over. */
 export function addBeforeChatDraft(sessionId: string, texts: readonly string[]): void {
   const now = draftText(sessionId)
-  saveDraftText(sessionId, [...texts, ...(now.trim() ? [now] : [])].join('\n\n'), now)
+  saveDraftText(sessionId, [...texts, ...(now.trim() ? [now] : [])].join('\n\n'))
   window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, wordsOnly: true } }))
 }
 
 /** A message given back to the box had gone after all: taken out of it again, unless it was changed since. */
 export function takeSentFromDraft(sessionId: string, text: string): void {
-  const draft = draftText(sessionId)
-  const left = withoutMessage(draft, text)
+  const left = withoutMessage(draftText(sessionId), text)
   if (left === null) return
-  saveDraftText(sessionId, left, draft)
+  saveDraftText(sessionId, left)
   window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, wordsOnly: true, sent: true } }))
 }
 
@@ -251,17 +225,13 @@ export function insertChatReference(sessionId: string, reference: string): void 
   const tail = after && !/^\s/.test(after) && !/\s$/.test(reference) ? ' ' : ''
   const inserted = before + lead + reference + tail
   const caret = inserted.length
-  saveDraftText(sessionId, inserted + after, text)
+  saveDraftText(sessionId, inserted + after)
   draftCarets.set(sessionId, caret)
   window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, caret } }))
 }
 
-/** `from`: the words the box had just before, when known; the other windows are told of them. */
-export function saveDraftText(sessionId: string, text: string, from?: string): void {
+export function saveDraftText(sessionId: string, text: string): void {
   if (!text.trim()) draftCarets.delete(sessionId)
-  if (text.trim()) writtenHere.set(sessionId, text)
-  else writtenHere.delete(sessionId)
-  if (from?.trim() && from !== text) changedElsewhere?.postMessage({ sessionId, from } satisfies DraftChanged)
   const drafts = readDrafts()
   if (text.trim()) drafts[sessionId] = text
   else delete drafts[sessionId]

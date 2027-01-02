@@ -228,8 +228,7 @@ export function Composer(props: {
   const [text, setTextState] = useState(() => draftText(session.id))
   const setText = (value: string) => {
     setTextState(value)
-    // What the box had: the words of another window it showed are told to be written on, or emptied, here.
-    saveDraftText(session.id, value, text)
+    saveDraftText(session.id, value)
   }
   /** The words quoted by the reply being written, or ''. */
   const reply = useSyncExternalStore(subscribeQueueing, () => draftReply(session.id))
@@ -657,13 +656,13 @@ export function Composer(props: {
       // Typed on after it while it was being queued: only that stays in the box.
       if (currentText !== text && currentText.startsWith(text) && !current.loading && current.files === attachments) {
         const rest = currentText.slice(text.length)
-        saveDraftText(session.id, rest, currentText)
+        saveDraftText(session.id, rest)
         window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
         return
       }
       if (currentText !== text || current.loading || current.files !== attachments) return
       // The draft that went into the queue may now be shown in a different composer.
-      saveDraftText(session.id, '', currentText)
+      saveDraftText(session.id, '')
       window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
     } catch {
       setFollowUpError(true)
