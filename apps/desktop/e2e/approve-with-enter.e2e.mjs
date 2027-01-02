@@ -153,6 +153,8 @@ try {
   const marked = () => until(async () => (await mark.count()) === 1, 5000)
   /** A card on screen, the keyboard in the empty box. */
   const raise = async (words) => {
+    // The line of a message not read yet goes by itself, which moves the card, and the count starts again.
+    await until(async () => (await chatOf('s_two').locator('.chat-sent-card').count()) === 0, 3000)
     await two.fill('')
     await two.focus()
     const id = run('s_two', words)
