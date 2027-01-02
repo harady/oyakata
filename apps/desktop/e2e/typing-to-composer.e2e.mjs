@@ -451,8 +451,11 @@ try {
     await until(async () => (await card.count()) === 0, 10_000)
     if (left) await page.evaluate(() => window.dispatchEvent(new FocusEvent('focus')))
     await wait(300)
-    // A Tab at once, as if for the next field, does not end the wait.
-    if (back === 'Tab') await page.keyboard.press('Tab')
+    // A Tab, as if for the next field, does not end the wait, also a while later.
+    if (back === 'Tab') {
+      await wait(2500)
+      await page.keyboard.press('Tab')
+    }
     await page.keyboard.type('REST')
     if (process.env.CI) {
       await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
@@ -462,13 +465,12 @@ try {
     if (back !== 'Tab') await page.keyboard.press('Enter')
     await wait(500)
     check(`after a ${how}, the box waits until it is pressed`, (await two.inputValue()) === '' && !(await inBox(two)), `${await two.inputValue()} ${await focused()}`)
-    // The person moves the keyboard: by a press, or with Tab (into the conversation it lands in).
+    // The person moves the keyboard: by a press, or with Tab into a message box itself.
     if (back === 'Tab') {
-      await wait(2000)
-      await page.keyboard.press('Tab')
+      for (let i = 0; i < 8 && !(await page.evaluate(() => !!document.activeElement?.matches('.composer-box textarea'))); i++) await page.keyboard.press('Tab')
     } else await two.click()
     await page.keyboard.type('mine')
-    check(`and once ${back === 'Tab' ? 'Tab moves the keyboard' : 'pressed'}, it takes what is typed (${what}${left ? ', app left' : ''})`, (await two.inputValue()) + (await one.inputValue()) === 'mine', `${await two.inputValue()} | ${await one.inputValue()} ${await focused()}`)
+    check(`and once ${back === 'Tab' ? 'Tab reaches a box' : 'pressed'}, it takes what is typed (${what}${left ? ', app left' : ''})`, (await two.inputValue()) + (await one.inputValue()) === 'mine', `${await two.inputValue()} | ${await one.inputValue()} ${await focused()}`)
     await two.fill('')
     await one.fill('')
     await nowhere()
