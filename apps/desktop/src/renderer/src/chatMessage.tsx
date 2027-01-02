@@ -93,7 +93,14 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
   const pencil = useRef<HTMLButtonElement>(null)
   const { item } = props
   const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
-  const [editing, setEditing] = useState(() => rewind?.edits.get(item.id, text) !== undefined)
+  // The words this row's editor wrote or was given back: the only ones it may let go, as the chat
+  // in another window keeps its edit of the same message in the same place.
+  const mine = useRef<string>(undefined)
+  // 'restored': brought back with its words, as the row comes back. 'pressed': the pencil, from the message as it is.
+  const [editing, setEditing] = useState<false | 'restored' | 'pressed'>(() => {
+    mine.current = rewind?.edits.get(item.id, text)
+    return mine.current !== undefined && 'restored'
+  })
   const [doing, setDoing] = useState(false)
   const [failed, setFailed] = useState('')
   const codex = rewind?.vendor === 'codex'
@@ -140,7 +147,8 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
   )
   if (!rewind || point === undefined) return bubble()
   const close = () => {
-    rewind.edits.delete(item.id)
+    if (mine.current !== undefined) rewind.edits.delete(item.id, mine.current)
+    mine.current = undefined
     setOpen(false)
     setEditing(false)
     setFailed('')
@@ -190,9 +198,9 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
     </button>
   )
   if (editing) {
-    const draft = rewind.edits.get(item.id, text)
+    const draft = editing === 'restored' ? rewind.edits.get(item.id, text) : undefined
     return (
-      <EditMessage text={draft ?? text} restored={draft !== undefined} change={(value) => rewind.edits.set(item.id, text, value)}
+      <EditMessage text={draft ?? text} restored={editing === 'restored'} change={(value) => { mine.current = value; rewind.edits.set(item.id, text, value) }}
         images={item.images.length > 0} codex={codex} busy={busy} doing={doing} failed={failed}
         close={() => { close(); requestAnimationFrame(() => pencil.current?.focus({ preventScroll: true })) }}
         send={(value) => go('conversation', value)} />
@@ -225,7 +233,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
       {text.trim() && (
         <button ref={pencil} type="button" className="chat-rewind-button" disabled={busy || doing}
           title={busy ? t('Available when the chat is idle') : t('Edit message')} aria-label={t('Edit message')}
-          onClick={() => { close(); setEditing(true) }}>
+          onClick={() => { close(); setEditing('pressed') }}>
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m2 11 9-9a2.12 2.12 0 0 1 3 3l-9 9H2zM10 3l3 3" />
           </svg>

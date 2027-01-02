@@ -10,10 +10,12 @@ export interface OpenEdit {
   id: number
   text: string
   was: string
+  /** The paths of the files queued with them. */
+  files?: readonly string[]
   went?: true
 }
 
-export function QueuedMessageRows<T extends { id: number; text: string; attachments?: readonly unknown[] }>({
+export function QueuedMessageRows<T extends { id: number; text: string; attachments?: readonly { path: string }[] }>({
   entries, held, onChange, onEditing, onTyped, onLeft, actions,
 }: {
   entries: readonly T[]
@@ -74,7 +76,7 @@ export function QueuedMessageRows<T extends { id: number; text: string; attachme
             <span className="queued-message-actions">
               <button className="mini" onClick={() => {
                 leave()
-                edit({ id, text, was: text })
+                edit({ id, text, was: text, files: (entry.attachments ?? []).map((a) => a.path) })
               }}>{t('Edit')}</button>
               <button className="mini" aria-label={t('Move queued message up')} title={t('Move queued message up')} disabled={index === 0} onClick={() => void onChange({ kind: 'move', id, by: -1 })}>↑</button>
               <button className="mini" aria-label={t('Move queued message down')} title={t('Move queued message down')} disabled={index === entries.length - 1} onClick={() => void onChange({ kind: 'move', id, by: 1 })}>↓</button>

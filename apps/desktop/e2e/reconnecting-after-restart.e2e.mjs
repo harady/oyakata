@@ -1,12 +1,14 @@
 // End-to-end check that a terminal on another machine from before the app was closed says that it is being
 // reconnected, when that takes more than a moment: in the terminal, on its tab and in the sidebar. Where it
 // is connected in a moment nothing is said, and nothing is left of it afterwards: where it cannot be connected
-// the terminal says why. Hidden like layout.e2e.mjs.
+// the terminal says why. What the shell there printed is kept once however often the app is opened, and
+// still once after that shell has ended. Hidden like layout.e2e.mjs.
 //
 //   pnpm build && node e2e/reconnecting-after-restart.e2e.mjs
 //
 // On Linux and macOS, where connecting can be held up: the other machine is this one (see unixThere.mjs).
 
+import headless from '@xterm/headless'
 import { chromium } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -93,6 +95,19 @@ const file = (name) => {
 const screen = (page) => page.locator('.pane .xterm-rows').innerText()
 const marks = async (page) => ({ screen: (await screen(page)).includes('Reconnecting…'), tab: await page.locator('.pane .tab .tab-status[title="Reconnecting…"]').count(), sidebar: await page.locator('.sidebar .status', { hasText: 'Reconnecting…' }).count() })
 const NONE = JSON.stringify({ screen: false, tab: 0, sidebar: 0 })
+const MARK = 'printed-there'
+/** How many lines of what is kept for the next start are the mark alone, as a terminal shows them. */
+const kept = async () => {
+  const saved = JSON.parse(readFileSync(join(data, 'terminal-history', 's_far.json'), 'utf8'))
+  const term = new headless.Terminal({ cols: saved.size?.cols ?? 80, rows: saved.size?.rows ?? 24, scrollback: 10_000, allowProposedApi: true })
+  await new Promise((done) => term.write(saved.text, done))
+  const buffer = term.buffer.active
+  return Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i)?.translateToString(true).trimEnd()).filter((line) => line === MARK).length
+}
+const keptOnce = async (name) => {
+  const times = await kept().catch((err) => String(err))
+  check(name, times === 1, `${times} times`)
+}
 
 try {
   let page = await open()
@@ -104,8 +119,11 @@ try {
     await until(async () => !!(pid = file('first.txt')), 5000)
   }
   check('a shell runs there', !!pid, await screen(page))
+  await type(page, `echo ${MARK}`)
+  check('it prints a line', await until(async () => (await screen(page)).split(MARK).length > 2), await screen(page))
   check('nothing says so once it is connected', JSON.stringify(await marks(page)) === NONE, JSON.stringify(await marks(page)))
   await quit()
+  await keptOnce('what it printed is kept once')
 
   writeFileSync(held, '')
   page = await open()
@@ -117,6 +135,7 @@ try {
   await type(page, 'echo $$ > now.txt')
   check('and the shell that ran on is there', await until(async () => file('now.txt') === pid))
   await quit()
+  await keptOnce('opened again, it is kept once still')
 
   page = await open()
   const seen = []
@@ -128,6 +147,23 @@ try {
   }
   check('in the first moments nothing is said', seen.every((s) => s === NONE), seen.find((s) => s !== NONE))
   await quit()
+  await keptOnce('opened once more, it is kept once still')
+
+  // The shell there ends: what it printed is from before the one started next.
+  page = await open()
+  await until(async () => (await screen(page)).includes('now.txt'), 60_000)
+  await type(page, 'exit')
+  await until(async () => (await page.locator('.sidebar .status', { hasText: 'Exited' }).count()) === 1)
+  await quit()
+  page = await open()
+  let next = ''
+  for (const end = Date.now() + 60_000; Date.now() < end && !next; await sleep(1500)) {
+    await type(page, 'echo $$ > next.txt')
+    await until(async () => !!(next = file('next.txt')), 5000)
+  }
+  check('a new shell starts in its place', !!next && next !== pid, await screen(page))
+  await quit()
+  await keptOnce('what the shell that ended printed is kept once')
 
   writeFileSync(held, '')
   writeFileSync(refused, '')

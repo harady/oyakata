@@ -56,10 +56,10 @@ import { openFile } from './files'
 import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { McpAskCard } from './mcpAskCard'
-import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftEmptiedElsewhere, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, sentEdits, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { addBeforeChatDraft, CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isItemReply, isReplyLocked, saveDraftReply, saveDraftText, sentEdits, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { quoteShown } from '../../shared/chatFindText'
 import { usePictureLines } from './sentPictures'
-import { keepQueuedEdit, takeQueuedEdit } from './queuedEdits'
+import { keepQueuedEdit, livePages, takeQueuedEdit } from './queuedEdits'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { ClaudeSettingsNote } from './claudeSettingsNote'
@@ -443,19 +443,6 @@ export function Composer(props: {
       offExit()
     }
   }, [codex, session.id])
-  // The same chat in another window, its box emptied: the words in this box are put back as the draft,
-  // unless they are the very words taken there (sent or cleared from that window).
-  const textNow = useRef(text)
-  textNow.current = text
-  useEffect(() => {
-    const other = (e: StorageEvent) => {
-      const taken = draftEmptiedElsewhere(e, session.id)
-      const mine = textNow.current
-      if (taken !== null && mine.trim() && mine !== taken && !draftText(session.id).trim()) saveDraftText(session.id, mine)
-    }
-    window.addEventListener('storage', other)
-    return () => window.removeEventListener('storage', other)
-  }, [session.id])
   // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
   useEffect(() => {
     const put = (e: Event) => {
@@ -574,7 +561,7 @@ export function Composer(props: {
     const m = followUps.find((one) => one.id === edit.id)
     if (m) {
       // Kept until it is out of the queue: as the app closes it is not, and the next page takes the change up.
-      keepQueuedEdit(session.id, { text: edit.text, was: m.text }, true)
+      keepQueuedEdit(session.id, { text: edit.text, was: m.text, files: m.attachments.map((a) => a.path) }, true)
       if (!(await editFollowUp({ kind: 'delete', id: m.id }))) return
       keepQueuedEdit(session.id, null, true)
     }
@@ -585,8 +572,10 @@ export function Composer(props: {
   useEffect(() => {
     // Used, or let go, with the first word of what the queue holds.
     if (!followUpsRead) return
-    const left = takeQueuedEdit(session.id, followUps, true)
-    if (left) void leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+    void livePages().then((live) => {
+      const left = takeQueuedEdit(session.id, followUps, live, true)
+      if (left) void leftFollowUp({ id: left.message.id, text: left.text, was: left.message.text })
+    })
   }, [followUps, followUpsRead])
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
