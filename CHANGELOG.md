@@ -12,6 +12,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - While an agent works in a chat, the window is drawn less often, which takes less of the processor.
 
 ### Fixed
+- Scrolling a chat just as a line comes in no longer jumps back to where you were, leaving blank space where you scrolled to.
 - Find in a long conversation no longer goes back to an older part after you have stepped on to a match already on the page.
 - Coming back to **Changes** shows the list as it was while it is read again, with the diffs you had open and how far down you had read. Staging and discarding wait for the new read.
 - **Stage** and **Discard** on a file whose open diff has changed since it was shown now show the new diff and wait for you to look, instead of acting on what you had not seen.

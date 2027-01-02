@@ -558,6 +558,11 @@ export function useChatWindow(props: {
         return
       }
     }
+    // Scrolled, and not heard of yet (the event comes with the next frame): what was being read is
+    // where it was scrolled from, and going back there would undo the scroll. Not a view the browser
+    // brought up as the list got shorter, nor one it put back at the top.
+    const moved = el.scrollTop > 0 && Math.abs(el.scrollTop - lastTop.current) > 1
+    if (moved && lastTop.current <= el.scrollHeight - el.clientHeight + 1) return
     // The first block read that is still on the page: one folded away gives way to the next.
     const at = reading.current.find((r) => r.el.isConnected)
     if (at) {
