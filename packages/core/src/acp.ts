@@ -474,11 +474,14 @@ function fieldsShown(ask: Permission, d: Change): string[] {
   return (acpFieldsOf(input, d) ?? []).filter((key) => String(input[key]).trim())
 }
 
-/** An edit's input without the texts that the changes under it show as lines; undefined when that was all. */
+/**
+ * An edit's input without the texts that the changes under it show as lines; undefined when that was
+ * all. Where nothing is taken out, the field that says what is put in stays, with "…" for its text.
+ */
 function inputBeside(ask: Permission, changes: readonly Change[]): unknown {
-  const shown = changes.flatMap((d) => fieldsShown(ask, d))
-  if (!shown.length || !isRecord(ask.rawInput)) return shown.length ? undefined : ask.rawInput
-  const rest = Object.entries(ask.rawInput).filter(([key]) => !shown.includes(key))
+  const shown = new Map(changes.flatMap((d) => fieldsShown(ask, d).map((key) => [key, d.oldText ? undefined : '…'] as const)))
+  if (!shown.size || !isRecord(ask.rawInput)) return shown.size ? undefined : ask.rawInput
+  const rest = Object.entries(ask.rawInput).flatMap(([key, value]) => (!shown.has(key) ? [[key, value]] : shown.get(key) ? [[key, shown.get(key)]] : []))
   return rest.length ? Object.fromEntries(rest) : undefined
 }
 

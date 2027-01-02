@@ -1204,16 +1204,11 @@ try {
   await showAs('Chat')
   check('an unsent draft stays when the view changes', (await chat.getByRole('textbox').inputValue()) === 'a half-written thought')
   // A reply kept with the draft is read from storage each time the box is shown: a tab moved to
-  // another window and back finds what was chosen or taken off there over its words, as that window tells.
+  // another window and back finds what was chosen or taken off there.
   const replyLine = chat.getByRole('group', { name: 'Replying to your message' })
   const keptElsewhere = async (excerpt) => {
     await showAs('Terminal')
-    await page.evaluate(([id, words]) => {
-      localStorage.setItem('oyakata.chatDraftReplies', JSON.stringify(words ? { [id]: words } : {}))
-      const other = new BroadcastChannel('oyakata.chatDraftChanged')
-      other.postMessage({ sessionId: id, from: 'a half-written thought' })
-      other.close()
-    }, [saved().sessions[0].id, excerpt])
+    await page.evaluate(([id, words]) => localStorage.setItem('oyakata.chatDraftReplies', JSON.stringify(words ? { [id]: words } : {})), [saved().sessions[0].id, excerpt])
     await showAs('Chat')
   }
   await keptElsewhere('chosen elsewhere')
