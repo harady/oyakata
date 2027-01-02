@@ -9,32 +9,47 @@ import { loadJson, saveJson } from './storage.ts'
 const KEY = 'oyakata.queuedEdits'
 /** Tells what this page keeps from what one before it left: a change under way here is not taken up. */
 const PAGE = Math.random().toString(36).slice(2)
-/** Each page holds a lock of its own name while it is there: it goes with the page, however that goes. */
+/**
+ * A page that changes a queued message holds a lock of its own name while it is there: it goes with the page, however
+ * that goes. Asked for as the first change begins, not as the page loads: the locks slow a start that needs none.
+ */
 const LOCK = 'oyakata.page.'
-void globalThis.navigator?.locks?.request(LOCK + PAGE, () => new Promise<never>(() => {}))
+let holding = false
+function holdPage(): void {
+  if (holding) return
+  holding = true
+  void globalThis.navigator?.locks?.request(LOCK + PAGE, () => new Promise<never>(() => {}))
+}
 
-/** The pages there are now, of every window. */
-export async function livePages(): Promise<ReadonlySet<string>> {
-  const held = (await globalThis.navigator?.locks?.query())?.held ?? []
-  return new Set(held.flatMap((l) => (l.name?.startsWith(LOCK) ? [l.name.slice(LOCK.length)] : [])))
+/**
+ * The pages that keep a change now and are there no longer. Only these are taken from: a change kept from now on is
+ * never of one of them. With no change of another page kept, the locks are not asked.
+ */
+export async function gonePages(): Promise<ReadonlySet<string>> {
+  const pages = Object.values(readKept()).map((edit) => edit.page).filter((page) => page !== PAGE)
+  if (!pages.length) return new Set()
+  const { held = [], pending = [] } = (await globalThis.navigator?.locks?.query()) ?? {}
+  // One asked for and not yet given is of a page that is there.
+  const there = new Set([...held, ...pending].map((lock) => lock.name))
+  return new Set(pages.filter((page) => !there.has(LOCK + page)))
 }
 
 /** How long a page that changed a queued message is waited for to go, once its window is told gone. */
 export const LEFT_EDIT_WAIT_MS = 2000
 
 /**
- * The pages there are, once each page changing a message queued for these sessions is gone, if it is going: a
+ * The pages gone, once each page changing a message queued for these sessions is gone, if it is going: a
  * window closed holds its lock a moment after the app is told, and one taken up then would be the message as it
  * was. Waited for `ms` at the most; `editing`: the sessions whose change is still of a page there then (a window
  * still open, or one that hangs), left as they are.
  */
-export async function livePagesOnceEditsLeft(sessionIds: readonly string[], ms = LEFT_EDIT_WAIT_MS): Promise<{ live: ReadonlySet<string>; editing: ReadonlySet<string> }> {
+export async function gonePagesOnceEditsLeft(sessionIds: readonly string[], ms = LEFT_EDIT_WAIT_MS): Promise<{ gone: ReadonlySet<string>; editing: ReadonlySet<string> }> {
   const until = Date.now() + ms
   for (;;) {
-    const live = await livePages()
+    const gone = await gonePages()
     const kept = readKept()
-    const editing = new Set(sessionIds.filter((id) => kept[id] && kept[id]!.page !== PAGE && live.has(kept[id]!.page)))
-    if (!editing.size || Date.now() >= until) return { live, editing }
+    const editing = new Set(sessionIds.filter((id) => kept[id] && kept[id]!.page !== PAGE && !gone.has(kept[id]!.page)))
+    if (!editing.size || Date.now() >= until) return { gone, editing }
     await new Promise((done) => setTimeout(done, 50))
   }
 }
@@ -59,6 +74,8 @@ function readKept(): Kept {
 
 /** The change under way in a session's queue; null once there is none. */
 export function keepQueuedEdit(sessionId: string, edit: QueuedEdit | null, codex = false): void {
+  // Before anything is written: another window never finds these words with no page holding them.
+  holdPage()
   const kept = readKept()
   if (edit) kept[sessionId] = { text: edit.text, was: edit.was, files: edit.files ?? [], page: PAGE, ...(codex ? { codex: true as const } : {}) }
   else if (kept[sessionId]?.page === PAGE) delete kept[sessionId]
@@ -73,13 +90,13 @@ export function keepsCodexEdit(sessionId: string): boolean {
 
 /**
  * The change a page now gone left to one of these messages, which are the queue as this page gets it: with the
- * message it is of. Forgotten either way, unless `mayComeLater` and it is not among them. `live`: the pages there are
- * (see livePages).
+ * message it is of. Forgotten either way, unless `mayComeLater` and it is not among them. `gone`: the pages that are
+ * there no longer (see gonePages).
  */
-export function takeQueuedEdit<T extends { text: string; attachments?: readonly { path: string }[] }>(sessionId: string, messages: readonly T[], live: ReadonlySet<string>, codex = false, mayComeLater = false): { text: string; message: T } | null {
+export function takeQueuedEdit<T extends { text: string; attachments?: readonly { path: string }[] }>(sessionId: string, messages: readonly T[], gone: ReadonlySet<string>, codex = false, mayComeLater = false): { text: string; message: T } | null {
   const kept = readKept()
   const edit = kept[sessionId]
-  if (!edit || edit.page === PAGE || live.has(edit.page) || !!edit.codex !== codex) return null
+  if (!edit || !gone.has(edit.page) || !!edit.codex !== codex) return null
   const message = messages.find((m) => m.text === edit.was && JSON.stringify(filesOf(m)) === JSON.stringify(edit.files ?? []))
   if (!message && mayComeLater) return null
   delete kept[sessionId]

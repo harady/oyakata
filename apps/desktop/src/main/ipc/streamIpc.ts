@@ -287,7 +287,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       const over = () => {
         stop()
         leftHolds.add(sessionId)
-        // Told anew, the pages read the queue again, once the page's lock has gone with it (see livePagesOnceEditsLeft).
+        // Told anew, the pages read the queue again, once the page's lock has gone with it (see gonePagesOnceEditsLeft).
         // Not at once: the window of the page gone is still listed then, and is sent nothing.
         setTimeout(() => reportCodexFollowUps(sessionId), 100)
       }

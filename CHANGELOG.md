@@ -23,6 +23,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
 - With one chat open in two windows, a message queued in one of them goes as the turn ends when that window is closed, not later when the other window opens another session.
 - Closing or reloading a window while you change a queued message, in a chat with Claude Code or Codex, no longer sends it as it was; what you had written comes back to the message box in another window.
+- The app starts faster when no change to a queued message was left unsaved.
 
 ## [0.5.7] - 2027-01-02
 

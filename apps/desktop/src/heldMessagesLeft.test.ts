@@ -56,6 +56,21 @@ test('and while a look that is still under way may bring the message it is of', 
   assert.deepEqual(heldOf('s_c').map((m) => m.text), ['check', 'later'])
 })
 
+test('a change another window keeps while the queue is being taken is left to it', async () => {
+  stored.clear()
+  setQueueKeeper({
+    keep: () => {},
+    take: async () => {
+      left('s_d')
+      return queue('s_d')
+    },
+  } as never)
+  await takeLeftQueues(['s_d'])
+  assert.deepEqual(taken, [])
+  assert.ok(stored.get(KEY)!.includes('recheck'))
+  stored.clear()
+})
+
 test('a change whose queue no look finds is let go once they are all over', async () => {
   left('s_b')
   let answer = () => {}
