@@ -3,7 +3,7 @@
 // shown in the right sidebar (rightSidebar.tsx). A line of a diff takes a note for an agent
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { changeLineBreakdown, changeTotals, isHere, parsePlace, REVIEW_INSTRUCTIONS_MAX, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chatDiff'
 import { watchFolder } from './files'
@@ -56,9 +56,11 @@ const KEPT_READS = 12
 const KEPT_FILES = 3000
 const old = new WeakSet<BranchChanges>()
 const shownOf = (key: string): BranchChanges => found.get(key) ?? kept.get(key) ?? NONE
-/** The rows whose diffs were open, to open them again. */
-const openRows = new Map<string, true>()
+/** The rows whose diffs are open, to open them again when the list is come back to. */
+const openRows = new Map<string, string>()
 const OPEN_ROWS = 200
+/** Those that were open in the folder as the list was come back to; each is opened once. */
+const ReopenContext = createContext<ReadonlySet<string>>(new Set())
 const readers = new Map<string, Set<() => void>>()
 const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
@@ -284,6 +286,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const requestOptions = useCallback(() => setOptionsRequest((request) => request + 1), [])
   const [compared, setCompared] = useState<{ folder: string; comparison: ChangesComparison; changes: BranchChanges }>()
   const { folder, reviewSessionId } = props
+  // Only as the list comes into view: moving between folders or comparisons within it opens nothing.
+  const [reopen] = useState(() => new Set([...openRows].filter(([, of]) => of === folder).map(([row]) => row)))
   // On another machine, files are not opened, and drafts by an agent and what is done on GitHub are left out.
   const here = isHere(folder)
   const requestedChange = useContext(RequestedChangeContext)?.request
@@ -580,6 +584,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   )
   return (
     <FollowContext.Provider value={follow}>
+    <ReopenContext.Provider value={reopen}>
     <ChangesFindScope
       place={`changes\0${folder}`}
       onKeyDown={(e) => {
@@ -679,6 +684,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {!reading && !gitHint && !comparison && !all.base && !all.unread && !all.outside && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
+    </ReopenContext.Provider>
     </FollowContext.Provider>
   )
 }
@@ -1106,11 +1112,13 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const requested = 'cliPreviewOnly' in file
   const action = file.insideOnly || (requested && file.cliPreviewOnly === true) ? undefined : indexAction
   const rowKey = JSON.stringify([props.folder, props.group, props.scope, props.comparison, file.path])
-  const [shown, setShown] = useState(() => requested || openRows.has(rowKey))
+  const reopen = useContext(ReopenContext) as Set<string>
+  const [shown, setShown] = useState(() => requested || reopen.has(rowKey))
   useEffect(() => {
-    if (shown) keepRecent(openRows, rowKey, true, OPEN_ROWS)
+    reopen.delete(rowKey)
+    if (shown) keepRecent(openRows, rowKey, props.folder, OPEN_ROWS)
     else openRows.delete(rowKey)
-  }, [shown, rowKey])
+  }, [shown, rowKey, reopen, props.folder])
   const follow = useContext(FollowContext)
   useEffect(() => {
     if (!follow?.take(file.path)) return
