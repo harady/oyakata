@@ -10,6 +10,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - On a phone, answering a permission prompt or a question when the computer cannot be reached no longer makes the card go, or show the answer as sent: the card stays and says so. Nothing is sent again by itself.
+- On a phone, a question or plan in a terminal chat whose answer did not all reach the computer can be answered again once it is connected, with several questions too. A key that had arrived is not typed twice.
 - In Changes, a note being written is no longer put on other text that takes the same line number. The words are kept for their own line.
 - A commit made while Changes is being read no longer leaves a file listed as both staged and committed until the next read: the list is read once more at once.
 - In Changes, a diff goes on being read anew when the line you were writing a note on is gone from it. The words are kept, and the box is back when the line is.

@@ -579,9 +579,9 @@ async function composerList(sessionId: string, kind: 'commands' | 'files' | 'qui
   throw new Error('The list did not come from the computer.')
 }
 
-async function act(sessionId: string, what: MobileAct): Promise<KeysSent> {
-  const r = await post('/api/act', { session: sessionId, act: what })
-  return !r ? 'unreached' : r.ok === true ? 'sent' : 'not'
+async function act(sessionId: string, what: MobileAct, id?: string): Promise<KeysSent> {
+  const r = (await post('/api/act', { session: sessionId, act: what, ...(id ? { id } : {}) })) as { ok?: boolean; unsure?: boolean } | null
+  return !r ? 'unreached' : r.ok === true ? 'sent' : r.unsure === true ? 'unsure' : 'not'
 }
 
 /** A command is of the moment: it is not kept to go later. */
@@ -646,7 +646,11 @@ setChatTerminal({
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
   waitsForTrustOf: (sessionId) => trustFolders.get(sessionId),
   sendEscape: (sessionId) => act(sessionId, { kind: 'escape' }),
-  typeKeys: (sessionId, steps) => act(sessionId, { kind: 'keys', steps: [...steps] }),
+  typeKeys: (sessionId, steps, id) => act(sessionId, { kind: 'keys', steps: [...steps] }, id && phoneHas('keys-once') ? id : undefined),
+  settleKeys: async (sessionId, id, ago) => {
+    const answer = await askOfMessage('/api/message-settle', { session: sessionId, id, ago }, (a) => (a.outcome === 'sent' || a.outcome === 'not' ? a.outcome : 'unsure'), 'unsure')
+    return answer === 'lost' ? 'unreached' : answer
+  },
   // The screen is drawn on the computer, not here.
   screenLines: () => [],
   approvalAnswered: () => {},

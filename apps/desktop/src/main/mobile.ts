@@ -926,7 +926,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
     const asked = parseMobileAct(body?.act)
     const id = body?.id
-    if (!sessionId || !asked || (id !== undefined && (!isMessageId(id) || asked.kind !== 'message'))) return send(res, 400, { error: 'Not something a phone can ask.' })
+    if (!sessionId || !asked || (id !== undefined && (!isMessageId(id) || (asked.kind !== 'message' && asked.kind !== 'keys')))) return send(res, 400, { error: 'Not something a phone can ask.' })
     const { act: doAct } = hooks
     let photoGone = false
     const doIt = async (): Promise<boolean | 'unsure'> => {
@@ -946,7 +946,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       if (done === true && asked.kind === 'message') for (const photo of asked.photos ?? []) photos.delete(photo)
       return done
     }
-    // A page from before messages had an ID sends none: done as it comes.
+    // A page from before messages had an ID sends none: done as it comes. A step of keys that answers a
+    // card has one too (see keys-once), so one sent again after its answer was lost is not typed twice.
     const done = id === undefined ? await doIt() : await messagesOnce.send(device.id, id, sessionId, doIt)
     if (photoGone) return send(res, 200, { ok: false, error: 'A photo is no longer on the computer. Remove it and add it again.' })
     return send(res, 200, { ok: done === true || done === 'sent', ...(done === 'unsure' ? { unsure: true } : {}) })
