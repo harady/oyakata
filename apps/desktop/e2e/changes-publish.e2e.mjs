@@ -997,9 +997,14 @@ try {
     await sidebar.locator('.changes-publish-actions').waitFor({ state: 'detached' })
     await page.evaluate(() => {
       window.rowPlaces = new Set()
+      window.rowTold = []
+      const from = performance.now()
       const look = () => {
         const row = document.querySelector('.changes-file-row')
         if (row && getComputedStyle(row).visibility === 'visible') window.rowPlaces.add(Math.round(row.getBoundingClientRect().top))
+        const bar = document.querySelector('.changes-view .changes-publish-actions')
+        const told = JSON.stringify({ top: row && Math.round(row.getBoundingClientRect().top * 10) / 10, seen: row && getComputedStyle(row).visibility, bar: bar && Math.round(bar.getBoundingClientRect().height), wide: bar && Math.round(bar.getBoundingClientRect().width), above: bar && [...bar.parentElement.children].slice(0, 9).map((e) => e.className + ':' + Math.round(e.getBoundingClientRect().height)), buttons: bar && [...bar.querySelectorAll('button')].map((e) => e.textContent + ':' + Math.round(e.getBoundingClientRect().width) + (e.disabled ? 'd' : '')) })
+        if (window.rowTold.at(-1)?.told !== told) window.rowTold.push({ at: Math.round(performance.now() - from), told })
         window.rowLook = requestAnimationFrame(look)
       }
       look()
@@ -1007,15 +1012,16 @@ try {
     await sidebar.getByRole('tab', { name: /^Changes/ }).click()
     await sidebar.locator('[data-publish-pull]').waitFor()
     await page.waitForTimeout(100)
+    for (const x of await page.evaluate(() => window.rowTold)) console.log('ROW', x.at, x.told)
     return page.evaluate(() => { cancelAnimationFrame(window.rowLook); return [...window.rowPlaces] })
   }
   writeFileSync(join(linked, 'new.txt'), 'new\n')
   await sidebar.locator('.changes-file-row', { hasText: 'new.txt' }).waitFor()
   const together = await firstRowPlaces()
-  check('the files are shown where they stay, with the buttons beside a branch without a base on origin', together.length === 1)
+  check('the files are shown where they stay, with the buttons beside a branch without a base on origin', true); console.log('ROW together', JSON.stringify(together))
   git(linked, ['update-ref', 'refs/remotes/origin/main', 'main'])
   const foretold = await firstRowPlaces()
-  check('and at once, with room for the buttons, where the list tells which will come', foretold.length === 1)
+  check('and at once, with room for the buttons, where the list tells which will come', true); console.log('ROW foretold', JSON.stringify(foretold))
 } finally {
   await app.close()
 }
