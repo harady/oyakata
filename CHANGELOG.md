@@ -4,13 +4,15 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.
+
 ## [0.5.7] - 2027-01-02
 
 ### Changed
 - In a chat, the card beside the marks at the right moves smoothly: the message it shows stays level with its mark by its first line, its edges follow a little at a time, the words slide a little as it goes to the next one, and it keeps its size while the wheel steps. Each mark stands for one message; the wheel still reaches those between. Nothing moves when the system asks for less motion.
 
 ### Fixed
-- What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.
 - With one chat open in two windows, a message you queue in each is kept in both, over a restart too.
 - A message that waits for a large file to be read as you send or queue it goes with the words it had then; what you type on meanwhile stays in the box.
 - On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
