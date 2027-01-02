@@ -15,6 +15,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - With one chat open in three windows or more, closing a window while you change a queued message there brings your words to another window’s message box, also when you changed a message of your own meanwhile.
 - With one chat open in several windows, messages queued in a window that is closed go also when the window that takes them up is changing one of its own queued messages: once that change is over.
 - With one chat open in two windows, emptying, sending or queueing in one window’s message box leaves what you wrote in the other, with the message it replies to: it is still there when you come back to that window’s tab, or reopen that window.
+- **Ctrl+J** lists a session whose agent stopped in the middle of a turn, and that you have not looked at, among the finished ones instead of at the bottom.
 
 ## [0.5.8] - 2027-01-02
 
