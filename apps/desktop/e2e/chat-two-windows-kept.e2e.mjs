@@ -207,6 +207,42 @@ try {
   check('words one window wrote stay there when the other empties its own', await until(async () => (await t.box.inputValue()) === 'first words', 3_000), await t.box.inputValue())
   await t.box.fill('')
 
+  // Words begun in the first window, read in the second and written on there: they are the second's now.
+  const begunInFirst = async (words) => {
+    await box2.fill('')
+    await t.box.fill('')
+    await sleep(300)
+    await t.box.pressSequentially(words)
+    await sleep(600)
+    await second.reload()
+    await box2.waitFor({ timeout: 15_000 })
+    return until(async () => (await box2.inputValue()) === words, 10_000)
+  }
+  const readThere = await begunInFirst('please check')
+  await box2.press('End')
+  await box2.pressSequentially(' the tests')
+  await sleep(400)
+  await box2.press('Enter')
+  await until(() => received().includes('please check the tests'))
+  await sleep(1000)
+  await open(t.page, 'Other')
+  await open(t.page, 'Docs')
+  check('words begun in one window and sent from the other do not come back in the first', readThere && (await until(async () => (await t.box.inputValue()) === '', 3_000)), await t.box.inputValue())
+  const readAgain = await begunInFirst('a plan')
+  await box2.press('End')
+  await box2.pressSequentially(' with two steps')
+  await sleep(600)
+  await open(t.page, 'Other')
+  await open(t.page, 'Docs')
+  await sleep(500)
+  const shown = await t.box.inputValue()
+  await t.box.press('End')
+  await t.box.pressSequentially('!')
+  await sleep(600)
+  check('words begun in one window and written on in the other show there as written on, and stay so', readAgain && shown === 'a plan with two steps' && (await drafts()).includes('a plan with two steps!'), JSON.stringify({ shown, drafts: await drafts() }))
+  await t.box.fill('')
+  await box2.fill('')
+
   // Queued in the second window, which does not look after the terminal, and that window closed: the message goes
   // as the turn ends, once, not when the first window next takes up another terminal.
   await t.box.fill('work a while')

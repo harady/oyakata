@@ -110,8 +110,21 @@ const writtenHere = new Map<string, string>()
 let watchingOthers = false
 
 /**
- * Another window emptied or sent the very words this window wrote (it had read them from the storage): they are
- * gone for this window too. Words of its own it emptied leave this window's alone.
+ * Whether `now` is `own` written on: a few letters added or taken away where the box had them, as when a
+ * window goes on with words it read. Words typed anew in an empty box are not.
+ */
+function wentOnFrom(own: string, now: string): boolean {
+  let start = 0
+  while (start < own.length && start < now.length && own[start] === now[start]) start++
+  let end = 0
+  while (end < own.length - start && end < now.length - start && own[own.length - 1 - end] === now[now.length - 1 - end]) end++
+  return start + end >= Math.max(1, own.length - 1)
+}
+
+/**
+ * Another window changed the very words this window wrote (it had read them from the storage): it emptied or
+ * sent them, or it went on writing them. They are that window's now, and this one shows the storage again.
+ * Words of its own that it emptied, or wrote in an empty box, leave this window's alone.
  */
 function otherWindowChanged(e: StorageEvent): void {
   if (e.key !== DRAFTS_KEY && e.key !== null) return
@@ -125,7 +138,11 @@ function otherWindowChanged(e: StorageEvent): void {
   }
   const was = read(e.oldValue)
   const now = read(e.newValue)
-  for (const [id, own] of writtenHere) if (was[id] === own && typeof now[id] !== 'string') writtenHere.delete(id)
+  for (const [id, own] of writtenHere) {
+    if (was[id] !== own) continue
+    const next = now[id]
+    if (typeof next !== 'string' || wentOnFrom(own, next)) writtenHere.delete(id)
+  }
 }
 
 export function draftText(sessionId: string): string {

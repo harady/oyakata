@@ -48,10 +48,21 @@ test('words one window wrote and the other sent do not come back in the first', 
   assert.equal(inWindow(0, (d) => d.draftText('b')), '')
 })
 
-test('words added in the other window to what the first wrote leave the first window its own', () => {
+test('words the other window wrote on from the first window\'s are shown in the first as written on', () => {
   inWindow(0, (d) => d.saveDraftText('c', 'mine'))
-  inWindow(1, (d) => d.saveDraftText('c', 'mine and more'))
-  assert.equal(inWindow(0, (d) => d.draftText('c')), 'mine')
-  // A window loaded again has none of its own: it shows what is stored.
-  assert.equal(inWindow(1, (d) => d.draftText('c')), 'mine and more')
+  // Read in the second and written on there, a letter at a time: also a tab moved to a new window and back, as the
+  // first window's page is still there.
+  for (const text of ['mine ', 'mine a', 'mine and more']) inWindow(1, (d) => d.saveDraftText('c', text))
+  assert.equal(inWindow(0, (d) => d.draftText('c')), 'mine and more')
+  // A letter taken away there is going on with them too.
+  inWindow(0, (d) => d.saveDraftText('d', 'a typo'))
+  inWindow(1, (d) => d.saveDraftText('d', 'a typ'))
+  assert.equal(inWindow(0, (d) => d.draftText('d')), 'a typ')
+})
+
+test('words typed anew in the other window\'s empty box leave the first window its own', () => {
+  inWindow(0, (d) => d.saveDraftText('e', 'mine'))
+  for (const text of ['m', 'mo', 'more of mine']) inWindow(1, (d) => d.saveDraftText('e', text))
+  assert.equal(inWindow(0, (d) => d.draftText('e')), 'mine')
+  assert.equal(inWindow(1, (d) => d.draftText('e')), 'more of mine')
 })
