@@ -124,7 +124,8 @@ const waitForSignal = async (file) => {
   while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
 }
 const reply = async (text, waitAfterOpening, plan = false) => {
-  const item = 'msg_' + process.pid + '_' + ++n
+  // A process number is given again, and the chat shows a record of one name once.
+  const item = 'msg_' + randomUUID()
   for (const [index, w] of text.split(/(?<= )/).entries()) {
     out({ method: plan ? 'item/plan/delta' : 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     // Keep the opening words on screen until the streaming check has seen them.
