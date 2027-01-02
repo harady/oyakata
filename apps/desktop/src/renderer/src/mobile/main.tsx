@@ -12,6 +12,7 @@ import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached,
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
+import { ImageViewer, phoneImageShown } from '../imageViewer'
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isMobileTerminalLine, itemQuestionExcerpt, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type PhoneAccount, type Session } from '@oyakata/core'
@@ -288,6 +289,8 @@ function App() {
   useEffect(() => {
     const back = () => {
       // With the changes open over a chat, back leaves those first (see phoneChanges.tsx).
+      // An image open over the chat is closed first (see imageViewer.tsx).
+      if (phoneImageShown()) return
       if (!phoneChangesShown()) setOpen(null)
       if (!history.state?.turns) setStarting((now) => now === 'behind' ? true : now)
       setSettings(false)
@@ -1301,6 +1304,7 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
       <PhoneLimit key={`limit-${s.id}`} session={s} off={props.off} onOpenSession={props.onOpenSession} />
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
+          <ImageViewer key={`image-${session.id}`} phone />
           <ChatView key={session.id} session={session} status={s.status} overSsh={s.overSsh} agentMissing={agent.missing} onShowTerminal={() => {}} />
         </div>
       ) : s.trustFolder ? (

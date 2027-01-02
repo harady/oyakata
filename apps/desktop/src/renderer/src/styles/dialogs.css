@@ -44,6 +44,12 @@
 /* Solid, with an edge: an image zoomed in goes under it, and it is to be seen on a white one and on a black one. */
 .image-viewer-close { position: absolute; top: calc(var(--title-bar) + 12px); right: 14px; z-index: 1; width: 32px; height: 32px; border: 1px solid #8a8a8a; border-radius: 50%; background: #333; color: #fff; font-size: 20px; line-height: 1; }
 .image-viewer-close:hover { background: #555; }
+/* The phone's page has no title bar, and its buttons are pressed with a finger. */
+/* On so narrow a screen the chat under it would be read through the foot. */
+.phone .image-viewer-backdrop { background: rgba(0, 0, 0, .96); }
+.phone .image-viewer { --title-bar: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom); }
+.phone .image-viewer-close::after { content: ''; position: absolute; inset: -7px; }
+.phone .image-viewer-foot button { min-height: 36px; }
 .image-viewer-foot button:hover:not(:disabled) { background: rgba(255, 255, 255, .24); }
 .image-viewer-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 8px 16px 12px; }
 .image-viewer-foot button { border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #fff; padding: 2px 9px; font-size: 12px; }
