@@ -16,7 +16,7 @@
 
 import type { ApprovalAnswer, ApprovalRequest } from './approval.ts'
 import { acpChangeText } from './fileChanges.ts'
-import { acpInputSays, acpYesIsPlain } from './plainYes.ts'
+import { acpFieldsOf, acpInputSays, acpYesIsPlain } from './plainYes.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
 type RpcId = number | string
@@ -456,19 +456,22 @@ function frame(parts: readonly string[], changes?: string): { detail: string; di
  */
 function changesToShow(ask: Permission): NonNullable<Permission['diffs']> {
   const says = acpInputSays(ask.rawInput, ask.title)
-  const given = isRecord(ask.rawInput) ? Object.values(ask.rawInput) : [ask.rawInput]
-  const breaks = (text: string) => text.includes('\r\n')
-  return (ask.diffs ?? []).filter((d) => !says.change(d) || (ask.toolKind === 'edit' && d.newText !== d.oldText && given.includes(d.newText)
-    // The lines do not say that their breaks change too.
-    && (!d.oldText || (given.includes(d.oldText) && breaks(d.oldText) === breaks(d.newText)))))
+  // Lines do not say how they end.
+  return (ask.diffs ?? []).filter((d) => !says.change(d) || (fieldsShown(ask, d).length > 0 && !/\r/.test(d.newText + (d.oldText ?? ''))))
+}
+
+/** The fields of an edit's input whose texts a change shows as lines. */
+function fieldsShown(ask: Permission, d: NonNullable<Permission['diffs']>[number]): string[] {
+  const input = typeof ask.rawInput === 'string' ? { content: ask.rawInput } : ask.rawInput
+  if (ask.toolKind !== 'edit' || !isRecord(input) || d.newText === d.oldText) return []
+  return (acpFieldsOf(input, d) ?? []).filter((key) => String(input[key]).trim())
 }
 
 /** An edit's input without the texts that the changes under it show as lines; undefined when that was all. */
 function inputBeside(ask: Permission, changes: NonNullable<Permission['diffs']>): unknown {
-  const shown = (value: unknown) => typeof value === 'string' && !!value.trim() && changes.some((d) => d.newText !== d.oldText && (value === d.newText || value === d.oldText))
-  if (ask.toolKind !== 'edit' || !changes.length) return ask.rawInput
-  if (!isRecord(ask.rawInput)) return shown(ask.rawInput) ? undefined : ask.rawInput
-  const rest = Object.entries(ask.rawInput).filter(([, value]) => !shown(value))
+  const shown = changes.flatMap((d) => fieldsShown(ask, d))
+  if (!shown.length || !isRecord(ask.rawInput)) return shown.length ? undefined : ask.rawInput
+  const rest = Object.entries(ask.rawInput).filter(([key]) => !shown.includes(key))
   return rest.length ? Object.fromEntries(rest) : undefined
 }
 

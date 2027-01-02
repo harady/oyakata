@@ -141,7 +141,30 @@ export function acpInputSays(rawInput: unknown, title: unknown) {
   const said = textsOf(rawInput)
   const text = (value: unknown) => typeof value === 'string' && said.includes(value)
   const path = (value: unknown) => typeof value === 'string' && !!value && (said.includes(value) || !!str(title)?.includes(value))
-  return { text, path, change: (d: Record<string, unknown>) => path(d.path) && text(d.newText) && (unset(d.oldText) || d.oldText === '' || text(d.oldText)) }
+  const records = typeof rawInput === 'string' ? [{ content: rawInput }] : recordsOf(rawInput)
+  const change = (d: Record<string, unknown>) => path(d.path) && records.some((r) => {
+    const fields = acpFieldsOf(r, d)
+    return !!fields && (!d.oldText || fields.some((key) => r[key] === d.oldText))
+  })
+  return { text, path, change }
+}
+
+const recordsOf = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.flatMap(recordsOf) : isRecord(value) ? [value, ...Object.values(value).flatMap(recordsOf)] : []
+
+/** Names of fields that hold what is put in, and what that takes the place of. Names are compared without case and "_". */
+const PUT_IN = ['content', 'contents', 'codecontent', 'filetext', 'text', 'new', 'newstring', 'newstr', 'newtext', 'replacementcontent']
+const TAKEN_OUT = ['old', 'oldstring', 'oldstr', 'oldtext', 'targetcontent']
+const named = (o: Record<string, unknown>, names: readonly string[]) => Object.keys(o).filter((key) => names.includes(key.toLowerCase().replaceAll('_', '')) && !unset(o[key]))
+
+/**
+ * The fields of an input, by their names, that hold what a change puts in and what it takes out;
+ * undefined where such a field says anything else than the change does.
+ */
+export function acpFieldsOf(input: Record<string, unknown>, d: { newText?: unknown; oldText?: unknown }): string[] | undefined {
+  const put = named(input, PUT_IN)
+  const taken = named(input, TAKEN_OUT)
+  return put.length && put.every((key) => input[key] === d.newText) && taken.every((key) => input[key] === (d.oldText ?? '')) ? [...put, ...taken] : undefined
 }
 
 /** A tool call as an ACP agent asks about it. The card shows its title and its raw input. */
@@ -164,14 +187,13 @@ export function acpYesIsPlain(p: Record<string, unknown>): boolean {
       : part.type === 'diff' && says.change(part)))
 }
 
-/** What a path alone does not say: how a file is changed. Names are compared without case and "_". */
-const CHANGES = ['content', 'contents', 'codecontent', 'filetext', 'text', 'new', 'newstring', 'newstr', 'newtext', 'replacementcontent', 'replacementchunks', 'diff', 'patch', 'edit', 'edits', 'changes']
+/** What a path alone does not say: how a file is changed. */
+const CHANGES = [...PUT_IN, 'replacementchunks', 'diff', 'patch', 'edit', 'edits', 'changes']
 const COMMANDS = ['command', 'commandline', 'cmd', 'script', 'code']
 
 /** Whether the raw input says what this kind of call is about. */
 function saysWhat(kind: unknown, raw: unknown): boolean {
-  const has = (names: readonly string[]) => isRecord(raw) && Object.entries(raw).some(([key, value]) =>
-    names.includes(key.toLowerCase().replaceAll('_', '')) && textsOf(value).some((text) => text.trim()))
+  const has = (names: readonly string[]) => isRecord(raw) && named(raw, names).some((key) => textsOf(raw[key]).some((text) => text.trim()))
   if (kind === 'edit') return has(CHANGES) || (typeof raw === 'string' && raw.trim().includes('\n'))
   if (kind === 'execute') return has(COMMANDS) || (typeof raw === 'string' && !!raw.trim())
   const texts = textsOf(raw).filter((text) => text.trim())

@@ -476,6 +476,8 @@ test('a file given whole before and after shows the lines that change, with a fe
   // Only line breaks differ.
   assert.equal(change('a\nb', 'a\nb\n'), '/w/a.ts\n  a\n  b\n+ ')
   assert.equal(change('a\r\nb', 'a\nb'), '/w/a.ts\n- a\r\n+ a\n  b')
+  // A carriage return that ends no line.
+  assert.equal(change(undefined, 'a # b\rc\r\nd'), '/w/a.ts\n+ a # b\rc\n+ d')
   // A new file, an empty one, and one emptied.
   assert.equal(change(undefined, 'a\nb\n'), '/w/a.ts\n+ a\n+ b')
   assert.equal(change(undefined, ''), '/w/a.ts\n+ ')
@@ -498,6 +500,7 @@ test('what a request gives both in its input and beside it is shown once', () =>
   for (const [change, given] of [
     [{ oldText: 'a', newText: 'b' }, { path: '/w/a.ts', edits: [{ old: 'a', new: 'b' }] }],
     [{ oldText: 'a\nb', newText: 'a\r\nc' }, { path: '/w/a.ts', old: 'a\nb', new: 'a\r\nc' }],
+    [{ newText: 'a\rb' }, { path: '/w/a.ts', content: 'a\rb' }],
   ]) {
     const card = askEdit([{ ...fresh, ...change }], given)
     assert.equal(card.detail, JSON.stringify(given, null, 2))
@@ -513,6 +516,30 @@ test('what a request gives both in its input and beside it is shown once', () =>
     assert.equal(card.plainYes, undefined)
   }
   assert.ok(askEdit([{ ...fresh, newText: 'x' }], input).detail.includes(JSON.stringify(text)))
+})
+
+test('only fields whose names say what the lines do are shown as them, and the rest stays as it is', () => {
+  const change = { type: 'diff', path: '/w/a.ts', oldText: 'one()', newText: 'two()' }
+  const both = (input: object, diff: object) => {
+    const card = askEdit([diff], { path: '/w/a.ts', ...input })
+    assert.ok(card.detail.startsWith(JSON.stringify({ path: '/w/a.ts', ...input }, null, 2) + '\n\n/w/a.ts\n'), card.detail)
+    assert.equal(card.plainYes, undefined)
+  }
+  // The input and the change say different things: both are there, whole.
+  both({ old_string: 'two()', new_string: 'one()' }, change)
+  both({ old_string: 'three()', new_string: 'two()' }, change)
+  both({ old_string: 'one()', new_string: 'two()' }, { ...change, oldText: undefined })
+  both({ content: 'two()', text: 'three()' }, { ...change, oldText: undefined })
+  both({ edits: [{ old: 'one()', new: 'x' }, { old: 'y', new: 'two()' }] }, change)
+  // A field of another name is not one of them.
+  both({ a_new_field: 'two()' }, { ...change, oldText: undefined })
+  const more = askEdit([{ ...change, oldText: undefined }], { path: '/w/a.ts', content: 'two()', a_new_field: 'two()' })
+  assert.equal(more.detail, JSON.stringify({ path: '/w/a.ts', a_new_field: 'two()' }, null, 2) + '\n\n/w/a.ts\n+ two()')
+  for (const [old, now] of [['oldText', 'newText'], ['TargetContent', 'ReplacementContent'], ['old_str', 'new_str']] as const) {
+    const card = askEdit([change], { path: '/w/a.ts', [old]: 'one()', [now]: 'two()' })
+    assert.equal(card.detail, JSON.stringify({ path: '/w/a.ts' }, null, 2) + '\n\n/w/a.ts\n- one()\n+ two()')
+    assert.equal(card.plainYes, true)
+  }
 })
 
 test('a file written over shows what changes in it, and the rest of the input', () => {

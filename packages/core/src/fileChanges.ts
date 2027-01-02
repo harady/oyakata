@@ -103,10 +103,12 @@ export function acpEdit({ path, oldText, newText }: { path: string; oldText?: st
 
 /**
  * The same change as text, for a card that asks to allow it: each line after its mark, and "…" for
- * unchanged lines left out between two changes. Where only line breaks differ, they are what is shown.
+ * unchanged lines left out between two changes. Where only line breaks differ, they are what is shown,
+ * and a carriage return that ends no line stays where it is.
  */
 export function acpChangeText({ oldText, newText }: { oldText?: string; newText: string }): string {
-  let lines = changedPart(splitLines(oldText ?? ''), splitLines(newText))
+  const split = (text = '') => text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').slice(text ? 0 : 1)
+  let lines = changedPart(split(oldText), split(newText))
   if (oldText !== newText && lines.every((line) => line.kind === 'ctx')) lines = changedPart(oldText?.split('\n') ?? [], newText.split('\n'))
   const near = (at: number) => lines.slice(Math.max(0, at - AROUND), at + AROUND + 1).some((line) => line.kind !== 'ctx')
   const marks = { add: '+ ', del: '- ', ctx: '  ', gap: '' }
