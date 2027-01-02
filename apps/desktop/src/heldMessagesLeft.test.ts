@@ -36,6 +36,26 @@ test('a change is kept while another look at what is left is still under way', a
   assert.deepEqual(heldOf('s_a').map((m) => m.attachments![0]!.path), ['A'])
 })
 
+test('and while a look that is still under way may bring the message it is of', async () => {
+  left('s_c')
+  let answer = () => {}
+  const held = new Promise<void>((done) => (answer = done))
+  setQueueKeeper({
+    keep: () => {},
+    take: async (_ids: string[], anew: boolean) => {
+      if (!anew) return { s_c: { messages: [{ text: 'later', vendor: 'claude' }] } }
+      await held
+      return queue('s_c')
+    },
+  } as never)
+  const first = takeLeftQueues([])
+  await takeLeftQueues(['s_c'])
+  answer()
+  await first
+  assert.deepEqual(taken.splice(0), ['recheck'])
+  assert.deepEqual(heldOf('s_c').map((m) => m.text), ['check', 'later'])
+})
+
 test('a change whose queue no look finds is let go once they are all over', async () => {
   left('s_b')
   let answer = () => {}
