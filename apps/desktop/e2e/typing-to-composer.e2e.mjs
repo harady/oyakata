@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -148,7 +149,7 @@ try {
     if (!process.env.CI) return
     const words = await selected()
     await app.evaluate(({ clipboard }) => clipboard.writeText(''))
-    await page.keyboard.press('Control+c')
+    await page.keyboard.press(command('Control+c'))
     check(`Ctrl+C copies what ${what} selected`, words !== '' && await until(async () => (await app.evaluate(({ clipboard }) => clipboard.readText())).replace(/\r\n/g, '\n') === words, 3000)
       && (await selected()) === words, JSON.stringify(words))
   }
@@ -173,7 +174,7 @@ try {
     await one.fill('')
     await two.fill('')
     await nowhere()
-    await page.keyboard.press('Control+v')
+    await page.keyboard.press(command('Control+v'))
     check('what was copied is pasted into the box from outside it', await until(async () => (await one.inputValue()) + (await two.inputValue()) === 'pasted words', 3000),
       `${await one.inputValue()} | ${await two.inputValue()}`)
   }
@@ -243,7 +244,7 @@ try {
   check('a terminal keeps what is typed in it', (await one.inputValue()) === '' && (await two.inputValue()) === '' && (await focused()).includes('xterm'), await focused())
   await reply('s_one', 'Reply number 1 to read.').click()
   await until(() => inBox(one), 3000)
-  await page.keyboard.press('Control+f')
+  await page.keyboard.press(command('Control+f'))
   const find = chatOf('s_one').locator('.terminal-search input')
   await find.waitFor()
   await page.keyboard.type('zz')
@@ -366,7 +367,7 @@ try {
       const draft = await two.inputValue()
       await card.click({ position: { x: 8, y: 8 } })
       if (process.env.CI) await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
-      if (process.env.CI) await page.keyboard.press('Control+v')
+      if (process.env.CI) await page.keyboard.press(command('Control+v'))
       await page.keyboard.press('x')
       await page.keyboard.press('Backspace')
       // A number answers a question card, as it did.
