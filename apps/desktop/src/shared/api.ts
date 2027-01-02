@@ -369,6 +369,8 @@ export type CodexFollowUpEdit =
   | { kind: 'delete' | 'send'; id: number }
   /** While one is being edited (`on`), the end of a turn sends none of them. */
   | { kind: 'hold'; on: boolean }
+  /** What a window now gone was editing has been taken up: the hold it left is let go. */
+  | { kind: 'release-left' }
 
 /**
  * Where a session's status comes from: the vendor's hooks, an estimate from
@@ -677,7 +679,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
   showSessionInWindow(workbenchId: string, sessionId: string, highlight?: boolean, find?: HistoryFind): void
-  onConversationHistoryMove(listener: (step: -1 | 1) => void): () => void
+  /** The mouse's back or forward button was pressed with the pointer `at` this place in the window. */
+  onConversationHistoryMove(listener: (step: -1 | 1, at: { x: number; y: number }) => void): () => void
   /**
    * The sessions whose terminal this window looks after, of those it draws: what is done to a
    * terminal unasked is done by one window only. Told when it changes.

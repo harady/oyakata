@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent,
 import { flushSync } from 'react-dom'
 import type { ChatShown, Session } from '@oyakata/core'
 import { turnAtHeight, turnFrom, turnTops, type ChatOutline } from '../../shared/chatOutline'
-import { rangeOfChatMatch, type ChatFindMatch } from './chatFind'
+import { rangeOfChatMatch, rangesOfQuery, type ChatFindMatch } from './chatFind'
 import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
 import { conversationFor, dropPart, readEarlier, readLater, readLatest, readPart, type useConversation } from './chatConversation'
 import { EndGlide } from './chatEndGlide'
@@ -32,6 +32,14 @@ function selectedIn(el: HTMLElement): boolean {
 }
 /** Scrolled up this close to the top of what is read of a long conversation, what came before is read. */
 const EARLIER_AT_PX = 300
+/** The top of the list find's bar covers: a match under it is not one on the screen. */
+const FIND_BAR_PX = 44
+
+/** The room the find bar takes at the top of the list: more where a narrow pane gives it two lines. */
+function underFindBar(list: HTMLElement): number {
+  const bar = list.parentElement?.querySelector(':scope > .terminal-search')
+  return bar ? Math.max(FIND_BAR_PX, bar.getBoundingClientRect().bottom - list.getBoundingClientRect().top + 10) : FIND_BAR_PX
+}
 /**
  * Scrolled into a part of a long conversation not read, the part under the view is read this long
  * after, and again as the view goes on: waiting for the scrolling to rest left it blank for as
@@ -675,6 +683,33 @@ export function useChatWindow(props: {
     return seen.length ? above.length : above.length - 1
   }
 
+  /**
+   * A row about to be opened by this click, while following the end of a conversation at rest: the
+   * end is left, so that the row stays where it was pressed and what it opens to reads on below it.
+   * Where nothing came of it below the view, the end is followed again.
+   */
+  const onOpenRow = (e: MouseEvent<HTMLDivElement>, replying: boolean) => {
+    const el = e.currentTarget
+    if (replying || !stick.current || !(e.target instanceof Element)) return
+    const opens = e.target.closest('summary, .chat-plan-more')
+    // A button or link on the row does its own thing and leaves the row as it is.
+    const control = e.target.closest('a, button')
+    if (!opens || (control && control !== opens) || (opens.parentElement instanceof HTMLDetailsElement && opens.parentElement.open)) return
+    endGlide.stop()
+    stick.current = false
+    noteReading(el)
+    // Once it has opened and been laid out.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 2) {
+        stick.current = true
+        reading.current = []
+      } else {
+        setAtEnd(false)
+        rememberView(noteReading(el))
+      }
+    }))
+  }
+
   const readAtScroll = (el: HTMLElement) => {
     const first = blockElement(0)
     const last = blockElement(onPage.length - 1)
@@ -698,6 +733,61 @@ export function useChatWindow(props: {
     fitWindow(el)
   }
 
+  /**
+   * The match find starts at: the first on the screen, else the first below it, else the last (the
+   * nearest above).
+   */
+  const findStart = (matches: readonly ChatFindMatch[]): number => {
+    const list = listRef.current
+    if (!list) return matches.length - 1
+    const view = list.getBoundingClientRect()
+    let lastInView = -1
+    for (let i = 0; i < onPage.length; i++) {
+      const row = blockElement(i)
+      const box = row?.getBoundingClientRect()
+      if (!row || !box || box.bottom <= view.top || box.top >= view.bottom) continue
+      lastInView = start + i
+      const first = matches.findIndex((m) => m.blockIndex === start + i)
+      if (first < 0) continue
+      const ranges = rangesOfQuery(row, matches[first]!.query)
+      for (let k = 0; k < ranges.length; k++) {
+        const at = ranges[k]!.getBoundingClientRect()
+        // One in a closed row takes no room.
+        if (at.height && at.top >= view.top + underFindBar(list) && at.bottom <= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
+        if (at.height && at.top >= view.bottom) return matches[first + k]?.blockIndex === start + i ? first + k : first
+      }
+    }
+    const below = lastInView < 0 ? -1 : matches.findIndex((m) => m.blockIndex > lastInView || (m.at !== undefined && after !== null && m.at >= after))
+    return below >= 0 ? below : matches.length - 1
+  }
+
+  // Every other match on the page is marked faintly, as long as find is open: drawn anew as rows
+  // come, open or are written in, a few times a second at most.
+  const findQuery = searchMatch?.query
+  useEffect(() => {
+    const list = listRef.current
+    if (!findQuery || !list || !globalThis.CSS?.highlights) return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const mark = () => {
+      timer = null
+      const all = new Highlight()
+      for (const row of list.children) {
+        if (row !== beforeRef.current && row !== afterRef.current) for (const range of rangesOfQuery(row as HTMLElement, findQuery)) all.add(range)
+      }
+      CSS.highlights.set('chat-find-all', all)
+    }
+    mark()
+    const changes = new MutationObserver(() => {
+      timer ??= setTimeout(mark, 200)
+    })
+    changes.observe(list, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['open'] })
+    return () => {
+      changes.disconnect()
+      if (timer) clearTimeout(timer)
+      CSS.highlights.delete('chat-find-all')
+    }
+  }, [findQuery])
+
   useLayoutEffect(() => {
     const list = listRef.current
     if (!searchMatch || !list) return
@@ -718,8 +808,6 @@ export function useChatWindow(props: {
       return
     }
     if (!gone) {
-      stick.current = false
-      setAtEnd(false)
       // The scrollbar held meanwhile: the match is what to show, not the thumb's place.
       if (held.current || peeked.current) {
         held.current?.()
@@ -728,7 +816,11 @@ export function useChatWindow(props: {
       }
     }
     if (blockIndex < start || blockIndex >= end) {
-      if (!gone) redraw(() => setRange(windowAround(blockIndex)))
+      if (!gone) {
+        stick.current = false
+        setAtEnd(false)
+        redraw(() => setRange(windowAround(blockIndex)))
+      }
       return
     }
     const block = blockElement(blockIndex - start)
@@ -737,17 +829,25 @@ export function useChatWindow(props: {
     const range = rangeOfChatMatch(message, searchMatch)
     // A match in a folded section opens it.
     for (let fold = range?.startContainer.parentElement?.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true
-    if (range && globalThis.CSS?.highlights) CSS.highlights.set('chat-find', new Highlight(range))
+    if (range && globalThis.CSS?.highlights) {
+      const current = new Highlight(range)
+      current.priority = 1
+      CSS.highlights.set('chat-find', current)
+    }
     if (!gone) {
       matchShown.current = ask
       const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
-      // Clear of the find bar, which takes two lines in a narrow pane.
-      const top = list.getBoundingClientRect().top
-      const bar = list.parentElement?.querySelector(':scope > .terminal-search')?.getBoundingClientRect().bottom ?? top
-      list.scrollTop += target.top - top - Math.max(44, bar - top + 10)
-      lastTop.current = list.scrollTop
-      rememberView(noteReading(list))
-      fitWindow(list)
+      const view = list.getBoundingClientRect()
+      // One already on the screen, clear of the find bar, is marked where it is.
+      const bar = underFindBar(list)
+      if (target.top < view.top + bar || target.bottom > view.bottom) {
+        stick.current = false
+        setAtEnd(false)
+        list.scrollTop += target.top - view.top - bar
+        lastTop.current = list.scrollTop
+        rememberView(noteReading(list))
+        fitWindow(list)
+      }
     }
     return () => { globalThis.CSS?.highlights?.delete('chat-find') }
   }, [searchMatch, start, end])
@@ -941,5 +1041,5 @@ export function useChatWindow(props: {
     flushSync(() => setRange(windowAround(to.index)))
     keepViewNow.current()
   }
-  return { topRow, goToMessage, listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
+  return { findStart, onOpenRow, topRow, goToMessage, listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
 }

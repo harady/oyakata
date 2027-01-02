@@ -10,7 +10,7 @@ import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
-import { livePages, takeQueuedEdit } from './queuedEdits.ts'
+import { livePages, livePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits.ts'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -194,6 +194,20 @@ export function setQueueKeeper(to: QueueKeeper): void {
   tookBefore = false
 }
 
+/** The looks at what is left that are under way, and the sessions one of them found nothing for. */
+let looking = 0
+const unfound = new Set<string>()
+
+/** A change left to a queue no look found is let go, not kept for a later message of the same words. */
+async function forgetUnfound(): Promise<void> {
+  if (looking || !unfound.size) return
+  // Asked again: a page opened while the looks were under way keeps its own.
+  const live = await livePages()
+  if (looking) return
+  for (const id of unfound) takeQueuedEdit(id, [], live)
+  unfound.clear()
+}
+
 /**
  * This window looks after these sessions now: what pages now gone kept for them is kept here. After
  * the app was closed it waits for the person, unless the session ran on or works again: an agent that
@@ -203,22 +217,38 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
   const anew = !tookBefore
   tookBefore = true
   if (!sessionIds.length && !anew) return
+  // Counted: while another look is under way, a queue one did not find may yet come with it, when its files are
+  // slow to be found.
+  looking++
+  try {
+    await lookAtLeft(sessionIds, anew)
+  } finally {
+    looking--
+  }
+  await forgetUnfound()
+}
+
+async function lookAtLeft(sessionIds: readonly string[], anew: boolean): Promise<void> {
   let took = true
-  // Asked before the queues are taken: nothing is waited for between taking them and holding them.
-  const live = await livePages()
-  const left = await keeper.take([...sessionIds], anew).catch(() => {
+  // Asked before the queues are taken: nothing is waited for between taking them and holding them. A window
+  // going that was changing one of their messages is waited for, not to take the message as it was; one that
+  // is there still keeps the queue of that session, as the change is its own, for the next time this is asked.
+  const { live, editing } = await livePagesOnceEditsLeft(sessionIds)
+  const ids = sessionIds.filter((id) => !editing.has(id))
+  if (!ids.length && !anew) return
+  const left = await keeper.take(ids, anew).catch(() => {
     took = false
     return {} as Record<string, LeftQueue>
   })
-  // A change left to a queue that is not there is let go now, not kept for a later message of the same words.
-  if (took) for (const id of sessionIds) if (!left[id]) takeQueuedEdit(id, [], live)
+  if (took) for (const id of ids) if (!left[id]) unfound.add(id)
   for (const [id, { messages: all, pause, missing: gone = [] }] of Object.entries(left)) {
     const lacking = (m: QueuedMessage) => (m.attachments ?? []).map((a) => a.path).filter((p) => gone.includes(p))
     const first = all.find((m) => m.first)
     if (first && !firsts.has(id)) takeFirst(id, first, pause, lacking(first).length > 0)
     const messages = all.filter((m) => !m.first)
     // One changed but not saved does not go as it was: it leaves the queue for the message box, as when its tab is left.
-    const edited = takeQueuedEdit(id, messages, live)
+    const edited = takeQueuedEdit(id, messages, live, false, looking > 1)
+    if (!edited && looking > 1) unfound.add(id)
     if (edited) {
       messages.splice(messages.indexOf(edited.message), 1)
       editTaker(id, edited.text, edited.message)

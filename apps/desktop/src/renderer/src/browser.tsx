@@ -390,6 +390,19 @@ function BrowserPageSizeDialog(props: {
   )
 }
 
+/**
+ * The mouse's back and forward buttons over a web page (or its bar) go through that page's own history,
+ * and do nothing where it has none that way. False when the pointer (`at`, in the window) is over no page.
+ */
+export function stepPageUnderPointer(step: -1 | 1, at: { x: number; y: number }): boolean {
+  const over = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>('.web-frame, .web-body')
+  if (!over) return false
+  const pageId = over.dataset.page ?? over.querySelector<HTMLElement>('.web-slot')?.dataset.page
+  const view = pageId && ready.has(pageId) ? views.get(pageId) : undefined
+  if (pageId && view && (step === -1 ? view.canGoBack() : view.canGoForward())) fromBar(pageId, () => (step === -1 ? view.goBack() : view.goForward()))
+  return true
+}
+
 /** The id of the page a tab shows, once it is ready (for the main process, which works an agent's tab). */
 /** What the person last asked of a page from its bar, to be done again once they agree to leave it. */
 const barActions = new Map<string, { run: () => void; at: number }>()

@@ -256,13 +256,11 @@ export function ChatView(props: {
   // Messages typed while the agent works, kept back by the app (heldMessages.ts) until its turn ends.
   const held = useHeld(session.id)
   const waiting = useMemo(() => unshownMessages(sent, items), [sent, items])
-  const previousPrompt = () => {
+  const sentPrompts = () => {
     // What the app wrote for the person is not theirs to write again.
     const typed = (text: string) => !text.startsWith('[Oyakata:') && !isGoOnWords(text) && !parseItemAnswerMessage(text) && !parseHandoff(text) && !parsePullRequestAsk(text) && !parseBotWake(text)
-    const pending = waiting.findLast((message) => !message.begun && typed(message.text))
-    if (pending) return pending.text
-    const last = items.findLast((item) => item.kind === 'user' && typed(item.text))
-    return last?.kind === 'user' ? last.text : ''
+    const said = items.flatMap((item) => (item.kind === 'user' && typed(item.text) ? [item.text] : []))
+    return [...said, ...waiting.flatMap((message) => (!message.begun && typed(message.text) ? [message.text] : []))]
   }
   const overSsh = props.overSsh ?? isOverSsh(session.cwd)
   useEffect(() => {
@@ -423,7 +421,7 @@ export function ChatView(props: {
   // What the CI of this session's pull request has just come to, until the conversation moves on.
   const ciResult = useCiResult(session.id, session.vendorSessionId ?? '', loaded && after === null ? items : undefined)
   const allowed = !!streaming.allowed
-  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow, topRow, goToMessage } = useChatWindow({
+  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, onOpenRow, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow, topRow, goToMessage, findStart } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
@@ -432,6 +430,9 @@ export function ChatView(props: {
     searchMatch,
     matchShown,
   })
+  const findStartNow = useRef(findStart)
+  findStartNow.current = findStart
+  const startFindAt = useCallback((matches: readonly ChatFindMatch[]) => findStartNow.current(matches), [])
   // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
   const [firstSides] = useState(() => sidesOf.get(session.id) ?? lastSides)
@@ -576,7 +577,7 @@ export function ChatView(props: {
       {...dropHandlers}
     >
       {props.searchRequest && props.onCloseSearch ? (
-        <ChatFind key={props.historyFind?.request} initial={props.historyFind} blocks={blocks} focusRequest={props.searchRequest} onMatch={setFound} outside={findOutside} onClose={() => {
+        <ChatFind key={props.historyFind?.request} initial={props.historyFind} blocks={blocks} focusRequest={props.searchRequest} onMatch={setFound} outside={findOutside} startAt={startFindAt} onClose={() => {
           setFound(null)
           matchShown.current = null
           props.onCloseSearch?.()
@@ -600,6 +601,7 @@ export function ChatView(props: {
         aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={onScroll}
         onMouseDown={onMouseDown}
+        onClickCapture={(e) => onOpenRow(e, showWorking || streamingText.length > 0)}
       >
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to. One sent
@@ -648,7 +650,7 @@ export function ChatView(props: {
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}
-        previousPrompt={previousPrompt}
+        sentPrompts={sentPrompts}
         onSent={onSent}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         held={held}

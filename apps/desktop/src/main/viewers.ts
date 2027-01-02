@@ -22,11 +22,16 @@ export function drawnFromBefore(sessionId: string): void {
   for (const [pageId, state] of pages ?? []) if (state === 'live') pages!.set(pageId, 'replay')
 }
 
-/** A page went (reloaded, crashed, closed): it draws no terminal any more. */
-export function dropViewer(pageId: number): void {
-  let changed = false
-  for (const pages of viewers.values()) changed = pages.delete(pageId) || changed
-  if (changed) tellOwners()
+/**
+ * A page went (reloaded, crashed, closed): it draws no terminal any more. Its window `closed`, the pages looking
+ * after the sessions it drew are told so again, though they look after the same ones: what it queued for them is
+ * theirs to take now (see takeLeftQueues), not left until they are told of another. A page loading again takes
+ * its own back itself.
+ */
+export function dropViewer(pageId: number, closed = false): void {
+  const drew: string[] = []
+  for (const [sessionId, pages] of viewers) if (pages.delete(pageId)) drew.push(sessionId)
+  if (drew.length) tellOwners(closed ? drew : [])
 }
 
 /** What a session's terminal printed: live, to the pages drawing it; again (lately), to those waiting for it. */
@@ -50,7 +55,7 @@ export function terminalOutput(sessionId: string, data: string, again: boolean, 
  * into the agent, starting it again once its folder is back), so two windows drawing it do not
  * both do it.
  */
-function tellOwners(): void {
+function tellOwners(again: readonly string[] = []): void {
   const owned = new Map<number, string[]>()
   for (const sessionId of viewers.keys()) {
     const first = ownerOf(sessionId)
@@ -58,7 +63,7 @@ function tellOwners(): void {
   }
   for (const w of openWindows()) {
     const owns = (owned.get(w.pageId) ?? []).sort()
-    if (owns.join('\n') === w.owns.join('\n')) continue
+    if (owns.join('\n') === w.owns.join('\n') && !owns.some((id) => again.includes(id))) continue
     w.owns = owns
     w.win.webContents.send('pty:owns', owns)
   }

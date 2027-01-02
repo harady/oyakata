@@ -525,6 +525,8 @@ try {
   const current = chat.locator('[data-chat-find-current]')
   const found = (text) => page.waitForFunction((expected) => document.querySelector('[data-chat-find-current]')?.textContent.includes(expected), text, { timeout: 5_000 }).then(() => true, () => false)
   await finder.fill('計画 [plan]')
+  check('find starts at the match on the screen', await found(newMatch) && (await chat.locator('.ts-count').innerText()) === '2 / 2')
+  await finder.press('Shift+F3')
   check('find searches across the chat and opens the earlier folded match', await found(oldMatch) &&
     await current.evaluate((el) => el.closest('details')?.open === true) &&
     (await chat.locator('.ts-count').innerText()) === '1 / 2')

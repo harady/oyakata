@@ -145,7 +145,8 @@ import {
   renameSession,
   allowsSkippingPermissions,
   applyChosenNames,
-  resizeSplit,
+  placeSplitBorder,
+  evenSplit,
   setActiveWorkbench,
   wakeWorkbench,
   withBotWorkbench,
@@ -216,6 +217,7 @@ import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, noteBotWork, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
+import { typeIntoComposer } from './typingToComposer'
 import { paneOfKeyboard, panesAsSplit, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
 import { isPaneMove } from '../../shared/api/browser'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -855,6 +857,8 @@ export function App() {
   const openFolderRef = useRef<(folder: string, callerId: string) => CliReply>(() => ({ ok: false, message: 'oyakata: the app is still loading' }))
   useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef, setArchiveUndo)
   const { claudeNamesRef } = useAgentNames(state, update)
+
+  useEffect(() => typeIntoComposer(), [])
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
   // comes after the chat's own uses of Esc (closing a picker), which mark the key as taken, and
@@ -1561,7 +1565,8 @@ export function App() {
       setFocusedPaneId(target)
       setTimeout(() => terminals.focusSession(id), 0)
     },
-    onResize: (splitId: string, index: number, delta: number, other: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta, other)),
+    onPlaceBorder: (splitId: string, index: number, other: number, from: readonly number[], moved: number, least: number) => changeLayout((l) => placeSplitBorder(l, splitId, index, other, from, moved, least)),
+    onEvenSplit: (splitId: string) => changeLayout((l) => evenSplit(l, splitId)),
     onCollapse: (paneId: string, collapsed: boolean) => changeLayout((l) => setPaneCollapsed(l, paneId, collapsed)),
     maximized: maximizedPane,
     onMaximize: (paneId: string | null) => {

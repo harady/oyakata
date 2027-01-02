@@ -197,7 +197,12 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
   w.on('app-command', (event, command) => {
     if (command !== 'browser-backward' && command !== 'browser-forward') return
     event.preventDefault()
-    page.send('window:conversation-history', command === 'browser-backward' ? -1 : 1)
+    // Where the pointer is, in the page's own pixels: over a web page the buttons are that page's.
+    // Asked here, as the app's page hears nothing of a pointer that is over a web page.
+    const pointer = screen.getCursorScreenPoint()
+    const content = w.getContentBounds()
+    const zoom = page.getZoomFactor()
+    page.send('window:conversation-history', command === 'browser-backward' ? -1 : 1, { x: (pointer.x - content.x) / zoom, y: (pointer.y - content.y) / zoom })
   })
   // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
   if (process.platform === 'win32') {
@@ -380,7 +385,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     tellWorkbenchesShown()
     // What it showed is shown no more: Codex's prompts for its chats go back to their terminals.
     chatsShownChanged()
-    dropViewer(me.pageId)
+    dropViewer(me.pageId, true)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
     acpUnwatchPage(String(me.pageId))
     // What a phone asked it to do and it did not take counts as not done; what it took and never
