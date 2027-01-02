@@ -46,7 +46,7 @@ export interface Scene {
   keyboard: 'box' | 'conversation' | 'nowhere' | 'elsewhere'
   /** The box has the keyboard only on loan (see typingToComposer.ts). */
   lent: boolean
-  /** What had the keyboard went away by itself, and nothing was pressed since (see keysWaitForPress). */
+  /** What had the keyboard went away, and the person has pressed nothing since (see keysWaitForPress), wherever the keyboard is now. */
   waitsForPress: boolean
   /** Ctrl+Enter sends, so Enter in the box starts a new line. */
   enterIsNewLine: boolean
@@ -57,10 +57,10 @@ export interface Scene {
 export function mayAllow(s: Scene): boolean {
   if (!s.onceAndWhole || !s.offersYes || s.answered) return false
   if (s.away || !s.inView || !s.seenToEnd || s.openOver || s.asksMore) return false
-  if (!s.nothingWritten || s.composing) return false
+  if (!s.nothingWritten || s.composing || s.waitsForPress) return false
   if (s.keyboard === 'box') return !s.lent && !s.enterIsNewLine
   if (s.keyboard === 'conversation') return true
-  return s.keyboard === 'nowhere' && !s.waitsForPress && s.cardsShown === 1
+  return s.keyboard === 'nowhere' && s.cardsShown === 1
 }
 
 /** A single press of Enter alone, made by the person. `held`: the key has not been let go since an earlier press. */

@@ -20,7 +20,7 @@ test('any one condition that is not met is enough for it not to count', () => {
   const not: Partial<Scene>[] = [
     { onceAndWhole: false }, { offersYes: false }, { answered: true }, { away: true }, { inView: false }, { seenToEnd: false }, { openOver: true },
     { asksMore: true }, { nothingWritten: false }, { composing: true }, { keyboard: 'elsewhere' }, { lent: true }, { enterIsNewLine: true },
-    { keyboard: 'nowhere', waitsForPress: true }, { keyboard: 'nowhere', cardsShown: 2 }, { keyboard: 'nowhere', cardsShown: 0 },
+    { waitsForPress: true }, { keyboard: 'nowhere', waitsForPress: true }, { keyboard: 'nowhere', cardsShown: 2 }, { keyboard: 'nowhere', cardsShown: 0 },
   ]
   for (const one of not) assert.equal(mayAllow({ ...fine, ...one }), false, JSON.stringify(one))
   // Where Enter starts a new line, that is only so in the box.

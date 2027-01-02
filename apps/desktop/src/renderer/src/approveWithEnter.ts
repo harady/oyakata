@@ -98,7 +98,7 @@ function sceneOf(card: Card): Scene {
     composing,
     keyboard,
     lent: box?.dataset.lent !== undefined,
-    waitsForPress: keyboard === 'nowhere' && keysWaitForPress(),
+    waitsForPress: keysWaitForPress(),
     enterIsNewLine: card.box.enterIsNewLine,
     cardsShown: [...document.querySelectorAll(ASKS)].filter(shown).length,
   }

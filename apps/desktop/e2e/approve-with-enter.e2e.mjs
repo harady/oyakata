@@ -238,6 +238,38 @@ try {
     await thenWorks('the next card, after a while', next)
   }
 
+  for (const where of ['in the box', 'nowhere']) {
+    // The next card comes once the first was answered, under a hand that goes on pressing.
+    const first = await raise()
+    if (where === 'nowhere') await nowhere()
+    await marked()
+    await enter()
+    const answered = await until(() => allowedOnce(first))
+    const next = run()
+    for (let i = 0; i < 12; i++) {
+      await enter()
+      await wait(100)
+    }
+    check(`with the keyboard ${where}, pressing on after a card was allowed does not answer the next`, answered && answersTo(next).length === 0 && await shows(next))
+    await two.fill('')
+    await thenWorks(`the next card (${where})`, next)
+  }
+  {
+    // A card that goes by itself under a hand that goes on pressing, with the next one behind it.
+    const first = await raise()
+    const next = run()
+    await nowhere()
+    await marked()
+    takeBack('s_two', first)
+    await shows(next)
+    for (let i = 0; i < 12; i++) {
+      await enter()
+      await wait(100)
+    }
+    check('with the keyboard nowhere, pressing on as a card goes by itself does not answer the next', !answersTo(first).length && !answersTo(next).length)
+    await thenWorks('the next one', next)
+  }
+
   // --- The count starts again ---
   {
     let id = ''
@@ -489,6 +521,8 @@ try {
   {
     const cli = JSON.parse(readFileSync(join(claudeConfig, 'cli-s_two'), 'utf8'))
     const secret = () => void fetch(cli.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: cli.session, args: ['secret', 'request', '--label=Token', '--reason=For a check'], cwd: project }) }).catch(() => {})
+    // Only a press of the person's own ends the wait.
+    const press = async () => { await two.click(); await two.fill('') }
     await refuses('another card in the same chat, and its field gone with the keyboard in it', async () => {
       secret()
       const field = chatOf('s_two').locator('.secret-card input')
@@ -500,7 +534,21 @@ try {
       await page.keyboard.type('ab')
       await page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })
       await until(async () => (await field.count()) === 0)
-    }, clear)
+    }, press)
+    // Answered in its own field, or gone and the keyboard brought to the box: a press may still be meant for it.
+    for (const then of ['', 'F6']) {
+      await refuses(`a card with a field answered with Enter${then && ', then the keyboard moved to the box'}`, async () => {
+        secret()
+        const field = chatOf('s_two').locator('.secret-card input')
+        await field.waitFor()
+        await field.click()
+        await page.keyboard.type('made-up')
+        await enter()
+        await until(async () => (await field.count()) === 0)
+        for (let i = 0; then && i < 8 && !(await inBox(two)); i++) await page.keyboard.press(then)
+        if (then && !(await inBox(two))) throw new Error(`F6 did not reach the box: ${await focused()}`)
+      }, press)
+    }
   }
   {
     const ids = [await raise(), run()]
