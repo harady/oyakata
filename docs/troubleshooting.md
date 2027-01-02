@@ -8,10 +8,12 @@ The installer is not code-signed yet, so Windows SmartScreen may say **Windows p
 
 ## The window opens empty and stays that way
 
-Now and then the app's window opens with nothing in it. Oyakata opens it again by itself within seconds, and the agents keep running. If it stays empty, closing it and opening it again at once does not help. Do one of these:
+Now and then the app's window opens with nothing in it. Oyakata opens it again by itself within seconds, and the agents keep running. If it stays empty, closing it and opening it again at once does not help. On Windows and macOS, do one of these:
 
-- **If it can wait:** close the window with **×**, wait about ten minutes, and open it again from the Oyakata icon in the notification area (on macOS, the menu bar; on Linux, start Oyakata again). The agents keep running.
+- **If it can wait:** close the window with **×**, wait at least ten minutes, and open it again from the Oyakata icon in the notification area (on macOS, the menu bar). The agents keep running.
 - **If you need it now:** right-click the icon, choose **Quit completely** and start Oyakata again. This stops the sessions that are running; their conversations remain.
+
+**On Linux:** close every Oyakata window and start Oyakata again. The sessions keep running.
 
 ## The app feels slow
 
