@@ -66,7 +66,7 @@ function uncovered(el: Element, inset: number): boolean {
 const nothingSeen = (): Card['seen'] => ({ start: new WeakSet(), end: new WeakSet() })
 
 /** The card, and what scrolls in it. */
-const scrollers = (card: Card) => [card.el, ...card.el.querySelectorAll('.approval-detail')]
+const scrollers = (card: Card) => [card.el, ...card.el.querySelectorAll('.approval-detail, .approval-why')]
 
 function sceneOf(card: Card): Scene {
   const { el, yes } = card

@@ -27,7 +27,7 @@ import { wrappedCommand } from './codexWrappedCommand.ts'
 import { codexOwnConfig, type CodexChosenPermission } from './codexFolderSettings.ts'
 import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
 export { CodexEditPreviews } from './codexEditPreview.ts'
-import { codexToolYesIsPlain, codexYesIsPlain, plainMark } from './plainYes.ts'
+import { codexYesIsPlain, plainMark } from './plainYes.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 import { cleanStartingPoint } from './worktrees.ts'
 
@@ -114,10 +114,10 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffFrom?: number; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[]; connection?: { host: string; address: string; command?: string }; cwd?: string; /** See plainYes.ts. */ plain: ReturnType<typeof plainMark> }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; reason?: string; appWords?: ApprovalRequest['appWords']; file?: string; diffFrom?: number; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[]; connection?: { host: string; address: string; command?: string }; cwd?: string; /** See plainYes.ts. */ plain: ReturnType<typeof plainMark> }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** A tool of an MCP server to allow. `forSession`: Codex takes a yes for the rest of the session too. */
-  | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean; plain: ReturnType<typeof plainMark> }
+  | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean }
   /** An MCP server asks the person for values, or to open a page (see mcpAsk.ts). */
   | { kind: 'mcp-ask'; rpcId: RpcId; threadId?: string; ask: McpAsk }
   /** An MCP server asks for something the chat has no card for, or whether a tool may run (`permission`) in a way that cannot be read: let go of, never answered for the person. */
@@ -448,7 +448,9 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
     const root = str(p.grantRoot)
     const preview = method === 'item/fileChange/requestApproval' ? edits?.read(method, p) : undefined
     const before = [root ? `Write access to ${root}` : undefined, reason].filter(Boolean).join('\n')
-    const all = [before, preview?.detail].filter(Boolean).join('\n') || 'Apply the changes it made'
+    const said = [before, preview?.detail].filter(Boolean).join('\n')
+    const all = said || 'Apply the changes it made'
+    const own = [...(preview?.summary || root ? [] : ['summary' as const]), ...(said ? [] : ['detail' as const])]
     const detail = clip(all, preview?.omitted)
     return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: preview?.summary || root || 'File changes', detail,
       // What is said of a cut comes before it all.
@@ -456,8 +458,7 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
       ...(root && preview ? { grantRoot: root } : {}),
       ...(preview?.moreFiles ? { moreFiles: preview.moreFiles } : {}),
       ...(!preview ? { diffUnavailable: true as const } : {}),
-      ...(preview?.file ? { file: preview.file } : {}),
-      plain: plainMark(codexYesIsPlain(method, p, !!preview && !preview.moreFiles)) }]
+      ...(preview?.file ? { file: preview.file } : {}), ...(own.length ? { appWords: own } : {}), plain: {} }]
   }
   const raw = p.command
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
@@ -474,17 +475,17 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
   // The heading says what is inside a shell's call where that is certain; the frame below, always all of it.
   const inside = Array.isArray(raw) || typeof raw === 'string' ? wrappedCommand(Array.isArray(raw) ? raw.map(String) : raw) : null
   const shown = command ? codexToolSummary('shell', JSON.stringify({ command: inside ?? command })).summary || command : 'A command'
-  const reason = str(p.reason)
-  // A sandbox retry can share the command item. Keep its reason visible even for a long command.
-  const parts = str(p.approvalId) ? [reason, command] : [command, reason]
-  const detail = clip(parts.filter(Boolean).join('\n\n') || shown)
+  // The reason is the agent's words on the command, and never stands in the command's frame.
+  const reason = str(p.reason)?.trim() ? clip(str(p.reason)!) : undefined
+  const detail = clip(command || shown)
   // Only the server's choices authorize a lasting rule. Do not infer one from the command.
   if (p.availableDecisions != null && (!Array.isArray(p.availableDecisions) || !p.availableDecisions.includes('accept'))) {
     return [{ kind: 'unsupported-request', rpcId: id, method }]
   }
   const choices = Array.isArray(p.availableDecisions) ? commandChoices(p.availableDecisions, p.proposedExecpolicyAmendment) : undefined
   const cwd = str(p.cwd)?.trim()
-  return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: shown, detail, choices, ...(cwd ? { cwd } : {}), plain: plainMark(codexYesIsPlain(method, p), { at: str(p.cwd) }) }]
+  return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: shown, detail, ...(reason ? { reason } : {}), ...(command ? {} : { appWords: ['summary', 'detail'] as const }), choices, ...(cwd ? { cwd } : {}),
+    plain: plainMark(codexYesIsPlain(method, p, { summary: shown, detail, ...(reason ? { reason } : {}) }), { at: str(p.cwd) }) }]
 }
 
 /**
@@ -626,8 +627,7 @@ function mcpAsked(id: RpcId, p: Record<string, unknown>): CodexServerEvent {
   const given = meta.tool_params
   const nothing = given == null || (isRecord(given) && !Object.keys(given).length)
   const persist = Array.isArray(meta.persist) ? meta.persist : [meta.persist]
-  return { kind: 'mcp-approval', rpcId: id, threadId: str(p.threadId), server, tool, detail: nothing ? '' : clip(JSON.stringify(given, null, 2)), forSession: persist.includes('session'),
-    plain: plainMark(codexToolYesIsPlain(p, meta)) }
+  return { kind: 'mcp-approval', rpcId: id, threadId: str(p.threadId), server, tool, detail: nothing ? '' : clip(JSON.stringify(given, null, 2)), forSession: persist.includes('session') }
 }
 
 /** The status event a protocol event stands for, in the shape the hooks report (see claudeStream.ts). */
@@ -670,7 +670,7 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     // Named as its row in the chat is (see codexToolSummary).
     const toolName = `${ask.server} ${ask.tool}`
     const update = { type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName }] }
-    return { id, sessionId, toolName, summary: '', detail: ask.detail, suggestions: ask.forSession ? [{ label: suggestionLabel(update) ?? '', update }] : [], answerInTerminal: false, viaStream: true, ...ask.plain }
+    return { id, sessionId, toolName, summary: '', detail: ask.detail, suggestions: ask.forSession ? [{ label: suggestionLabel(update) ?? '', update }] : [], answerInTerminal: false, viaStream: true }
   }
   if (ask.kind === 'mcp-ask') {
     return { id, sessionId, toolName: ask.ask.server, summary: ask.ask.message, detail: '', suggestions: [], answerInTerminal: false, viaStream: true, mcpAsk: ask.ask }
@@ -685,7 +685,7 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
   }
   const suggestions = choicesFor(ask).map((choice) => commandSuggestion(choice, !!ask.connection))
-  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}), ...(ask.diffFrom !== undefined ? { diffFrom: ask.diffFrom } : {}),
+  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.reason ? { reason: ask.reason } : {}), ...(ask.appWords ? { appWords: ask.appWords } : {}), ...(ask.file ? { file: ask.file } : {}), ...(ask.diffFrom !== undefined ? { diffFrom: ask.diffFrom } : {}),
     ...(ask.grantRoot ? { grantRoot: ask.grantRoot } : {}),
     ...(ask.moreFiles ? { moreFiles: ask.moreFiles } : {}),
     ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}),
