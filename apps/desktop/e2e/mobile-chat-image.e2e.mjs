@@ -142,7 +142,9 @@ try {
   await pictures.first().click()
   check('a tap opens the picture large', (await until(async () => (await viewer.count()) === 1)) && (await sized()))
   const size = await viewer.locator('.image-viewer-canvas img').boundingBox()
-  check('as wide or as tall as the screen has room for', size.height > 600 || size.width > 340, `${Math.round(size.width)}×${Math.round(size.height)}`)
+  // A screen too low for the window makes it lower, so this is measured against the room there is.
+  const room = await viewer.locator('.image-viewer-body').boundingBox()
+  check('as wide or as tall as the screen has room for', size.height > room.height * 0.9 || size.width > room.width * 0.9, `${Math.round(size.width)}×${Math.round(size.height)} in ${Math.round(room.width)}×${Math.round(room.height)}`)
   const words = await viewer.innerText()
   check('only to look at: nothing to annotate, drag or open elsewhere', !/Annotate|Drag into|Open in another app/.test(words), words.replace(/\s+/g, ' '))
   await shot('mobile-chat-image-1-tall.png')
