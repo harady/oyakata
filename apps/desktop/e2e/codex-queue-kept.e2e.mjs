@@ -9,7 +9,7 @@
 import { chromium } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { alive, rootArgs, tempFolder } from './testData.mjs'
@@ -171,6 +171,14 @@ const queued = async (page) => (await page.locator('.codex-follow-ups .codex-fol
 const PAUSED = 'Queue paused because Oyakata was closed.'
 const says = async (page) => (await page.locator('.composer').innerText()).includes(PAUSED)
 const idle = (page) => until(async () => (await page.locator('.composer .stop').count()) === 0)
+// Whether the agent's last turn for these words is over, as its record says: the stop button can be gone for a moment
+// as the next turn starts, and words sent then go into that turn, not a turn of their own.
+const rollout = () => join(data, 'codex-home', 'sessions', '2026', '12', '24', `rollout-2026-12-24T09-00-00-${THREAD}.jsonl`)
+const turnOver = (text) => {
+  const lines = (existsSync(rollout()) ? readFileSync(rollout(), 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l).payload)
+  const asked = lines.findLast((p) => p.type === 'message' && p.role === 'user' && p.content?.[0]?.text === text)
+  return !!asked && lines.some((p) => p.type === 'task_complete' && 'u-' + p.turn_id === asked.id)
+}
 const queueTwo = async (page, slow) => {
   rmSync(join(data, 'finish'), { force: true })
   const box = page.locator('.composer textarea')
@@ -371,6 +379,7 @@ try {
   await until(() => pages().length === 1)
   check('the turn over and the window gone, the other has what was written', await until(async () => (await boxOf(one).inputValue()) === 'then this, as the turn ends'), await boxOf(one).inputValue())
   check('and the message as it was never goes to the agent', await until(() => turns().slice(before).includes('and this')) && !turns().slice(before).includes('then this'), turns().slice(-4).join(' | '))
+  await until(() => turnOver('and this'))
   await idle(one)
   await boxOf(one).fill('')
   // Loaded again while one is changed, the turn over: the same.
@@ -383,6 +392,7 @@ try {
   await boxOf(one).waitFor()
   check('loaded again while one is changed, the box has what was written', await until(async () => (await boxOf(one).inputValue()) === 'then this, over a reload'), await boxOf(one).inputValue())
   check('and the rest goes, not the message as it was', await until(() => turns().slice(reloadedFrom).includes('and this')) && !turns().slice(reloadedFrom).includes('then this'), turns().slice(-4).join(' | '))
+  await until(() => turnOver('and this'))
   await idle(one)
   await boxOf(one).fill('')
   await queueTwo(one, 'slow nine')
