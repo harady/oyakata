@@ -20,16 +20,17 @@ const userData = tempFolder()
 mkdirSync(shotsDir, { recursive: true })
 
 const repo = join(userData, 'app')
+const LONG = 'settings-page-with-a-very-long-name.js'
 mkdirSync(join(repo, 'src'), { recursive: true })
 const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: repo, encoding: 'utf8', stdio: 'pipe' }).trim()
 const body = (n) => Array.from({ length: n }, (_, i) => `const value${i} = ${i}`)
 const write = (name, lines) => writeFileSync(join(repo, 'src', name), lines.join('\n') + '\n')
 git('init', '-q', '-b', 'work')
-for (const name of ['cart.js', 'form.js', 'menu.js']) write(name, body(20))
+for (const name of ['cart.js', 'form.js', 'menu.js', LONG]) write(name, body(20))
 write('report.js', body(1500))
 git('add', '.')
 git('commit', '-q', '-m', 'first')
-for (const name of ['cart.js', 'form.js', 'menu.js']) write(name, body(20).map((l, i) => (i === 5 ? l + ' // edited' : l)))
+for (const name of ['cart.js', 'form.js', 'menu.js', LONG]) write(name, body(20).map((l, i) => (i === 5 ? l + ' // edited' : l)))
 write('report.js', body(1500).map((l, i) => (i % 100 === 50 ? l + ' // edited' : l)))
 
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
@@ -111,6 +112,19 @@ try {
   await shot('changes-rows-hover.png')
   await row('cart.js').getByRole('button', { name: 'Stage src/cart.js', exact: true }).click()
   check('and are pressed there', await until(() => staged() === 'src/cart.js'), staged())
+
+  await row(LONG).locator('.changes-file-row').hover({ position: { x: 40, y: 8 } })
+  const long40 = await row(LONG).locator('.changes-file-heading').evaluate((heading) => {
+    const name = heading.querySelector('.changes-name')
+    return {
+      name: Math.round(name.getBoundingClientRect().right),
+      buttons: Math.round(heading.querySelector('.changes-file-actions').getBoundingClientRect().left),
+      shortened: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
+      height: Math.round(heading.getBoundingClientRect().height),
+    }
+  })
+  check('a long name is shortened before the buttons, not under them', long40.name <= long40.buttons && long40.shortened && long40.height === idle.height, JSON.stringify(long40))
+  await shot('changes-rows-long-name.png')
 
   await away()
   await row('form.js').locator('.changes-file-row').focus()
