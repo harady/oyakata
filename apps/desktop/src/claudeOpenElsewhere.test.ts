@@ -79,6 +79,15 @@ test('a conversation asked for by a launch: refused unless its record is surely 
   await assert.rejects(claudeConversationInUse(ID))
 })
 
+test('a conversation asked for by a launch is refused while the system cannot say when its process started', async (t) => {
+  const put = records(t)
+  // Old enough to be passed over, were the answer that the process started since.
+  put(process.pid, { pid: process.pid, sessionId: ID, startedAt: NOW - 86_400_000 })
+  assert.equal(await claudeConversationInUse(ID, startedAt(NOW)), false)
+  assert.equal(await claudeConversationInUse(ID, startedAt(null)), true)
+  assert.equal(await claudeConversationInUse(ID, () => Promise.reject(new Error('no'))), true)
+})
+
 test('when a process started, asked of the system', async () => {
   const at = await answered(() => processStartedAt(process.pid), (answer) => answer === null)
   assert.ok(at !== null && Math.abs(at - (Date.now() - process.uptime() * 1000)) < 10_000, String(at))
