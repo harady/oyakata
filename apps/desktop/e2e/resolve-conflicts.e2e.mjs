@@ -13,6 +13,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { pressInRow } from './changeRow.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { command } from './commandKey.mjs'
 
@@ -243,7 +244,7 @@ try {
       await side.getByRole('button', { name: 'Unstage price.ts' }).count() === 0, await side.innerText())
     priced('both')
     await until(page, async () => (await unstaged.getByRole('button', { name: 'Compare and resolve price.ts' }).count()) === 0)
-    await unstaged.getByRole('button', { name: 'Stage price.ts', exact: true }).click()
+    await pressInRow(unstaged.getByRole('button', { name: 'Stage price.ts', exact: true }))
     check(`resolved and staged, it is staged after a ${name}`, await until(page, async () => await staged.count() === 1 && await unstaged.count() === 0) &&
       git('ls-files', '--unmerged') === '', await side.innerText())
     // The app has no button that finishes a cherry-pick or a revert; the others end with a commit.

@@ -42,6 +42,14 @@ export interface ApprovalRequest {
   inFolder?: string
   /** The full command, file or input the agent wants to use. */
   detail: string
+  /** Why the agent asks to run the command in `detail`, in its words: shown beside it, never in its frame. */
+  reason?: string
+  /** How long the command in `detail` may take at most (ms), where the agent says so: shown over its frame. */
+  timeoutMs?: number
+  /** The command in `detail` is to go on in the background while the agent does: said there too. */
+  inBackground?: true
+  /** Which of these hold words of the app's own, as the agent sent none: shown in the person's language. */
+  appWords?: readonly ('toolName' | 'summary' | 'detail')[]
   /** No matching diff was available for this edit request. */
   diffUnavailable?: true
   /** Files beyond the list of edit targets shown above the diff. */
@@ -166,9 +174,11 @@ export function suggestionLabel(update: Record<string, unknown>): string | null 
   return words && words.text.replace(/\{(\w+)\}/g, (all, key: string) => words.values?.[key] ?? all)
 }
 
-function detailOf(input: Record<string, unknown>): string {
+function detailOf(tool: string, input: Record<string, unknown>): string {
   let text: string
-  if (typeof input.command === 'string') text = input.command
+  // A tool of an MCP server: every field it is given, whatever their names.
+  if (tool.startsWith('mcp__')) text = JSON.stringify(input, null, 2)
+  else if (typeof input.command === 'string') text = input.command
   // A new file: what goes in it (the path is in the summary).
   else if (typeof input.content === 'string' && typeof input.file_path === 'string') text = input.content
   // An edit: the lines taken out and put in, as in a diff.
@@ -179,6 +189,14 @@ function detailOf(input: Record<string, unknown>): string {
   else text = JSON.stringify(input, null, 2)
   return text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text
 }
+
+/** What the card of a tool call says beside the tool's name, in its frame, and over that of a command. */
+export const toolCardSays = (tool: string, input: Record<string, unknown>): Pick<ApprovalRequest, 'summary' | 'detail' | 'timeoutMs' | 'inBackground'> => ({
+  summary: toolSummary(tool, input),
+  detail: detailOf(tool, input),
+  ...(SHELL_TOOLS.has(tool) && Number.isSafeInteger(input.timeout) && (input.timeout as number) > 0 ? { timeoutMs: input.timeout as number } : {}),
+  ...(SHELL_TOOLS.has(tool) && input.run_in_background === true ? { inBackground: true as const } : {}),
+})
 
 /** Reads a `PermissionRequest` hook payload. Returns null for anything else. */
 export function parsePermissionRequest(id: string, sessionId: string, body: unknown): ApprovalRequest | null {
@@ -192,7 +210,8 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     const label = suggestionLabel(s)
     if (label) suggestions.push({ label, update: s })
   }
-  const summary = toolSummary(body.tool_name, input)
+  const says = toolCardSays(body.tool_name, input)
+  const { summary, detail, ...runs } = says
   const file = input.file_path ?? input.notebook_path
   const outsideSandbox = SHELL_TOOLS.has(body.tool_name) && input.dangerouslyDisableSandbox === true
   return {
@@ -201,10 +220,11 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     toolName: body.tool_name,
     summary,
     ...(FILE_TOOLS.has(body.tool_name) && summary && summary === file ? { file: summary } : {}),
-    detail: detailOf(input),
+    detail,
+    ...runs,
     suggestions,
     answerInTerminal,
-    ...hookPlain(body, summary),
+    ...hookPlain(body, says),
     ...(!answerInTerminal ? { canExplainDenial: true } : {}),
     ...(body.tool_name === 'AskUserQuestion' ? { questions: parseAskQuestions(input) } : {}),
     ...(body.tool_name === 'ExitPlanMode' && typeof input.plan === 'string' ? { plan: input.plan } : {}),

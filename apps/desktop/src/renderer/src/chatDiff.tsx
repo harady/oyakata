@@ -238,6 +238,12 @@ export function DiffView(props: {
     const line = pre?.children[rowOf ? rowOf[start]! : start] as HTMLElement | undefined
     // The diff is the lines' offset parent (position: relative), so offsetTop is from its top.
     if (pre && line) pre.scrollTop = line.offsetTop - 6
+    // In Changes the diff can reach below the panel: the change stepped to is brought into that too, its first line last so that it wins.
+    if (pre && line && pre.closest('.changes-view')) {
+      const end = runs[next]!.end - 1
+      pre.children[rowOf ? rowOf[end]! : end]?.scrollIntoView({ block: 'nearest' })
+      line.scrollIntoView({ block: 'nearest' })
+    }
   }
   const current = at >= 0 ? runs[at] : undefined
   if (props.lineInSight) props.lineInSight.current = () => {

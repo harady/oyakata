@@ -5,17 +5,33 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Added
-- **Enter** in an empty message box answers **Yes** to the chat's permission card, for this one time. The button shows ↵ while it does.
-- A permission card says more of what is asked: the host and reason when only a connection is asked for, a command that runs outside the sandbox, a folder other than the session's, a plan to go ahead with, and changes shown as lines taken out and put in, with a few lines around them. A letter that cannot be seen shows as its code, such as `<U+200B>`.
+- The permission card of a command says its timeout, and that it runs in the background, when Claude Code asks for these. **Enter** answers such a card too.
+- The commit message, and a pull request's title and description, that you write in Changes stay when the dialog is closed and after a restart, for each checkout and branch, until the commit or the pull request is made. **Generate with AI** asks before it replaces what you wrote.
+
+### Changed
+- In Changes, a file not yet opened takes one line: point at it, or Tab to it, for **Stage** and **Discard…**. Opening it, or a touch screen, shows them as before.
+- A long diff in Changes is as tall as the panel.
 
 ### Fixed
 - On a phone, answering a permission prompt or a question when the computer cannot be reached no longer makes the card go, or show the answer as sent: the card stays and says so. Nothing is sent again by itself.
 - On a phone, a question or plan in a terminal chat whose answer did not all reach the computer can be answered again once it is connected, with several questions too. A key that had arrived is not typed twice.
-- In Changes, a note being written is no longer put on other text that takes the same line number. The words are kept for their own line.
-- A commit made while Changes is being read no longer leaves a file listed as both staged and committed until the next read: the list is read once more at once.
-- In Changes, a diff goes on being read anew when the line you were writing a note on is gone from it. The words are kept, and the box is back when the line is.
+- On the phone, the offer to install the page as an app shows also when the browser allows it at the very moment the offer is drawn.
+
+## [0.5.9] - 2027-01-03
+
+### Added
+- **Enter** in an empty message box answers **Yes** to the chat's permission card, for this one time. The button shows ↵ while it does; requests without it are answered with the card's buttons.
+- A permission card says more of what is asked: the host and the reason when only a connection is asked for, a command that runs outside the sandbox, a folder other than the session's, a plan to go ahead with, and every field given to a tool of an MCP server. Changes show as lines taken out and put in, with a few lines around them, and a letter that cannot be seen shows as its code, such as `<U+200B>`.
+
+### Changed
+- A permission card keeps commands and the text of files in the agent's own words, in every language of the app.
+- In a Codex chat with no terminal, the reason for a command stands above the command, outside its frame. A long one scrolls there, with the buttons in view.
+
+### Fixed
+- Messages queued behind a turn that failed, at a usage limit for instance, go when the next turn ends well.
 - With one chat open in several windows, messages queued in a window that is closed go also when the window that takes them up is changing one of its own queued messages: once that change is over.
-- With one chat open in two windows, emptying, sending or queueing in one window’s message box leaves what you wrote in the other, with the message it replies to: it is still there when you come back to that window’s tab, or reopen that window.
+- In **Changes**, a note being written stays with the words of its line. When that line is gone, the words are kept, the diff goes on being read anew, and the box is back when the line is.
+- A commit made while **Changes** is being read shows at once: the list is read once more.
 
 ## [0.5.8] - 2027-01-02
 
