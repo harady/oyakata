@@ -722,17 +722,20 @@ const goOnWaits = new Map<string, () => void>()
  * wasInterrupted), so two waits never ask it twice.
  */
 function goOnInTurn(session: Session, e: Entry, cut: GoOnCause, since = Date.now()): void {
+  console.log('GOON wait ' + session.id)
   goOnWaits.get(session.id)?.()
   beginGoOn(session.id, since)
   const timer = setInterval(() => {
     if (entries.get(session.id) === e && e.status !== 'exited') {
       const turn = goOnNow(session.id, stop)
       if (!turn) return
+      console.log('GOON turn ' + session.id + ' ' + turn + ' status=' + e.status)
       if (turn === true) sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
     }
     stop()
   }, GO_ON_LOOK_MS)
   const unwatch = onStatus((id, status) => {
+    if (id === session.id) console.log('GOON status ' + id + ' ' + status)
     if (id === session.id && (status === 'working' || status === 'exited')) stop()
   })
   const stop = (): void => {
@@ -787,6 +790,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     // Its turn was cut short when the app went away (or the session host was restarted): asked to go
     // on when its turn has come, as a terminal's is.
     const cut = plan.resumed && !toSend ? await wasInterrupted(session.id) : null
+    console.log('GOON start ' + session.id + ' resumed=' + plan.resumed + ' toSend=' + !!toSend + ' cut=' + cut + ' comes=' + messageComes(session.id))
     if (cut && !messageComes(session.id)) {
       e.goingOn = cut
       goOnInTurn(session, e, cut)

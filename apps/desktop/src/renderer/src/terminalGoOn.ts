@@ -31,6 +31,7 @@ export async function wasInterrupted(sessionId: string): Promise<GoOnCause | nul
     const one = now?.find((o) => o.sessionId === sessionId)
     if (now) cause = one ? causeOf(one) : null
   }
+  console.log('GOON was ' + sessionId + ' cause=' + cause + ' atStart=' + cut.size)
   return cause && asksToGoOn(sessionId) ? cause : null
 }
 

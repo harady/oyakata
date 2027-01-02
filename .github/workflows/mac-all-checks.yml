@@ -76,7 +76,9 @@ jobs:
           OYAKATA_E2E_AGAIN: '3'
         run: |
           read -ra names <<< "$CHECKS"
-          node e2e/run-all.mjs "${names[@]}"
+          failed=0
+          for i in 1 2 3 4 5; do echo "ROUND $i"; OYAKATA_E2E_AGAIN=0 node e2e/run-all.mjs "${names[@]}" || { echo "ROUND $i FAILED"; failed=1; }; done
+          exit $failed
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

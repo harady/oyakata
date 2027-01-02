@@ -2502,15 +2502,22 @@ try {
   await box.press('Enter')
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   const renamesBeforeRestart = renames().length
+  console.log('GOONT kept before quit', readFileSync(join(userData, 'working-sessions.json'), 'utf8'))
   await app.close()
+  console.log('GOONT kept after quit', readFileSync(join(userData, 'working-sessions.json'), 'utf8'))
   app = await launch()
   page = await app.firstWindow()
+  page.on('console', (m) => { if (m.text().startsWith('GOON')) console.log(new Date().toISOString(), m.text()) })
   const resumed = page.locator('.chat')
   const asked = await resumed
     .locator('.chat-user-text', { hasText: 'Oyakata restarted while you were working' })
     .waitFor({ timeout: 30_000 })
     .then(() => true, () => false)
   check('an agent cut off by a restart is asked to continue once it is resumed', asked)
+  if (!asked) {
+    console.log('GOONT kept', readFileSync(join(userData, 'working-sessions.json'), 'utf8'))
+    console.log('GOONT page', await page.evaluate(() => [document.querySelector('.pane .tab-status')?.className, [...document.querySelectorAll('.chat .chat-user-text, .chat .md')].slice(-3).map((e) => e.textContent.slice(0, 60)).join(' / ')].join(' ')))
+  }
   await resumed.getByText(/^Echo: Oyakata restarted while you were working/).waitFor({ timeout: 10_000 })
   await page.locator('.pane .tab-status.ts-waiting').waitFor({ timeout: 10_000 })
   const renamesBeforeSecondRestart = renames().length
