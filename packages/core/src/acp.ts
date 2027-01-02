@@ -450,7 +450,20 @@ function frame(parts: readonly string[], changes?: string): { detail: string; di
   return parts.length ? { detail: `${above}\n\n${changes}`, diffFrom: above.split('\n').length + 1 } : { detail: changes, diffFrom: 0 }
 }
 
-/** An edit's input without the whole text of a file, where the changes under it say what becomes of that; undefined when that was all. */
+/**
+ * The changes to show as lines: those the input does not say, and those an edit's input gives as
+ * texts of their own, which read better so (the input then goes without them, see inputBeside).
+ */
+function changesToShow(ask: Permission): NonNullable<Permission['diffs']> {
+  const says = acpInputSays(ask.rawInput, ask.title)
+  const given = isRecord(ask.rawInput) ? Object.values(ask.rawInput) : [ask.rawInput]
+  const breaks = (text: string) => text.includes('\r\n')
+  return (ask.diffs ?? []).filter((d) => !says.change(d) || (ask.toolKind === 'edit' && d.newText !== d.oldText && given.includes(d.newText)
+    // The lines do not say that their breaks change too.
+    && (!d.oldText || (given.includes(d.oldText) && breaks(d.oldText) === breaks(d.newText)))))
+}
+
+/** An edit's input without the texts that the changes under it show as lines; undefined when that was all. */
 function inputBeside(ask: Permission, changes: NonNullable<Permission['diffs']>): unknown {
   const shown = (value: unknown) => typeof value === 'string' && !!value.trim() && changes.some((d) => d.newText !== d.oldText && (value === d.newText || value === d.oldText))
   if (ask.toolKind !== 'edit' || !changes.length) return ask.rawInput
@@ -462,14 +475,14 @@ function inputBeside(ask: Permission, changes: NonNullable<Permission['diffs']>)
 /**
  * The chat's approval for a permission request: Yes, the agent's "always" choice if it gives one, No.
  * A plan or a diff is shown as one only where the request surely is one; whatever it holds that such a
- * form does not show (its title, its texts, the rest of its input) stays in the frame below. What its
- * input says already is not said again under it.
+ * form does not show (its title, its texts, the rest of its input) stays in the frame below. What is
+ * given both in its input and beside it is shown once.
  */
 export function acpApproval(id: string, sessionId: string, ask: Permission): ApprovalRequest {
   const { yes, more } = allowChoices(ask)
   const says = acpInputSays(ask.rawInput, ask.title)
   const texts = (ask.texts ?? []).filter((text) => !says.text(text))
-  const diffs = (ask.diffs ?? []).filter((d) => !says.change(d))
+  const diffs = changesToShow(ask)
   // A plan to go ahead with, only where its input says which: the rest of the input and texts that say otherwise stay below it.
   const inputPlan = ask.toolKind === 'switch_mode' && isRecord(ask.rawInput) ? str(ask.rawInput.plan)?.trim() || undefined : undefined
   if (inputPlan) {

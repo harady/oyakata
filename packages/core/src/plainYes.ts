@@ -135,7 +135,7 @@ const textsOf = (value: unknown): string[] =>
 
 /**
  * Whether the raw input of an ACP agent's call, or its title for a path, already says what came
- * beside it. The card then says it once, in the input (see acpApproval).
+ * beside it. The card then says it once (see acpApproval).
  */
 export function acpInputSays(rawInput: unknown, title: unknown) {
   const said = textsOf(rawInput)

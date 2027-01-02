@@ -482,15 +482,28 @@ test('a file given whole before and after shows the lines that change, with a fe
   assert.equal(change('a\nb\n', ''), '/w/a.ts\n- a\n- b')
 })
 
-test('what a request says in its input is not said again under it', () => {
+test('what a request gives both in its input and beside it is shown once', () => {
   const text = FILE.slice(0, 60).join('\n')
   const fresh = { type: 'diff', path: '/w/a.ts', newText: text }
   const input = { path: '/w/a.ts', content: text }
-  const alone = askEdit([], input)
+  // As lines, under the rest of the input.
+  const lines = text.split('\n').map((line) => '\n+ ' + line).join('')
   const both = askEdit([fresh], input)
-  assert.equal(both.detail, alone.detail)
-  assert.equal(both.diffFrom, undefined)
+  assert.equal(both.detail, JSON.stringify({ path: '/w/a.ts' }, null, 2) + '\n\n/w/a.ts' + lines)
   assert.equal(both.plainYes, true)
+  const swap = askEdit([{ ...fresh, oldText: 'a\nb', newText: 'a\nc' }], { path: '/w/a.ts', old: 'a\nb', new: 'a\nc', all: true })
+  assert.equal(swap.detail, JSON.stringify({ path: '/w/a.ts', all: true }, null, 2) + '\n\n/w/a.ts\n  a\n- b\n+ c')
+  assert.equal(swap.plainYes, true)
+  // In the input, where that is the one place that says all of it: deeper in it, and where line breaks change too.
+  for (const [change, given] of [
+    [{ oldText: 'a', newText: 'b' }, { path: '/w/a.ts', edits: [{ old: 'a', new: 'b' }] }],
+    [{ oldText: 'a\nb', newText: 'a\r\nc' }, { path: '/w/a.ts', old: 'a\nb', new: 'a\r\nc' }],
+  ]) {
+    const card = askEdit([{ ...fresh, ...change }], given)
+    assert.equal(card.detail, JSON.stringify(given, null, 2))
+    assert.equal(card.diffFrom, undefined)
+    assert.equal(card.plainYes, true)
+  }
   const words = { type: 'content', content: { type: 'text', text: 'npm test' } }
   assert.equal(askEdit([words], { command: 'npm test' }, 'execute').detail, JSON.stringify({ command: 'npm test' }, null, 2))
   // Said in part, or otherwise, the change is there; and for another file, or one emptied, too.
