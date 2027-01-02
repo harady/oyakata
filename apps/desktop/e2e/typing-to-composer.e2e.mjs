@@ -427,15 +427,15 @@ try {
   // A card that closes while the keyboard is in it, not by a press there: the box waits to be pressed.
   // The last, as the stand-in's turn stays open once its question is declined.
   const closings = [
-    ['secret', '.secret-card', 'input', false, () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
+    ['card with a text box', '.secret-card', 'input', false, () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
       () => page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })],
-    ['secret', '.secret-card', 'input', true, () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
+    ['card with a text box', '.secret-card', 'input', true, () => void oyakata('secret', 'request', '--label=Token', '--reason=For a check'),
       () => page.evaluate(async () => { for (const r of await window.oyakata.pendingSecrets()) await window.oyakata.answerSecret(r.id, null) })],
-    ['question', '.question-card', 'textarea.question-other', false, () => say(two, 'question please'),
+    ['question card', '.question-card', 'textarea.question-other', false, () => say(two, 'question please'),
       () => page.evaluate(async () => { for (const r of await window.oyakata.pendingApprovals()) await window.oyakata.answerApproval(r.id, { behavior: 'deny' }) })],
   ]
   for (const [what, selector, field, left, raise, closeElsewhere] of closings) {
-    const how = `${what} card${left ? ', while the app is left' : ''}`
+    const how = `${what} closes by itself${left ? ' while the app is left' : ''}`
     await raise()
     const card = chatOf('s_two').locator(selector)
     await card.waitFor({ timeout: 20_000 })
@@ -455,10 +455,10 @@ try {
     }
     await page.keyboard.press('Enter')
     await wait(500)
-    check(`after a ${how} closes by itself, the box waits until it is pressed`, (await two.inputValue()) === '' && !(await inBox(two)), `${await two.inputValue()} ${await focused()}`)
+    check(`after a ${how}, the box waits until it is pressed`, (await two.inputValue()) === '' && !(await inBox(two)), `${await two.inputValue()} ${await focused()}`)
     await two.click()
     await page.keyboard.type('mine')
-    check(`and once pressed, it takes what is typed (${how})`, (await two.inputValue()) === 'mine', await two.inputValue())
+    check(`and once pressed, it takes what is typed (${what}${left ? ", app left" : ""})`, (await two.inputValue()) === 'mine', await two.inputValue())
     await two.fill('')
     await nowhere()
   }
