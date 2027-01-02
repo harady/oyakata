@@ -628,7 +628,7 @@ try {
     ['a request that reaches out of the folder', 'Bash', { command: 'touch ../made.txt' }, { blocked_path: join(userData, 'made.txt') }],
     ['a request with a field the card does not know', 'Bash', { command: 'npm run more', description: 'A step', a_new_field: 'x' }],
     ['a tool the card does not know', 'ANewTool', { text: 'Do it' }],
-    ['a command that goes on behind', 'Bash', { command: 'npm run more', description: 'A step', run_in_background: true }],
+    ['a command with a timeout that is no number', 'Bash', { command: 'npm run more', description: 'A step', timeout: 'long' }],
   ]) {
     await clear()
     const id = send('s_two', tool, input, more)
@@ -640,6 +640,20 @@ try {
     check(`${what} is not answered by Enter`, shown === 0 && answersTo(id).length === 0, `${shown} ${JSON.stringify(answersTo(id))}`)
     await card.getByRole('button', { name: 'Yes', exact: true }).click()
     check(`${what} is answered by its button`, await until(() => allowedOnce(id)))
+    await until(async () => (await card.count()) === 0)
+  }
+  for (const [input, line] of [
+    [{ timeout: 600_000 }, 'Timeout: 10m'],
+    [{ run_in_background: true }, 'Runs in the background'],
+    [{ run_in_background: true, timeout: 5_400_000 }, 'Runs in the background · Timeout: 1h 30m'],
+  ]) {
+    await clear()
+    const asked = { command: 'npm run more', description: 'A step', ...input }
+    const id = send('s_two', 'Bash', asked)
+    await marked()
+    check(`a command's card says: ${line}`, (await card.locator('.approval-detail').innerText()) === 'npm run more' && (await card.getByText(line, { exact: true }).count()) === 1, await card.innerText())
+    await enter()
+    check(`and Enter allows it as it was asked: ${line}`, await until(() => allowedOnce(id) && JSON.stringify(answersTo(id)[0].answer.updatedInput) === JSON.stringify(asked)), JSON.stringify(answersTo(id)))
     await until(async () => (await card.count()) === 0)
   }
   {
