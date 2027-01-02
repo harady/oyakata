@@ -36,6 +36,7 @@ exit 1
 there.write(`${there.home}/.local/bin/waiting-claude.mjs`, `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('2.1.351 (Claude Code)'); process.exit(0) }
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
@@ -45,7 +46,7 @@ mkdirSync(dir, { recursive: true })
 let n = 0
 let last = null
 const record = (o) => {
-  const uuid = process.pid.toString(16).padStart(8, '0') + '-0000-4000-8000-' + String(++n).padStart(12, '0')
+  const uuid = randomUUID().slice(0, 8) + '-0000-4000-8000-' + String(++n).padStart(12, '0')
   appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
   last = uuid
 }
@@ -68,7 +69,7 @@ const run = async () => {
     await hook('UserPromptSubmit', { prompt: text })
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })
     while (text === 'hold' && !existsSync('go')) await new Promise((r) => setTimeout(r, 100))
-    const message = { id: 'msg_' + n, model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Answer to ' + text }], usage: { input_tokens: 2, output_tokens: 3 } }
+    const message = { id: 'msg_' + randomUUID(), model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Answer to ' + text }], usage: { input_tokens: 2, output_tokens: 3 } }
     record({ type: 'assistant', message })
     out({ type: 'assistant', parent_tool_use_id: null, message })
     out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
