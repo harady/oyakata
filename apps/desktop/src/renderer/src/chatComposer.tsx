@@ -46,6 +46,7 @@ import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type RefusedFolder 
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
+import { giveKeysBack } from './typingToComposer'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
 import { BrowserAccessCard } from './browserAccessCard'
@@ -1166,6 +1167,12 @@ export function Composer(props: {
     const now = document.activeElement
     if (!now || now === document.body) ref.current?.focus()
   }, [hasCard])
+
+  // A card that comes while the box was only given the keyboard by a click elsewhere takes it back.
+  const asking = !!(approval || secretRequest || browserAccess || scheduleAsk)
+  useEffect(() => {
+    if (asking) giveKeysBack(ref.current)
+  }, [asking])
 
   return (
     <div className="composer" onFocusCapture={(e) => { keyboardInCard.current = !!(e.target as HTMLElement).closest('.approval, .question-card') }}>
