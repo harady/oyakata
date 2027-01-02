@@ -378,3 +378,108 @@ test('a listed page keeps the sessions with a folder, without child sessions', (
   assert.equal(acpListsSessions(openCode('2.6.7')), true)
   assert.equal(JSON.parse(acpListSessionsLine(2, 'more')).params.cursor, 'more')
 })
+
+const permissionOf = (toolCall: Record<string, unknown>, options: { optionId: string; name: string; kind: string }[] = [{ optionId: 'y', name: 'Allow', kind: 'allow_once' }]) => {
+  const ask = one(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'session/request_permission', params: { sessionId: 's-1', toolCall: { toolCallId: 'p1', ...toolCall }, options } }))
+  if (ask.kind !== 'permission') throw new Error('not a permission')
+  return ask
+}
+const PLAN_OPTIONS = [
+  { optionId: 'auto', name: 'Yes, and use auto mode', kind: 'allow_always' },
+  { optionId: 'bypass', name: 'Yes, and bypass permissions', kind: 'allow_always' },
+  { optionId: 'edits', name: 'Yes, manually approve edits', kind: 'allow_once' },
+  { optionId: 'plan', name: 'No, keep planning', kind: 'reject_once' },
+]
+
+test('a plan to go ahead with shows the plan its input gives, with the rest of what came below it', () => {
+  const plan = (content: unknown[], rawInput: unknown, options = PLAN_OPTIONS) => permissionOf({ title: 'Ready to code?', kind: 'switch_mode', content, rawInput }, options)
+  const same = plan([{ type: 'content', content: { type: 'text', text: '## Plan\n1. Do it' } }], { plan: '## Plan\n1. Do it' })
+  const card = acpApproval('p', 's', same)
+  assert.equal(card.planText, '## Plan\n1. Do it')
+  assert.equal(card.detail, '')
+  assert.deepEqual(card.suggestions.map((s) => s.label), ['Yes, and use auto mode'])
+  assert.equal(card.yesLabel, undefined)
+  const pick = (ask: typeof same, answer: Parameters<typeof acpApprovalAnswerLine>[1]) => JSON.parse(acpApprovalAnswerLine(ask, answer)).result.outcome.optionId
+  assert.equal(pick(same, { behavior: 'allow' }), 'edits')
+  assert.equal(pick(same, { behavior: 'allow', suggestion: 0 }), 'auto')
+  assert.equal(pick(same, { behavior: 'deny' }), 'plan')
+  // What else its input holds, and a text that says something else, stay below the plan.
+  const more = acpApproval('p', 's', plan([{ type: 'content', content: { type: 'text', text: 'Also: tidy up' } }], { plan: 'Do it', allowedPrompts: [{ tool: 'Bash', prompt: 'run tests' }] }))
+  assert.equal(more.planText, 'Do it')
+  assert.ok(more.detail.includes('Also: tidy up'))
+  assert.ok(more.detail.includes('"allowedPrompts"') && more.detail.includes('run tests'))
+  // No plan in its input: not a plan card, and its title and texts stay.
+  const switchOnly = acpApproval('p', 's', permissionOf({ title: 'Switch to full access', kind: 'switch_mode', content: [{ type: 'content', content: { type: 'text', text: 'To go faster' } }] }))
+  assert.equal(switchOnly.planText, undefined)
+  assert.equal(switchOnly.summary, 'Switch to full access')
+  assert.ok(switchOnly.detail.includes('To go faster'))
+  // Only "always" choices: Yes is named by the first, the button is the next.
+  const always = plan([], { plan: 'x' }, [
+    { optionId: 'auto', name: 'Yes, and auto-accept edits', kind: 'allow_always' },
+    { optionId: 'bypass', name: 'Yes, and bypass permissions', kind: 'allow_always' },
+    { optionId: 'no', name: 'No', kind: 'reject_once' },
+  ])
+  const alwaysCard = acpApproval('p', 's', always)
+  assert.equal(alwaysCard.yesLabel, 'Yes, and auto-accept edits')
+  assert.deepEqual(alwaysCard.suggestions.map((s) => s.label), ['Yes, and bypass permissions'])
+  assert.equal(pick(always, { behavior: 'allow' }), 'auto')
+  assert.equal(pick(always, { behavior: 'allow', suggestion: 0 }), 'bypass')
+  const single = plan([], { plan: 'x' }, [{ optionId: 'auto', name: 'Yes', kind: 'allow_always' }, { optionId: 'no', name: 'No', kind: 'reject_always' }])
+  assert.deepEqual(acpApproval('p', 's', single).suggestions, [])
+  assert.equal(pick(single, { behavior: 'deny' }), 'no')
+  // A choice with no name leaves Yes as it is.
+  assert.equal(acpApproval('p', 's', plan([], { plan: 'x' }, [{ optionId: 'auto', name: '  ', kind: 'allow_always' }])).yesLabel, undefined)
+  const other = one(PERMISSION)
+  if (other.kind !== 'permission') throw new Error('not a permission')
+  assert.equal(acpApproval('a', 's', other).planText, undefined)
+})
+
+test('a change found only in its content shows as lines taken out and put in, and keeps its title unless that only names the file', () => {
+  const edit = (title: string, kind: string, content: unknown[], rawInput?: unknown) =>
+    acpApproval('e', 's', permissionOf({ title, kind, content, ...(rawInput !== undefined ? { rawInput } : {}) }))
+  const diff = { type: 'diff', path: '/w/a.ts', oldText: 'let a = 1', newText: 'const a = 1\nexport { a }' }
+  for (const title of ['/w/a.ts', 'a.ts']) {
+    const card = edit(title, 'edit', [diff])
+    assert.equal(card.summary, '/w/a.ts')
+    assert.equal(card.detail, '- let a = 1\n+ const a = 1\n+ export { a }')
+    assert.equal(card.diffLines, true)
+  }
+  // A title that says more, or a call that is not an edit, keeps it: the file goes in the frame.
+  const run = edit('Run npm install, then edit', 'execute', [{ type: 'content', content: { type: 'text', text: 'Installs first' } }, diff])
+  assert.equal(run.summary, 'Run npm install, then edit')
+  assert.equal(run.detail, 'Installs first\n\n/w/a.ts\n- let a = 1\n+ const a = 1\n+ export { a }')
+  assert.equal(edit('Edit a.ts to export it', 'edit', [diff]).summary, 'Edit a.ts to export it')
+  const two = edit('Edit two files', 'edit', [{ type: 'diff', path: '/w/a.ts', newText: 'x' }, { type: 'diff', path: '/w/b.ts', oldText: 'y', newText: 'z' }])
+  assert.equal(two.summary, 'Edit two files')
+  assert.equal(two.detail, '/w/a.ts\n+ x\n\n/w/b.ts\n- y\n+ z')
+  // Its input, when it gives one, stays what the card shows, and the changes follow it.
+  const withInput = edit('a.ts', 'edit', [{ type: 'diff', path: '/w/a.ts', newText: 'x' }], { path: '/w/a.ts' })
+  assert.equal(withInput.summary, 'a.ts')
+  assert.ok(withInput.detail.startsWith('{') && withInput.detail.includes('"path"') && withInput.detail.endsWith('/w/a.ts\n+ x'))
+  assert.ok(edit('a.ts', 'edit', [{ type: 'diff', path: '/w/a.ts', newText: 'x'.repeat(5000) }]).detail.endsWith('(1002 more characters)'))
+})
+
+test('whatever a permission request holds shows somewhere on its card', () => {
+  // A plan card's heading is its own, so its summary is not on it.
+  const shown = (card: ReturnType<typeof acpApproval>) => [card.planText === undefined ? card.summary : '', card.detail, card.planText ?? ''].join('\n')
+  const words = (value: unknown): string[] => typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(words)
+    : value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => [k, ...words(v)]) : value === undefined ? [] : [String(value)]
+  const text = { type: 'content', content: { type: 'text', text: 'A word from the agent' } }
+  const diff = { type: 'diff', path: '/w/some.ts', oldText: 'old line', newText: 'new line' }
+  const input = { command: 'npm test', plan: 'The plan', somethingNew: { deep: ['first', 2, true] } }
+  for (const kind of ['execute', 'edit', 'switch_mode', 'think', 'something_new']) {
+    for (const call of [
+      { title: 'The title', kind, content: [text, diff], rawInput: input },
+      { title: 'The title', kind, content: [text, diff] },
+      { title: 'The title', kind, rawInput: 'a string input' },
+    ]) {
+      const card = acpApproval('w', 's', permissionOf(call))
+      const all = shown(card)
+      const plan = kind === 'switch_mode' && 'rawInput' in call && typeof call.rawInput === 'object'
+      // A plan card heads itself as a plan: the title, a question put to the person, is the one thing it leaves out.
+      const expected = [...(plan ? [] : [call.title]), ...words(call.rawInput), 'A word from the agent'.repeat('content' in call ? 1 : 0)].filter(Boolean)
+      if ('content' in call) expected.push('/w/some.ts', 'old line', 'new line')
+      for (const word of expected) assert.ok(all.includes(word), kind + ': ' + word + ' not in ' + JSON.stringify(all))
+    }
+  }
+})

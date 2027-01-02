@@ -116,14 +116,18 @@ function firstPending(sessionId: string): Pending | undefined {
   for (const p of pending.values()) if (p.request.sessionId === sessionId) return p
 }
 
+/** Questions, plans and a Yes that lasts beyond this one time require their own answers, never one for a list of requests. */
+const ownAnswer = (request: ApprovalRequest): boolean => !!(request.questions || request.mcpAsk || request.plan !== undefined || request.planText !== undefined
+  || request.yesLabel || request.answerInTerminal || !request.viaStream)
+
 function visibleRequest(sessionId: string): ApprovalRequest | undefined {
   const first = firstPending(sessionId)?.request
-  if (!first || first.questions || first.mcpAsk || first.plan !== undefined || first.answerInTerminal || !first.viaStream) return first
+  if (!first || ownAnswer(first)) return first
   const following: ApprovalRequest[] = []
   for (const { request } of pending.values()) {
     if (request === first || request.sessionId !== sessionId) continue
-    // Questions and plans require their own answers, even if more approvals follow them.
-    if (request.questions || request.mcpAsk || request.plan !== undefined || request.answerInTerminal || !request.viaStream) break
+    // Questions, plans and a lasting Yes require their own answers, even if more approvals follow them.
+    if (ownAnswer(request)) break
     following.push(request)
   }
   return following.length ? { ...first, followingApprovals: following } : first
@@ -175,12 +179,24 @@ export function holdApproval(
   const hook = options.waitsForChat ? undefined : parseClaudeHookPayload('PermissionRequest', body)
   const agentId = hook?.agentId
   if (agentId && hook?.agentType) noteApprovalAgent(sessionId, agentId, hook.agentType)
-  const card = plainHere(attributed(request, agentId), notify.folder?.(sessionId))
+  const card = settled(attributed(request, agentId), notify.folder?.(sessionId))
   pending.set(request.id, { request: card, agentId, answer: (a) => reply(permissionReply(request, a)), timer })
   gone(() => dropApproval(request.id))
   notify.request(card)
   void placeFile(request.id)
   return true
+}
+
+/** What hangs on the session's folder, settled: whether Yes is plain, and whether the folder a command runs in is another. */
+function settled(request: ApprovalRequest, folder: string | undefined): ApprovalRequest {
+  const card = plainHere(request, folder)
+  if (!card.runsIn) return card
+  // The same folder as the session's, compared as plainHere compares them, says nothing the card does not.
+  const probe: Pick<ApprovalRequest, 'plainYes' | 'plainWhere'> = { plainWhere: { at: card.runsIn } }
+  const here = plainHere(probe, folder).plainYes
+  if (!here) return card
+  const { runsIn: _, ...rest } = card
+  return rest
 }
 
 /**
@@ -190,7 +206,7 @@ export function holdApproval(
  * even when their chat is in the background.
  */
 export function holdStreamApproval(request: ApprovalRequest, answer: (answer: ApprovalAnswer | null) => void, agentId?: string): void {
-  pending.set(request.id, { request: plainHere(attributed(request, agentId), notify?.folder?.(request.sessionId)), agentId, answer })
+  pending.set(request.id, { request: settled(attributed(request, agentId), notify?.folder?.(request.sessionId)), agentId, answer })
   const shown = visibleRequest(request.sessionId)
   if (shown) notify?.request(shown)
   void placeFile(request.id)

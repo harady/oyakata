@@ -77,6 +77,8 @@ Code blocks have a **Copy code** button. Replies and your own messages have a **
 
 These sit at the bottom right of the pane, under the box. Select one to open its menu. **Alt+M**, **Ctrl+Shift+E** and **Ctrl+Shift+M** open the model, effort and permission menus from the keyboard. What is offered comes from the agent itself.
 
+A card that asks for permission says what it is for: the host and the agent's reason when only a connection is asked for, a command that is to run outside the sandbox, the folder a command runs in when it is not the session's, a plan to go ahead with, and changes as lines taken out and put in. Where an agent offers only lasting permissions, **Yes** is named after the first of them.
+
 When a card in the chat asks for permission, **Enter** in the empty message box answers **Yes**, for this one time. **Yes** shows ↵ while it does: once the card has been in view for half a second, with nothing written or attached and no menu open. Scroll a long command to its end first. Wider permissions, plans, lists of requests and kinds of requests that are new to Oyakata are answered with the card's buttons, and where **Ctrl+Enter** sends your messages, Enter in the box starts a new line as usual.
 
 For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To use your own Codex settings, open the permissions menu and choose **Default**. If a mode appears in parentheses after **Default**, that mode is set in Oyakata.

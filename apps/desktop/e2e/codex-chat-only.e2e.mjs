@@ -600,6 +600,8 @@ async function checkBackgroundApprovals(app, page) {
     (await reviewed.last().locator('.prompt-source').allTextContents()).join() === 'editor')
   check('the batch shows each command or change before asking for consent', await reviewed.count() === 2 &&
     (await reviewed.first().innerText()).includes('echo first') && (await reviewed.last().innerText()).includes('Check the second change'))
+  check('each request in the batch is headed as its own card is', (await reviewed.first().innerText()).startsWith('Codex wants to use Shell') &&
+    (await reviewed.last().innerText()).includes('wants to use'), JSON.stringify(await reviewed.allInnerTexts()))
   await captureWindow(app, join(shotsDir, 'codex-pending-approval.png'))
   writeFileSync(sendThirdApproval, '')
   check('a request arriving during review is held separately', await until(() => page.evaluate(() =>

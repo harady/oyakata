@@ -55,6 +55,18 @@ export interface ApprovalRequest {
   suggestions: PermissionSuggestion[]
   /** Tools whose prompt is more than a yes or no (a question, a plan), answered in the terminal. */
   answerInTerminal: boolean
+  /** The agent's own name for what Yes gives, when that is more than this one time (the agent offers no permission for this one time alone). */
+  yesLabel?: string
+  /** The plan an agent asks to go ahead with, as Markdown, answered with the card's own buttons (an ACP `switch_mode`). */
+  planText?: string
+  /** `detail` is lines taken out and put in, shown as a diff. */
+  diffLines?: true
+  /** A Bash or PowerShell command the agent asks to run outside its sandbox. */
+  outsideSandbox?: true
+  /** The folder a command runs in; the app keeps it only where that is not the session's folder (see settled in the desktop app's approvals.ts). */
+  runsIn?: string
+  /** A connection is asked for: the host, the address made of it and its kind alone, and the command that asked for it. `detail` is then the agent's reason. */
+  connection?: { host: string; address: string; command?: string }
   /** Yes allows this one thing, this one time, and the card shows all of it: set only where that is certain (see plainYes.ts). */
   plainYes?: true
   /** In place of it where that hangs on the session's folder, until the app has settled it (see plainHere). */
@@ -100,6 +112,8 @@ export type ApprovalAnswer =
 
 /** Tools whose summary is the file they read or write. */
 const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'NotebookEdit'])
+/** Claude Code's shell tools, which may ask to run outside the sandbox. */
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell'])
 /** Tools whose prompt asks for more than a yes or no. */
 const TERMINAL_ONLY_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 const DETAIL_LIMIT = 4000
@@ -180,6 +194,7 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
   }
   const summary = toolSummary(body.tool_name, input)
   const file = input.file_path ?? input.notebook_path
+  const outsideSandbox = SHELL_TOOLS.has(body.tool_name) && input.dangerouslyDisableSandbox === true
   return {
     id,
     sessionId,
@@ -193,6 +208,7 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     ...(!answerInTerminal ? { canExplainDenial: true } : {}),
     ...(body.tool_name === 'AskUserQuestion' ? { questions: parseAskQuestions(input) } : {}),
     ...(body.tool_name === 'ExitPlanMode' && typeof input.plan === 'string' ? { plan: input.plan } : {}),
+    ...(outsideSandbox ? { outsideSandbox: true as const } : {}),
   }
 }
 

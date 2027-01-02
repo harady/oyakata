@@ -63,6 +63,9 @@ export type AcpEvent =
       title: string
       toolKind?: string
       rawInput?: unknown
+      /** What its content says, and the changes it holds. */
+      texts?: string[]
+      diffs?: { path: string; oldText?: string; newText: string }[]
       options: { optionId: string; name: string; kind: string }[]
       /** See plainYes.ts. */
       plainYes?: true
@@ -124,6 +127,7 @@ function permissionRequest(id: RpcId, p: Record<string, unknown>): AcpEvent | nu
   })
   if (!sessionId || !call || !toolCallId || !options.length) return null
   const kind = str(call.kind)
+  const { texts, diffs } = contentOf(call.content)
   return {
     kind: 'permission',
     rpcId: id,
@@ -132,9 +136,23 @@ function permissionRequest(id: RpcId, p: Record<string, unknown>): AcpEvent | nu
     title: str(call.title) ?? 'A tool',
     ...(kind ? { toolKind: kind } : {}),
     ...(call.rawInput !== undefined ? { rawInput: call.rawInput } : {}),
+    ...(texts.length ? { texts } : {}),
+    ...(diffs.length ? { diffs } : {}),
     options,
     ...(acpYesIsPlain(p) ? { plainYes: true as const } : {}),
   }
+}
+
+/** The texts and the changes a tool call's content holds. */
+function contentOf(raw: unknown): { texts: string[]; diffs: { path: string; oldText?: string; newText: string }[] } {
+  const content = Array.isArray(raw) ? raw.filter(isRecord) : []
+  const texts = content.flatMap((c) => (c.type === 'content' ? [blockText(c.content)].filter((t): t is string => !!t) : []))
+  const diffs = content.flatMap((c) => {
+    const path = str(c.path)
+    const newText = str(c.newText)
+    return c.type === 'diff' && path && newText !== undefined ? [{ path, newText, ...(str(c.oldText) !== undefined ? { oldText: str(c.oldText)! } : {}) }] : []
+  })
+  return { texts, diffs }
 }
 
 /** The text of a content block, or of a tool call's content. */
@@ -206,12 +224,7 @@ function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
       const toolCallId = str(u.toolCallId)
       if (!toolCallId) return null
       const content = Array.isArray(u.content) ? u.content.filter(isRecord) : []
-      const texts = content.flatMap((c) => (c.type === 'content' ? [blockText(c.content)].filter((t): t is string => !!t) : []))
-      const diffs = content.flatMap((c) => {
-        const path = str(c.path)
-        const newText = str(c.newText)
-        return c.type === 'diff' && path && newText !== undefined ? [{ path, newText, ...(str(c.oldText) !== undefined ? { oldText: str(c.oldText)! } : {}) }] : []
-      })
+      const { texts, diffs } = contentOf(content)
       const images = content.flatMap((c) => (c.type === 'content' ? [blockImage(c.content)].filter((t): t is string => !!t) : []))
       const imageFiles = madeImageFiles(u.rawOutput)
       const paths = (Array.isArray(u.locations) ? u.locations : []).filter(isRecord).flatMap((l) => (str(l.path) ? [str(l.path)!] : []))
@@ -411,32 +424,90 @@ export function acpTurnEndStatus(result: unknown, error: string | undefined): { 
 
 type Permission = Extract<AcpEvent, { kind: 'permission' }>
 
-/** The chat's approval for a permission request: Yes, the agent's "always" choice if it gives one, No. */
+const DETAIL_LIMIT = 4000
+const clipped = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
+
+/**
+ * What Yes gives and what the other button gives: this one time, else the first of the agent's "always"
+ * choices; the button, the next "always" choice. Never the same choice twice.
+ */
+function allowChoices(ask: Permission): { yes?: Permission['options'][number]; more?: Permission['options'][number] } {
+  const once = ask.options.find((o) => o.kind === 'allow_once')
+  const always = ask.options.filter((o) => o.kind === 'allow_always')
+  return once ? { yes: once, more: always[0] } : { yes: always[0], more: always[1] }
+}
+
+/** The changes a call holds, as lines taken out and put in, each file named unless the heading names the one there is. */
+function diffText(diffs: NonNullable<Permission['diffs']>, named: boolean): string {
+  const lines = (text: string, mark: string) => text.split('\n').map((l) => `${mark} ${l}`).join('\n')
+  return diffs.map((d) => [
+    ...(named ? [d.path] : []),
+    ...(d.oldText ? [lines(d.oldText, '-')] : []),
+    lines(d.newText, '+'),
+  ].join('\n')).join('\n\n')
+}
+
+/**
+ * The chat's approval for a permission request: Yes, the agent's "always" choice if it gives one, No.
+ * A plan or a diff is shown as one only where the request surely is one; whatever it holds that such a
+ * form does not show (its title, its texts, the rest of its input) stays in the frame below.
+ */
 export function acpApproval(id: string, sessionId: string, ask: Permission): ApprovalRequest {
-  const always = ask.options.find((o) => o.kind === 'allow_always')
-  const detail = typeof ask.rawInput === 'string' ? ask.rawInput : ask.rawInput !== undefined ? JSON.stringify(ask.rawInput, null, 2) : ask.title
+  const { yes, more } = allowChoices(ask)
+  const texts = ask.texts ?? []
+  // A plan to go ahead with, only where its input says which: the rest of the input and texts that say otherwise stay below it.
+  const inputPlan = ask.toolKind === 'switch_mode' && isRecord(ask.rawInput) ? str(ask.rawInput.plan)?.trim() || undefined : undefined
+  if (inputPlan) {
+    const { plan: _, ...rest } = ask.rawInput as Record<string, unknown>
+    const changes = ask.diffs?.length ? [diffText(ask.diffs, true)] : []
+    const below = [...texts.filter((text) => text.trim() !== inputPlan), ...(Object.keys(rest).length ? [JSON.stringify(rest, null, 2)] : []), ...changes]
+    return card(id, sessionId, ask, { summary: ask.title, detail: below.join('\n\n'), planText: inputPlan, ...(changes.length ? { diffLines: true as const } : {}) }, yes, more)
+  }
+  const input = ask.rawInput === undefined ? undefined : typeof ask.rawInput === 'string' ? ask.rawInput : JSON.stringify(ask.rawInput, null, 2)
+  // Changes found only in its content, shown as a diff. Its heading names the file only for an edit whose title says no more than that.
+  const diffs = input === undefined ? ask.diffs ?? [] : []
+  if (diffs.length) {
+    const path = diffs[0]!.path
+    const onlyTheFile = diffs.length === 1 && ask.toolKind === 'edit' && [path, path.split(/[\\/]/).pop()].includes(ask.title.trim())
+    const detail = [...texts, diffText(diffs, !onlyTheFile)].join('\n\n')
+    return card(id, sessionId, ask, { summary: onlyTheFile ? path : ask.title, detail, diffLines: true }, yes, more)
+  }
+  // Its input is what the card shows; its texts and changes follow it.
+  const base = input ?? ask.title
+  const changes = ask.diffs?.length ? [diffText(ask.diffs, true)] : []
+  return card(id, sessionId, ask, { summary: ask.title, detail: [base, ...texts.filter((text) => text !== base), ...changes].join('\n\n'), ...(changes.length ? { diffLines: true as const } : {}) }, yes, more)
+}
+
+type Option = Permission['options'][number]
+
+function card(id: string, sessionId: string, ask: Permission, shown: { summary: string; detail: string; planText?: string; diffLines?: true }, yes?: Option, more?: Option): ApprovalRequest {
   return {
     id,
     sessionId,
     toolName: ask.toolKind ?? 'Tool',
-    summary: ask.title,
-    detail: detail.length > 4000 ? `${detail.slice(0, 4000)}\n…` : detail,
-    suggestions: always ? [{ label: always.name, update: { acpOptionId: always.optionId } }] : [],
+    summary: shown.summary,
+    detail: clipped(shown.detail),
+    ...(shown.planText ? { planText: shown.planText } : {}),
+    ...(shown.diffLines ? { diffLines: true as const } : {}),
+    suggestions: more ? [{ label: more.name, update: { acpOptionId: more.optionId } }] : [],
     answerInTerminal: false,
     viaStream: true,
+    // With no permission for this one time alone, Yes is named by what it gives; a nameless one keeps Yes.
+    ...(ask.options.some((o) => o.kind === 'allow_once') || !yes?.name.trim() ? {} : { yesLabel: yes.name }),
     ...(ask.plainYes ? { plainYes: true as const } : {}),
   }
 }
 
 /** The line that answers it: the option that matches the user's answer. No answer cancels it. */
 export function acpApprovalAnswerLine(ask: Permission, answer: ApprovalAnswer | null): string {
-  const find = (...kinds: string[]) => kinds.map((k) => ask.options.find((o) => o.kind === k)).find(Boolean)
   if (!answer) return acpPermissionAnswerLine(ask.rpcId, null)
   if (answer.behavior === 'allow') {
-    const picked = answer.suggestion === 0 ? find('allow_always') : find('allow_once', 'allow_always')
+    const { yes, more } = allowChoices(ask)
+    const picked = answer.suggestion === 0 ? more : yes
     return acpPermissionAnswerLine(ask.rpcId, picked?.optionId ?? null)
   }
-  return acpPermissionAnswerLine(ask.rpcId, find('reject_once', 'reject_always')?.optionId ?? null)
+  const no = ask.options.find((o) => o.kind === 'reject_once') ?? ask.options.find((o) => o.kind === 'reject_always')
+  return acpPermissionAnswerLine(ask.rpcId, no?.optionId ?? null)
 }
 
 /** Sets one of the agent's config options for a session, such as its model or its thinking level. */

@@ -727,3 +727,51 @@ test('an approval of a shell call says the command in its heading and all of the
   const two = `pwsh.exe -Command 'echo hi; del c.txt'`
   assert.deepEqual(asked(two), [two, two])
 })
+
+test('a connection to allow is asked by its host and reason, not by the command that asked for it', () => {
+  const command = JSON.parse(APPROVE_COMMAND) as { method: string; params: Record<string, unknown> }
+  const ask = (context: unknown, availableDecisions: unknown[] = ['accept', 'acceptForSession',
+    { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['curl'] } }, 'decline', 'cancel']) => {
+    const params = { ...command.params, command: 'curl https://example.com', reason: 'Fetch the docs',
+      networkApprovalContext: context, proposedExecpolicyAmendment: ['curl'], availableDecisions }
+    return one(JSON.stringify({ method: command.method, id: 9, params }))
+  }
+  const first = ask({ host: ' example.com ', protocol: 'https' })
+  if (first.kind !== 'approval') throw new Error('not an approval')
+  const card = codexServerApproval('n', 's', first)
+  assert.deepEqual(card.connection, { host: 'example.com', address: 'https://example.com', command: 'curl https://example.com' })
+  // The folder the command runs in goes with it, for the app to keep where it is not the session's.
+  assert.equal(card.runsIn, '/work/app')
+  assert.equal(card.summary, 'example.com')
+  assert.equal(card.detail, 'Fetch the docs')
+  assert.deepEqual(card.suggestions.map((s) => s.label), ["Yes, and don't ask again this session for this host"])
+  assert.equal(JSON.parse(codexServerAnswerLine(first, { behavior: 'allow', suggestion: 0 })).result.decision, 'acceptForSession')
+  assert.equal(JSON.parse(codexServerAnswerLine(first, { behavior: 'allow' })).result.decision, 'accept')
+  // No "this session" choice, no button; a kind it does not know, the host alone.
+  const once = ask({ host: 'example.com', protocol: 'quic' }, ['accept', 'decline'])
+  if (once.kind !== 'approval') throw new Error('not an approval')
+  assert.deepEqual(codexServerApproval('n', 's', once).suggestions, [])
+  assert.equal(once.connection?.address, 'example.com')
+  assert.equal(ask({ host: 'example.com', protocol: 'http' }, ['decline', 'cancel']).kind, 'unsupported-request')
+  // Without a host, it is the command's card.
+  const plain = ask({ host: '  ', protocol: 'https' })
+  assert.ok(plain.kind === 'approval' && !plain.connection && plain.summary.includes('curl'))
+  // A host is never read as another: what shows nothing is written as its code, and a host not in ASCII has its ASCII form too.
+  const hidden = ask({ host: 'exa\u200bmple.com', protocol: 'https' })
+  assert.ok(hidden.kind === 'approval')
+  assert.equal(hidden.connection?.host, 'exa\\u{200B}mple.com')
+  const lookalike = ask({ host: 'ex\u0430mple.com', protocol: 'https' })
+  assert.ok(lookalike.kind === 'approval')
+  assert.equal(lookalike.connection?.host, 'ex\u0430mple.com (xn--exmple-4nf.com)')
+  assert.equal(lookalike.connection?.address, 'https://ex\u0430mple.com (xn--exmple-4nf.com)')
+})
+
+test('a command to allow keeps the folder it runs in, so the app can say where that is not the conversation\'s', () => {
+  const ask = one(APPROVE_COMMAND)
+  assert.ok(ask.kind === 'approval')
+  assert.equal(ask.cwd, '/work/app')
+  const command = JSON.parse(APPROVE_COMMAND) as { method: string; params: Record<string, unknown> }
+  const none = one(JSON.stringify({ method: command.method, id: 3, params: { ...command.params, cwd: null } }))
+  assert.ok(none.kind === 'approval' && none.cwd === undefined)
+  assert.equal(codexServerApproval('c', 's', ask).runsIn, '/work/app')
+})

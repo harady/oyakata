@@ -74,3 +74,12 @@ test('a suggestion’s words keep the names apart, for translating', () => {
   assert.equal(suggestionLabel({ type: 'addDirectories', directories: ['docs', '$&'] }), 'Yes, and allow docs, $&')
   assert.equal(suggestionWords({ codexDecision: 'acceptForSession' }), null)
 })
+
+test('a shell command to run outside the sandbox says so', () => {
+  const ask = (tool_name: string, tool_input: Record<string, unknown>) => parsePermissionRequest('o', 's1', { tool_name, tool_input })!
+  assert.equal(ask('Bash', { command: 'npm test', dangerouslyDisableSandbox: true }).outsideSandbox, true)
+  assert.equal(ask('PowerShell', { command: 'Get-Date', dangerouslyDisableSandbox: true }).outsideSandbox, true)
+  assert.equal(ask('Bash', { command: 'npm test' }).outsideSandbox, undefined)
+  assert.equal(ask('Bash', { command: 'npm test', dangerouslyDisableSandbox: 'true' }).outsideSandbox, undefined)
+  assert.equal(ask('Write', { file_path: '/w/a', content: '', dangerouslyDisableSandbox: true }).outsideSandbox, undefined)
+})
