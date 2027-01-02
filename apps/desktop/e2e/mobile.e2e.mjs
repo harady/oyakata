@@ -709,6 +709,23 @@ try {
     await phone.unroute('**/api/message-settle')
     await phone.unroute('**/api/act')
     await endQuestion()
+    // The computer cannot say whether that first key came: of several, the card is not pressed again.
+    await phoneBox.fill('ask me twice')
+    await phoneBox.press('Enter')
+    await question.waitFor({ timeout: 20_000 })
+    await keysGo(false)
+    await question.getByRole('button', { name: /Blue/ }).click()
+    await question.getByText('Second colour?').waitFor()
+    await question.getByRole('button', { name: /Red/ }).click()
+    await until(async () => (await question.locator('.composer-note').allInnerTexts()).join() === tryAgain)
+    await phone.unroute('**/api/act')
+    await phone.route('**/api/message-settle', (route) => route.fulfill({ json: { outcome: 'unsure' } }))
+    await question.getByRole('button', { name: /Blue/ }).click()
+    check('not known whether the first of several keys came, the card stays shut', await until(async () =>
+      (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Answer it on the computer.' &&
+      (await question.getByRole('button', { name: /Red/ }).isDisabled())), await question.innerText())
+    await phone.unroute('**/api/message-settle')
+    await endQuestion()
   }
   await phoneBox.fill('write review.txt')
   await phoneBox.press('Enter')

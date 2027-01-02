@@ -56,7 +56,8 @@ function typeStepByStep(sessionId: string, promptId: string, steps: readonly Key
       if (how === 'sent') return tell('partly')
       if (how === 'unreached') return tell('again')
       keepOnPrompt(promptId, KEYS_TRIED, undefined)
-      if (how === 'unsure') return tell('unsure')
+      // Not known whether the first key came: of several, the selector may be a step on.
+      if (how === 'unsure') return tell(tried.ids.length > 1 ? 'partly' : 'unsure')
       const fresh = nextTry(undefined, steps, Date.now())
       if (fresh !== 'moved' && fresh !== 'ask') typeSteps(sessionId, promptId, steps, tell, 0, fresh)
     })
