@@ -1672,6 +1672,10 @@ try {
   await shot('chat-25d-web-link-beside.png')
   await browserPane.locator('.tab.on .tab-x').click({ timeout: 5000 })
   await guide.waitFor({ timeout: 5000 })
+  // A tab pressed lends the message box the keyboard a moment later, and the first Enter in a box on loan
+  // sends nothing (see typingToComposer.ts): with the tab gone, the box is pressed, which ends a loan.
+  await browserPane.waitFor({ state: 'detached', timeout: 5000 })
+  await box.click()
 
   // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
   // One too large to show opens in the program the system picks, as any other file.
