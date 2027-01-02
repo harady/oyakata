@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { commandKey, isHere, type BranchChanges, type PullRequest } from '@oyakata/core'
 import { PullRequestFields } from './pullRequestFields'
+import { joinDistinct, keepPublishDraft, letPublishDraftGo, openPublishDraft } from './publishDrafts'
 import type { ChangesPublishState, CommitEmail, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
 import { trusting } from './folderTrustAsk'
@@ -302,6 +303,12 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   const [draft, setDraft] = useState<PullRequestDraft>()
   const [repository, setRepository] = useState<RepositoryDraft>()
   const [message, setMessage] = useState('')
+  // The branch the words written here are kept for, once what was kept is in the fields (see publishDrafts.ts).
+  const [keptFor, setKeptFor] = useState<string>()
+  /** The pull request's title and description as the dialog first gave them: kept only once changed. */
+  const given = useRef<{ title: string; body: string }>(undefined)
+  /** What AI wrote last in the fields: written over again without asking. */
+  const written = useRef<string>(undefined)
   const [error, setError] = useState('')
   const [detail, setDetail] = useState('')
   /** Git's own line that says why, shown before the error (see PublishResult). */
@@ -333,8 +340,14 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         }
         setState(current)
         const kept = action === 'commit' ? undoneMessages.get(folder) : undefined
-        if (kept?.revision === current.revision) setMessage((typed) => typed || kept.message)
-        else if (kept) undoneMessages.delete(folder)
+        if (kept && kept.revision !== current.revision) undoneMessages.delete(folder)
+        if (action === 'commit') {
+          // What was written before, and the message of a commit taken back: all of it, none written over.
+          const saved = openPublishDraft('commit', folder, current.branch)?.text
+          const back = kept?.revision === current.revision ? kept.message : undefined
+          setMessage((typed) => joinDistinct([saved, back, typed]))
+          setKeptFor(current.branch)
+        }
         if (action === 'repository') {
           const prepared = await window.oyakata.previewChangesRepository(folder, current.revision)
           if (!live) return
@@ -347,8 +360,13 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           }
           const prepared = await window.oyakata.previewChangesPullRequest(folder, current.revision)
           if (!live) return
-          if (prepared.ok) setDraft(prepared.draft)
-          else {
+          if (prepared.ok) {
+            // The branch's own words, when some were written: those of another branch are kept for it.
+            const saved = openPublishDraft('pr', folder, current.branch)
+            given.current = { title: prepared.draft.title, body: prepared.draft.body }
+            setDraft(saved ? { ...prepared.draft, title: saved.title?.trim() ? saved.title : prepared.draft.title, body: saved.text } : prepared.draft)
+            setKeptFor(current.branch)
+          } else {
             setError(prepared.error)
             needed(prepared.why)
           }
@@ -364,6 +382,17 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     void load()
     return () => { live = false }
   }, [folder, action, expectedBranch])
+  // Written words are kept as they are typed, so that closing, a restart or a failure leaves them.
+  useEffect(() => {
+    if (keptFor === undefined || action !== 'commit') return
+    keepPublishDraft('commit', folder, keptFor, { text: message })
+  }, [message, keptFor])
+  useEffect(() => {
+    if (keptFor === undefined || action !== 'pr' || !draft) return
+    const first = given.current
+    const changed = !first || draft.title !== first.title || draft.body !== first.body
+    keepPublishDraft('pr', folder, keptFor, changed ? { title: draft.title, text: draft.body } : null)
+  }, [draft?.title, draft?.body, keptFor])
   // Beside the state, so that the dialog waits for neither.
   const [otherEmail, setOtherEmail] = useState<CommitEmail | null>(null)
   useEffect(() => {
@@ -383,14 +412,23 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     if (busy || drafting || !draftSessionId || !state) return
     const revision = action === 'commit' ? state.commitRevision : state.revision
     if (!revision || (action === 'pr' && !draft)) return
+    // Words the person wrote are written over only when they say so.
+    const typed = action === 'commit' ? message.trim() && message !== written.current
+      : !!draft && !!given.current && (draft.title !== given.current.title || draft.body !== given.current.body) && `${draft.title}\n\n${draft.body}` !== written.current
+    if (typed && !confirm(t(action === 'commit' ? 'Replace the message you wrote with one written by AI?' : 'Replace the title and description you wrote with ones written by AI?'))) return
     setError('')
     setDetail(''); setSaid('')
     setDrafting(true)
     try {
       const result = await window.oyakata.draftChangesText(folder, revision, action === 'commit' ? 'commit' : 'pr', draftSessionId, draft?.base)
       if (!result.ok) setError(result.error)
-      else if (action === 'commit' && result.message) setMessage(result.message)
-      else if (action === 'pr' && draft && result.title) setDraft({ ...draft, title: result.title, body: result.body ?? '' })
+      else if (action === 'commit' && result.message) {
+        written.current = result.message
+        setMessage(result.message)
+      } else if (action === 'pr' && draft && result.title) {
+        written.current = `${result.title}\n\n${result.body ?? ''}`
+        setDraft({ ...draft, title: result.title, body: result.body ?? '' })
+      }
     } catch {
       setError('A draft could not be written.')
     } finally {
@@ -477,7 +515,12 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         : draft ? await window.oyakata.publishChangesPullRequest(folder, state.revision, draft) : null
       // The person was asked whether they trust the folder, and did not.
       if (result === undefined) return
-      if (result?.ok) onDone(result, confirming && action === 'commit')
+      if (result?.ok) {
+        // Made: what was written for it is let go. A failure, or a fix asked of the agent, leaves it.
+        if (action === 'commit' || action === 'pr') letPublishDraftGo(action, folder, keptFor ?? state.branch)
+        setKeptFor(undefined)
+        onDone(result, confirming && action === 'commit')
+      }
       else {
         setError(result?.error ?? 'The Git operation failed.')
         if (result?.repositoryCreated) setRepository(undefined)

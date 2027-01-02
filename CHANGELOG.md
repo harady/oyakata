@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- The commit message, and a pull request's title and description, that you write in Changes stay when the dialog is closed and after a restart, for each checkout and branch, until the commit or the pull request is made. **Generate with AI** asks before it replaces what you wrote.
+
 ### Fixed
 - With one chat open in three windows or more, closing a window while you change a queued message there brings your words to another window’s message box, also when you changed a message of your own meanwhile.
 
