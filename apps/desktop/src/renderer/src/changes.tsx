@@ -1247,7 +1247,11 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   // The lines stay as they are while a note is written on one of them, and are read again after.
   const noteOpen = writing !== null
   const hasDiff = !!sameDiff?.result
-  const waits = noteOpen && hasDiff
+  // Not once the diff shown has lost that line: there is no box then. What is written is kept, and the
+  // box is back with its line, without taking the keys from where they are by then.
+  const [lineGone, setLineGone] = useState(false)
+  const cameBack = useRef(false)
+  const waits = noteOpen && hasDiff && !lineGone
   useEffect(() => {
     if (!shown || image || recorded !== undefined || waits) return
     let live = true
@@ -1290,6 +1294,11 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const revealed = visibleContext?.revealed
   const rows = useMemo(() => baseLines && unchanged ? displayContext(baseLines, unchanged.gaps, revealed) : undefined, [baseLines, unchanged, revealed])
   const lines = rows?.lines ?? baseLines
+  useEffect(() => {
+    const gone = writing !== null && !!lines && !lines.some((line) => line.newNo === writing.newNo)
+    if (gone) cameBack.current = true
+    setLineGone(gone)
+  }, [writing, lines])
   const showUnchanged = async (row: number) => {
     if (!diff || !unchanged || visibleContext?.waiting !== undefined) return
     const previous = revealed?.get(row) ?? []
@@ -1368,8 +1377,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
         lineControls={controls}
         notes={
           notes && {
-            onAdd: (line) => setWriting(line),
-            under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} onDone={() => setWriting(null)} all={notes} folder={props.folder} group={props.group} file={file.path} />,
+            onAdd: (line) => { cameBack.current = false; setWriting(line) },
+            under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} left={cameBack.current} onDone={() => setWriting(null)} all={notes} folder={props.folder} group={props.group} file={file.path} />,
           }
         }
       />
@@ -1441,7 +1450,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
 }
 
 /** Under a line of the diff: its notes, and the box while one is being written on it. */
-function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing: DiffLine | null; onDone: () => void; all: ChangesNotes; folder: string; group: ChangeGroup; file: string }) {
+function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing: DiffLine | null; left: boolean; onDone: () => void; all: ChangesNotes; folder: string; group: ChangeGroup; file: string }) {
   const { line } = props
   const box = useRef<HTMLSpanElement>(null)
   // The box goes with its buttons: the keys go back to the + of its line.
@@ -1467,6 +1476,7 @@ function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing:
       {open && (
         <NoteEditor
           draftKey={newNoteKey(props.folder, props.group, props.file, line.newNo)}
+          left={props.left || undefined}
           saveLabel={t('Add note')}
           onSave={(body) => {
             props.all.add({ group: props.group, file: props.file, line: line.newNo!, text: line.text, body })
