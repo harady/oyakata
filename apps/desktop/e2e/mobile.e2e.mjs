@@ -107,6 +107,10 @@ process.stdin.on('data', (d) => {
       if (text === 'ask me') {
         await post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }] }] } })
         say('Asked which colour')
+      } else if (text === 'ask me twice') {
+        const options = [{ label: 'Red' }, { label: 'Blue' }]
+        await post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'First colour?', header: 'First', options }, { question: 'Second colour?', header: 'Second', options }] } })
+        say('Asked two colours')
       } else if (text === 'change a list') {
         const res = await post('PermissionRequest', { tool_name: 'Edit', tool_input: { file_path: 'list.md', old_string: '- milk\\n- eggs', new_string: '- oat milk, the long kind that does not fit on one line of a phone' } })
         const reply = res ? await res.text() : ''
@@ -615,14 +619,31 @@ try {
     writeFileSync(join(shotsDir, 'mobile-4c-phone-question-unreached.png'), Buffer.from(png, 'base64'))
     await phone.unroute('**/api/act')
     // Over with it: the stand-in has no selector for keys to answer, so the hook is answered.
-    await phone.evaluate(async () => {
+    const endQuestion = () => phone.evaluate(async () => {
       const headers = { authorization: `Bearer ${localStorage.getItem('oyakata-phone-token')}` }
       const reader = (await fetch('/api/events', { headers })).body.getReader()
       const first = new TextDecoder().decode((await reader.read()).value)
       await reader.cancel()
       for (const { id } of JSON.parse(first.split('\n')[0]).approvals ?? []) await fetch('/api/answer', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id, answer: { behavior: 'deny' } }) })
     })
+    await endQuestion()
     check('and that question is over', await until(async () => (await question.count()) === 0))
+    // Lost part way: the first key is taken (said so here, so the stand-in never gets it), the next is lost.
+    await phoneBox.fill('ask me twice')
+    await phoneBox.press('Enter')
+    await question.waitFor({ timeout: 20_000 })
+    let keys = 0
+    await phone.route('**/api/act', (route) => (++keys === 1 ? route.fulfill({ json: { ok: true } }) : route.abort()))
+    await question.getByRole('button', { name: /Blue/ }).click()
+    await question.getByText('Second colour?').waitFor()
+    await question.getByRole('button', { name: /Red/ }).click()
+    check('keys lost part way leave the card shut, to be answered on the computer', await until(async () =>
+      (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Answer it on the computer.' &&
+      (await question.getByRole('button', { name: /Red/ }).isDisabled()) && (await question.getByRole('button', { name: 'Sent' }).count()) === 0, 20_000), await question.innerText())
+    await new Promise((r) => setTimeout(r, 4000))
+    check('and no key follows the one that was lost', keys === 2, String(keys))
+    await phone.unroute('**/api/act')
+    await endQuestion()
   }
   await phoneBox.fill('write review.txt')
   await phoneBox.press('Enter')
