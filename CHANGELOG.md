@@ -4,9 +4,16 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- The permission card of a command says its timeout, and that it runs in the background, when Claude Code asks for these. **Enter** answers such a card too.
+- The commit message, and a pull request's title and description, that you write in Changes stay when the dialog is closed and after a restart, for each checkout and branch, until the commit or the pull request is made. **Generate with AI** asks before it replaces what you wrote.
+
 ### Changed
 - In Changes, a file not yet opened takes one line: point at it, or Tab to it, for **Stage** and **Discard…**. Opening it, or a touch screen, shows them as before.
 - A long diff in Changes is as tall as the panel.
+
+### Fixed
+- On the phone, the offer to install the page as an app shows also when the browser allows it at the very moment the offer is drawn.
 
 ## [0.5.9] - 2027-01-03
 

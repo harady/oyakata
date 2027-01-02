@@ -241,7 +241,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         continue
       }
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
-      record({ type: 'message', role: 'user', id: 'steer-' + process.pid + '-' + m.id, content: [{ type: 'input_text', text }] })
+      record({ type: 'message', role: 'user', id: 'steer-' + randomUUID() + '-' + m.id, content: [{ type: 'input_text', text }] })
       out({ id: m.id, result: { turnId: turn } })
       if (cutBySteer) {
         // Codex leaves the reply it was writing there, tells of no end of it, and answers the message.

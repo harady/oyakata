@@ -54,6 +54,7 @@ const until = async (test, ms = 20_000) => {
 const stand = join(data, 'codex-stand-in.mjs')
 writeFileSync(stand, `import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 const args = process.argv.slice(2)
 if (args.join(' ') === 'login status') { console.log('Logged in using ChatGPT'); process.exit(0) }
 if (args.join(' ') === 'debug models') { console.log(JSON.stringify({ models: [{ slug: 'plain-model', display_name: 'Plain Model', visibility: 'list', priority: 0, supported_reasoning_levels: [{ effort: 'medium' }], default_reasoning_level: 'medium', service_tiers: [] }] })); process.exit(0) }
@@ -103,7 +104,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'plain-model', reasoningEffort: 'medium', sandbox: { type: types[asked === 'workspace-write' && !ready ? 'read-only' : asked] }, approvalPolicy: m.params.approvalPolicy ?? 'on-request', approvalsReviewer: 'user' } })
     } else if (m.method === 'thread/read') out({ id: m.id, result: { thread: { id: threadId, cwd: process.cwd(), status: { type: turn ? 'active' : 'idle' } } } })
     else if (m.method === 'turn/start') {
-      turn = 'turn-' + process.pid + '-' + ++turns
+      turn = 'turn-' + randomUUID() + '-' + ++turns
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })

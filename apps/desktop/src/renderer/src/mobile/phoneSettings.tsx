@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { t } from '../i18n'
 import { loadItem, saveItem } from '../storage'
-import { installApp, installWay, onInstallChanged } from './pageInstall'
+import { installApp, useInstallWay } from './pageInstall'
 import { PUSH_OFFERED_KEY, TOKEN_KEY } from './phoneKeeps'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { inAppTab, notesSayWhat, pushState, setNotesSayWhat, turnPushOff, turnPushOn, type PushState } from './pagePush'
@@ -78,11 +78,9 @@ export function PushOffer(props: { onShown: (shown: boolean) => void }) {
 
 export function PhoneSettings(props: { computer?: { name: string; version: string }; /** It does not do all this page can. */ older: boolean; onBack: () => void; onUnpair: () => Promise<void> }) {
   const { state, busy, failed, change } = usePush()
-  const [, setSeen] = useState(0)
   const [leaving, setLeaving] = useState(false)
   const [sayWhat, setSayWhat] = useState(notesSayWhat)
-  useEffect(() => onInstallChanged(() => setSeen((n) => n + 1)), [])
-  const way = installWay()
+  const way = useInstallWay()
   // The computer's name for this phone; null until it says (or from an app too old to).
   const [name, setName] = useState<string | null>(null)
   const [typed, setTyped] = useState<string | null>(null)

@@ -45,6 +45,7 @@ for (const name of [join('home', '.ssh'), 'bin', 'chat', 'shell', 'ends']) mkdir
 const agent = `const { appendFileSync, mkdirSync } = require('node:fs')
 const { homedir } = require('node:os')
 const { join } = require('node:path')
+const { randomUUID } = require('node:crypto')
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('2.1.200 (Claude Code)'); process.exit(0) }
 appendFileSync('started.log', process.pid + '\\n')
@@ -55,7 +56,7 @@ mkdirSync(dir, { recursive: true })
 let n = 0
 let last = null
 const record = (o) => {
-  const uuid = process.pid.toString(16).padStart(8, '0') + '-0000-4000-8000-' + String(++n).padStart(12, '0')
+  const uuid = randomUUID().slice(0, 8) + '-0000-4000-8000-' + String(++n).padStart(12, '0')
   appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
   last = uuid
 }
@@ -79,7 +80,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     appendFileSync('received.log', said + '\\n')
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
     setTimeout(() => {
-      const mid = 'msg_' + n
+      const mid = 'msg_' + randomUUID()
       const message = { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text: 'Answer to ' + said + '.' }], usage: { input_tokens: 2, output_tokens: 3 } }
       record({ type: 'assistant', message })
       out({ type: 'assistant', parent_tool_use_id: null, message })
