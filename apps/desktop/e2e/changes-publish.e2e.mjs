@@ -156,6 +156,7 @@ try {
   await commitDialog.getByRole('button', { name: 'Cancel' }).click()
   git(repo, ['reset', '-q', '--', 'private.txt'])
   await commit.click()
+  await until('the message written, when the dialog is opened again', async () => await message.inputValue() === 'Stale selection')
   await message.fill('Rejected commit')
   await commitDialog.getByRole('button', { name: 'Commit', exact: true }).click()
   await commitDialog.getByRole('alert').getByText(/Fixture rejected the message/).waitFor()
@@ -398,6 +399,12 @@ try {
   check('a changed account is refused and preserves the draft', reads().length === 0 &&
     await pr.getByRole('textbox', { name: 'Pull request title' }).inputValue() === 'Publish selected changes')
   published(committed)
+  await pr.getByRole('button', { name: 'Cancel' }).click()
+  await createPull.click()
+  await pr.getByText(/@fixture-author using gh/).waitFor()
+  check('the title and description written are there again when the dialog is opened again',
+    await pr.getByRole('textbox', { name: 'Pull request title' }).inputValue() === 'Publish selected changes' &&
+    await pr.getByRole('textbox', { name: 'Pull request description' }).inputValue() === 'The first paragraph.\n\nThe second paragraph.')
   const asDraft = pr.getByRole('checkbox', { name: 'Create as draft' })
   check('it is no draft unless chosen, and then its button says so', !(await asDraft.isChecked()) &&
     await asDraft.check().then(() => pr.getByRole('button', { name: 'Create draft pull request' }).isVisible()))
@@ -416,6 +423,8 @@ try {
   check('the approved title and description reach the stand-in for the exact repo and account', reads().length === 1 &&
     reads()[0].login === 'fixture-author' && reads()[0].repo === 'example/test-app' && reads()[0].head === branch &&
     reads()[0].title === 'Publish selected changes' && reads()[0].draft === true && reads()[0].body.includes('\n\nThe second paragraph.'))
+  check('a pull request made keeps its title and description no more', await page.evaluate(() =>
+    !Object.keys(JSON.parse(localStorage.getItem('oyakata.publishDrafts') ?? '{}')).some((key) => key.startsWith('pr\0'))))
   await until('the pull request just made on its row', async () => (await rowMark.count()) === 1 && (await rowMark.textContent()).includes('#42'))
   check('its session shows it at once, with no wait for the next look at GitHub', unmarked)
   // Time for that look to answer.
@@ -714,6 +723,8 @@ try {
   await commitDialog.getByRole('button', { name: 'Commit', exact: true }).click()
   await sidebar.getByText('Commit created.', { exact: true }).waitFor()
   check('and it can be committed again', git(repo, ['rev-parse', 'HEAD^{tree}', 'HEAD~1']) === git(repo, ['rev-parse', everythingMade + '^{tree}', beforeAll]))
+  const keptDrafts = () => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('oyakata.publishDrafts') ?? '{}')))
+  check('a message committed is kept no more', !(await keptDrafts()).some((key) => key.startsWith('commit\0')), JSON.stringify(await keptDrafts()))
   const undoable = (folder = repo) => page.evaluate(async (path) => (await window.oyakata.changesPublishState(path, 'commit'))?.undo, folder)
   const undoShown = await undoable()
   git(repo, ['commit', '--allow-empty', '-qm', 'Made meanwhile'])
