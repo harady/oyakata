@@ -3,7 +3,7 @@
 // changes that sends them, together, to a session working in the folder.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { keysForPlatform, canSendDiffNote, STATUS_SHORT_LABEL, vendorById, type DiffNote, type SessionStatus, type VendorId } from '@oyakata/core'
+import { keysForPlatform, canSendDiffNote, STATUS_SHORT_LABEL, vendorById, type DiffLine, type DiffNote, type SessionStatus, type VendorId } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { t } from './i18n'
 import { keptWords } from './keptWords'
@@ -45,13 +45,45 @@ export function noteDraftOpen(key: string): boolean {
   return noteDrafts.has(key)
 }
 
-/** The box of a new note on a line of a file's changes. */
-export const newNoteKey = (folder: string, group: string, file: string, line: number): string => JSON.stringify(['new', folder, group, file, line])
+/**
+ * The box of a new note on a line of a file's changes: of its number and its words, so that other words
+ * put there do not take it. One kept by an earlier version has the number alone, and stays that line's.
+ */
+export function newNoteKey(folder: string, group: string, file: string, line: number, text: string): string {
+  const numberOnly = JSON.stringify(['new', folder, group, file, line])
+  return noteDrafts.has(numberOnly) ? numberOnly : JSON.stringify(['new', folder, group, file, line, text])
+}
+
+/**
+ * The line a note being written is on: the one of its number and words, or, when lines came or went above,
+ * the only one with its words.
+ */
+export function lineOfNote(lines: readonly DiffLine[], note: { line: number; text?: string }): DiffLine | undefined {
+  const own = lines.find((l) => l.newNo === note.line && (note.text === undefined || l.text === note.text))
+  if (own) return own
+  const same = lines.filter((l) => l.newNo !== undefined && l.text === note.text)
+  return same.length === 1 ? same[0] : undefined
+}
+
+/** Keeps the words under their line's new number; not over others kept there, nor with none to keep. */
+export function moveNote(folder: string, group: string, file: string, from: { line: number; text: string }, to: number): boolean {
+  const old = JSON.stringify(['new', folder, group, file, from.line, from.text])
+  const key = newNoteKey(folder, group, file, to, from.text)
+  const words = noteDrafts.get(old)
+  if (!words?.trim() || noteDrafts.has(key)) return false
+  noteDrafts.set(key, words)
+  noteDrafts.delete(old)
+  return true
+}
 
 /** The lines of a file's changes with a new note left unfinished. */
-export function unfinishedNoteLines(folder: string, group: string, file: string): number[] {
+export function unfinishedNoteLines(folder: string, group: string, file: string): { line: number; text?: string }[] {
   const start = JSON.stringify(['new', folder, group, file]).slice(0, -1) + ','
-  return noteDrafts.names().flatMap((name) => (name.startsWith(start) && noteDrafts.get(name)?.trim() ? [Number(name.slice(start.length, -1))] : []))
+  return noteDrafts.names().flatMap((name) => {
+    if (!name.startsWith(start) || !noteDrafts.get(name)?.trim()) return []
+    const [line, text] = JSON.parse(name).slice(4) as [number, string?]
+    return [{ line, text }]
+  })
 }
 
 /** `where`: said above the box. `insert`: a button that puts this in, on lines of its own, with the caret at the end of its second one. */

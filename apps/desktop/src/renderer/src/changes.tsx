@@ -8,7 +8,7 @@ import { changeLineBreakdown, changeTotals, isHere, parsePlace, REVIEW_INSTRUCTI
 import { DiffView } from './chatDiff'
 import { watchFolder } from './files'
 import { trusting } from './folderTrustAsk'
-import { newNoteKey, NoteCard, NoteEditor, NotesBar, unfinishedNoteLines, type ChangesNotes } from './diffNotes'
+import { lineOfNote, moveNote, newNoteKey, NoteCard, NoteEditor, NotesBar, unfinishedNoteLines, type ChangesNotes } from './diffNotes'
 import { useMissingGitHint } from './gitHead'
 import { dateLocale, sentences, t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
@@ -1245,13 +1245,25 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     shownDiffs.set(key, check)
     return () => { if (shownDiffs.get(key) === check) shownDiffs.delete(key) }
   }, [sideShown, shownResult, shownDiffs, file, requestKey, props.folder, props.group, props.scope, props.comparison])
+  // The line a note being written is on now, its words kept under that number from here.
+  const noteLine = (among: readonly DiffLine[], note: { line: number; text?: string }) => {
+    const line = lineOfNote(among, note)
+    if (!line || line.newNo === note.line) return line
+    if (!moveNote(props.folder, props.group, file.path, { line: note.line, text: line.text }, line.newNo!)) return undefined
+    // It comes there by itself: it does not take the keys.
+    cameBack.current = true
+    return line
+  }
   // One left unfinished before the app was opened again, or its file folded, is open again.
   const looked = useRef(false)
   useEffect(() => {
     if (looked.current || !notes || !diff) return
     looked.current = true
     const lines = unfinishedNoteLines(props.folder, props.group, file.path)
-    const line = lines.length ? diff.lines.find((l) => l.newNo !== undefined && lines.includes(l.newNo)) : undefined
+    // One still on its number first, then one whose lines moved.
+    const own = lines.find((n) => diff.lines.some((l) => l.newNo === n.line && (n.text === undefined || n.text === l.text)))
+    let line: DiffLine | undefined
+    for (const note of own ? [own] : lines) if ((line = noteLine(diff.lines, note))) break
     if (line) setWriting((now) => now ?? line)
   }, [diff, notes, props.folder, props.group, file.path])
   // The lines stay as they are while a note is written on one of them, and are read again after.
@@ -1305,8 +1317,10 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const rows = useMemo(() => baseLines && unchanged ? displayContext(baseLines, unchanged.gaps, revealed) : undefined, [baseLines, unchanged, revealed])
   const lines = rows?.lines ?? baseLines
   useEffect(() => {
-    const gone = writing !== null && !!lines && !lines.some((line) => line.newNo === writing.newNo)
+    const at = writing !== null && lines ? noteLine(lines, { line: writing.newNo!, text: writing.text }) : undefined
+    const gone = writing !== null && !!lines && !at
     if (gone) cameBack.current = true
+    else if (at && at.newNo !== writing!.newNo) setWriting(at)
     setLineGone(gone)
   }, [writing, lines])
   const showUnchanged = async (row: number) => {
@@ -1475,8 +1489,8 @@ function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing:
   }
   if (line.newNo === undefined) return null
   const here = props.notes.filter((n) => n.line === line.newNo)
-  // By its number: the diff read again brings the same line anew.
-  const open = props.writing !== null && props.writing.newNo === line.newNo
+  // By its number and words: the diff read again brings the same line anew, and another may take its number.
+  const open = props.writing !== null && props.writing.newNo === line.newNo && props.writing.text === line.text
   if (!here.length && !open) return null
   return (
     <span className="diff-notes" ref={box}>
@@ -1485,7 +1499,7 @@ function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing:
       ))}
       {open && (
         <NoteEditor
-          draftKey={newNoteKey(props.folder, props.group, props.file, line.newNo)}
+          draftKey={newNoteKey(props.folder, props.group, props.file, line.newNo, line.text)}
           left={props.left || undefined}
           saveLabel={t('Add note')}
           onSave={(body) => {

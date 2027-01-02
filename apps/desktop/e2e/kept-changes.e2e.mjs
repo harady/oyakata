@@ -175,6 +175,48 @@ try {
   const words = await until(async () => (await box.count()) ? box.inputValue() : null, (value) => value !== null)
   check('the box is back with its words when the line is', words === 'half written', `${words}`)
   check('without taking the focus', !(await box.evaluate((el) => el === document.activeElement)))
+
+  // Other words on the line of that number: the words written are not put on them, and stay for their own line.
+  const replaced = async () => {
+    writeFileSync(join(repo, 'f003.txt'), 'shorter\n')
+    await noted.getByRole('button', { name: 'Stage f003.txt', exact: true }).dispatchEvent('click')
+    await reads('+ shorter')
+    writeFileSync(join(repo, 'f003.txt'), 'one\nanother\n')
+    await reads('+ another')
+    await page.waitForTimeout(500)
+  }
+  await replaced()
+  check('a note being written is not put on other words of the same line number', (await box.count()) === 0)
+  writeFileSync(join(repo, 'f003.txt'), 'one\ntwo\n')
+  const again = await until(async () => (await box.count()) ? box.inputValue() : null, (value) => value !== null)
+  check('and is back on its own words', again === 'half written', `${again}`)
+
+  // A line added above while the list is away: the box follows its words to the next number.
+  await side('Files')
+  writeFileSync(join(repo, 'f003.txt'), 'zero\none\ntwo\n')
+  await side('Changes')
+  await noted.scrollIntoViewIfNeeded()
+  await reads('+ zero')
+  const moved = await until(async () => (await box.count()) ? box.inputValue() : null, (value) => value !== null)
+  await page.waitForTimeout(600)
+  const keys = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('oyakata.noteDrafts') ?? '{}')))
+  check('a line added above, the words written are on their line still', moved === 'half written' && keys.length === 1 && keys[0].endsWith(',3,"two"]'), JSON.stringify({ moved, keys }))
+  // Where two lines have those words, and neither at that number, it is not known which: no box.
+  writeFileSync(join(repo, 'f003.txt'), 'shorter\n')
+  await noted.getByRole('button', { name: 'Stage f003.txt', exact: true }).dispatchEvent('click')
+  await reads('+ shorter')
+  writeFileSync(join(repo, 'f003.txt'), 'two\nx\ny\ntwo\n')
+  await reads('+ x')
+  await page.waitForTimeout(500)
+  check('with the words on two other lines, there is no box', (await box.count()) === 0)
+  await replaced()
+  const other = noted.locator('.diff-line', { hasText: '+ another' })
+  await other.hover()
+  await other.getByRole('button', { name: 'Add a note on line 2' }).click()
+  const fresh = await box.inputValue()
+  await page.waitForTimeout(600)
+  const kept = await page.evaluate(() => localStorage.getItem('oyakata.noteDrafts') ?? '')
+  check('a note begun on the other words starts empty, and the first is still kept', fresh === '' && kept.includes('half written'), JSON.stringify({ fresh, kept }))
 } finally {
   await closeApp(app)
 }
