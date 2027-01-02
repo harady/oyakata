@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The code the host shares with the app gained two functions that only the app's page uses: they find the pictures a sent message names by their paths. What the host runs is otherwise the same, so running sessions stay in the hosts they are in.",
-  "script": "bc18933fd6216942",
+  "why": "A host now waits for the answer to an oyakata command for as long as the command may take. A host left running keeps the waits it had until it is replaced for another reason, and nothing else depends on them, so running sessions stay in the hosts they are in.",
+  "script": "b44b514f077a4ec4",
   "terminalLibrary": "1.1.0, patch 1ff2283527047958, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
