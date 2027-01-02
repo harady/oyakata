@@ -104,7 +104,10 @@ process.stdin.on('data', (d) => {
       await post('UserPromptSubmit', { prompt: text })
       line({ type: 'user', message: { role: 'user', content: text } })
       const write = /^write (\\S+)$/.exec(text)
-      if (text === 'change a list') {
+      if (text === 'ask me') {
+        await post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }] }] } })
+        say('Asked which colour')
+      } else if (text === 'change a list') {
         const res = await post('PermissionRequest', { tool_name: 'Edit', tool_input: { file_path: 'list.md', old_string: '- milk\\n- eggs', new_string: '- oat milk, the long kind that does not fit on one line of a phone' } })
         const reply = res ? await res.text() : ''
         say('Decision for list.md: ' + ((reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined)?.behavior ?? 'none'))
@@ -554,6 +557,21 @@ try {
     })
     writeFileSync(join(shotsDir, 'mobile-4-phone-approval.png'), Buffer.from(png, 'base64'))
   }
+  // The computer out of reach as Yes is pressed: nobody can say it was answered, so the card stays.
+  await phone.route('**/api/answer', (route) => route.abort())
+  await card.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('an answer that did not get to the computer is said on the card, which stays', await until(async () =>
+    (await card.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. Try again once it is connected.' && (await card.getByRole('button', { name: 'Yes', exact: true }).isEnabled())), await phone.locator('.phone-chat').innerText().then((t) => t.slice(-200)))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-4a-phone-approval-unreached.png'), Buffer.from(png, 'base64'))
+  }
+  await phone.unroute('**/api/answer')
   await card.getByRole('button', { name: 'Yes', exact: true }).click()
   check('answered on the phone, it reaches the agent', await until(async () => (await chat.innerText()).includes('Decision for notes.txt: allow'), 20_000), (await chat.innerText()).slice(-200))
   check('and the prompt goes', await until(async () => (await card.count()) === 0))
@@ -577,6 +595,35 @@ try {
   }
   await card.getByRole('button', { name: 'No', exact: true }).click()
   check('the edit’s card goes once answered', await until(async () => (await card.count()) === 0))
+  {
+    // A question the agent asks in its terminal is answered with keys, which may not get there either.
+    await phoneBox.fill('ask me')
+    await phoneBox.press('Enter')
+    const question = phone.locator('.phone-chat .question-card')
+    await question.waitFor({ timeout: 20_000 })
+    await phone.route('**/api/act', (route) => route.abort())
+    await question.getByRole('button', { name: /Blue/ }).click()
+    check('keys that did not get to the computer are not shown as sent', await until(async () =>
+      (await question.locator('.composer-note').allInnerTexts()).join() === 'Could not reach the computer. The answer may have arrived: look at the chat before answering again.' &&
+      (await question.getByRole('button', { name: /Blue/ }).isEnabled()) && (await question.getByRole('button', { name: 'Sent' }).count()) === 0), await question.innerText())
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-4c-phone-question-unreached.png'), Buffer.from(png, 'base64'))
+    await phone.unroute('**/api/act')
+    // Over with it: the stand-in has no selector for keys to answer, so the hook is answered.
+    await phone.evaluate(async () => {
+      const headers = { authorization: `Bearer ${localStorage.getItem('oyakata-phone-token')}` }
+      const reader = (await fetch('/api/events', { headers })).body.getReader()
+      const first = new TextDecoder().decode((await reader.read()).value)
+      await reader.cancel()
+      for (const { id } of JSON.parse(first.split('\n')[0]).approvals ?? []) await fetch('/api/answer', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id, answer: { behavior: 'deny' } }) })
+    })
+    check('and that question is over', await until(async () => (await question.count()) === 0))
+  }
   await phoneBox.fill('write review.txt')
   await phoneBox.press('Enter')
   const explainDenial = card.getByRole('button', { name: 'Decline with reason' })

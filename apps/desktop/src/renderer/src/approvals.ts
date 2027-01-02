@@ -16,6 +16,8 @@ let started = false
 const justAnswered = new Map<string, symbol>()
 /** After this long the session does wait for something else, with no prompt to show for it. */
 const ANSWER_SETTLES_MS = 5000
+/** Prompts whose answer did not reach the computer: they stay, and say so. Only a phone's can. */
+const unreached = new Set<string>()
 /** A newer event for the chat takes precedence over an in-flight list from the main process. */
 const reading = new Map<string, symbol>()
 
@@ -33,6 +35,7 @@ function start(): void {
     changed()
   })
   window.oyakata.onApprovalCleared((id, sessionId) => {
+    unreached.delete(id)
     reading.delete(sessionId)
     if (bySession.get(sessionId)?.id !== id) return
     bySession.delete(sessionId)
@@ -113,11 +116,19 @@ export function useJustAnswered(sessionId: string): boolean {
   return useSyncExternalStore(subscribe, () => justAnswered.has(sessionId))
 }
 
+export const isUnreached = (id: string): boolean => unreached.has(id)
+
+/** Whether the last answer given here to this prompt did not reach the computer. */
+export function useUnreached(id: string | undefined): boolean {
+  return useSyncExternalStore(subscribe, () => id !== undefined && unreached.has(id))
+}
+
 /** Answers from the chat. The prompt disappears when the main process confirms it. */
 export async function answer(request: ApprovalRequest, a: ApprovalAnswer): Promise<boolean> {
   // Noted before it is sent: the prompt may be cleared before the answer to this call is back.
   const token = Symbol()
   justAnswered.set(request.sessionId, token)
+  if (unreached.delete(request.id)) changed()
   const forget = () => {
     if (justAnswered.get(request.sessionId) !== token) return
     justAnswered.delete(request.sessionId)
@@ -127,6 +138,13 @@ export async function answer(request: ApprovalRequest, a: ApprovalAnswer): Promi
     forget()
     throw err
   })
+  // Nobody can say it was answered: the prompt stays, to be answered again by hand.
+  if (ok === 'unreached') {
+    forget()
+    unreached.add(request.id)
+    changed()
+    return false
+  }
   if (ok) setTimeout(forget, ANSWER_SETTLES_MS)
   else forget()
   if (ok) chatTerminal().approvalAnswered(request.sessionId)

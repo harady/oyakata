@@ -4,7 +4,7 @@
 
 import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type HistoryVendor, type MobileHistory, type MobileHistoryAsk, type MobilePastDetails, type MobileResume, type MobileItemAct, type MobileItemActed, type MobileItemDone, type MobileNewPullAnswer, type MobileNewPullAsk, type MobileNewPullDone, mobileNewPullPath, type MobileNewPullWords, type MobilePullAsk, type MobilePullDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
 import { reportOpenChats } from '../approvals'
-import { setChatTerminal } from '../chatTerminal'
+import { setChatTerminal, type KeysSent } from '../chatTerminal'
 import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { takeSentAnswer } from '../answerDrafts'
@@ -579,8 +579,9 @@ async function composerList(sessionId: string, kind: 'commands' | 'files' | 'qui
   throw new Error('The list did not come from the computer.')
 }
 
-async function act(sessionId: string, what: MobileAct): Promise<boolean> {
-  return (await post('/api/act', { session: sessionId, act: what }))?.ok === true
+async function act(sessionId: string, what: MobileAct): Promise<KeysSent> {
+  const r = await post('/api/act', { session: sessionId, act: what })
+  return !r ? 'unreached' : r.ok === true ? 'sent' : 'not'
 }
 
 /** A command is of the moment: it is not kept to go later. */
@@ -644,11 +645,8 @@ setChatTerminal({
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
   waitsForTrustOf: (sessionId) => trustFolders.get(sessionId),
-  sendEscape: (sessionId) => void act(sessionId, { kind: 'escape' }),
-  typeKeys: (sessionId, steps) => {
-    void act(sessionId, { kind: 'keys', steps: [...steps] })
-    return true
-  },
+  sendEscape: (sessionId) => act(sessionId, { kind: 'escape' }),
+  typeKeys: (sessionId, steps) => act(sessionId, { kind: 'keys', steps: [...steps] }),
   // The screen is drawn on the computer, not here.
   screenLines: () => [],
   approvalAnswered: () => {},
@@ -698,7 +696,10 @@ const known: Record<string, unknown> = {
     clearedListeners.add(listener)
     return () => clearedListeners.delete(listener)
   },
-  answerApproval: async (id: string, answer: ApprovalAnswer) => (await post('/api/answer', { id, answer }))?.ok === true,
+  answerApproval: async (id: string, answer: ApprovalAnswer) => {
+    const r = await post('/api/answer', { id, answer })
+    return r ? r.ok === true : 'unreached'
+  },
   setChatsShown: (sessionIds: string[]) => void post('/api/shown', { sessions: sessionIds }),
   copyText: (text: string) => void navigator.clipboard?.writeText(text).catch(() => {}),
   // These are answered on the computer, whatever is open there.
@@ -759,7 +760,7 @@ export async function askOfLimit(sessionId: string, what: Extract<MobileAct, { k
 }
 
 /** Has a chat whose limit is past go on now; whether that was sent. */
-export const continueAfterLimit = (sessionId: string): Promise<boolean> => act(sessionId, { kind: 'message', text: USAGE_LIMIT_CONTINUE })
+export const continueAfterLimit = async (sessionId: string): Promise<boolean> => (await act(sessionId, { kind: 'message', text: USAGE_LIMIT_CONTINUE })) === 'sent'
 
 /** Posts what the person wrote on the pull request of a session's branch. With no answer it may have gone all the same: the computer looks for it when it is sent again. */
 export async function sendPhoneComment(sessionId: string, comment: MobileComment): Promise<{ ok: true } | { ok: false; error: string }> {
