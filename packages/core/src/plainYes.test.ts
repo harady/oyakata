@@ -98,7 +98,7 @@ const FOLDER = 'C:\\app'
 const NOT_WHOLE = ['C:', 'c:', '\\\\?\\C:', 'C:.', 'C:app', 'app', '.', '..', './app', '~', '~/app', '\\app', '\\', ' C:\\app', ' ']
 /** As the hook sends it. */
 const hook = (more: object, folder: string | undefined = FOLDER) => plainHere(parsePermissionRequest('a', 's', {
-  session_id: 'x', transcript_path: 'C:/home/x.jsonl', cwd: 'C:\\app', prompt_id: 'p', permission_mode: 'default', effort: { level: 'medium' }, model: 'm', context_window: { context_window_size: 1 },
+  session_id: 'x', transcript_path: 'C:/home/x.jsonl', cwd: 'C:\\app', scratchpad_dir: 'C:\\temp\\x\\scratchpad', prompt_id: 'p', permission_mode: 'default', effort: { level: 'medium' }, model: 'm', context_window: { context_window_size: 1 },
   hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -r build' }, permission_suggestions: [], ...more,
 })!, folder).plainYes === true
 
@@ -129,6 +129,23 @@ test('a request of the hook in the session’s folder, with nothing around it th
   assert.equal(plainHere(none, '/app').plainYes, true)
   assert.equal(plainHere(none, 'wsl://Ubuntu/app').plainYes, true)
   assert.equal(plainHere(none, '/app').plainWhere, undefined)
+})
+
+test('a request as Claude Code 2.1.358 sends it from a terminal, field by field', () => {
+  const sent = {
+    session_id: '11111111-2222-4333-8444-555555555555', transcript_path: 'C:\\Users\\me\\.claude\\projects\\C--app\\11111111-2222-4333-8444-555555555555.jsonl', cwd: 'C:\\app',
+    scratchpad_dir: 'C:\\Users\\me\\AppData\\Local\\Temp\\claude\\C--app\\11111111-2222-4333-8444-555555555555\\scratchpad', prompt_id: '66666666-7777-4888-8999-aaaaaaaaaaaa',
+    permission_mode: 'default', effort: { level: 'medium' }, model: 'claude-sample', context_window: { context_window_size: 1_000_000 }, hook_event_name: 'PermissionRequest',
+    tool_name: 'Bash', tool_input: { command: 'node -e "console.log(1 + 2)"', description: 'Add two numbers' },
+    permission_suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'node -e "console.log(1 + 2)"' }], behavior: 'allow', destination: 'localSettings' }],
+  }
+  const plain = (body: Record<string, unknown>, folder = FOLDER) => plainHere(parsePermissionRequest('a', 's', body)!, folder).plainYes === true
+  assert.equal(plain(sent), true)
+  const { scratchpad_dir: _, ...none } = sent
+  assert.equal(plain(none), true)
+  assert.equal(plain(sent, 'C:\\other'), false)
+  assert.equal(plain({ ...sent, tool_input: { ...sent.tool_input, scratchpad_dir: 'C:\\x' } }), false)
+  assert.equal(plain({ ...sent, a_new_field: 'x' }), false)
 })
 
 /** As the stream sends it: the fields Claude Code 2.1.358 gives. */

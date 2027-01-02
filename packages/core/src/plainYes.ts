@@ -115,7 +115,7 @@ export function toolYesIsPlain(tool: string, input: unknown, card: CardSays): bo
 }
 
 /** What the hook of Claude Code, and of Codex in a terminal, says around a tool call. */
-const HOOK_SAID = ['session_id', 'transcript_path', 'cwd', 'prompt_id', 'turn_id', 'permission_mode', 'effort', 'model', 'context_window', 'hook_event_name',
+const HOOK_SAID = ['session_id', 'transcript_path', 'cwd', 'scratchpad_dir', 'prompt_id', 'turn_id', 'permission_mode', 'effort', 'model', 'context_window', 'hook_event_name',
   'tool_name', 'tool_input', 'tool_use_id', 'permission_suggestions', 'mcp_server', 'agent_id', 'agent_type']
 
 /** See plainMark. `body`: the hook's. */
