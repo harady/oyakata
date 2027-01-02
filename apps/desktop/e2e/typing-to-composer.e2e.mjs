@@ -299,8 +299,8 @@ try {
       await latest()
       await one.fill(draft)
       await nowhere()
-      // The keys that go on need somewhere to go.
-      if (!back) await list.evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 900 })
+      // Each key starts with somewhere to go: from the end, or short of it for the keys that go on.
+      await list.evaluate((el, short) => { el.scrollTop = el.scrollHeight - el.clientHeight - short }, back ? 0 : 900)
       await wait(500)
       const box = await list.boundingBox()
       await page.mouse.click(box.x + 40, box.y + box.height / 2)
