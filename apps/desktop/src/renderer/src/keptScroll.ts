@@ -27,8 +27,13 @@ export function useKeptScroll(box: RefObject<HTMLElement | null>, key: string | 
       clearTimeout(timer)
       el.style.overflowAnchor = ''
     }
+    const save = () => { if (!going) keepRecent(tops, key, el.scrollTop, MOST) }
     const go = () => {
-      if (put !== undefined && Math.abs(el.scrollTop - put) > 1) return stop()
+      // Moved from elsewhere: where it is now is the place from here on.
+      if (put !== undefined && Math.abs(el.scrollTop - put) > 1) {
+        stop()
+        return save()
+      }
       el.scrollTop = target
       put = el.scrollTop
       if (Date.now() > until) stop()
@@ -39,7 +44,6 @@ export function useKeptScroll(box: RefObject<HTMLElement | null>, key: string | 
       el.style.overflowAnchor = 'none'
       go()
     } else el.scrollTop = 0
-    const save = () => { if (!going) keepRecent(tops, key, el.scrollTop, MOST) }
     const moves = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const
     el.addEventListener('scroll', save, { passive: true })
     for (const move of moves) el.addEventListener(move, stop, { passive: true })

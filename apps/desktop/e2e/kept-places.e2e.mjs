@@ -142,6 +142,21 @@ try {
   const docNow = await until(() => preview.count().then((n) => (n ? preview.evaluate((el) => el.scrollTop) : null)), (top) => top !== null && Math.abs(top - docWas) < 2)
   check('a document is still shown as one, where it was', docNow !== null && Math.abs(docNow - docWas) < 2, `${docWas} then ${docNow}`)
 
+  // Moved from outside the document just after coming back (a match found in it, say): that is where it is now.
+  // As a match found does. Its notice is sent here and now, so that it is ahead of the next look at
+  // the place being held, whichever comes first on this computer.
+  const foundAt = await preview.evaluate((el) => {
+    el.scrollTop += 700
+    el.dispatchEvent(new Event('scroll'))
+    return el.scrollTop
+  })
+  await page.waitForTimeout(300)
+  await fileTab('b.txt').click()
+  await pane.locator('.file-editor .view-lines').waitFor()
+  await fileTab('doc.md').click()
+  const backAt = await until(() => preview.count().then((n) => (n ? preview.evaluate((el) => el.scrollTop) : null)), (top) => top !== null && Math.abs(top - foundAt) < 2)
+  check('a place the document was moved to just after coming back is the one kept', foundAt > docWas + 500 && backAt !== null && Math.abs(backAt - foundAt) < 2, `${docWas}, found ${foundAt}, then ${backAt}`)
+
   // Read on in the source after that, then through the document and another tab: the later place is the one kept.
   const showSource = () => pane.getByRole('button', { name: 'Show source', exact: true }).click()
   const showPreview = () => pane.getByRole('button', { name: 'Preview', exact: true }).click()
