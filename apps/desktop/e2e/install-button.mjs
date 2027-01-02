@@ -14,7 +14,7 @@ try {
     await newSession(page)
     assert(await missing(page), vendor.label + ' is on this machine before the check starts')
     await button(page, 'Install').click()
-    await enter(page)
+    await enter(page, 'install')
     // Until it says so, or is back at the prompt without having said so.
     let last = '', since = Date.now()
     await until(async () => {
@@ -37,7 +37,7 @@ try {
     assert(!await missing(page), vendor.label + ' is not found after Oyakata was opened again')
     console.log('ok found after opening Oyakata again')
     await button(page, 'Sign in').click()
-    await enter(page)
+    await enter(page, 'sign-in')
     const reached = await until(async () => /Select login method|Choose the text style|auth\.openai\.com|Paste code|Let's get started|Browser didn't open/i.test(await terminal(page)), 40)
     console.log(await terminal(page))
     assert(reached, 'Sign in did not reach the sign-in screen of ' + vendor.label)
