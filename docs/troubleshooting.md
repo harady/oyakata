@@ -6,6 +6,13 @@ What to do when Oyakata or an agent in it does not start, sign in, connect or up
 
 The installer is not code-signed yet, so Windows SmartScreen may say **Windows protected your PC**. Check that you downloaded the file from the project's [Releases](https://github.com/harady/oyakata/releases/latest) page, then choose **More info** and **Run anyway**. On a computer your organization manages, **Run anyway** may be missing: ask its administrator.
 
+## The window opens empty and stays that way
+
+Now and then the app's window opens with nothing in it. Oyakata opens it again by itself within seconds, and the agents keep running. If it stays empty, closing it and opening it again at once does not help. Do one of these:
+
+- **If it can wait:** close the window with **×**, wait about ten minutes, and open it again from the Oyakata icon in the notification area (on macOS, the menu bar; on Linux, start Oyakata again). The agents keep running.
+- **If you need it now:** right-click the icon, choose **Quit completely** and start Oyakata again. This stops the sessions that are running; their conversations remain.
+
 ## The app feels slow
 
 1. Open **Settings → General → Memory usage** and select **Measure memory usage**. Compare the computer's free memory with its total memory. The other number sums the working sets of the app's Electron processes. Shared pages may be counted more than once, and the session host and agents have their own processes.
