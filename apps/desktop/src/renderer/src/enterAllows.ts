@@ -10,7 +10,7 @@ import { shownAsked, shownWords } from '../../shared/shownText.ts'
 export const STEADY_MS = 500
 
 /** Said where a detail is not all there (see the DETAIL_LIMITs of core). */
-const CUT = /^… \(\d+ more characters\)$|\n…$/m
+const CUT = /^…(?: \(\d+ more characters\))?$/m
 
 /** Whether the card's words stand on it as they were sent, no letter shown as its code. */
 const readsAsSent = (request: ApprovalRequest): boolean =>

@@ -438,9 +438,12 @@ function allowChoices(ask: Permission): { yes?: Permission['options'][number]; m
   return once ? { yes: once, more: always[0] } : { yes: always[0], more: always[1] }
 }
 
+/** `whole`: shown with its unchanged lines too, as nothing else on the card says them. */
+type Change = NonNullable<Permission['diffs']>[number] & { whole?: boolean }
+
 /** The changes a call holds, as lines taken out and put in, each file named unless the heading names the one there is. */
-function diffText(diffs: NonNullable<Permission['diffs']>, named: boolean): string {
-  return diffs.map((d) => [...(named ? [d.path] : []), acpChangeText(d)].join('\n')).join('\n\n')
+function diffText(diffs: readonly Change[], named: boolean): string {
+  return diffs.map((d) => [...(named ? [d.path] : []), acpChangeText(d, d.whole)].join('\n')).join('\n\n')
 }
 
 /** What the frame holds: its parts one under the other, the changes last, and the line at which those begin. */
@@ -454,21 +457,25 @@ function frame(parts: readonly string[], changes?: string): { detail: string; di
  * The changes to show as lines: those the input does not say, and those an edit's input gives as
  * texts of their own, which read better so (the input then goes without them, see inputBeside).
  */
-function changesToShow(ask: Permission): NonNullable<Permission['diffs']> {
+function changesToShow(ask: Permission): Change[] {
   const says = acpInputSays(ask.rawInput, ask.title)
-  // Lines do not say how they end.
-  return (ask.diffs ?? []).filter((d) => !says.change(d) || (fieldsShown(ask, d).length > 0 && !/\r/.test(d.newText + (d.oldText ?? ''))))
+  return (ask.diffs ?? []).flatMap((d): Change[] => {
+    if (!says.change(d)) return [d]
+    // Lines do not say how they end, nor whether the last one does.
+    const sameEnds = !`${d.oldText ?? ''}${d.newText}`.includes('\r') && (!d.oldText || d.oldText.endsWith('\n') === d.newText.endsWith('\n'))
+    return sameEnds && fieldsShown(ask, d).length ? [{ ...d, whole: true }] : []
+  })
 }
 
 /** The fields of an edit's input whose texts a change shows as lines. */
-function fieldsShown(ask: Permission, d: NonNullable<Permission['diffs']>[number]): string[] {
+function fieldsShown(ask: Permission, d: Change): string[] {
   const input = typeof ask.rawInput === 'string' ? { content: ask.rawInput } : ask.rawInput
   if (ask.toolKind !== 'edit' || !isRecord(input) || d.newText === d.oldText) return []
   return (acpFieldsOf(input, d) ?? []).filter((key) => String(input[key]).trim())
 }
 
 /** An edit's input without the texts that the changes under it show as lines; undefined when that was all. */
-function inputBeside(ask: Permission, changes: NonNullable<Permission['diffs']>): unknown {
+function inputBeside(ask: Permission, changes: readonly Change[]): unknown {
   const shown = changes.flatMap((d) => fieldsShown(ask, d))
   if (!shown.length || !isRecord(ask.rawInput)) return shown.length ? undefined : ask.rawInput
   const rest = Object.entries(ask.rawInput).filter(([key]) => !shown.includes(key))

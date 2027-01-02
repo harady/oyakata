@@ -34,6 +34,8 @@ export function shownWords(text: string): string {
 }
 
 function aroundEmoji(text: string, code?: (letter: string) => string): string {
+  // Most texts hold none of them.
+  if (text.search(UNSEEN) < 0) return text
   const whole = wholeEmoji()
   if (!whole) return shownText(text)
   // Split at whole emoji, which land at the odd places.

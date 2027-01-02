@@ -366,7 +366,7 @@ try {
   await allow.waitFor()
   check('a change in a long file shows its own lines, and those around them', await until(async () => (await frame.innerText()).includes('+ the line of a file that is long')) &&
     JSON.stringify(await frame.locator('.diff-line').allInnerTexts()) === JSON.stringify(['- line 120 of a file that is long', '+ the line of a file that is long']) &&
-    (await frame.innerText()).split('\n').length === 12, await frame.innerText().catch(() => 'none'))
+    (await frame.innerText()).split('\n').length === 14, await frame.innerText().catch(() => 'none'))
   await captureWindow(app, join(shotsDir, 'acp-change.png'))
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('and is allowed', await until(() => sent().some((m) => m.id === 52 && m.result?.outcome?.optionId === 'allow')))

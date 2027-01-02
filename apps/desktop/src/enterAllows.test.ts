@@ -62,7 +62,7 @@ test('only a card marked as said whole, and that holds all of it', () => {
   // Its wider choices stay beside Yes, which is for this time alone.
   assert.equal(onceAndWhole({ ...plain, suggestions: [{ label: 'Yes, and auto-accept edits', update: {} }] }), true)
   const not: Partial<ApprovalRequest>[] = [
-    { detail: 'x\n… (12 more characters)' }, { detail: '… (12 more characters)\n- old\n+ new' }, { detail: 'x\n…' },
+    { detail: 'x\n… (12 more characters)' }, { detail: '… (12 more characters)\n- old\n+ new' }, { detail: 'x\n…' }, { detail: '…\n  x\n+ y' },
     { grantRoot: 'C:/work' }, { moreFiles: 2 }, { diffUnavailable: true }, { answerInTerminal: true }, { questions: [] }, { plan: '' },
     { turnPermissions: { network: true, read: [], write: [] } }, { mcpAsk: {} as NonNullable<ApprovalRequest['mcpAsk']> },
   ]

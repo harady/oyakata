@@ -468,11 +468,11 @@ const fileWith = (changed: Record<number, string>) => FILE.map((line, i) => chan
 test('a file given whole before and after shows the lines that change, with a few around them', () => {
   const change = (oldText: string | undefined, newText: string) => askEdit([{ type: 'diff', path: '/w/a.ts', oldText, newText }]).detail
   const at = (...lines: number[]) => lines.map((n) => '  ' + FILE[n - 1])
-  assert.equal(change(fileWith({}), fileWith({ 120: 'now this' })), ['/w/a.ts', ...at(117, 118, 119), '- ' + FILE[119], '+ now this', ...at(121, 122, 123)].join('\n'))
-  assert.equal(change(fileWith({}).replaceAll('\n', '\r\n'), fileWith({ 200: 'the end' })), ['/w/a.ts', ...at(197, 198, 199), '- ' + FILE[199], '+ the end'].join('\n'))
+  assert.equal(change(fileWith({}), fileWith({ 120: 'now this' })), ['/w/a.ts', '…', ...at(117, 118, 119), '- ' + FILE[119], '+ now this', ...at(121, 122, 123), '…'].join('\n'))
+  assert.equal(change(fileWith({}).replaceAll('\n', '\r\n'), fileWith({ 200: 'the end' })), ['/w/a.ts', '…', ...at(197, 198, 199), '- ' + FILE[199], '+ the end'].join('\n'))
   // Two changes far apart: what stays between them is left out, and said to be.
   assert.equal(change(fileWith({}), fileWith({ 10: 'one', 150: 'two' })),
-    ['/w/a.ts', ...at(7, 8, 9), '- ' + FILE[9], '+ one', ...at(11, 12, 13), '…', ...at(147, 148, 149), '- ' + FILE[149], '+ two', ...at(151, 152, 153)].join('\n'))
+    ['/w/a.ts', '…', ...at(7, 8, 9), '- ' + FILE[9], '+ one', ...at(11, 12, 13), '…', ...at(147, 148, 149), '- ' + FILE[149], '+ two', ...at(151, 152, 153), '…'].join('\n'))
   // Only line breaks differ.
   assert.equal(change('a\nb', 'a\nb\n'), '/w/a.ts\n  a\n  b\n+ ')
   assert.equal(change('a\r\nb', 'a\nb'), '/w/a.ts\n- a\r\n+ a\n  b')
@@ -496,17 +496,25 @@ test('what a request gives both in its input and beside it is shown once', () =>
   const swap = askEdit([{ ...fresh, oldText: 'a\nb', newText: 'a\nc' }], { path: '/w/a.ts', old: 'a\nb', new: 'a\nc', all: true })
   assert.equal(swap.detail, JSON.stringify({ path: '/w/a.ts', all: true }, null, 2) + '\n\n/w/a.ts\n  a\n- b\n+ c')
   assert.equal(swap.plainYes, true)
+  // With every line of it, also those that stay.
+  const long = (line: string) => [...FILE.slice(0, 9), line, ...FILE.slice(10, 20), 'x', ...FILE.slice(21, 30)].join('\n')
+  const stays = askEdit([{ ...fresh, oldText: long('a'), newText: long('b') }], { path: '/w/a.ts', old: long('a'), new: long('b') })
+  assert.equal(stays.detail, JSON.stringify({ path: '/w/a.ts' }, null, 2) + '\n\n/w/a.ts\n' + long('a').split('\n').map((line) => (line === 'a' ? '- a\n+ b' : '  ' + line)).join('\n'))
+  assert.equal(stays.plainYes, true)
   // In the input, where that is the one place that says all of it: deeper in it, and where line breaks change too.
   for (const [change, given] of [
     [{ oldText: 'a', newText: 'b' }, { path: '/w/a.ts', edits: [{ old: 'a', new: 'b' }] }],
     [{ oldText: 'a\nb', newText: 'a\r\nc' }, { path: '/w/a.ts', old: 'a\nb', new: 'a\r\nc' }],
     [{ newText: 'a\rb' }, { path: '/w/a.ts', content: 'a\rb' }],
+    [{ oldText: '# a\n', newText: '# b' }, { path: '/w/a.ts', old: '# a\n', new: '# b' }],
   ]) {
     const card = askEdit([{ ...fresh, ...change }], given)
     assert.equal(card.detail, JSON.stringify(given, null, 2))
     assert.equal(card.diffFrom, undefined)
     assert.equal(card.plainYes, true)
   }
+  const gone = { path: '/w/a.ts', old: '# a\n', new: '' }
+  assert.equal(askEdit([{ ...fresh, oldText: '# a\n', newText: '' }], gone).detail, JSON.stringify(gone, null, 2))
   const words = { type: 'content', content: { type: 'text', text: 'npm test' } }
   assert.equal(askEdit([words], { command: 'npm test' }, 'execute').detail, JSON.stringify({ command: 'npm test' }, null, 2))
   // Said in part, or otherwise, the change is there; and for another file, or one emptied, too.
@@ -547,7 +555,7 @@ test('a file written over shows what changes in it, and the rest of the input', 
   const after = fileWith({ 120: 'now this' })
   const diff = { type: 'diff', path: '/w/a.ts', oldText: before, newText: after }
   const card = askEdit([diff], { path: '/w/a.ts', content: after, mode: 'overwrite' })
-  assert.ok(card.detail.startsWith(JSON.stringify({ path: '/w/a.ts', mode: 'overwrite' }, null, 2) + '\n\n/w/a.ts\n  '), card.detail)
+  assert.ok(card.detail.startsWith(JSON.stringify({ path: '/w/a.ts', mode: 'overwrite' }, null, 2) + '\n\n/w/a.ts\n…\n  '), card.detail)
   assert.ok(card.detail.includes('\n+ now this\n'))
   assert.equal(card.detail.split('\n')[card.diffFrom!], '/w/a.ts')
   assert.equal(card.plainYes, undefined)
