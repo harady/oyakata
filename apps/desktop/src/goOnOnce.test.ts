@@ -88,7 +88,8 @@ after(async () => {
   globalThis.setInterval = realSetInterval
   globalThis.clearInterval = realClearInterval
   await workingWriteOnItsWay()
-  rmSync(dir, { recursive: true, force: true })
+  // A write the app put off can still be landing in the folder.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10 })
 })
 
 const settled = async () => {

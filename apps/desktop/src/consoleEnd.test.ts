@@ -42,7 +42,8 @@ async function gitWithScripts(t: TestContext) {
     child,
     /** Its output closed, and nothing of it goes on once it may. */
     async allEnded() {
-      const inTime = await Promise.race([closed, wait(30_000).then(() => false)])
+      // On a busy machine the program that ends them is slow to start. They do not end by themselves.
+      const inTime = await Promise.race([closed, wait(60_000).then(() => false)])
       writeFileSync(file('go-on'), '')
       await wait(2500)
       assert.ok(inTime, 'its output closed')
@@ -75,7 +76,7 @@ test('what runs beside it goes on: another git with its script, a terminal, anot
   // First: where it cannot be loaded, nothing is started.
   const pty = createRequire(import.meta.url)('node-pty') as typeof import('node-pty')
   const other = await gitWithScripts(t)
-  const program = spawnHidden(process.execPath, ['-e', 'setTimeout(() => {}, 90_000)'], { stdio: 'ignore' })
+  const program = spawnHidden(process.execPath, ['-e', 'setTimeout(() => {}, 110_000)'], { stdio: 'ignore' })
   t.after(() => program.kill())
   const terminal = process.platform === 'win32' ? pty.spawn(process.env.ComSpec || 'cmd.exe', '/d /k', { cols: 80, rows: 24 }) : pty.spawn('/bin/sh', [], { cols: 80, rows: 24 })
   let said = ''

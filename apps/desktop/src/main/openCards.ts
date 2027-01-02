@@ -15,9 +15,10 @@ const secretOrBrowserWaits = (sessionId: string): boolean =>
   pendingSecrets().some((r) => r.sessionId === sessionId) || pendingBrowserAccess().some((r) => r.sessionId === sessionId)
 
 /**
- * How a session is shown and told of: its agent's status, or the person's turn while a card waits.
- * A scheduled task's card marks its session itself (see statusWithCard), and its turn may end with it open.
+ * How a session is shown and told of: its agent's status, or the person's turn while a card waits in a
+ * turn under way. A turn that has ended is shown as ended, card or not: what is typed or queued would
+ * otherwise wait for the card. A scheduled task's card marks its session itself (see statusWithCard).
  */
 export function shownStatus(sessionId: string, status: SessionStatus): SessionStatus {
-  return status !== 'exited' && secretOrBrowserWaits(sessionId) ? 'needs-approval' : status
+  return (status === 'working' || status === 'needs-approval') && secretOrBrowserWaits(sessionId) ? 'needs-approval' : status
 }
