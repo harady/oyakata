@@ -57,3 +57,20 @@ test('a review stops at a question and never includes another chat or later arri
   releaseSession('another chat')
   releaseSession('review')
 })
+
+test('a command keeps the folder it runs in only where that is not the session\'s folder', () => {
+  onApprovals({ request: () => {}, cleared: () => {}, folder: () => 'C:\\work\\app' })
+  const ask = (id: string, runsIn: string) => {
+    holdStreamApproval({ id, sessionId: 'where', viaStream: true, answerInTerminal: false, toolName: 'Shell', summary: 'pnpm build', detail: 'pnpm build', suggestions: [], runsIn }, () => {})
+    const card = pendingApprovals().find((r) => r.id === id)!
+    dropApproval(id)
+    return card.runsIn
+  }
+  assert.equal(ask('same', 'C:\\work\\app'), undefined)
+  assert.equal(ask('written otherwise', 'c:/Work/App/'), undefined)
+  assert.equal(ask('elsewhere', 'C:\\work\\api'), 'C:\\work\\api')
+  assert.equal(ask('inside', 'C:\\work\\app\\packages'), 'C:\\work\\app\\packages')
+  onApprovals({ request: () => {}, cleared: () => {} })
+  assert.equal(ask('folder not known', 'C:\\work\\app'), 'C:\\work\\app')
+  releaseSession('where')
+})

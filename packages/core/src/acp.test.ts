@@ -410,7 +410,6 @@ test('a plan to go ahead with shows the plan, and Yes is never the same choice a
   ])
   const alwaysCard = acpApproval('p', 's', always)
   assert.equal(alwaysCard.yesLabel, 'Yes, and auto-accept edits')
-  assert.equal(alwaysCard.yesLasts, true)
   assert.deepEqual(alwaysCard.suggestions.map((s) => s.label), ['Yes, and bypass permissions'])
   assert.equal(pick(always, { behavior: 'allow' }), 'auto')
   assert.equal(pick(always, { behavior: 'allow', suggestion: 0 }), 'bypass')

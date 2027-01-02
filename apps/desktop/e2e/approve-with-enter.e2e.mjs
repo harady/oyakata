@@ -137,7 +137,9 @@ try {
     order(session, { type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name, input, tool_use_id: `toolu_${id}`, ...more } })
     return id
   }
-  const run = (session = 's_two', words = '') => send(session, 'Bash', { command: `npm run step-${asked + 1}${words}`, description: 'A step' })
+  /** An ordinary one, with what Claude Code says around it. */
+  const run = (session = 's_two', words = '') => send(session, 'Bash', { command: `npm run step-${asked + 1}${words}`, description: 'A step' },
+    { display_name: 'Bash', description: 'A step', ...(asked % 2 ? { blocked_path: join(project, 'made.txt') } : { decision_reason: 'This command requires approval', decision_reason_type: 'other' }) })
   const takeBack = (session, id) => order(session, { type: 'control_cancel_request', request_id: id })
   const answersTo = (id, session = 's_two') => lines('answers', session).filter((a) => a.id === id)
   const allowedOnce = (id, session) => {
@@ -552,8 +554,14 @@ try {
       await until(async () => (await field.count()) === 0)
     }, press)
     // Answered in its own field, or gone and the keyboard brought to the box: a press may still be meant for it.
-    for (const then of ['', 'F6']) {
-      await refuses(`a card with a field answered with Enter${then && ', then the keyboard moved to the box'}`, async () => {
+    for (const [then, slowly] of [['', false], ['F6', false], ['', true], ['F6', true]]) {
+      // The answer takes a while on a busy computer: the field is switched off before it goes.
+      await app.evaluate(({ ipcMain }, ms) => {
+        const handlers = ipcMain._invokeHandlers
+        const real = (globalThis.realSecret ??= handlers.get('secret:answer'))
+        handlers.set('secret:answer', async (...args) => { await new Promise((r) => setTimeout(r, ms)); return real(...args) })
+      }, slowly ? 600 : 0)
+      await refuses(`a card with a field answered with Enter${slowly ? ', slowly' : ''}${then && ', then the keyboard moved to the box'}`, async () => {
         secret()
         const field = chatOf('s_two').locator('.secret-card input')
         await field.waitFor()
@@ -594,6 +602,24 @@ try {
     check(`${what} is not answered by Enter`, answersTo(id).length === 0 && (await asks.locator('kbd').count()) === 0)
     takeBack('s_two', id)
     await until(async () => (await asks.count()) === 0)
+  }
+  for (const [what, tool, input, more] of [
+    ['a request that gives a reason of its own', 'Bash', { command: 'npm run more', description: 'A step' }, { decision_reason: 'It is not the usual one', decision_reason_type: 'other' }],
+    ['a request that reaches out of the folder', 'Bash', { command: 'touch ../made.txt' }, { blocked_path: join(userData, 'made.txt') }],
+    ['a request with a field the card does not know', 'Bash', { command: 'npm run more', description: 'A step', a_new_field: 'x' }],
+    ['a tool the card does not know', 'ANewTool', { text: 'Do it' }],
+  ]) {
+    await clear()
+    const id = send('s_two', tool, input, more)
+    await card.waitFor()
+    await wait(STEADY + 400)
+    const shown = await mark.count()
+    await enter()
+    await wait(300)
+    check(`${what} is not answered by Enter`, shown === 0 && answersTo(id).length === 0, `${shown} ${JSON.stringify(answersTo(id))}`)
+    await card.getByRole('button', { name: 'Yes', exact: true }).click()
+    check(`${what} is answered by its button`, await until(() => allowedOnce(id)))
+    await until(async () => (await card.count()) === 0)
   }
   {
     // The answer held on its way: a second press, and a press after the pointer's, send no other.

@@ -771,5 +771,5 @@ test('a command to allow keeps the folder it runs in, so the app can say where t
   const command = JSON.parse(APPROVE_COMMAND) as { method: string; params: Record<string, unknown> }
   const none = one(JSON.stringify({ method: command.method, id: 3, params: { ...command.params, cwd: null } }))
   assert.ok(none.kind === 'approval' && none.cwd === undefined)
-  assert.equal(codexServerApproval('c', 's', ask).runsIn, undefined)
+  assert.equal(codexServerApproval('c', 's', ask).runsIn, '/work/app')
 })

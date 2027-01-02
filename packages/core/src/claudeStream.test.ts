@@ -672,7 +672,7 @@ test('its answer to a hello sent again names what it still waits for, which is r
     parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype, request_id: 'hello-2', response: { commands: [] }, pending_permission_requests: pending, pending_user_dialog_requests: [] } }))
   const events = answer([open, { type: 'control_request' }, 'not one'])
   assert.deepEqual(events.map((e) => e.kind), ['control-response', 'commands', 'permission'])
-  assert.deepEqual(events[2], { kind: 'permission', requestId: 'r-open', toolName: 'Write', toolUseId: 'toolu_open', input: { file_path: 'a.txt', content: 'a' }, suggestions: [] })
+  assert.deepEqual(events[2], { kind: 'permission', requestId: 'r-open', toolName: 'Write', toolUseId: 'toolu_open', input: { file_path: 'a.txt', content: 'a' }, suggestions: [], plain: { plainYes: true } })
   // An older Claude Code answers a second hello with an error, and may name them there.
   assert.deepEqual(answer([open], 'error').map((e) => e.kind), ['control-response', 'permission'])
   // None open, or a Claude Code that says nothing of them.

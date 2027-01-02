@@ -421,7 +421,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'item/fileChange/requestApproval', id: 'fourth-change', params: { threadId, turnId: turn, itemId: 'patch-2', reason: 'Check the fourth change' } })
       } else if (text === 'run' || text === 'skip command') {
         asked.set(100 + n, 'run')
-        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + turn, startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null, availableDecisions: ['accept', 'cancel'] } })
+        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + turn, startedAtMs: 1, command: 'echo hi > c.txt', cwd: text === 'run' ? process.cwd() : join(process.cwd(), 'src'), reason: null, availableDecisions: ['accept', 'cancel'] } })
       } else if (text === 'save rule') {
         const prefix = ['git', 'status']
         asked.set('save-rule', 'save-rule')
@@ -938,11 +938,17 @@ try {
     await box.press('Enter')
     await allow.waitFor()
     check('an ordinary command offers only Yes and No', (await allow.getByRole('button').allInnerTexts()).join('|') === 'Yes|No')
-    // Yes with Enter in the empty message box, once the card shows that it would.
+    // Yes with Enter in the empty message box, once the card shows that it would. The other runs in another folder.
     if (button === 'Yes') {
       await allow.locator('.approval-yes kbd').waitFor()
       await box.press('Enter')
-    } else await allow.getByRole('button', { name: button, exact: true }).click()
+    } else {
+      await page.waitForTimeout(900)
+      await box.press('Enter')
+      await page.waitForTimeout(300)
+      check('a command for another folder is not answered by Enter', await allow.isVisible() && (await allow.locator('kbd').count()) === 0)
+      await allow.getByRole('button', { name: button, exact: true }).click()
+    }
     check('an ordinary command receives ' + decision, await until(async () =>
       (await page.locator('.chat-list').innerText()).includes('Command decision: ' + decision + '.')))
     await settled(page)

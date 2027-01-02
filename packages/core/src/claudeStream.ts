@@ -22,7 +22,7 @@ import { browserToolAsk, type BrowserCommand } from './browserCommand.ts'
 import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import { TURN_GOES_ON, type AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
-import type { ChatItem, ChatText } from './chat.ts'
+import { toolSummary, type ChatItem, type ChatText } from './chat.ts'
 import type { CodexHookToReview } from './codexHooks.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
@@ -34,6 +34,7 @@ import { claudePermissionFromHook } from './agentInfo.ts'
 import type { CodexFolderSettings } from './codexFolderSettings.ts'
 import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
 import { mcpAnswerResult, mcpAsk, type McpAnswer, type McpAsk } from './mcpAsk.ts'
+import { streamPlain } from './plainYes.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
 /** A settings file that Claude Code leaves out as a whole, and what it says is wrong: in the setting `path`, or with none in the file. */
@@ -124,7 +125,7 @@ export type ClaudeStreamEvent =
   /** The agent's plan, which the user approves or sends back (ExitPlanMode), asked the same way. */
   | { kind: 'plan'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; plan: string }
   /** Any other tool Claude Code asks to use through `can_use_tool`. */
-  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[]; /** See browserToolAsk. */ browser?: BrowserCommand | { ok: false; message: string } }
+  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[]; /** See plainYes.ts. */ plain: ReturnType<typeof streamPlain>; /** See browserToolAsk. */ browser?: BrowserCommand | { ok: false; message: string } }
   /** Tools Claude ran in the turn are done: their results go back to the model next. */
   | { kind: 'tools-done' }
   /** Claude Code took back something it asked (the turn was stopped, or it was settled elsewhere). */
@@ -331,7 +332,7 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   }
   const suggestions = Array.isArray(r.permission_suggestions) ? r.permission_suggestions : []
   const browser = browserToolAsk(r)
-  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions, ...(browser ? { browser } : {}) }]
+  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions, plain: streamPlain(r, toolSummary(toolName, input)), ...(browser ? { browser } : {}) }]
 }
 
 export type LiveMcpState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'unknown'
@@ -1105,7 +1106,9 @@ export function claudeStreamApproval(id: string, sessionId: string, ask: ClaudeS
   const toolName = ask.kind === 'question' ? 'AskUserQuestion' : ask.kind === 'plan' ? 'ExitPlanMode' : ask.toolName
   const suggestions = ask.kind === 'permission' ? ask.suggestions : []
   const request = parsePermissionRequest(id, sessionId, { tool_name: toolName, tool_input: ask.input, permission_suggestions: suggestions })
-  return request ? { ...request, answerInTerminal: false, viaStream: true } : null
+  if (!request) return null
+  const { plainYes: _, plainWhere: __, ...rest } = request
+  return { ...rest, answerInTerminal: false, viaStream: true, ...(ask.kind === 'permission' ? ask.plain : {}) }
 }
 
 /**

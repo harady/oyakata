@@ -15,6 +15,7 @@
 // cannot be understood is skipped, never fatal.
 
 import type { ApprovalAnswer, ApprovalRequest } from './approval.ts'
+import { acpYesIsPlain } from './plainYes.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
 type RpcId = number | string
@@ -66,6 +67,8 @@ export type AcpEvent =
       texts?: string[]
       diffs?: { path: string; oldText?: string; newText: string }[]
       options: { optionId: string; name: string; kind: string }[]
+      /** See plainYes.ts. */
+      plainYes?: true
     }
   /** A request the app does not answer, declined at once so the agent never waits. */
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string; params: unknown }
@@ -136,6 +139,7 @@ function permissionRequest(id: RpcId, p: Record<string, unknown>): AcpEvent | nu
     ...(texts.length ? { texts } : {}),
     ...(diffs.length ? { diffs } : {}),
     options,
+    ...(acpYesIsPlain(p) ? { plainYes: true as const } : {}),
   }
 }
 
@@ -464,7 +468,8 @@ export function acpApproval(id: string, sessionId: string, ask: Permission): App
     suggestions: more ? [{ label: more.name, update: { acpOptionId: more.optionId } }] : [],
     answerInTerminal: false,
     viaStream: true,
-    ...(ask.options.some((o) => o.kind === 'allow_once') ? {} : { yesLasts: true as const, ...(yes ? { yesLabel: yes.name } : {}) }),
+    ...(ask.options.some((o) => o.kind === 'allow_once') || !yes ? {} : { yesLabel: yes.name }),
+    ...(ask.plainYes ? { plainYes: true as const } : {}),
   }
 }
 
