@@ -261,6 +261,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - [Memory Saver](settings.md#browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.
 - Switch workbenches without losing what you typed in a page, a video partway through, a download or a tab an agent uses: those pages stay loaded. The others load again when you come back.
 - Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
+- A mouse's back and forward buttons over a web page go back and forward in that page; elsewhere they move between the conversations you visited.
 - Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it differs from the [default zoom](settings.md#browser) (click it to go back). Pages of one site shown side by side zoom together.
 - Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.
 - In [Settings](settings.md#browser), clear recent local pages by time range or choose **All time** to clear cookies, cache or site data across browser profiles.

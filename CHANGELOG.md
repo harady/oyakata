@@ -8,6 +8,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A border between panes stays under the pointer: dragged past where it stops, it comes back with the pointer, and it stops before any pane, nested ones too, gets too narrow to use. Double-click a border to give the panes along it the same size.
 
 ### Fixed
+- A mouse’s back and forward buttons over a web page now go back and forward in that page, instead of moving to another conversation.
 - What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.
 
 ## [0.5.7] - 2027-01-02
