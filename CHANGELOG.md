@@ -12,6 +12,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - In Changes, a note being written is no longer put on other text that takes the same line number. The words are kept for their own line.
 - A commit made while Changes is being read no longer leaves a file listed as both staged and committed until the next read: the list is read once more at once.
 - In Changes, a diff goes on being read anew when the line you were writing a note on is gone from it. The words are kept, and the box is back when the line is.
+- With one chat open in three windows or more, closing a window while you change a queued message there brings your words to another window’s message box, also when you changed a message of your own meanwhile.
 - With one chat open in several windows, messages queued in a window that is closed go also when the window that takes them up is changing one of its own queued messages: once that change is over.
 - With one chat open in two windows, emptying or sending in one window’s message box leaves what you wrote in the other: it is still there when you come back to that window’s tab.
 

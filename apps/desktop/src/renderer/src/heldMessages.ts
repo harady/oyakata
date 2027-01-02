@@ -10,7 +10,7 @@ import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
-import { QUEUED_EDITS_KEY, gonePages, gonePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits.ts'
+import { QUEUED_EDITS_KEY, gonePages, gonePagesOnceEditsLeft, sessionOfKept, takeQueuedEdit } from './queuedEdits.ts'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -251,7 +251,8 @@ function lookAgainWhereOver(stored: string | null): void {
   } catch {
     kept = {}
   }
-  const over = [...leftWhileChanged].filter((id) => !kept[id])
+  const still = new Set(Object.keys(kept).map(sessionOfKept))
+  const over = [...leftWhileChanged].filter((id) => !still.has(id))
   for (const id of over) leftWhileChanged.delete(id)
   const ids = over.filter((id) => owned.has(id))
   if (!ids.length) return
@@ -288,12 +289,13 @@ async function lookAtLeft(sessionIds: readonly string[], anew: boolean): Promise
     if (first && !firsts.has(id)) takeFirst(id, first, pause, lacking(first).length > 0)
     const messages = all.filter((m) => !m.first)
     // One changed but not saved does not go as it was: it leaves the queue for the message box, as when its tab is left.
-    const edited = takeQueuedEdit(id, messages, gonePageIds, false, looking > 1)
-    if (!edited && looking > 1) unfound.add(id)
-    if (edited) {
-      messages.splice(messages.indexOf(edited.message), 1)
-      editTaker(id, edited.text, edited.message)
+    let edited = false
+    for (let one; (one = takeQueuedEdit(id, messages, gonePageIds, false, looking > 1)); ) {
+      edited = true
+      messages.splice(messages.indexOf(one.message), 1)
+      editTaker(id, one.text, one.message)
     }
+    if (looking > 1) unfound.add(id)
     if (!messages.length) {
       // What the app keeps beside this page still has it.
       if (edited) keepBeside(id)
