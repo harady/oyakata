@@ -9,6 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - With one chat open in two windows, a message you queue in each is kept in both, over a restart too.
+- Closing or reloading a window while you change a queued Codex message no longer sends it as it was; what you had written is kept for you.
 - A message that waits for a large file to be read as you send or queue it goes with the words it had then; what you type on meanwhile stays in the box.
 - On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
 - On the phone, a new session’s first message stays when the page is loaded again, until the session is started. If no answer to the start came, the page says that it may have started.
