@@ -27,7 +27,10 @@ const SHOWS_ANOTHER = '.sidebar button.session, .sidebar button.workbench, .pane
 /** A card that asks the person something: while one shows, nothing is taken to the box. */
 const ASKING = '.approval, .question-card'
 
-const ENDS_THE_LOAN = ['blur', 'input', 'compositionstart', 'mousedown'] as const
+const ENDS_THE_LOAN = ['blur', 'input', 'compositionstart', 'mousedown', 'paste', 'drop'] as const
+
+/** In the box of a conversation just chosen, what brings words into it without typing them. */
+const TAKES_UP = new Set(['ArrowUp', 'ArrowDown', 'ArrowRight', 'Tab'])
 
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
@@ -62,6 +65,7 @@ function lend(box: HTMLTextAreaElement, how: 'words' | 'chosen', from?: HTMLElem
   box.focus({ preventScroll: true })
   if (from) pressed.set(box, from)
   box.dataset.lent = how
+  delete box.dataset.spared
   const done = () => {
     delete box.dataset.lent
     pressed.delete(box)
@@ -80,9 +84,12 @@ function whileLent(e: KeyboardEvent): void {
   if (!(box instanceof HTMLTextAreaElement) || box.dataset.lent === undefined) return
   if (e.isComposing || e.keyCode === 229) return
   if (e.key === 'Escape' || (e.key === 'Enter' && (!e.shiftKey || e.ctrlKey || e.metaKey))) {
-    e.preventDefault()
-    e.stopPropagation()
-    delete box.dataset.lent
+    // Only the first: after it the key does what it does. The loan goes on until the box is written in.
+    if (box.dataset.spared === undefined) {
+      box.dataset.spared = ''
+      e.preventDefault()
+      e.stopPropagation()
+    } else if (e.key === 'Enter') delete box.dataset.lent
     return
   }
   // Just after a row or a tab was clicked, its keys (rename, its menu) still act on it.
@@ -94,6 +101,9 @@ function whileLent(e: KeyboardEvent): void {
     row.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code, shiftKey: e.shiftKey, bubbles: true, cancelable: true }))
     return
   }
+  // A prompt brought back or a suggestion taken is there to be sent: no Enter is held from it. The box
+  // is still only on loan, as the person has neither pressed it nor typed in it.
+  if (box.dataset.lent === 'chosen' && TAKES_UP.has(e.key)) box.dataset.spared = ''
   // After a click on the words, the keys that scroll read on, also with a draft in the box.
   const ends = e.key === 'Home' || e.key === 'End'
   if (box.dataset.lent !== 'words' || !SCROLL_KEYS.has(e.key) || e.altKey || ((e.ctrlKey || e.metaKey) && !ends)) return

@@ -382,6 +382,35 @@ try {
     }
   }
 
+  // A prompt brought back with Up is sent by the first Enter.
+  const idle = page.locator('.sidebar button.session[data-session-id="s_one"]')
+  await one.fill('')
+  await nowhere()
+  await idle.click()
+  await until(() => inBox(one), 8000)
+  await page.keyboard.press('ArrowUp')
+  await until(async () => (await one.inputValue()) !== '', 3000)
+  await page.keyboard.press('Enter')
+  check('a prompt brought back with Up is sent by the first Enter', await until(async () => (await one.inputValue()) === '', 3000), await one.inputValue())
+  await wait(800)
+  // A first Esc or Enter that did nothing, or a prompt brought back, leaves the box still only lent.
+  for (const [how, key] of [['words', 'Escape'], ['words', 'Enter'], ['row', 'ArrowUp']]) {
+    await two.fill('')
+    await nowhere()
+    if (how === 'words') await words().click()
+    else await row.click()
+    await until(() => inBox(two), 3000)
+    await page.keyboard.press(key)
+    void oyakata('secret', 'request', '--label=Token', '--reason=For a check')
+    const card = chatOf('s_two').locator('.secret-card')
+    await card.waitFor({ timeout: 20_000 })
+    await wait(500)
+    check(`a card that comes after ${key} in a box only lent still takes it back`, !(await inBox(two)), await focused())
+    await card.getByRole('button', { name: 'Decline', exact: true }).click()
+    await until(async () => (await card.count()) === 0, 10_000)
+    await wait(500)
+  }
+
   // A second window: its own box takes what is typed in it.
   const opened = app.waitForEvent('window')
   await page.evaluate(() => void window.oyakata.openWindow('wb_two'))
