@@ -463,6 +463,10 @@ try {
   await link.click({ timeout: 15_000 })
   await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })
   console.log('PASS the chat link shows the requested line and column, scrolling it into view')
+  // A file opened again is where it was last read. Left at its first line, so that the link's own line,
+  // were it applied below when it should not be, is told apart from that.
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home')
+  await page.waitForFunction(position, { prefix: 'Line 1:', column: 1 }, { timeout: 5_000 })
   await closeTab()
 
   await page.locator('.chat-command-output .file-link', { hasText: 'src/long.txt:60' }).click({ timeout: 15_000 })

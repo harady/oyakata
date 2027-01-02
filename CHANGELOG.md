@@ -7,31 +7,38 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Added
 - **Enter** in an empty message box answers **Yes** to the chat's permission card, for this one time. The button shows ↵ while it does.
 
+### Fixed
+- In Changes, a diff goes on being read anew when the line you were writing a note on is gone from it. The words are kept, and the box is back when the line is.
+- With one chat open in several windows, messages queued in a window that is closed go also when the window that takes them up is changing one of its own queued messages: once that change is over.
+- With one chat open in two windows, emptying or sending in one window’s message box leaves what you wrote in the other: it is still there when you come back to that window’s tab.
+
+## [0.5.8] - 2027-01-02
+
 ### Changed
+- What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box. After a card closes on its own, or a card with a text box closes in any way, click the message box or choose a conversation before you type on.
 - Find in a chat starts from the match you can see, and marks the other matches faintly.
-- A row you open at the end of a chat stays where you pressed it, unless a reply is being written.
 - In a chat, pressing Up again in the message box goes on to earlier messages you sent, and Down comes forward to the empty box.
 - In the left list, the workbench or bot this window shows has a blue line at the start of its row, on a slightly darker grey.
+- A row you open at the end of a chat stays where you pressed it, unless a reply is being written.
 - A border between panes stays under the pointer: dragged past where it stops, it comes back with the pointer, and it stops before any pane, nested ones too, gets too narrow to use. Double-click a border to give the panes along it the same size.
+- The app starts faster.
 - While an agent works in a chat, the window is drawn less often, which takes less of the processor.
 
 ### Fixed
-- Scrolling a chat just as a line comes in no longer jumps back to where you were, leaving blank space where you scrolled to.
-- Find in a long conversation no longer goes back to an older part after you have stepped on to a match already on the page.
-- Coming back to **Changes** shows the list as it was while it is read again, with the diffs you had open and how far down you had read. Staging and discarding wait for the new read.
-- **Stage** and **Discard** on a file whose open diff has changed since it was shown now show the new diff and wait for you to look, instead of acting on what you had not seen.
-- In a narrow pane, find in a chat stays inside the pane: the count and the buttons go to a second line, so you can read what you type.
 - A message that the agent has is no longer sometimes left marked “Not delivered?”, which led to sending it twice.
-- Coming back to a file’s tab or to the list of files, you are where you were reading: the lines in view, a Markdown preview, and how far down the list you had gone.
-- A New session page opened from a link, an item or a pull request always has its first message, also when a session changes at the same moment.
-- A mouse’s back and forward buttons over a web page now go back and forward in that page, instead of moving to another conversation.
-- What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.
-- When a card closes on its own, or a card with a text box closes in any way, what you type next waits until you click the message box or choose a conversation, and keys pressed in one pane stay with that pane’s conversation.
-- A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
-- With one chat open in two windows, a message queued in one of them goes as the turn ends when that window is closed, not later when the other window opens another session.
-- That holds too while a third window is changing one of its own queued messages: the closed window’s messages go once the change is done. In a chat with Codex, closing a window while a queued message is open for editing there, with nothing changed, no longer keeps the queue waiting.
+- With one chat open in several windows, a message queued in one of them goes as the turn ends when that window is closed, not later when another window opens another session.
 - Closing or reloading a window while you change a queued message, in a chat with Claude Code or Codex, no longer sends it as it was; what you had written comes back to the message box in another window.
-- The app starts faster when no change to a queued message was left unsaved.
+- A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
+- Enter right after an `@` no longer sends the message before the list of files has come.
+- A New session page opened from a link, an item or a pull request always has its first message, also when a session changes at the same moment.
+- **Stage** and **Discard**, for one file or all, on a file whose open diff has changed since it was shown now show the new diff and wait for you to look.
+- Coming back to **Changes** shows the list as it was while it is read again, with the diffs you had open and how far down you had read. Staging and discarding wait for the new read.
+- **Changes** says so when part of the list could not be read, instead of **No changes**.
+- Coming back to a file’s tab or to the list of files, you are where you were reading: the lines in view, a Markdown preview, and how far down the list you had gone.
+- In a narrow pane, find in a chat stays inside the pane: the count and the buttons go to a second line, so you can read what you type.
+- Find in a long conversation no longer goes back to an older part after you have stepped on to a match already on the page.
+- Scrolling a chat just as a line comes in no longer jumps back to where you were, leaving blank space where you scrolled to.
+- On Windows and Linux, a mouse’s back and forward buttons over a web page go back and forward in that page, instead of moving to another conversation.
 
 ## [0.5.7] - 2027-01-02
 

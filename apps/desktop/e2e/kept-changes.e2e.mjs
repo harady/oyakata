@@ -152,6 +152,29 @@ try {
   await row('f002.txt').getByRole('button', { name: 'Stage f002.txt', exact: true }).click()
   const now2 = await until(async () => staged(), (names) => names === 'f002.txt')
   check('and once it reads as shown, Stage stages it', now2 === 'f002.txt', now2)
+
+  // A note being written on a line the file then loses: once the new diff is shown, it goes on being read.
+  const noted = row('f003.txt')
+  await noted.scrollIntoViewIfNeeded()
+  await noted.locator('.changes-name').click()
+  const line = noted.locator('.diff-line', { hasText: '+ two' })
+  await line.hover()
+  await line.getByRole('button', { name: 'Add a note on line 2' }).click()
+  const box = noted.getByRole('textbox', { name: 'Note' })
+  await box.fill('half written')
+  const reads = async (text) => until(async () => (await noted.locator('.diff').allTextContents()).join('').includes(text), Boolean)
+  writeFileSync(join(repo, 'f003.txt'), 'shorter\n')
+  await noted.getByRole('button', { name: 'Stage f003.txt', exact: true }).dispatchEvent('click')
+  await reads('+ shorter')
+  writeFileSync(join(repo, 'f003.txt'), 'shortest\n')
+  check('a diff that lost the line of a note being written goes on being read', await reads('+ shortest'))
+  // The focus is elsewhere when the line comes back: the box comes with its words and does not take it.
+  await side('Changes')
+  await page.getByRole('tab', { name: 'Changes', exact: true }).focus()
+  writeFileSync(join(repo, 'f003.txt'), 'one\ntwo\n')
+  const words = await until(async () => (await box.count()) ? box.inputValue() : null, (value) => value !== null)
+  check('the box is back with its words when the line is', words === 'half written', `${words}`)
+  check('without taking the focus', !(await box.evaluate((el) => el === document.activeElement)))
 } finally {
   await closeApp(app)
 }

@@ -453,6 +453,8 @@ export function keepWhileChanging(sessionId: string, open: () => OpenEdit | null
     afterChange.delete(sessionId)
     then?.()
     releaseHeld(sessionId, chatTerminal().statusOf(sessionId))
+    // A window is not told of its own storage: a session left for a change is looked at again as this one's is over.
+    if (leftWhileChanged.has(sessionId)) setTimeout(() => lookAgainWhereOver(globalThis.localStorage?.getItem(QUEUED_EDITS_KEY) ?? null), 0)
   }
 }
 
