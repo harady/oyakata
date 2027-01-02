@@ -8,7 +8,12 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - **Enter** in an empty message box answers **Yes** to the chat's permission card, for this one time. The button shows ↵ while it does.
 - A permission card says more of what is asked: the host and reason when only a connection is asked for, a command that runs outside the sandbox, a folder other than the session's, a plan to go ahead with, and changes shown as lines taken out and put in, with a few lines around them. A letter that cannot be seen shows as its code, such as `<U+200B>`.
 
+### Changed
+- In a Codex chat with no terminal, the reason for a command stands above the command, outside its frame. A long one scrolls there, with the buttons in view.
+- A permission card for a tool of an MCP server shows every field the tool is given.
+
 ### Fixed
+- In another language than English, a permission card shows a file's text and a command as they are, also where they are the same as one of the app's own words.
 - In Changes, a note being written is no longer put on other text that takes the same line number. The words are kept for their own line.
 - A commit made while Changes is being read no longer leaves a file listed as both staged and committed until the next read: the list is read once more at once.
 - In Changes, a diff goes on being read anew when the line you were writing a note on is gone from it. The words are kept, and the box is back when the line is.

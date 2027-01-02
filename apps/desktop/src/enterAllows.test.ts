@@ -1,7 +1,7 @@
 // When Enter answers "Yes" to a permission card: each condition alone, and the count that starts again.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parsePermissionRequest, type ApprovalRequest } from '@oyakata/core'
+import { parsePermissionRequest, plainHere, type ApprovalRequest } from '@oyakata/core'
 import { mayAllow, onceAndWhole, plainPress, Steady, STEADY_MS, type Scene } from './renderer/src/enterAllows.ts'
 
 const fine: Scene = {
@@ -56,7 +56,7 @@ test('everything has to be fine for a while without a break, on the same card in
 
 // Which requests carry the mark is tested with their readers, in plainYes.test.ts of core.
 test('only a card marked as said whole, and that holds all of it', () => {
-  const plain = parsePermissionRequest('a', 's', { tool_name: 'Bash', tool_input: { command: 'npm test' } })!
+  const plain = plainHere(parsePermissionRequest('a', 's', { tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: '/work' })!, '/work')
   assert.equal(onceAndWhole(plain), true)
   assert.equal(onceAndWhole({ ...plain, plainYes: undefined }), false)
   // Its wider choices stay beside Yes, which is for this time alone.
@@ -64,19 +64,21 @@ test('only a card marked as said whole, and that holds all of it', () => {
   const not: Partial<ApprovalRequest>[] = [
     { detail: 'x\n… (12 more characters)' }, { detail: '… (12 more characters)\n- old\n+ new' }, { detail: 'x\n…' }, { detail: '…\n  x\n+ y' },
     { grantRoot: 'C:/work' }, { moreFiles: 2 }, { diffUnavailable: true }, { answerInTerminal: true }, { questions: [] }, { plan: '' },
+    { yesLabel: 'Always allow' }, { planText: 'Do it' }, { outsideSandbox: true }, { runsIn: '/w' }, { connection: { host: 'a', address: 'a' } }, { appWords: ['summary'] }, { reason: 'So\u200b' }, { aNewField: false } as object,
     { turnPermissions: { network: true, read: [], write: [] } }, { mcpAsk: {} as NonNullable<ApprovalRequest['mcpAsk']> },
   ]
   for (const one of not) assert.equal(onceAndWhole({ ...plain, ...one }), false, JSON.stringify(one))
 })
 
 test('a card with a letter shown as its code is answered with its buttons', () => {
-  const ask = (tool_name: string, tool_input: Record<string, unknown>) => parsePermissionRequest('a', 's', { tool_name, tool_input })!
+  const ask = (tool_name: string, tool_input: Record<string, unknown>) => plainHere(parsePermissionRequest('a', 's', { tool_name, tool_input, cwd: '/work' })!, '/work')
   const bash = (command: string) => onceAndWhole(ask('Bash', { command }))
   for (const fine of ['npm test\n\techo "✓ ⚠️ 👨‍👩‍👧"', 'git commit -m "直しと é"']) assert.equal(bash(fine), true, fine)
   for (const letter of ['\u202e', '\u2066', '\u200b', '\u200d', '\u00ad', '\ufe0f', '\u00a0', '\u3000', '\u2028', '\r', '\u001b', '\u{e0041}']) assert.equal(bash(`echo a${letter}b`), false, JSON.stringify(letter))
   // A wide space is a space in what is written to a file.
   const write = (content: string) => onceAndWhole(ask('Write', { file_path: '/w/a.md', content }))
-  assert.equal(write('　設定\u00a0ok'), true)
+  assert.equal(write('　設定 ok'), true)
+  assert.equal(write('a\u00a0b'), false)
   assert.equal(write('a\u202eb'), false)
   assert.equal(onceAndWhole(ask('Bash', { command: 'npm test', description: 'Run\u200b tests' })), false)
   assert.equal(onceAndWhole(ask('mcp__notes__add', { text: 'a\u202eb' })), false)
