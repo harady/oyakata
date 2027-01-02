@@ -922,10 +922,6 @@ async function createTogether(
   return { ...own, others: made, ...(olderBase ? { olderBase } : {}), ...(empty.length ? { emptySubmodules: empty } : {}) }
 }
 
-/**
- * `at`: where it goes, made side by side with others (see besidePlace), in place of where it would go
- * alone. Only createWorktrees says so, never the page.
- */
 const adding = new Map<string, Promise<unknown>>()
 
 /**
@@ -940,6 +936,10 @@ function aloneOnBranch<T>(root: string, branch: string, run: () => Promise<T>): 
   return done
 }
 
+/**
+ * `at`: where it goes, made side by side with others (see besidePlace), in place of where it would go
+ * alone. Only createWorktrees says so, never the page.
+ */
 export async function createWorktree(folder: string, options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined, at?: Together, end = submodulesEnd()): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: await whyNoRepository(folder) }

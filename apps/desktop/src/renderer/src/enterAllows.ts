@@ -21,7 +21,7 @@ const readsAsSent = (request: ApprovalRequest): boolean =>
     && [request.subagent ?? '', request.reason ?? ''].every((text) => shownWords(text) === text)
 
 /** All that a request answered by Enter may have. One with anything else on it asks for more, or is of a kind not looked at yet. */
-const KNOWN: ReadonlySet<string> = new Set<keyof ApprovalRequest>(['id', 'sessionId', 'subagent', 'toolName', 'summary', 'file', 'inFolder', 'detail', 'reason', 'diffFrom',
+const KNOWN: ReadonlySet<string> = new Set<keyof ApprovalRequest>(['id', 'sessionId', 'subagent', 'toolName', 'summary', 'file', 'inFolder', 'detail', 'reason', 'timeoutMs', 'inBackground', 'diffFrom',
   'suggestions', 'followingApprovals', 'plainYes', 'canExplainDenial', 'waitsForChat', 'viaStream', 'answerInTerminal'])
 
 /**

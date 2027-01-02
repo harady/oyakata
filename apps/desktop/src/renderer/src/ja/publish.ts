@@ -148,6 +148,8 @@ export const publish: Readonly<Record<string, string>> = {
   'Git could not read the changes.': 'Git が変更を読めませんでした。もう一度お試しください。',
   'Generate with AI': 'AI で生成',
   'Generating with AI…': 'AI で生成中…',
+  'Replace the message you wrote with one written by AI?': '書いたメッセージを、AI が書いたものに置き換えますか？',
+  'Replace the title and description you wrote with ones written by AI?': '書いたタイトルと説明を、AI が書いたものに置き換えますか？',
   'Create as draft': '下書きとして作成',
   'Create draft pull request': '下書きのプルリクエストを作成',
   'Drafts are written by Claude Code or Codex only.': '下書きを書けるのは Claude Code と Codex だけです。',
