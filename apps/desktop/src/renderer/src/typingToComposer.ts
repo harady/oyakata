@@ -153,6 +153,8 @@ export function typeIntoComposer(): () => void {
     const another = target?.closest<HTMLElement>(SHOWS_ANOTHER)
     const words = !another && !!target?.closest('.chat .chat-list') && !target.closest(PRESSED)
     if (!another && !words) return
+    // A box that cannot be written in as the words are clicked is not given the keyboard later: by then it is no longer what the click asked for.
+    if (words && !boxInUse()) return
     const at = words ? document.caretRangeFromPoint(e.clientX, e.clientY) : null
     // After the click has done its own work; the conversation chosen may take a moment to come.
     const give = (tries: number) => {

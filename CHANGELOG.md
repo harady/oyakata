@@ -9,7 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.
-- With one chat open in two windows, a message you queue in each is kept in both, over a restart too, and the draft you write in one stays when the other window's box is emptied.
+- With one chat open in two windows, a message you queue in each is kept in both, over a restart too.
 - A message that waits for a large file to be read as you send or queue it goes with the words it had then; what you type on meanwhile stays in the box.
 - On the phone, photos and files attached to a message stay when you look at the list and come back to the chat.
 - On the phone, a new session’s first message stays when the page is loaded again, until the session is started. If no answer to the start came, the page says that it may have started.
