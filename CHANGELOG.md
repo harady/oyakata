@@ -12,6 +12,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - While an agent works in a chat, the window is drawn less often, which takes less of the processor.
 
 ### Fixed
+- Find in a long conversation no longer goes back to an older part after you have stepped on to a match already on the page.
 - Coming back to **Changes** shows the list as it was while it is read again, with the diffs you had open and how far down you had read. Staging and discarding wait for the new read.
 - In a narrow pane, find in a chat stays inside the pane: the count and the buttons go to a second line, so you can read what you type.
 - A message that the agent has is no longer sometimes left marked “Not delivered?”, which led to sending it twice.
