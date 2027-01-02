@@ -254,11 +254,12 @@ function ReadingChanges() {
 }
 
 /** All the folder's uncommitted and committed changes in one line: how many files, and the lines added and removed. */
-function ChangesTotal(props: { folder: string }) {
+function ChangesTotal(props: { folder: string; room?: boolean }) {
   const changes = useChanges(props.folder)
   const totals = changeTotals(changes)
   const breakdown = useMemo(() => changeLineBreakdown(changes), [changes])
-  if (!totals.files) return null
+  // Its line is held while the total is still to be read, so the rows do not go down when it comes.
+  if (!totals.files) return props.room ? <p className="changes-total" style={{ visibility: 'hidden' }} aria-hidden="true">&nbsp;</p> : null
   const labels = { source: t('Source and other files'), tests: t('Tests'), generated: t('Generated files') }
   const details = (Object.keys(breakdown) as (keyof typeof breakdown)[])
     .filter((kind) => breakdown[kind].added || breakdown[kind].removed)
@@ -636,7 +637,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
         <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders} refresh={branchRefresh} tree={props.branchTree} operation={operation}
           onSwitched={() => { refreshSwitched(folder); requestOptions() }} />
-        <ChangesTotal folder={folder} />
+        <ChangesTotal folder={folder} room={(all === NONE || old.has(all)) && (staged.length > 0 || unstaged.length > 0)} />
         {/* It asks Git of the whole folder again with each list read: before the first, that would only hold the list up. */}
         {/* With files in any list shown, its room is theirs too: lists shown as last read need not agree. */}
         {all !== NONE && !all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0 || staged.length > 0 || unstaged.length > 0) && <ChangesPublish key={folder}
