@@ -61,6 +61,8 @@ const openRows = new Map<string, string>()
 const OPEN_ROWS = 200
 /** Those that were open in the folder as the list was come back to; each is opened once. */
 const ReopenContext = createContext<ReadonlySet<string>>(new Set())
+/** The diffs open, by side and path: each reads its file again and says whether it is still as shown. */
+const ShownDiffsContext = createContext<Map<string, () => Promise<boolean>>>(new Map())
 const readers = new Map<string, Set<() => void>>()
 const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
@@ -299,11 +301,6 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     return () => { live = false }
   }, [folder])
   const root = repository?.folder === folder ? repository.root : undefined
-  const follow = useMemo(() => {
-    const path = root ? followed(root, folder) : undefined
-    let taken = false
-    return { root, folder, take: (file: string) => !taken && file === path && (taken = true) }
-  }, [root, folder])
   const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
   const comparison = choice?.folder === folder ? choice.comparison : undefined
   const commit = typeof comparison === 'object' ? comparison.commit : undefined
@@ -319,6 +316,23 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const operation = gitState?.folder === folder ? gitState.operation : null
   // Shown as it was last read: what changes the files or the index waits for it to be read again.
   const stale = [all, stagedRead, unstagedRead].some((read) => old.has(read))
+  // A list shown as it was last read opens nothing yet: its row may be gone, or on the other side by now.
+  const follow = useMemo(() => {
+    const path = root ? followed(root, folder) : undefined
+    let taken = false
+    return { root, folder, take: (file: string) => !stale && !taken && file === path && (taken = true) }
+  }, [root, folder, stale])
+  const shownDiffs = useRef(new Map<string, () => Promise<boolean>>())
+  /** Whether each diff open on these files still reads as it is shown; where not, the new one is shown and that is said. */
+  const asShown = async (side: IndexSide, files: readonly BranchFile[]): Promise<boolean> => {
+    const checks = files.flatMap((file) => shownDiffs.current.get(`${side}\0${file.path}`) ?? [])
+    const same = (await Promise.all(checks.map((check) => check()))).every(Boolean)
+    if (!same) {
+      setIndexError({ folder, scope: side, message: t('The diff changed. Review it and try again.') })
+      refreshChanges(folder)
+    }
+    return same
+  }
   useEffect(() => {
     let active = true
     void window.oyakata.gitOperation(folder).then(
@@ -372,6 +386,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     setIndexPending(true)
     setIndexError(undefined)
     try {
+      if (!hunk && !(await asShown(scope, [file]))) return false
       const stage = (withMarks: boolean) => window.oyakata.stageChangeFile(folder, scope === 'unstaged', file.path, file.oldPath, withMarks)
       const change = hunk ? window.oyakata.stageDiffHunk(folder, scope, file.path, hunk.revision, hunk.index) : stage(false)
       let result = await change.catch(() => 'failed' as const)
@@ -414,6 +429,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     try {
       // The file as it is while the question is open: saved meanwhile, it is not what was asked about.
       const [stamp] = hunk ? [] : await window.oyakata.changeStamps(folder, [file.path]).catch(() => [])
+      // After the stamp: what is written from here on is refused by it.
+      if (!hunk && !(await asShown(scope, [file]))) return false
       if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), ...(file.untracked && here ? [] : [...(hunk || file.untracked ? [] : [t('Changes made before the agent began go too.')]), keptWords()])].join('\n\n'))) return false
       const result = await keptFirst((unkeptToo) => (hunk ? window.oyakata.discardDiffHunk(folder, file.path, hunk.revision, hunk.index, unkeptToo)
         : window.oyakata.discardChangeFile(folder, file.path, file.untracked === true, stamp ?? '', unkeptToo)).catch(() => 'failed' as const))
@@ -445,6 +462,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     setIndexPending(true)
     setIndexError(undefined)
     try {
+      if (!(await asShown(scope, files))) return
       settleAll(scope, await window.oyakata.stageChangeFiles(folder, scope === 'unstaged', files.map(({ path, oldPath }) => ({ path, ...(oldPath ? { oldPath } : {}) }))).catch(() => 'failed' as const), true)
     } finally {
       setIndexPending(false)
@@ -459,6 +477,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     try {
       // The files as they are while the question is open: one saved meanwhile is not what was asked about, and is left.
       const stamps = await window.oyakata.changeStamps(folder, files.map((file) => file.path)).catch((): string[] => [])
+      if (!(await asShown('unstaged', files))) return
       if (!confirm([
         t('Discard all unstaged changes?'),
         ...(edited ? [t(edited === 1 ? 'The changes in 1 file will be discarded. Staged changes will be kept.' : 'The changes in {n} files will be discarded. Staged changes will be kept.', { n: edited })] : []),
@@ -545,6 +564,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const unstagedPaths = useMemo(() => new Set(unstaged.map((file) => file.path)), [unstaged])
   const reading = all === NONE || stagedRead === NONE || unstagedRead === NONE
   const empty = !reading && !comparison && !staged.length && !unstaged.length && !all.committed.length
+  // One of the three not read: that is said, rather than that there is nothing.
+  const unread = [all, stagedRead, unstagedRead].find((read) => read.unread || read.untrusted) ?? all
   const gitHint = useMissingGitHint(here && empty && !all.base && !lastTurn)
   const notes = lastTurn ? undefined : props.notes
   const comparePicker = (reviewSessionId || branches.length > 0 || commits.length > 0) && (
@@ -585,6 +606,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   return (
     <FollowContext.Provider value={follow}>
     <ReopenContext.Provider value={reopen}>
+    <ShownDiffsContext.Provider value={shownDiffs.current}>
     <ChangesFindScope
       place={`changes\0${folder}`}
       onKeyDown={(e) => {
@@ -636,8 +658,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         </div>}
         {operationError?.folder === folder && <p className="changes-note" role="alert">{operationError.message}</p>}
         {reading && <ReadingChanges key={folder} />}
-        {empty && (gitHint || !(all.unread || all.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t(all.outside ? OUTSIDE : 'No changes')}</p>}
-        {!gitHint && <WhyUnread changes={all} folder={folder} />}
+        {empty && (gitHint || !(unread.unread || unread.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t(all.outside ? OUTSIDE : 'No changes')}</p>}
+        {!gitHint && <WhyUnread changes={unread} folder={folder} />}
         {indexError?.folder === folder && <p className="changes-note" role="alert">{indexError.message}</p>}
         {here && <FilesBeforeNote key={`kept-${folder}`} owner={changesOwner(folder)} folder={folder} busy={indexPending} discarded onDone={() => refreshChanges(folder)} />}
         {/* Shown once all three are read: one that came in after would push the rows of another down, from under the pointer. */}
@@ -685,6 +707,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {!reading && !gitHint && !comparison && !all.base && !all.unread && !all.outside && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
+    </ShownDiffsContext.Provider>
     </ReopenContext.Provider>
     </FollowContext.Provider>
   )
@@ -1195,6 +1218,22 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   // Keep the diff in place while a list refresh reads it again. Its hunks can be pressed meanwhile: Git is given
   // the revision they were shown in, and one that has changed since is refused.
   const diff = recorded === undefined ? sameDiff?.result ?? (fresh ? null : undefined) : recorded
+  // What is done to the whole file is asked of the diff as it is shown.
+  const shownDiffs = useContext(ShownDiffsContext)
+  const sideShown = shown && recorded === undefined && action && sameDiff?.result ? (action.stage ? 'unstaged' : 'staged') : undefined
+  const shownResult = sameDiff?.result
+  useEffect(() => {
+    if (!sideShown) return
+    const key = `${sideShown}\0${file.path}`
+    const check = async () => {
+      const now = await window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).catch(() => null)
+      if (JSON.stringify(now) === JSON.stringify(shownResult)) return true
+      if (now) setDiff({ requestKey, file, result: now })
+      return false
+    }
+    shownDiffs.set(key, check)
+    return () => { if (shownDiffs.get(key) === check) shownDiffs.delete(key) }
+  }, [sideShown, shownResult, shownDiffs, file, requestKey, props.folder, props.group, props.scope, props.comparison])
   // One left unfinished before the app was opened again, or its file folded, is open again.
   const looked = useRef(false)
   useEffect(() => {

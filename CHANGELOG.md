@@ -12,16 +12,20 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - While an agent works in a chat, the window is drawn less often, which takes less of the processor.
 
 ### Fixed
+- Find in a long conversation no longer goes back to an older part after you have stepped on to a match already on the page.
 - Coming back to **Changes** shows the list as it was while it is read again, with the diffs you had open and how far down you had read. Staging and discarding wait for the new read.
+- **Stage** and **Discard** on a file whose open diff has changed since it was shown now show the new diff and wait for you to look, instead of acting on what you had not seen.
 - In a narrow pane, find in a chat stays inside the pane: the count and the buttons go to a second line, so you can read what you type.
 - A message that the agent has is no longer sometimes left marked “Not delivered?”, which led to sending it twice.
 - Coming back to a file’s tab or to the list of files, you are where you were reading: the lines in view, a Markdown preview, and how far down the list you had gone.
 - A New session page opened from a link, an item or a pull request always has its first message, also when a session changes at the same moment.
 - A mouse’s back and forward buttons over a web page now go back and forward in that page, instead of moving to another conversation.
 - What you type or paste after a click on a reply, or after choosing a conversation with the mouse, goes into its message box, and Enter right after an `@` no longer sends the message before the list of files has come.
+- When a card closes on its own, what you type next waits until you click the message box or a conversation, and keys pressed in one pane stay with that pane’s conversation.
 - A change you had not saved to a queued message is kept as the app opens again, even when its attached files take a while to be found.
 - With one chat open in two windows, a message queued in one of them goes as the turn ends when that window is closed, not later when the other window opens another session.
 - Closing or reloading a window while you change a queued message, in a chat with Claude Code or Codex, no longer sends it as it was; what you had written comes back to the message box in another window.
+- The app starts faster when no change to a queued message was left unsaved.
 
 ## [0.5.7] - 2027-01-02
 

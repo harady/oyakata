@@ -10,7 +10,7 @@ import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { OpenEdit, QueuedMessageChange } from './queuedMessageRows'
-import { livePages, livePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits.ts'
+import { gonePages, gonePagesOnceEditsLeft, takeQueuedEdit } from './queuedEdits.ts'
 
 export interface HeldMessage extends QueuedMessage {
   id: number
@@ -202,9 +202,9 @@ const unfound = new Set<string>()
 async function forgetUnfound(): Promise<void> {
   if (looking || !unfound.size) return
   // Asked again: a page opened while the looks were under way keeps its own.
-  const live = await livePages()
+  const gone = await gonePages()
   if (looking) return
-  for (const id of unfound) takeQueuedEdit(id, [], live)
+  for (const id of unfound) takeQueuedEdit(id, [], gone)
   unfound.clear()
 }
 
@@ -233,7 +233,7 @@ async function lookAtLeft(sessionIds: readonly string[], anew: boolean): Promise
   // Asked before the queues are taken: nothing is waited for between taking them and holding them. A window
   // going that was changing one of their messages is waited for, not to take the message as it was; one that
   // is there still keeps the queue of that session, as the change is its own, for the next time this is asked.
-  const { live, editing } = await livePagesOnceEditsLeft(sessionIds)
+  const { gone: gonePageIds, editing } = await gonePagesOnceEditsLeft(sessionIds)
   const ids = sessionIds.filter((id) => !editing.has(id))
   if (!ids.length && !anew) return
   const left = await keeper.take(ids, anew).catch(() => {
@@ -247,7 +247,7 @@ async function lookAtLeft(sessionIds: readonly string[], anew: boolean): Promise
     if (first && !firsts.has(id)) takeFirst(id, first, pause, lacking(first).length > 0)
     const messages = all.filter((m) => !m.first)
     // One changed but not saved does not go as it was: it leaves the queue for the message box, as when its tab is left.
-    const edited = takeQueuedEdit(id, messages, live, false, looking > 1)
+    const edited = takeQueuedEdit(id, messages, gonePageIds, false, looking > 1)
     if (!edited && looking > 1) unfound.add(id)
     if (edited) {
       messages.splice(messages.indexOf(edited.message), 1)
