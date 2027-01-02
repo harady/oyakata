@@ -6,7 +6,7 @@ In Oyakata, a Claude Code or Codex session starts as a **chat** or in a **termin
 
 Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new line. With **Settings → General → Send messages with** turned on, **Ctrl+Enter** (**Cmd+Enter** on a Mac) sends instead, and Enter starts a new line. **Esc** stops the agent's current step.
 
-- In an empty box with no attachments or queued messages, the **Up arrow** recalls your previous message.
+- In an empty box with no attachments or queued messages, the **Up arrow** recalls your previous message; press it again to go further back, and **Down** to come forward.
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes: its bundled ones, and those of its plugins and MCP servers. A skill or command you have just written is there the next time you type `/`. In a Codex chat it has the skills Codex lists for the folder: the project's, your own, its bundled ones and those of plugins. A pick writes `$` and the name, as Codex runs them, and typing `$` lists the skills alone.
 - The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code or Codex session it also adds a working folder (for Claude Code in a terminal, while the box is empty), as it does for another agent that says it takes more folders. [Features](features.md#while-the-agent-works) says when the agent gets it.
