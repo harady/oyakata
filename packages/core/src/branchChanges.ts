@@ -50,6 +50,8 @@ export interface BranchChanges {
   untrusted?: true
   /** The folder is in no Git repository. */
   outside?: true
+  /** A commit, a stage or a checkout came while the whole was read: parts of it may not agree. */
+  moved?: true
 }
 
 /** Which of the two groups a file's change is in. */

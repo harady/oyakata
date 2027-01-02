@@ -585,6 +585,15 @@ export async function checkedOutBranch(folder: unknown): Promise<string | undefi
   return ref.ok ? ref.out.trim() : undefined
 }
 
+/**
+ * When the index and HEAD were last written. Read from the files, so Git is not run for it; and the
+ * app's own reads do not write them (see SAFE_GIT).
+ */
+async function gitStamp(repo: Repo): Promise<string> {
+  if (isNetworkPath(repo.gitDir)) return ''
+  return (await Promise.all(['index', 'HEAD', 'logs/HEAD'].map((name) => stat(join(repo.gitDir, name)).then((s) => `${s.mtimeMs}:${s.size}`, () => '')))).join()
+}
+
 /** The changes of a session's folder. None outside git, marked so; marked unread when the folder or git cannot tell. */
 export async function branchChanges(folder: unknown, scope?: unknown, comparison?: unknown): Promise<BranchChanges> {
   // A folder named by its share is not looked at (see isNetworkPath): that says nothing of its changes.
@@ -595,6 +604,8 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   const repo = await repoOf(folder)
   if (!repo) return { ...NONE, outside: true }
   if (comparison !== undefined) return { uncommitted: [], ...await committedChanges(repo, comparison) }
+  // Only the whole is marked: it is read in several steps, and what is staged and not is read beside it.
+  const stamp = scope === 'staged' || scope === 'unstaged' ? null : await gitStamp(repo)
   const head = await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)
   // Status 1 is "no commit yet"; any other failure says nothing, and comparing with nothing would list every file as new.
   if (!head.ok && head.code !== 1) return { ...NONE, unread: true }
@@ -617,7 +628,8 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   const unread = !tracked.ok || (scope !== 'staged' && !untracked) || committed.unread
   // The staged diff names them itself, so no other read of Git holds that list up.
   const conflicts = scope === 'staged' && tracked.ok ? namedUnmerged(tracked.out) : undefined
-  return { uncommitted, ...committed, ...(conflicts ? { conflicts } : {}), ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}), ...(unread ? { unread: true as const } : {}),
+  const moved = stamp !== null && stamp !== await gitStamp(repo)
+  return { uncommitted, ...committed, ...(moved ? { moved: true as const } : {}), ...(conflicts ? { conflicts } : {}), ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}), ...(unread ? { unread: true as const } : {}),
     ...(tracked.partial || tracked.err === TRUST_FIRST ? { untrusted: true as const } : {}) }
 }
 

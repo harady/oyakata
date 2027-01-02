@@ -198,6 +198,24 @@ try {
   git('add', '.')
   git('commit', '-q', '-m', 'second')
   check('a commit made in a terminal empties the list', await until(async () => !(await names()).includes('b-long.txt')), await names())
+
+  // A commit can come while the whole list is read: such a read is marked, and read once more at once.
+  await page.waitForTimeout(2000)
+  await app.evaluate(({ ipcMain }) => {
+    const read = ipcMain._invokeHandlers.get('changes:list')
+    globalThis.wholeReads = 0
+    ipcMain._invokeHandlers.set('changes:list', async (e, folder, scope, ...rest) => {
+      const answer = await read(e, folder, scope, ...rest)
+      if (scope !== 'all') return answer
+      globalThis.wholeReads++
+      return { ...answer, moved: true }
+    })
+  })
+  put('c-other.txt', 'other, changed\n')
+  await row('c-other.txt').waitFor()
+  await page.waitForTimeout(4000)
+  const wholeReads = await app.evaluate(() => globalThis.wholeReads)
+  check('a list marked as moved under its read is read once more, and only once', wholeReads === 2, wholeReads)
 } finally {
   await closeApp(app)
 }

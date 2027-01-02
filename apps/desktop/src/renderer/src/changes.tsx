@@ -68,6 +68,8 @@ const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
 const askedAgain = new Set<string>()
 const lookedAt = new Map<string, number>()
+/** Folders read once more for having moved under a read; not again until a read finds them still. */
+const readAgain = new Set<string>()
 /** What was told and what was looked at, in the order it happened: a look begun after a telling has seen what was told. */
 let happened = 0
 const lookedAfter = new Map<string, number>()
@@ -111,6 +113,14 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
   }
   void readingChanges(folder, window.oyakata.branchChanges(folder, scope), scope === 'all').then((changes) => {
     keep(changes)
+    if (scope === 'all') {
+      // At once, without the rest; only once, so that commits one after another do not keep Git at it.
+      if (!changes.moved) readAgain.delete(folder)
+      else if (!readAgain.has(folder)) {
+        readAgain.add(folder)
+        lookAtChanges(folder)
+      }
+    }
     done()
   }, () => {
     // A first look that failed is over too: it must not read as still loading, nor stay old for good.
