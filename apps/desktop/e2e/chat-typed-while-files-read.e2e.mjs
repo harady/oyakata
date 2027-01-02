@@ -66,6 +66,7 @@ const models = [model('plain-model', 'Plain Model', 0), model('quick-model', 'Qu
 // A turn "slow" goes on until the file finish is there. The conversation has "sent elsewhere" only once the file write is.
 writeFileSync(join(data, 'codex-stand-in.mjs'), `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 const args = process.argv.slice(2)
 if (args.join(' ') === 'login status') { console.log('Logged in using ChatGPT'); process.exit(0) }
 if (args.join(' ') === 'debug models') { console.log(JSON.stringify({ models: ${JSON.stringify(models)} })); process.exit(0) }
@@ -78,7 +79,6 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 const record = (type, payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\\n')
 const threadId = '${THREAD}'
 let turn = null
-let n = process.pid
 const finish = () => {
   const id = turn
   turn = null
@@ -129,7 +129,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'plain-model', reasoningEffort: 'medium', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } })
     } else if (m.method === 'thread/read') out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), status: { type: turn ? 'active' : 'idle' } } } })
     else if (m.method === 'turn/start') {
-      turn = 'turn-' + ++n
+      turn = 'turn-' + randomUUID()
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
@@ -167,6 +167,7 @@ writeFileSync(join(claudeFolder, conversation + '.jsonl'), [
   { type: 'assistant', uuid: 'a1', parentUuid: 'u1', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Done one.' }] } },
 ].map((o) => JSON.stringify({ sessionId: conversation, cwd: work, timestamp: new Date().toISOString(), ...o }) + '\n').join(''))
 writeFileSync(join(data, 'claude-stand-in.mjs'), `import { appendFileSync, readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 if (args[0] === 'auth' || args.includes('--version')) { console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.351 (Claude Code)'); process.exit(0) }
@@ -189,7 +190,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     appendFileSync(join(data, 'claude-received.log'), JSON.stringify(text) + '\\n')
     void hook('UserPromptSubmit', { prompt: text })
     setTimeout(() => {
-      const mid = 'msg_' + process.pid + '_' + ++n
+      const mid = 'msg_' + randomUUID() + '_' + ++n
       out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Finished.' }] } })
       out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
       void hook('Stop')

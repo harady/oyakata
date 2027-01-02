@@ -54,6 +54,7 @@ writeFileSync(join(there, 'bin', 'claude.js'), `
 const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } = require('node:fs')
 const { homedir } = require('node:os')
 const { join } = require('node:path')
+const { randomUUID } = require('node:crypto')
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('2.1.200 (Claude Code)'); process.exit(0) }
 if (args[0] === 'auth') { console.log('{"loggedIn": true}'); process.exit(0) }
@@ -85,7 +86,7 @@ if (!args.includes('stream-json')) {
   let n = 0
   let last = null
   const record = (o) => {
-    const uuid = process.pid.toString(16).padStart(8, '0') + '-0000-4000-8000-' + String(++n).padStart(12, '0')
+    const uuid = randomUUID().slice(0, 8) + '-0000-4000-8000-' + String(++n).padStart(12, '0')
     appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
     last = uuid
   }
@@ -107,7 +108,7 @@ if (!args.includes('stream-json')) {
       void call('UserPromptSubmit')
       record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
       setTimeout(() => {
-        const message = { id: 'msg_' + n, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text: 'Answer to ' + said + '.' }], usage: { input_tokens: 2, output_tokens: 3 } }
+        const message = { id: 'msg_' + randomUUID(), model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text: 'Answer to ' + said + '.' }], usage: { input_tokens: 2, output_tokens: 3 } }
         record({ type: 'assistant', message })
         out({ type: 'assistant', parent_tool_use_id: null, message })
         out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })

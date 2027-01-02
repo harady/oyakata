@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- The commit message, and a pull request's title and description, that you write in Changes stay when the dialog is closed and after a restart, for each checkout and branch, until the commit or the pull request is made. **Generate with AI** asks before it replaces what you wrote.
+
 ### Fixed
 - On a phone, answering a permission prompt or a question when the computer cannot be reached no longer makes the card go, or show the answer as sent: the card stays and says so. Nothing is sent again by itself.
 
