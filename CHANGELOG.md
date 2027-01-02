@@ -13,6 +13,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A permission card for a tool of an MCP server shows every field the tool is given.
 
 ### Fixed
+- Starting twice at once on the same branch makes one worktree; the other start is told that the branch is in use.
 - Messages queued behind a turn that failed, at a usage limit for instance, always go when the next turn ends, not sometimes as it begins.
 - In another language than English, a permission card shows a file's text and a command as they are, also where they are the same as one of the app's own words.
 - In Changes, a note being written is no longer put on other text that takes the same line number. The words are kept for their own line.
