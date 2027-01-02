@@ -133,6 +133,15 @@ test('a quote chosen in a window with no words of its own is the stored one, as 
   assert.deepEqual([shown(0, 'm'), windows[0]!.draftReply('m')], ['hi', ''])
 })
 
+test('words sent with their quote take it off', async () => {
+  windows[0]!.saveDraftReply('o', 'that one', '')
+  type(0, 'o', 'going on')
+  windows[0]!.saveDraftText('o', '', 'going on')
+  windows[0]!.saveDraftReply('o', '', 'going on')
+  const reloaded = await newPage()
+  assert.deepEqual([windows[0]!.draftReply('o'), reloaded.draftText('o'), reloaded.draftReply('o')], ['', '', ''])
+})
+
 test('words sent with their quote leave the other window\'s quote stored', async () => {
   windows[0]!.saveDraftReply('n', 'mine')
   type(0, 'n', 'keep it')

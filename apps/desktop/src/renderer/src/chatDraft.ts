@@ -83,9 +83,9 @@ export function saveDraftReply(sessionId: string, excerpt: string, shown?: strin
     // With this window's own words, the two take the storage together, as the last written.
     if (own !== undefined) saveJson(DRAFTS_KEY, { ...readDrafts(), [sessionId]: own })
     replies[sessionId] = excerpt
-  } else if (mine !== undefined ? stored === mine : replies[sessionId] === had) {
-    // Taken away (or sent, the box emptied just before): from the storage only while it is with these words,
-    // not with those another window wrote since.
+  } else if (mine !== undefined ? stored === mine || !stored : replies[sessionId] === had) {
+    // Taken away (or sent, the box emptied just before): from the storage only while it is with these words or
+    // with none, not with those another window wrote since.
     delete replies[sessionId]
   } else return queueingListeners.tell()
   saveJson(REPLIES_KEY, replies)
