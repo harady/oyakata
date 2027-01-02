@@ -24,7 +24,7 @@ const PRESSED = 'a, button, summary, input, textarea, select, label, img, video,
 /** What shows another conversation when clicked. */
 const SHOWS_ANOTHER = '.sidebar button.session, .sidebar button.workbench, .pane .tab-row [role="tab"]'
 
-/** A card asking for permission or an answer: its numbers and Enter go nowhere else. */
+/** A card that asks the person something: while one shows, nothing is taken to the box. */
 const ASKING = '.approval, .question-card'
 
 const ENDS_THE_LOAN = ['blur', 'input', 'compositionstart', 'mousedown'] as const
@@ -42,6 +42,13 @@ function boxInUse(): { chat: HTMLElement; box: HTMLTextAreaElement } | null {
     if (box && !box.disabled && shown(box)) return { chat, box }
   }
   return null
+}
+
+/** A card asks: a box that only has the keyboard on loan gives it back, to where it was. */
+export function giveKeysBack(box: HTMLTextAreaElement | null): void {
+  if (box?.dataset.lent === undefined) return
+  pressed.get(box)?.focus({ preventScroll: true })
+  if (document.activeElement === box) box.blur()
 }
 
 /** The row or tab whose click lent a box the keyboard: its own keys are still meant for it. */
@@ -115,9 +122,7 @@ function takeToBox(e: KeyboardEvent): void {
   if (!paste && !writes && !deletes) return
   if (e.target instanceof Element && e.target.closest(KEEPS_KEYS)) return
   const found = boxInUse()
-  if (!found) return
-  const number = /^[0-9]$/.test(e.key) || /^(Digit|Numpad)[0-9]$/.test(e.code)
-  if (writes && number && anyShown(found.chat, ASKING)) return
+  if (!found || anyShown(found.chat, ASKING)) return
   // A delete only moves the keyboard: nothing is taken from a draft the person was not writing in.
   if (deletes) {
     e.preventDefault()

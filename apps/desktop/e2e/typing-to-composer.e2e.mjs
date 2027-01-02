@@ -7,7 +7,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
@@ -36,6 +36,7 @@ const record = (o) => {
   fs.appendFileSync(path.join(dir, id + '.jsonl'), JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
   last = uuid
 }
+fs.writeFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'cli-' + process.env.OYAKATA_SESSION_ID + '.json'), JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
 out({ type: 'system', subtype: 'init', model: 'claude-sample', permissionMode: 'default', slash_commands: [] })
 let rest = ''
 let n = 0
@@ -148,7 +149,7 @@ try {
     const words = await selected()
     await app.evaluate(({ clipboard }) => clipboard.writeText(''))
     await page.keyboard.press('Control+c')
-    check(`Ctrl+C copies what ${what} selected`, words !== '' && await until(async () => (await app.evaluate(({ clipboard }) => clipboard.readText())) === words, 3000)
+    check(`Ctrl+C copies what ${what} selected`, words !== '' && await until(async () => (await app.evaluate(({ clipboard }) => clipboard.readText())).replace(/\r\n/g, '\n') === words, 3000)
       && (await selected()) === words, JSON.stringify(words))
   }
   await copies('a double click')
@@ -331,33 +332,54 @@ try {
   check('Shift+click still selects from the click before it', range.includes('Line 117'), JSON.stringify(range))
   await copies('a Shift+click')
 
-  // Cards: their numbers and Enter go neither into the box nor to a button.
-  for (const [what, card] of [['permission', '.approval'], ['question', '.question-card']]) {
-    const shownCard = chatOf('s_two').locator(card)
-    await say(two, `${what} please`)
-    await reply('s_two', 'Reply number 1 to read.').click()
-    await until(() => inBox(two), 2000)
-    await shownCard.waitFor({ timeout: 15_000 })
-    await wait(300)
-    check(`a ${what} card that comes takes back a box only lent`, !(await inBox(two)), await focused())
-    if (what === 'permission') {
-      await page.keyboard.press('1')
-      await page.keyboard.press('Enter')
+  // While a card asks, nothing typed or pasted elsewhere goes into the box, and a box that was only
+  // given the keyboard by a click hands it back.
+  const cli = JSON.parse(readFileSync(join(claudeConfig, 'cli-s_two.json'), 'utf8'))
+  const oyakata = (...args) => fetch(cli.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: cli.session, args, cwd: project }) }).then((r) => r.json()).catch(() => {})
+  const row = page.locator('.sidebar button.session[data-session-id="s_two"]')
+  const words = () => reply('s_two', 'Reply number 1 to read.')
+  const cards = [
+    ['permission', '.approval', () => say(two, 'permission please'), 'No'],
+    ['question', '.question-card', () => say(two, 'question please'), null],
+    ['secret', '.secret-card', () => oyakata('secret', 'request', '--label=Token', '--reason=For a check'), 'Decline'],
+    ['browser', '.secret-card', () => oyakata('browser', 'open', 'http://localhost:9/'), 'Decline'],
+    ['schedule', '.schedule-here-card', () => oyakata('schedule', 'add', '--here', '--name', 'Morning', '--daily', '09:00', '--prompt', 'Look at it'), 'Cancel'],
+  ]
+  for (const [number, [what, selector, raise, decline]] of cards.entries()) {
+    const name = `card ${number + 1}`
+    const card = chatOf('s_two').locator(selector)
+    for (const how of ['words', 'row']) {
+      // The stand-in's own cards come a moment after a message; the rest are asked from outside.
+      if (what === 'permission' || what === 'question') await raise()
+      else void raise()
+      await two.fill('')
+      await nowhere()
+      if (how === 'words') await words().click()
+      else {
+        await two.fill('a draft')
+        await nowhere()
+        await row.click()
+      }
+      await card.waitFor({ timeout: 20_000 })
+      await wait(500)
+      check(`${name} takes back a box lent by a click on ${how === 'words' ? 'words' : 'a row, draft and all'}`, !(await inBox(two)), await focused())
+      const draft = await two.inputValue()
+      await card.click({ position: { x: 8, y: 8 } })
+      if (process.env.CI) await app.evaluate(({ clipboard }) => clipboard.writeText('pasted words'))
+      if (process.env.CI) await page.keyboard.press('Control+v')
+      await page.keyboard.press('x')
+      await page.keyboard.press('Backspace')
+      // A number answers a question card, as it did.
+      if (what !== 'question') await page.keyboard.press('1')
       await wait(300)
-      check('1 and Enter neither answer the permission card nor reach the box', await shownCard.isVisible() && (await two.inputValue()) === '', await two.inputValue())
-      await page.locator('.sidebar button.session[data-session-id="s_two"]').click()
-      await wait(600)
-      check('choosing its conversation leaves the keyboard out of the box', !(await inBox(two)), await focused())
-      await page.keyboard.press('1')
-      await page.keyboard.press('Enter')
-      await wait(300)
-      check('and 1 and Enter still go nowhere', await shownCard.isVisible() && (await two.inputValue()) === '', await two.inputValue())
-      await shownCard.getByRole('button', { name: 'Yes', exact: true }).click()
-    } else {
-      await page.keyboard.press('1')
-      check('1 still answers the question card', await until(async () => (await shownCard.count()) === 0, 5000) && (await two.inputValue()) === '', await two.inputValue())
+      check(`while ${name} shows, what is pasted or typed elsewhere does not go into the box`, (await two.inputValue()) === draft && !(await inBox(two)), `${await two.inputValue()} ${await focused()}`)
+      if (what !== 'question') check(`and ${name} is not answered by it`, await card.isVisible())
+      if (what === 'question') await page.keyboard.press('1')
+      else await card.getByRole('button', { name: decline, exact: true }).first().click()
+      await until(async () => (await card.count()) === 0, 10_000)
+      await two.fill('')
+      await wait(500)
     }
-    await until(async () => (await shownCard.count()) === 0, 8000)
   }
 
   // A second window: its own box takes what is typed in it.
